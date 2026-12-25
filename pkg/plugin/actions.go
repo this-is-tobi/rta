@@ -126,12 +126,14 @@ type Action struct {
 	// pause, so it is for the fail-safe direction: a deny, a read.
 	//
 	// **Onto a Destructive target it runs nothing.** What the press opens is the
-	// page every destructive call has, which says what this one would do: enter
-	// there does it, `e` opens the form with every box, and esc leaves everything
-	// as it was. So removing a record is the key and then enter, where a form of
-	// boxes nobody came to fill stood in between. The boxes are read by whoever
-	// presses `e` and by nobody else, so leave none that has to be answered for the
-	// removal to be the safe one: a purge is a box whose default is no.
+	// page every destructive call has, which shows what this one goes out with and,
+	// for a capability of rta's own, what it would do: rta does not run a plugin's
+	// dry run before somebody has said yes. enter there does it, `e` opens the form
+	// with every box, and esc leaves everything as it was. So removing a record is
+	// the key and then enter, where a form of boxes nobody came to fill stood in
+	// between. The boxes are read by whoever presses `e` and by nobody else, so
+	// leave none that has to be answered for the removal to be the safe one: a
+	// purge is a box whose default is no.
 	//
 	// The page has to be enough to say yes to. The form opens before it, Bare or
 	// not, where the call goes out with something the page does not show (a dry run

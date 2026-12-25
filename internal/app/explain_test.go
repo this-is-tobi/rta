@@ -269,7 +269,7 @@ func TestExplainCardListsWhatTheTUICanDoWithTheResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const asks = ", from the row, without a form, once a page saying what it would do is confirmed"
+	const asks = ", from the row, without a form, once a page showing the call is confirmed"
 	if one := strings.Join(strings.Fields(out), " "); !strings.Contains(one, "remove → kv.rm"+asks) ||
 		strings.Contains(one, "lock again → kv.unexpose"+asks) {
 		t.Errorf("kv.list's card does not say that x is asked about on a page, and L is not:\n%s", out)
