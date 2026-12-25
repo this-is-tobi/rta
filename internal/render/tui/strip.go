@@ -24,10 +24,11 @@ import (
 //
 // **It is made of what is there and runs nothing.** Its items are the facts read from
 // the answers the tiles hold (reading.phrases) and the queue rta looks at anyway
-// (waiting.go), so it cannot say other than a border does. Going to an item selects a
-// tile, and only enter opens one: the line changes on a timer, so a press can land on
-// what has just taken an item's place, and a wrong selection is undone by an arrow key
-// where a wrong run is not undone.
+// (waiting.go), so it cannot say other than a border does, and beside them the one thing
+// that is of no tile (configline.go). Going to an item selects a tile, and only enter
+// opens one: the line changes on a timer, so a press can land on what has just taken an
+// item's place, and a wrong selection is undone by an arrow key where a wrong run is not
+// undone.
 //
 // **It is always there**, quiet when nothing is wrong. A line that came and went would
 // move every tile by a row at the moment somebody starts to look. For the same reason
@@ -71,13 +72,17 @@ func (m Model) overStrip(line int) int {
 	return line
 }
 
-// stripItem is one thing on the strip that a tile says.
+// stripItem is one thing on the strip: one that a tile says, or the configuration's own
+// (configItem).
 type stripItem struct {
 	phrase
-	// tile is the tile that says it, nth how many things it says before this one, and
-	// source what the strip calls that tile.
+	// tile is the tile that says it, or noTile, nth how many things it says before this
+	// one, and source what the strip calls that tile.
 	tile, nth int
 	source    string
+	// short is what is said of it in the briefest form, for one whose words end in the
+	// command that says the rest: cut, it would be a command that does not run.
+	short string
 	// bare says it may be drawn without its source on a narrow line.
 	bare bool
 	// old says it is from an answer that is no longer current: the tile draws that one
@@ -115,6 +120,9 @@ func (m Model) stripItems() []stripItem {
 			}
 			items = append(items, it)
 		}
+	}
+	if it, ok := m.configItem(); ok {
+		items = append(items, it)
 	}
 	slices.SortStableFunc(items, func(a, b stripItem) int {
 		return cmp.Or(cmp.Compare(b.grade, a.grade), cmp.Compare(a.nth, b.nth))
@@ -194,10 +202,11 @@ type stripSpot struct {
 type spotKind int
 
 const (
-	spotItem  spotKind = iota // a tile's item: selects the tile
-	spotCalls                 // the calls that wait: their tile
-	spotMore                  // the items there is no room for: the list that has them
-	spotNext                  // the key that goes to the next, as the key does
+	spotItem   spotKind = iota // a tile's item: selects the tile
+	spotConfig                 // the configuration's: says what lists it
+	spotCalls                  // the calls that wait: their tile
+	spotMore                   // the items there is no room for: the list that has them
+	spotNext                   // the key that goes to the next, as the key does
 )
 
 // put adds text at the end of the strip, as something that answers a click as spot does.
@@ -279,7 +288,11 @@ func (m Model) stripAs(f stripForm, items []stripItem, lo, hi int) strip {
 	}
 	put := func(it stripItem) {
 		s.part()
-		s.put(m.drawItem(it, f), stripSpot{kind: spotItem, tile: it.tile, nth: it.nth})
+		spot := stripSpot{kind: spotItem, tile: it.tile, nth: it.nth}
+		if it.tile == noTile {
+			spot.kind = spotConfig
+		}
+		s.put(m.drawItem(it, f), spot)
 	}
 	if lo > 0 {
 		put(items[0])
@@ -377,7 +390,12 @@ func moreText(items []stripItem, word string) string {
 // said is an item in one form: whose it is, "" where that goes without saying, and
 // what it is.
 func (it stripItem) said(f stripForm) (source, words string) {
-	if f.named || !it.bare {
+	switch {
+	case it.short != "" && f.brief:
+		return it.source + ": ", cutWords(it.short, f.words)
+	case it.short != "":
+		return it.source + " ", it.subject + " " + it.says
+	case f.named || !it.bare:
 		source = it.source + " "
 	}
 	return source, it.cut(f.words)
@@ -531,6 +549,8 @@ func (m Model) stripClick(x int) Model {
 		case spotItem:
 			m.bringTo(spot.tile)
 			m.seek(spot.tile, spot.nth)
+		case spotConfig:
+			m.sayConfig()
 		case spotCalls:
 			m.bringToCalls()
 		case spotNext:

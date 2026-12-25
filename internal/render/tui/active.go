@@ -375,11 +375,11 @@ func (m *Model) syncTiles() tea.Cmd {
 		m.rebuildTiles()
 	}
 	start := m.notePins(s)
-	cmds := make([]tea.Cmd, 0, len(start))
+	cmds := make([]tea.Cmd, 0, len(start)+1)
 	for _, ref := range start {
 		cmds = append(cmds, bindCmd(m.reg, ref, m.pins[ref].stamp))
 	}
-	return tea.Batch(cmds...)
+	return tea.Batch(append(cmds, m.lookAtConfig())...)
 }
 
 // syncPalette paints the screen in the colours of the environment in force, and

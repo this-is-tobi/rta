@@ -18,6 +18,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/internal/render/tui"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -46,6 +47,12 @@ type configProblem struct {
 	// Together marks a fault of the files taken together — a unit two of them
 	// state — which every one of them is part of and none of them alone has.
 	Together bool
+	// Refused marks what is met without being looked for, since the calls it is for are
+	// refused over it in the same words: a section its plugin cannot use, and an entry of
+	// `profiles:` that does not resolve, whose row of the profiles pane says so too. And
+	// what is for a plugin this machine does not have, which is no line to put right. The
+	// rest rta passes over, and nothing but a check of the file says so.
+	Refused bool
 }
 
 var parseSpot = regexp.MustCompile(`^\[(\d+):\d+\] `)
@@ -113,9 +120,14 @@ func configProblems(reg *registry.Registry, path string, data []byte) []configPr
 		out = append(out, configProblem{Key: key, Line: lines[key], Text: text})
 	}
 
-	resolver, problems := pluginconf.Resolve(cfg, reg)
-	problems = append(problems, resolver.Check(reg)...)
-	for _, p := range problems {
+	resolver, sections := pluginconf.Resolve(cfg, reg)
+	for i, p := range append(sections, resolver.Check(reg)...) {
+		// A value that no call takes is refused by each that reads it, and a section
+		// that does not apply by every one of its plugin.
+		refused := !p.Replaced
+		if i < len(sections) {
+			refused = refusesCalls(reg, resolver, p.Section)
+		}
 		text := p.Reason
 		if p.Hint != "" {
 			text += " (" + p.Hint + ")"
@@ -124,10 +136,10 @@ func configProblems(reg *registry.Registry, path string, data []byte) []configPr
 		if p.Key != "" {
 			key += "." + p.Key
 		}
-		out = append(out, configProblem{Key: key, Line: lines[key], Text: text})
+		out = append(out, configProblem{Key: key, Line: lines[key], Text: text, Refused: refused})
 	}
 	for _, line := range groupedProblems(profile.Check(cfg, withTrust{reg})) {
-		out = append(out, configProblem{Key: "profiles", Text: line})
+		out = append(out, configProblem{Key: "profiles", Text: line, Refused: true})
 	}
 	// And what a profile does not do as written while it still resolves, which
 	// `rta profile list`, `rta profile show` and `rta doctor` already say: a
@@ -197,6 +209,19 @@ func configProblems(reg *registry.Registry, path string, data []byte) []configPr
 	return out
 }
 
+// refusesCalls is whether a section that does not apply is one that every call of its
+// plugin refuses over, or is for a plugin that is not here to be called. The others do
+// nothing and are met nowhere: a second section beside the one that applies, and every
+// section of a file that is not honoured.
+func refusesCalls(reg *registry.Registry, resolver *pluginconf.Resolver, section string) bool {
+	ns, _, _ := strings.Cut(section, "@")
+	if _, here := reg.Origin(ns); !here {
+		return true
+	}
+	_, withheld := resolver.Withheld(ns)
+	return withheld
+}
+
 // statesAScreen is whether a configuration arranges any dashboard: the block's
 // own fields, a view, or a profile that selects or writes one.
 func statesAScreen(cfg config.Config) bool {
@@ -246,6 +271,55 @@ func problemsTable(problems []configProblem, empty string) view.Table {
 	return t
 }
 
+// checkFiles is configProblems of every file of the configuration, and which files
+// those are.
+func checkFiles(reg *registry.Registry) (problems []configProblem, files []string, err error) {
+	files, err = config.FilePaths()
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, f := range files {
+		data, err := config.ReadFile(f)
+		if err != nil {
+			return nil, files, err
+		}
+		for _, p := range configProblems(reg, f, data) {
+			switch {
+			case p.Together:
+				// Every file in the clash reports it, and it is the
+				// files', not any one's: once, with no file named.
+				if slices.ContainsFunc(problems, func(q configProblem) bool { return q.Together && q.Text == p.Text }) {
+					continue
+				}
+			case len(files) > 1:
+				p.File = f
+			}
+			problems = append(problems, p)
+		}
+	}
+	return problems, files, nil
+}
+
+// dashboardConfigProblems is what the dashboard says of the configuration on the line of
+// what needs attention: how much of it does nothing, less what is refused where it is
+// used (configProblem.Refused), which a tile says for itself.
+func dashboardConfigProblems(reg *registry.Registry) tui.ConfigProblems {
+	if _, err := config.LoadFile(); err != nil {
+		return tui.ConfigProblems{Unreadable: true}
+	}
+	problems, _, err := checkFiles(reg)
+	if err != nil {
+		return tui.ConfigProblems{Unreadable: true}
+	}
+	idle := 0
+	for _, p := range problems {
+		if !p.Refused {
+			idle++
+		}
+	}
+	return tui.ConfigProblems{Idle: idle}
+}
+
 func configCheckCommand(reg *registry.Registry, render renderFn) *cobra.Command {
 	return &cobra.Command{
 		Use:         "check",
@@ -261,37 +335,16 @@ func configCheckCommand(reg *registry.Registry, render renderFn) *cobra.Command 
 		Args:              cobra.NoArgs,
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			files, err := config.FilePaths()
+			problems, files, err := checkFiles(reg)
 			if err != nil {
 				return render(cmd, nil, view.AsError(err, "core.config.read"))
 			}
-			var problems []configProblem
-			read := len(files)
-			for _, f := range files {
-				data, err := config.ReadFile(f)
-				if err != nil {
-					return render(cmd, nil, view.AsError(err, "core.config.read"))
-				}
-				for _, p := range configProblems(reg, f, data) {
-					switch {
-					case p.Together:
-						// Every file in the clash reports it, and it is the
-						// files', not any one's: once, with no file named.
-						if slices.ContainsFunc(problems, func(q configProblem) bool { return q.Together && q.Text == p.Text }) {
-							continue
-						}
-					case len(files) > 1:
-						p.File = f
-					}
-					problems = append(problems, p)
-				}
-			}
 			where := config.Path()
 			if len(files) > 1 {
-				where = format.Count(read, "configuration file", "configuration files") + " (" + config.Path() +
+				where = format.Count(len(files), "configuration file", "configuration files") + " (" + config.Path() +
 					" and " + config.DropInDir() + ")"
 			}
-			if read == 0 {
+			if len(files) == 0 {
 				return render(cmd, problemsTable(nil, "No config file at "+config.Path()+
 					", so there is nothing to check: every key is at its default."), nil)
 			}

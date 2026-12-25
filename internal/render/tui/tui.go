@@ -384,7 +384,13 @@ type Model struct {
 	// test do not share it.
 	untrusted []pluginhost.Untrusted
 	// failed is what discovery approved and could not start, held the same way.
-	failed    []pluginhost.Failed
+	failed []pluginhost.Failed
+	// askConfig holds the configuration to what rta reads it for, and configFound is
+	// what it said of the files configPrint tells apart (lookAtConfig).
+	askConfig   func() ConfigProblems
+	configPrint string
+	configFound ConfigProblems
+
 	pluginSel int
 	// pluginScroll is the first plugin drawn. The pane used to clip instead
 	// of scroll, so at 80x24 the last plugin was invisible while `j` still
@@ -611,7 +617,7 @@ func (m Model) startingTile() int {
 const wheelStep = 3
 
 func (m Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{refreshTiles(m.tiles, m.tickGen, m.pluginCfg, m.connFor), m.pollWaiting(0)}
+	cmds := []tea.Cmd{refreshTiles(m.tiles, m.tickGen, m.pluginCfg, m.connFor), m.pollWaiting(0), m.lookAtConfig()}
 	if m.active != "" {
 		cmds = append(cmds, bindCmd(m.reg, m.active, m.boundStamp))
 	}
@@ -977,6 +983,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m.openTile(at.tile)
 		}
+		return m, nil
+
+	case configMsg:
+		m.configPrint, m.configFound = msg.print, msg.found
 		return m, nil
 
 	case boundMsg:

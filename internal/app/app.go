@@ -1166,11 +1166,14 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 			// one, so it is covered before it can be read and does not come
 			// back until the session ends — which makes the pane the only
 			// place a person in the TUI can learn a decision is pending, or
-			// that a plugin they installed is not being provided.
+			// that a plugin they installed is not being provided. What the file states
+			// and rta does not do goes in for the same reason, asked again as the file
+			// changes: warnConfigProblems has just written its line to the same buffer.
 			// The screen of the switched-on profile, when it selects one.
 			drawn := drawnView(cfg)
 			session := []tui.Option{
 				tui.WithView(drawn), tui.WithUntrusted(untrustedPluginsFound), tui.WithFailed(failedPluginsFound),
+				tui.WithConfigProblems(func() tui.ConfigProblems { return dashboardConfigProblems(reg) }),
 			}
 			if opts.noColor {
 				session = append(session, tui.WithNoColor())
