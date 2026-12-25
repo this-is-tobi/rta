@@ -936,11 +936,12 @@ func scopable(catalog func() []plugin.Capability, target string) bool {
 // checking the raw ask against it in isolation reports it as the cause
 // anyway.
 func parseTTL(sf plugin.Surface, raw, target string) (ttl, asked time.Duration, byPolicy bool, where string, verr *view.Error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return core.DefaultTTL, core.DefaultTTL, false, "", nil
+	// The default is under the ceilings like a time somebody wrote: a request that
+	// gives none, as one over the operator channel may, was built for the whole of it.
+	parsed, err := core.DefaultTTL, error(nil)
+	if raw = strings.TrimSpace(raw); raw != "" {
+		parsed, err = format.ParseDuration(raw)
 	}
-	parsed, err := format.ParseDuration(raw)
 	if err != nil {
 		// Not Go's own sentence, and the one spelling for it everywhere: a day is
 		// "1d" here as it is in a lock and a profile's deadline. A grant lasts a day
