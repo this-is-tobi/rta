@@ -1733,10 +1733,14 @@ func TestACursorThatCannotArriveExactIsWithheldAndTheListSaysItGoesOn(t *testing
 		text, isErr := sent(t, pagedKeys(c.cursor))
 		var got struct {
 			Page     *view.Cursor
+			More     bool
 			Warnings []view.Error
 		}
 		if err := json.Unmarshal([]byte(text), &got); err != nil || isErr {
 			t.Fatalf("%s: %v, error %v, in %q", name, err, isErr, text)
+		}
+		if !got.More {
+			t.Errorf("%s: with its cursor gone the table says nothing of more rows: %q", name, text)
 		}
 		if got.Page != nil || (c.leak != "" && strings.Contains(text, c.leak)) {
 			t.Errorf("%s: a cursor that is not the one the list stopped at was handed on: %q", name, text)

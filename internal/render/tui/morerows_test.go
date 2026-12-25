@@ -69,3 +69,26 @@ func TestMShowsMoreRowsOfACutTable(t *testing.T) {
 		t.Errorf("a table offers more rows it cannot give:\n%s", keys)
 	}
 }
+
+// A git log stops at its limit and has not counted the rest: M was no key of it, with the
+// rest one key away on every list that counted.
+func TestMShowsMoreRowsOfAListThatHasNotCountedTheRest(t *testing.T) {
+	m, _ := moreModel(t)
+	c := m.current
+	uncounted := processes(2)
+	uncounted.Total = 0
+	land := func(v view.Table) Model {
+		shown, _ := m.Update(resultMsg{cap: c, view: v})
+		return shown.(Model)
+	}
+	if _, offered := land(uncounted).moreRows(); offered {
+		t.Error("M is offered on a list that says nothing of a rest")
+	}
+	uncounted.More = true
+	if limit, offered := land(uncounted).moreRows(); !offered || limit != 4 {
+		t.Errorf("M asks for %d rows of a list that goes on (offered %v), want twice the 2 there are", limit, offered)
+	}
+	if keys := plainFooter(land(uncounted)); !strings.Contains(keys, "M more rows") {
+		t.Errorf("the bar of a list that goes on does not offer more rows:\n%s", keys)
+	}
+}

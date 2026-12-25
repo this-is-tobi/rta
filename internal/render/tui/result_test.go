@@ -37,6 +37,9 @@ func TestATableThatCouldNotCountDoesNotClaimItsRowsAreAll(t *testing.T) {
 	c := plugin.Capability{ID: "git.log", Safety: plugin.Read}
 	older := view.Error{Code: "git.log.older", Message: "the history continues past the newest 2 commits", Advisory: true}
 	denied := view.Error{Code: "fs.unreadable", Message: "a directory could not be read"}
+	more := func(total int) view.Table {
+		return view.Table{Columns: []view.Column{{Name: "Hash"}}, Rows: [][]string{{"a1"}, {"b2"}}, Total: total, More: true}
+	}
 	table := func(total int, warnings ...view.Error) view.Table {
 		return view.Table{Columns: []view.Column{{Name: "Hash"}}, Rows: [][]string{{"a1"}, {"b2"}},
 			Total: total, Warnings: warnings}
@@ -48,6 +51,9 @@ func TestATableThatCouldNotCountDoesNotClaimItsRowsAreAll(t *testing.T) {
 		not        string
 	}{
 		{"a cut log", table(0, older), "2 rows", "⚠ 1 warning", "of"},
+		{"one that says it goes on", more(0), "2+ rows", "", "of"},
+		{"one that counted the rows it sent", more(2), "2+ rows", "", "of"},
+		{"one that counted some of the rest", more(463), "2 of 463+ rows", "", ""},
 		{"a listing with a missing part and no count", table(0, denied), "2 rows", "⚠ partial (1 warning)", "of"},
 		{"a listing that counted", table(463, denied), "2 of 463 rows", "", ""},
 		{"a whole one that never counted", table(0), "2 of 2 rows", "", ""},

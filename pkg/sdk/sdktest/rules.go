@@ -98,6 +98,9 @@ func checkViews(t reporter, seen []observed, cfg config) {
 			checkErrorInput(t, o.cap, coded)
 		}
 		walkViews(o.view, func(v view.View) { checkOneView(t, o.cap, v) })
+		if tbl, ok := o.view.(view.Table); ok {
+			checkGoesOn(t, o.cap, tbl, o.limit)
+		}
 	}
 }
 
@@ -191,6 +194,10 @@ func checkOneView(t reporter, c plugin.Capability, v view.View) {
 		// is arithmetic no reader can make sense of: "showing 40 of 12".
 		if t2.Total > 0 && t2.Total < len(t2.Rows) {
 			t.Errorf("sdktest: %s: %s reports Total %d with %d rows", RuleViews, c.ID, t2.Total, len(t2.Rows))
+		}
+		if t2.More && len(t2.Rows) > 0 && t2.Total == len(t2.Rows) {
+			t.Errorf("sdktest: %s: %s sets More and reports Total %d with %d rows, which says they are all there are; "+
+				"leave Total at zero where the rest was not counted", RuleViews, c.ID, t2.Total, len(t2.Rows))
 		}
 		checkCursor(t, c, t2)
 		title, titled := t2.TitleColumn(), false
@@ -390,6 +397,28 @@ func checkCursor(t reporter, c plugin.Capability, tbl view.Table) {
 	case f.Type != plugin.String:
 		t.Errorf("sdktest: %s: %s names %q as the input that takes its cursor, and it is %s; a cursor is text, "+
 			"so it takes a %s", RuleViews, c.ID, f.Name, f.Type, plugin.String)
+	}
+}
+
+// checkGoesOn asks a list that stopped at its limit to say so where a program
+// can read it.
+//
+// The sentence beside such a list, "stopped at 30 pull requests; there are
+// more", tells a person. It does not tell the TUI, whose M asks for more rows and
+// whose filter says that the rest was not searched, nor a script, and neither can
+// take it from the warning, which on another list is about a folder that could not
+// be read. The three fields that say it are Total, Page and More.
+//
+// Told by its length: as many rows as the call asked for and a warning beside
+// them. That is a guess, and a list of exactly that many with something else to
+// warn of is one it gets wrong, so it is a note and never a failure.
+func checkGoesOn(t reporter, c plugin.Capability, tbl view.Table, limit int) {
+	t.Helper()
+	cut := limit > 0 && len(tbl.Rows) == limit && len(tbl.Warnings) > 0
+	said := tbl.Total > len(tbl.Rows) || tbl.More || tbl.Page != nil && tbl.Page.Next != ""
+	if cut && !said {
+		t.Logf("sdktest: %s: %s returned the %d rows its limit asks for and a warning; if there are more, set view.Table.More "+
+			"(or Total, where they were counted), so a program can tell", RuleViews, c.ID, limit)
 	}
 }
 

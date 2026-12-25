@@ -224,6 +224,10 @@ message Table {
   // never encodes it, so a program still meets the empty table it asked
   // for. Answer "empty" with the table and this, never with a Text.
   string empty = 8;
+  // The list goes on past its rows and nobody counted how far, as one that
+  // stopped at its limit does. total is then zero, or what was counted where
+  // that is more than the rows sent.
+  bool more = 9;
 }
 
 enum ChartKind {

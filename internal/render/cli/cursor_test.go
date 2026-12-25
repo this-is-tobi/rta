@@ -127,3 +127,81 @@ func TestTheRowCountAndTheContinuationShareTheFooter(t *testing.T) {
 		t.Errorf("the footer dropped one of the two facts:\n%s", body)
 	}
 }
+
+// goingOn is a listing cut at its limit by a producer that knows there is more and
+// not how much, as a git log of a long history is.
+func goingOn() view.Table {
+	t := bounded()
+	t.Total, t.Page, t.More = 0, nil, true
+	return t
+}
+
+// Every format says that such a listing goes on: a program by the field, and a person,
+// a script reading csv and a report in words.
+func TestEveryFormatSaysAnUncountedListingGoesOn(t *testing.T) {
+	render := func(tbl view.Table, opts Options) (body, notes string) {
+		var out, said bytes.Buffer
+		opts.Notes, opts.NoColor, opts.Width = &said, true, 80
+		if err := Render(&out, tbl, opts); err != nil {
+			t.Fatal(err)
+		}
+		return out.String(), said.String()
+	}
+	whole := goingOn()
+	whole.More = false
+
+	const goesOn = "more rows, not counted"
+	if body, _ := render(goingOn(), Options{Format: Pretty}); !strings.Contains(body, "\n"+goesOn) {
+		t.Errorf("pretty output reads as the whole of a list:\n%s", body)
+	}
+	if body, notes := render(goingOn(), Options{Format: CSV}); !strings.Contains(notes, "# "+goesOn) || strings.Contains(body, goesOn) {
+		t.Errorf("csv says %q beside:\n%s", notes, body)
+	}
+	for name, tbl := range map[string]view.Table{"one that says it goes on": goingOn(), "one that says where it stopped": bounded()} {
+		if body, _ := render(tbl, Options{Format: Markdown}); !strings.Contains(body, "_Showing 2 rows; there are more, not counted._") {
+			t.Errorf("%s: a report reads as the whole of a list:\n%s", name, body)
+		}
+	}
+	if body, _ := render(goingOn(), Options{Format: JSON}); !strings.Contains(body, `"more": true`) || strings.Contains(body, `"total"`) {
+		t.Errorf("json does not say there is more, or counts it:\n%s", body)
+	}
+	for _, f := range []Format{Pretty, CSV, Markdown, JSON} {
+		if body, notes := render(whole, Options{Format: f}); strings.Contains(body+notes, "more") {
+			t.Errorf("%s says there is more of a list that has none:\n%s%s", f, body, notes)
+		}
+	}
+}
+
+// What was counted is still said, and where a call left off says more than that there is
+// more: it is what to give the next one.
+func TestAnUncountedListingSaysWhatItDoesKnow(t *testing.T) {
+	counted := goingOn()
+	counted.Total = 40
+	at := goingOn()
+	at.Page = &view.Cursor{Next: "obj-0002"}
+	for want, tbl := range map[string]view.Table{
+		"\n2 of 40 rows · more rows, not counted\n": counted,
+		"\nmore rows after obj-0002\n":              at,
+	} {
+		var out bytes.Buffer
+		if err := Render(&out, tbl, Options{Format: Pretty, NoColor: true, Width: 80}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the foot is not %q:\n%s", want, out.String())
+		}
+	}
+}
+
+// A tile is a look at the first rows, and its room is theirs: git.log's is of the newest
+// commits, under which that there are older ones is news to nobody.
+func TestATileDoesNotSpendALineOnAnUncountedListing(t *testing.T) {
+	opts := Options{Format: Pretty, NoColor: true, Width: 40, Tile: true}
+	drawing, err := Draw(goingOn(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(drawing.Text, "more rows") {
+		t.Errorf("a tile says:\n%s", drawing.Text)
+	}
+}

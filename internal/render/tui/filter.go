@@ -158,8 +158,9 @@ func (t rowCursor) filteredBy(text string) (left view.View, found []int) {
 	found = matching(t.table, text)
 	table := takeRows(t.table, found)
 	// The foot of a table counts its rows against its total, and "3 of 425
-	// rows" of fifteen that were returned is a search of 425 nobody made.
-	table.Total, table.Empty = 0, t.nothingMatches(text)
+	// rows" of fifteen that were returned is a search of 425 nobody made. Nor
+	// are there more of the rows found, as far as anybody looked.
+	table.Total, table.More, table.Empty = 0, false, t.nothingMatches(text)
 	return table, found
 }
 
@@ -640,7 +641,7 @@ func (m Model) filteredCopy(v view.View) view.View {
 			v = withList(v, f.section, left)
 			continue
 		}
-		p.table.Total = f.table.Total
+		p.table.Total, p.table.More = f.table.Total, f.table.More
 		if !f.part() {
 			p.table.Total = len(f.table.Rows)
 		}

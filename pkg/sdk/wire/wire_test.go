@@ -227,6 +227,7 @@ func everyViewType() map[string]view.View {
 			Rows:     [][]string{{"1", "ok"}, {"2", "bad"}},
 			Values:   [][]string{{"1024", "ok"}, {"2048", "bad"}},
 			Total:    99,
+			More:     true,
 			Page:     &view.Cursor{Next: "cursor-token", Input: "after"},
 			Redacted: []string{"B"},
 			Tail:     true,

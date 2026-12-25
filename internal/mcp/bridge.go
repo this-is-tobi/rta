@@ -1607,7 +1607,7 @@ func handedOn(v view.View, names func(string) string) view.View {
 		default:
 			return t
 		}
-		t.Page = nil
+		t.Page, t.More = nil, true
 		t.Warnings = append(append([]view.Error(nil), t.Warnings...), view.Error{
 			Code:    "core.mcp.cursor.withheld",
 			Message: "the list goes on past these rows, and where it stopped is not handed on: " + why,

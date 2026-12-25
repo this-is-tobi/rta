@@ -398,6 +398,7 @@ func viewToProto(v view.View) *rtav1.View {
 			}),
 			Rows:     rowsToProto(t),
 			Total:    int32Of(t.Total),
+			More:     t.More,
 			Redacted: t.Redacted,
 			Tail:     t.Tail,
 			Warnings: warningsToProto(t.Warnings),
@@ -509,6 +510,7 @@ func ViewFromProto(v *rtav1.View) view.View {
 				return r.GetCells()
 			}),
 			Total:    int(k.Table.GetTotal()),
+			More:     k.Table.GetMore(),
 			Redacted: k.Table.GetRedacted(),
 			Tail:     k.Table.GetTail(),
 			Warnings: warningsFromProto(k.Table.GetWarnings()),

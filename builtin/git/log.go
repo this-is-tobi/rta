@@ -101,6 +101,7 @@ func runLog(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, view.Errorf("git.log.failed", "walking log: %v", err)
 	}
 	if older {
+		t.More = true
 		t.Warnings = append(t.Warnings, olderCommits(req.Surface(), len(t.Rows), limit, narrowed))
 		return t, nil
 	}

@@ -1214,7 +1214,9 @@ func tableFooter(w io.Writer, t view.Table, st styles, hidden []HiddenColumn) er
 	if t.Total > len(t.Rows) {
 		footer = append(footer, fmt.Sprintf("%d of %s", len(t.Rows), format.CountOf(t.Total, "row")))
 	}
-	if more := continues(t); more != "" {
+	// Not in a tile, whose lines are few and whose rows are the first of a list: that a
+	// history goes on past its newest commits is no news there.
+	if more := continues(t); more != "" && (!st.tile || more != uncounted) {
 		footer = append(footer, more)
 	}
 	if len(footer) > 0 {
@@ -1247,13 +1249,20 @@ func tableFooter(w io.Writer, t view.Table, st styles, hidden []HiddenColumn) er
 // hundred and saying nothing is.
 //
 // The continuation value is shown because it is the argument somebody types
-// next. Total is a count and needs no action; this is an instruction.
+// next. Total is a count and needs no action; this is an instruction. A list that
+// knows there is more and neither how much nor from where (view.Table.More) says that.
 func continues(t view.Table) string {
-	if t.Page == nil || t.Page.Next == "" {
-		return ""
+	switch {
+	case t.Page != nil && t.Page.Next != "":
+		return "more rows after " + t.Page.Next
+	case t.More:
+		return uncounted
 	}
-	return "more rows after " + t.Page.Next
+	return ""
 }
+
+// uncounted is what a list says of rows it did not send and did not count.
+const uncounted = "more rows, not counted"
 
 // chartWidth/chartHeight size a line chart whose host does not (a pane does:
 // Options.Fill and Options.Height), and chartMaxWidth is as wide as one is drawn

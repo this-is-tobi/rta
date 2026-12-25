@@ -70,6 +70,12 @@ func TestACutTableDoesNotHandOnACursorPastTheRowsItDropped(t *testing.T) {
 	if strings.Contains(text, "after-2000") {
 		t.Errorf("a cut table still carries the cursor past its dropped rows: %.200s", text)
 	}
+	if !strings.Contains(text, `"more":true`) {
+		t.Errorf("a cut table whose cursor went reads as 2000 rows and no more: %.200s", text)
+	}
+	if text, _ := sent(t, bigTable(2000)); strings.Contains(text, `"more"`) {
+		t.Errorf("a cut table that was a whole list says there is more than it counts: %.200s", text)
+	}
 	whole := bigTable(10)
 	whole.Page = &view.Cursor{Next: "after-10"}
 	if text, _ := sent(t, whole); !strings.Contains(text, "after-10") {

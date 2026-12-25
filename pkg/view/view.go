@@ -363,7 +363,21 @@ type Table struct {
 	// own name; the envelope writes the typed form.
 	Values [][]string `json:"-"`
 	Total  int        `json:"total,omitempty"`
-	Page   *Cursor    `json:"page,omitempty"`
+	// More says the list goes on past its rows and that nobody counted how far:
+	// a git log stopped at its limit has seen one commit too many and would
+	// have to walk every one to say of how many it is a part. Leave Total at
+	// zero beside it, or at what was counted where that is more than the rows
+	// sent; a Total of the rows themselves says they are all there are.
+	//
+	// **A field, because the warning beside such a list is a sentence.** A
+	// person reads there that there is more, and nothing else can: a warning
+	// is as often about a folder that could not be read, so the surface that
+	// asks for more of a list that counted (the TUI's M) had no way to know
+	// that this one had any. Set it whenever a list stopped at its limit and
+	// Total cannot say so, and keep the warning for what it says besides, which
+	// input asks for more. A list that knows where it stopped sets Page as well.
+	More bool    `json:"more,omitempty"`
+	Page *Cursor `json:"page,omitempty"`
 	// Redacted names columns whose cells must be masked by every renderer.
 	// Column names rather than indices, so that reordering the columns cannot
 	// silently move the protection to the wrong one — and the same spelling

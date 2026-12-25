@@ -245,7 +245,9 @@ func shrinkTable(t view.Table, limit int, narrow narrowing) (view.View, bool) {
 		// past the rows this cut dropped: handed on, it would send the next
 		// call over them and nothing would say they were skipped. Without it
 		// the way on is the lower limit the warning names, which brings the
-		// whole page and its cursor within the budget.
+		// whole page and its cursor within the budget. That the list went on past
+		// those rows as well is still said, since the total here is of them.
+		out.More = t.More || t.Page != nil && t.Page.Next != ""
 		out.Page = nil
 		out.Warnings = append(append([]view.Error(nil), t.Warnings...), view.Error{
 			Code: "core.mcp.result.cut",

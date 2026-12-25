@@ -973,3 +973,16 @@ func TestASectionOpenedAtTheFootOfThePaneIsShown(t *testing.T) {
 		t.Errorf("opened, the pane shows:\n%s", pane)
 	}
 }
+
+// A list that goes on is no list whose every row is fine, and is counted so on its heading.
+func TestAListThatGoesOnIsNotAllFine(t *testing.T) {
+	list := view.Table{Columns: []view.Column{{Name: "Name"}, {Name: "State", Kind: view.KindStatus}},
+		Rows: [][]string{{"a", "ok"}, {"b", "ok"}}}
+	if !allFine(list) || sizeOf(list) != "2 rows" {
+		t.Errorf("a whole list of rows that are ok: fine %v, %q", allFine(list), sizeOf(list))
+	}
+	list.More = true
+	if allFine(list) || sizeOf(list) != "2+ rows" {
+		t.Errorf("one that goes on: fine %v, %q", allFine(list), sizeOf(list))
+	}
+}

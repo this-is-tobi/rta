@@ -410,6 +410,11 @@ func TestASortedListCutAtItsLimitSaysItIsAPage(t *testing.T) {
 	if said := orderSaid(cut, tableOrder{column: "Commit"}); !strings.HasSuffix(said, ", on this page") {
 		t.Errorf("a list cut at its limit says %q", said)
 	}
+	said := cut
+	said.Warnings, said.More = nil, true
+	if got := orderSaid(said, tableOrder{column: "Commit"}); !strings.HasSuffix(got, ", on this page") {
+		t.Errorf("a list that says it goes on says %q", got)
+	}
 	whole := cut
 	whole.Warnings = []view.Error{{Code: "x.note", Message: "a note about every row", Advisory: true}}
 	if said := orderSaid(whole, tableOrder{column: "Commit"}); strings.Contains(said, "on this page") {
