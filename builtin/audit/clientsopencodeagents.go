@@ -71,6 +71,10 @@ func (c *openCodeConfig) readAgentFiles(r *agentReport) {
 			marked, none := withMarks([]byte(front.text), func(int) bool { return true })
 			front.text = string(marked)
 			says, plain, ok := front.read()
+			file := openCodeFile{agentFile: f}
+			if !plain {
+				file.stop = front.stop()
+			}
 			switch {
 			case none != "":
 				f.reportHides(r, none)
@@ -78,12 +82,14 @@ func (c *openCodeConfig) readAgentFiles(r *agentReport) {
 			case !ok, config.Place == aicli.InProject && !plain && aboutAnAgent().MatchString(front.text):
 				unread = append(unread, textclean.Name(shortPath(path)))
 			}
-			if !ok {
-				continue
+			if ok {
+				agent := c.agentOf(f, agentName(dir, path), says, plain)
+				gradeSettings(r, f, agent.asSettings())
+				file.agents, file.count = []openCodeAgent{agent}, len(agent.rules)
 			}
-			agent := c.agentOf(f, agentName(dir, path), says, plain)
-			gradeSettings(r, f, agent.asSettings())
-			files = append(files, openCodeFile{agentFile: f, agents: []openCodeAgent{agent}})
+			if ok || file.stop != nil {
+				files = append(files, file)
+			}
 		}
 	}
 	c.files = files
@@ -297,7 +303,7 @@ func (front markdownFront) read() (says object, plain, ok bool) {
 	case front.language == "json":
 		ok = json.Valid([]byte(front.text))
 		return members([]byte(front.text)), ok, ok
-	case !slices.Contains([]string{"", "yaml", "yml"}, front.language):
+	case !front.isYAML():
 		return object{}, false, false
 	}
 	if says, plain = readPlain(front.text, front.again); plain {
@@ -305,6 +311,10 @@ func (front markdownFront) read() (says object, plain, ok bool) {
 	}
 	says, ok = inYAML(front.text)
 	return says, false, ok
+}
+
+func (front markdownFront) isYAML() bool {
+	return slices.Contains([]string{"", "yaml", "yml"}, front.language)
 }
 
 // inYAML is front as the object it is to a reader of YAML.

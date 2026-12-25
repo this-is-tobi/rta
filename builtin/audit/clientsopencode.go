@@ -38,8 +38,10 @@ type openCodeRule struct {
 	file  *agentFile
 	agent string
 	// out is the entry of file that takes every rule out, so that one of those OpenCode has
-	// by itself decides, "" for a rule that is written somewhere (takenOut).
-	out string
+	// by itself decides, "" for a rule that is written somewhere (takenOut), and stop what file
+	// has that comes to the same, nil for nothing.
+	out  string
+	stop *readerStop
 }
 
 // openCodeDefaults are the rules before the first of any file.
@@ -58,6 +60,10 @@ type openCodeFile struct {
 	agents          []openCodeAgent
 	plugins         []string
 	cd              saysOfCd
+	// count is how many rules it has that are no policies, and stop what its front has that
+	// OpenCode's reader fails at, nil for nothing.
+	count int
+	stop  *readerStop
 }
 
 type openCodeAgent struct {
@@ -288,6 +294,10 @@ func openCodeFileOf(f agentFile, text openCodeText) openCodeFile {
 
 	for _, key := range []string{"plugin", "plugins"} {
 		out.plugins = append(out.plugins, pluginsIn(top.of(key))...)
+	}
+	out.count = len(out.rules)
+	for _, agent := range out.agents {
+		out.count += len(agent.rules)
 	}
 	return out
 }
@@ -642,10 +652,15 @@ const openCodeReader = "opencode.config.agent"
 // with a dash will do. What holds then is what OpenCode has by itself, and the policies.
 //
 // The plugins are gone through in the order of the files, and a later entry can put it
-// back. That is believed of a person's own.
+// back. That is believed of a person's own. What it fails at is there whoever puts it back.
 func (c openCodeConfig) takenOut() (by openCodeRule, out bool) {
+	rules := 0
 	for i := range c.files {
 		f := &c.files[i]
+		if stop := f.stopIn(rules); stop != nil {
+			return openCodeRule{file: &f.agentFile, stop: stop}, true
+		}
+		rules += f.count
 		for _, spec := range f.plugins {
 			name, removes := strings.CutPrefix(spec, "-")
 			switch {
@@ -683,6 +698,9 @@ func (c openCodeConfig) opens(lets func(openCodeConfig, []openCodeRule) (openCod
 
 // by is rule as the subject of a sentence.
 func (rule openCodeRule) by() string {
+	if rule.stop != nil {
+		return rule.file.ofProject() + " " + rule.stop.has + " OpenCode reads no rule of any file, yours as well, which"
+	}
 	if rule.out != "" {
 		return rule.outEntry() + " in " + rule.file.ofProject() + " takes out the plugin OpenCode reads every rule with, yours as well, and"
 	}
@@ -708,6 +726,9 @@ func (f agentFile) ofProject() string {
 	return f.shown()
 }
 
+// noRules reports whether rule is none, and has OpenCode go by none.
+func (rule openCodeRule) noRules() bool { return rule.out != "" || rule.stop != nil }
+
 func (rule openCodeRule) outEntry() string { return "`" + drawn(rule.out, textclean.Name) + "`" }
 
 func (rule openCodeRule) agentName() string { return drawn(rule.agent, textclean.Record) }
@@ -720,7 +741,7 @@ func drawn(text string, as func(string) string) string {
 // everyones reports whether rule is for every agent in every directory, or is what
 // OpenCode has by itself.
 func (rule openCodeRule) everyones() bool {
-	return rule.file == nil || rule.agent == "" && rule.out == "" && !rule.file.project
+	return rule.file == nil || rule.agent == "" && !rule.noRules() && !rule.file.project
 }
 
 // gradeOpenCode reports what OpenCode does without asking, and has the links of the project noted
@@ -743,7 +764,7 @@ func gradeOpenCode(r *agentReport, c openCodeConfig) (links *linkNotes) {
 		c.reportUnread(r, unread)
 	}
 	// The edit that has it ask before a command has it ask before these too.
-	answered := open && (shell.everyCommand() && shell.everyones() || shell.out != "")
+	answered := open && (shell.everyCommand() && shell.everyones() || shell.noRules())
 	// Each of them is followed as far as the first, whatever that one took.
 	c.tried = new(int)
 	edits, written := c.opens(openCodeConfig.letsOwnFiles)
@@ -783,12 +804,12 @@ func (c openCodeConfig) reportShell(r *agentReport, rule openCodeRule) {
 	detail := "OpenCode runs commands without asking until a rule has it ask, and none of yours does — " + anyCommandReaches
 	name, pattern := rule.runnerIn(), "`"+drawn(rule.resource, textclean.Name)+"`"
 	front, _ := rule.leavesOfCommand()
-	ofADirectory := rule.out == "" && front.isPlain() && strings.HasSuffix(front.begun, "/")
+	ofADirectory := !rule.noRules() && front.isPlain() && strings.HasSuffix(front.begun, "/")
 	switch {
 	case name != "":
 		detail = "`" + name + "` may be given anything to run without asking, by " + strings.TrimSuffix(rule.by(), ",") +
 			" — an interpreter given anything to run is the shell unrestricted by another name: " + anyCommandReaches
-	case rule.out != "" || rule.file != nil && rule.everyCommand():
+	case rule.noRules() || rule.file != nil && rule.everyCommand():
 		detail = rule.by() + " lets every command run without asking — " + anyCommandReaches
 	case ofADirectory:
 		detail = rule.by() + " lets " + pattern + " run without asking, and a path that goes on with `..` names any program there is — " + anyCommandReaches
@@ -808,7 +829,7 @@ func (c openCodeConfig) reportShell(r *agentReport, rule openCodeRule) {
 				"or take it out: what you say of every command goes for it then."+lastRefuses)
 		return
 	}
-	if rule.out == "" && rule.everyones() && !rule.everyCommand() {
+	if rule.everyones() && !rule.everyCommand() {
 		r.addFix("shell", "OpenCode — have the rule for "+pattern+" begin with a command",
 			"In "+rule.in()+", have the rule for "+pattern+" begin with the command it is there for, as `git log *` does, "+
 				"or take it out: what you say of every command goes for it then."+lastRefuses)
@@ -894,7 +915,10 @@ func (c openCodeConfig) fixRule(r *agentReport, rule openCodeRule, id, title, wh
 			}
 		}
 		what := "the rule"
-		if rule.out != "" {
+		switch {
+		case rule.stop != nil:
+			what = rule.stop.out
+		case rule.out != "":
 			what = rule.outEntry()
 		}
 		r.addFix(id, "OpenCode — take `"+rules[0].action+"` back from a project's file",
@@ -902,6 +926,10 @@ func (c openCodeConfig) fixRule(r *agentReport, rule openCodeRule, id, title, wh
 				", which goes before every rule, and which no project's file can undo:\n\n"+openCodeList("policies", policies)+
 				"\n\nOpenCode asks each time then and keeps no answer, about what your own rules allow as well. It calls the "+
 				"policy experimental, so look at it again after an upgrade."+onePolicies)
+	case rule.stop != nil:
+		r.addFix(id, "OpenCode — have it read your rules",
+			"Take "+rule.stop.out+" out of "+rule.in()+". Until then nothing holds that a file says about "+
+				"what the agent may do, but for the policies.")
 	case rule.out != "":
 		r.addFix(id, "OpenCode — have it read your rules",
 			"Take "+rule.outEntry()+" out of \"plugins\" in "+rule.in()+". Until then nothing holds that a file says about "+
