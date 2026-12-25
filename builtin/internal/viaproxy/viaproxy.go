@@ -10,28 +10,31 @@ import (
 	"net/url"
 
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
-// Hint is the hint for err, which plugin.AtProxy says is the proxy's, on a
-// request for target: which variable names the proxy, what stopped the request
-// there when the host's own failure would read the same, and the ways on.
+// Hint is the hint for err on a request for target, and "" where err is not about
+// the proxy: which variable names it, what stopped the request there when the host's
+// own failure would read the same, and the ways on. For one that is not written as a
+// proxy, and that nothing asked, it is how one is written.
 //
 // The variable is the one of the request that failed, which net/http names, and
 // not of target: audit.web follows a host from http:// to https://, and named
 // by target, the proxy that failed was the other one, which had answered.
 func Hint(sf plugin.Surface, target string, err error) string {
+	if !plugin.AtProxy(err) {
+		return proxyenv.Hint(err, "")
+	}
 	var failed *url.Error
 	if errors.As(err, &failed) {
 		target = failed.URL
 	}
-	variable, host := "HTTPS_PROXY", "the host"
+	at, host := &url.URL{Scheme: "https"}, "the host"
 	if parsed, perr := url.Parse(target); perr == nil && parsed.Hostname() != "" {
-		host = parsed.Hostname()
-		if parsed.Scheme == "http" {
-			variable = "HTTP_PROXY"
-		}
+		at, host = parsed, parsed.Hostname()
 	}
+	variable := proxyenv.Variable(at)
 	hint := "the request got no further than the proxy " + variable + " names in the environment rta runs in"
 	var unverified *tls.CertificateVerificationError
 	switch {
@@ -43,7 +46,7 @@ func Hint(sf plugin.Surface, target string, err error) string {
 			hint += ", and the CA that issued it belongs in this machine's own trust store"
 		}
 		// Not for a plain request, which would cross to that proxy in the clear.
-		if variable == "HTTPS_PROXY" {
+		if at.Scheme == "https" {
 			hint += "; an http:// proxy carries the request with its TLS still end to end"
 		}
 	case noanswer.Is(err):

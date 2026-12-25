@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/builtin/internal/x509check"
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -128,6 +129,23 @@ func TestAnHTTPSProxyIsCheckedAndNotInspected(t *testing.T) {
 	}
 	if n := read.Load(); n != 0 {
 		t.Errorf("the proxy read %d requests, each with its credential", n)
+	}
+}
+
+// A proxy that is not written as one is said to be that, with how one is written and
+// nothing of what the variable holds.
+func TestAProxyThatDoesNotReadIsSaidByItsVariable(t *testing.T) {
+	old := proxyFor
+	proxyFor = func(r *http.Request) (*url.URL, error) {
+		proxy, err := url.Parse("http://ada:1/ter2@proxy.corp:3128")
+		return proxyenv.Checked(r.URL, proxy, err)
+	}
+	t.Cleanup(func() { proxyFor = old })
+	_, err := runWeb(t.Context(), req(map[string]any{"host": "https://host.example", "timeout": "20s"}))
+	verr := view.AsError(err, "audit.test")
+	if verr.Code != "audit.web.unreachable" || !strings.HasSuffix(verr.Message, "HTTPS_PROXY does not read as the address of a proxy") ||
+		!strings.Contains(verr.Hint, "%2F") || strings.Contains(verr.Message+verr.Hint, "ada") || strings.Contains(verr.Message+verr.Hint, "ter2") {
+		t.Errorf("%s — %s, want HTTPS_PROXY said not to read and how one is written", verr.Message, verr.Hint)
 	}
 }
 

@@ -10,8 +10,10 @@ import (
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/plumbing/transport/ssh"
 
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer/noanswertest"
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -54,6 +56,74 @@ func TestIsRemoteSeparatesALocalPathFromAURL(t *testing.T) {
 		if !IsRemote(url) {
 			t.Errorf("IsRemote(%q) = false, want true", url)
 		}
+	}
+	for _, path := range []string{"./git@example.com:x", "docs/git@example.com:x", "../a:b", "docs/a:b/c"} {
+		if IsRemote(path) {
+			t.Errorf("%q, a path that git takes for one, was classified as remote", path)
+		}
+	}
+}
+
+type sshNames map[string]string
+
+func (names sshNames) Get(alias, key string) string {
+	if key == "Hostname" {
+		return names[alias]
+	}
+	return ""
+}
+
+// A clone over SSH goes through the SOCKS proxy ALL_PROXY names, by a reader that takes
+// what a / in the password leaves for the address: the name somebody signs in with, which
+// was dialled and printed, and the start of the password as its port. With no ssh agent to
+// sign in with, a clone that is not refused for its proxy ends before it dials.
+func TestACloneOverSSHIsNotSentToWhatIsLeftOfItsProxy(t *testing.T) {
+	const left = "socks5://127.0.0.1:1/ter2@proxy.corp:1080"
+	config := ssh.DefaultSSHConfig
+	t.Cleanup(func() { ssh.DefaultSSHConfig = config })
+	ssh.DefaultSSHConfig = sshNames{"shop": "127.0.0.1"}
+	t.Setenv("SSH_AUTH_SOCK", "")
+	for name, tc := range map[string]struct {
+		value, exceptions, remote string
+		refused                   bool
+	}{
+		"an ssh address":                    {left, "", "ssh://git@127.0.0.1:1/x", true},
+		"git's short form of one":           {left, "", "git@127.0.0.1:x", true},
+		"a # in the password":               {"socks5h://127.0.0.1:1#ter2@proxy.corp:1080", "", "git@127.0.0.1:x", true},
+		"an exception for another host":     {left, "git.corp", "git@127.0.0.1:x", true},
+		"an exception for this one":         {left, "git.corp,127.0.0.1", "git@127.0.0.1:x", false},
+		"one for the host of a short name":  {left, "127.0.0.1", "git@shop:x", false},
+		"one for the short name, not asked": {left, "shop", "git@shop:x", true},
+		"a proxy that speaks HTTP":          {"http://127.0.0.1:1/ter2@proxy.corp:1080", "", "git@127.0.0.1:x", false},
+		"one that reads":                    {"socks5://user:hun%2Fter2@127.0.0.1:1", "", "git@127.0.0.1:x", false},
+		"an https address":                  {left, "", "https://127.0.0.1:1/x", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("NO_PROXY", "")
+			t.Setenv("no_proxy", tc.exceptions)
+			t.Setenv("ALL_PROXY", "")
+			t.Setenv("all_proxy", tc.value)
+			_, verr := InMemory(t.Context(), tc.remote, Options{})
+			if verr == nil {
+				t.Fatal("cloned something")
+			}
+			said := verr.Error() + " " + verr.Hint
+			refused := strings.Contains(said, "all_proxy does not read as the address of a proxy")
+			if refused != tc.refused || refused != (verr.Hint == proxyenv.SocksForm) {
+				t.Errorf("refused for its proxy %t, want %t: %s", refused, tc.refused, said)
+			}
+			for _, part := range []string{"ter2", "proxy.corp"} {
+				if strings.Contains(said, part) {
+					t.Errorf("%q holds %q, a part of the value", said, part)
+				}
+			}
+		})
+	}
+	t.Setenv("ALL_PROXY", left)
+	t.Setenv("NO_PROXY", "127.0.0.1")
+	t.Setenv("no_proxy", "git.corp")
+	if _, verr := InMemory(t.Context(), "git@127.0.0.1:x", Options{}); verr == nil || verr.Hint == proxyenv.SocksForm {
+		t.Errorf("NO_PROXY is not read first: %v", verr)
 	}
 }
 

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 )
 
 func TestMain(m *testing.M) {
@@ -331,6 +333,13 @@ func TestTheClientRefusesRedirects(t *testing.T) {
 	}
 	if !strings.Contains(verr.Message, "redirect") {
 		t.Fatalf("the refusal does not name the redirect: %s", verr.Message)
+	}
+}
+
+// The url and the tunnel are not what to look at for a call that was not made.
+func TestAServerNotReachedForItsProxySaysHowOneIsWritten(t *testing.T) {
+	if verr := unreachable("https://rta.example.com", &proxyenv.Unread{Variable: "HTTPS_PROXY"}); verr.Hint != proxyenv.Form {
+		t.Errorf("%+v", verr)
 	}
 }
 

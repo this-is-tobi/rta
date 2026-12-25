@@ -17,6 +17,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/profile"
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -126,6 +127,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "rta: cannot take standard input:", err)
 		os.Exit(1)
 	}
+
+	// Before anything makes a call: most of what does, the libraries included,
+	// goes out on the transport this sets the proxy of.
+	proxyenv.Default()
 
 	// Before anything decides on colour (app.HonourNoColor).
 	app.HonourNoColor()

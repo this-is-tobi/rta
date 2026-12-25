@@ -12,16 +12,21 @@ package gitclone
 import (
 	"context"
 	"fmt"
+	"net"
+	"os"
 	"time"
 
 	"github.com/go-git/go-billy/v5/memfs"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/transport"
+	"github.com/go-git/go-git/v5/plumbing/transport/ssh"
 	"github.com/go-git/go-git/v5/storage"
 	"github.com/go-git/go-git/v5/storage/memory"
+	"golang.org/x/net/proxy"
 
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -129,6 +134,9 @@ type Options struct {
 // tree does arrive in memory, which is the honest cost and the reason
 // ShallowSingleBranch exists — and the reason maxObjectBytes bounds it.
 func InMemory(ctx context.Context, url string, opts Options) (*git.Repository, *view.Error) {
+	if verr := unreadSocks(url); verr != nil {
+		return nil, verr
+	}
 	cctx, cancel := noanswer.WithTimeout(ctx, Timeout)
 	defer cancel()
 	co := &git.CloneOptions{URL: url}
@@ -140,9 +148,62 @@ func InMemory(ctx context.Context, url string, opts Options) (*git.Repository, *
 	repo, err := git.CloneContext(cctx, newCappedStorage(), memfs.New(), co)
 	if err != nil {
 		return nil, view.Errorf("git.clone.failed", "cloning %s: %v", url, noanswer.Unfinished(cctx, err)).
-			WithHint("only unauthenticated (public) URLs are supported")
+			WithHint(proxyenv.Hint(err, "only unauthenticated (public) URLs are supported"))
 	}
 	return repo, nil
+}
+
+// unreadSocks is the refusal of a clone over SSH whose proxy is not written as one
+// (proxyenv.Unread), nil for every other clone. What go-git dials SSH with reads the
+// variable for itself, once it is on its way, so whether it would is worked out here.
+func unreadSocks(remote string) *view.Error {
+	variable, socks := proxyenv.Socks()
+	if socks == nil || proxyenv.NamesAHost(socks) {
+		return nil
+	}
+	if host := sshHost(remote); host == "" || !socksCarries(host) {
+		return nil
+	}
+	return view.Errorf("git.clone.failed", "cloning %s: %v", remote, &proxyenv.Unread{Variable: variable}).
+		WithHint(proxyenv.SocksForm)
+}
+
+// sshHost is the host that go-git dials for a clone of remote over SSH, which is the one
+// ~/.ssh/config gives for the name in it, and "" for a clone that goes another way.
+func sshHost(remote string) string {
+	at, err := transport.NewEndpoint(remote)
+	if err != nil || at.Protocol != "ssh" {
+		return ""
+	}
+	if config := ssh.DefaultSSHConfig; config != nil {
+		if named := config.Get(at.Host, "Hostname"); named != "" {
+			return named
+		}
+	}
+	return at.Host
+}
+
+// socksCarries reports whether a call to host is one NO_PROXY leaves to the proxy, as
+// golang.org/x/net/proxy reads that variable: it asks that package which of two dials it
+// would make, and makes neither.
+func socksCarries(host string) bool {
+	exceptions := os.Getenv("NO_PROXY")
+	if exceptions == "" {
+		exceptions = os.Getenv("no_proxy")
+	}
+	carried := false
+	which := proxy.NewPerHost(noDial(func() { carried = true }), noDial(func() {}))
+	which.AddFromString(exceptions)
+	_, _ = which.Dial("tcp", net.JoinHostPort(host, "22"))
+	return carried
+}
+
+// noDial is told of a dial and does not make it.
+type noDial func()
+
+func (asked noDial) Dial(string, string) (net.Conn, error) {
+	asked()
+	return nil, net.ErrClosed
 }
 
 // RefuseOverMCP is the line between "this capability only reads" and "this

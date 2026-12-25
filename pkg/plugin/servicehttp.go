@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -64,6 +65,9 @@ var proxyFromEnvironment = http.ProxyFromEnvironment
 // dialled, with this same refusal, which Refusal answers as it is. ElsewhereClient
 // is the one to call such a host with.
 //
+// So does a call whose proxy is not written as one (<ns>.proxy.invalid): a / in its
+// password ends the address there, and what Go dials is the user and a part of it.
+//
 // So does an https:// call that a proxy took and did not carry
 // (<ns>.proxy.auth.missing, .proxy.auth.failed, .proxy.refused), which Go says in
 // the proxy's own words and with nothing of whose they are. An http:// call's
@@ -96,9 +100,22 @@ func (s Service) HTTPClient(req Request) (*http.Client, *view.Error) {
 			return nil, view.Errorf(s.Namespace+".conn.invalid", "%s is not %s, whose client checks only a proxy against the CA it is given",
 				originOf(r.URL), s.Product).WithHint("Service.ElsewhereClient is the client for a host no setting names")
 		}
-		return proxyFromEnvironment(r)
+		return s.proxyFor(r)
 	}
 	return &http.Client{Transport: transport, CheckRedirect: s.Redirects.CheckRedirect}, nil
+}
+
+// proxyFor is the proxy r goes through, and the refusal of a call whose proxy is not
+// written as one, before anything is dialled (proxyenv.Unread).
+func (s Service) proxyFor(r *http.Request) (*url.URL, error) {
+	proxy, err := proxyFromEnvironment(r)
+	proxy, err = proxyenv.Checked(r.URL, proxy, err)
+	var unread *proxyenv.Unread
+	if errors.As(err, &unread) {
+		return nil, view.Errorf(s.Namespace+".proxy.invalid", "%v, so %s was not asked", unread, s.Product).
+			WithHint(proxyenv.Form + "; and " + s.withoutProxy(r.URL))
+	}
+	return proxy, err
 }
 
 // overHTTP refuses an HTTP client to a Service that is not reached by a URL.
@@ -148,7 +165,7 @@ func (s Service) transport(cfg *tls.Config) *http.Transport {
 	}
 	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 	return &http.Transport{
-		Proxy:                 proxyFromEnvironment,
+		Proxy:                 s.proxyFor,
 		DialContext:           dialer.DialContext,
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          100,
@@ -263,10 +280,11 @@ func (s Service) proxied(req Request, err error) (proxy, target *url.URL) {
 }
 
 // proxyTo is the proxy a call to target goes through, or nil. A setting net/http
-// refuses, HTTP_PROXY in a CGI's environment, is the transport's to say.
+// refuses, HTTP_PROXY in a CGI's environment, is the transport's to say, and so is one
+// that is not written as a proxy, whose host is a part of what signs in to it.
 func proxyTo(target *url.URL) *url.URL {
 	proxy, err := proxyFromEnvironment(&http.Request{URL: target})
-	if err != nil {
+	if proxy, err = proxyenv.Checked(target, proxy, err); err != nil {
 		return nil
 	}
 	return proxy
@@ -274,9 +292,4 @@ func proxyTo(target *url.URL) *url.URL {
 
 // proxyVariable is the variable that names the proxy a call to target goes
 // through.
-func proxyVariable(target *url.URL) string {
-	if target.Scheme == "https" {
-		return "HTTPS_PROXY"
-	}
-	return "HTTP_PROXY"
-}
+func proxyVariable(target *url.URL) string { return proxyenv.Variable(target) }

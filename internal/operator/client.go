@@ -17,6 +17,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/internal/yamlguard"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -242,7 +243,7 @@ func bounded(r io.Reader) io.Reader { return io.LimitReader(r, 8<<20) }
 
 func unreachable(base string, err error) *view.Error {
 	return view.Errorf("core.operator.unreachable", "cannot reach %s: %v", base, redirect.Cause(base, err)).
-		WithHint("check the url in " + RemotesPath() + ", and whatever tunnel or VPN the server sits behind")
+		WithHint(proxyenv.Hint(err, "check the url in "+RemotesPath()+", and whatever tunnel or VPN the server sits behind"))
 }
 
 // CheckLabel validates a roster label client-side, before it is printed for

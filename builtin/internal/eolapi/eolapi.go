@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -230,7 +231,7 @@ func getOnce(ctx context.Context, client *http.Client, reqURL, what string, out 
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		return 0, "", view.Errorf("eol.request.failed", "asking endoflife.date about %s: %v", what, redirect.Cause(reqURL, noanswer.Cause(ctx, "", err))).
-			WithHint("check network access — endoflife.date must be reachable")
+			WithHint(proxyenv.Hint(err, "check network access — endoflife.date must be reachable"))
 	}
 	defer func() { _ = resp.Body.Close() }()
 

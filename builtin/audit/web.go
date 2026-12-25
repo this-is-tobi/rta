@@ -18,6 +18,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/builtin/internal/viaproxy"
 	"github.com/this-is-tobi/rta/builtin/internal/x509check"
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/textclean/glyph"
@@ -234,7 +235,7 @@ func inspectionTransport() *stdhttp.Transport {
 // only so that a test can put a proxy in front of itself, since net/http reads
 // the environment once in a process.
 var (
-	proxyFor = stdhttp.ProxyFromEnvironment
+	proxyFor = proxyenv.Proxy
 	proxyTLS *tls.Config
 )
 
@@ -922,8 +923,8 @@ func auditCookies(r *findings.Report, resp *stdhttp.Response) {
 func webUnreachable(sf plugin.Surface, target, host string, err error) *view.Error {
 	verr := view.Errorf("audit.web.unreachable", "requesting %s: %v", target, redirect.Cause(target, err))
 	// First, since what follows answers for the host, which was not asked.
-	if plugin.AtProxy(err) {
-		return verr.WithHint(viaproxy.Hint(sf, target, err))
+	if hint := viaproxy.Hint(sf, target, err); hint != "" {
+		return verr.WithHint(hint)
 	}
 	var dnsErr *stdnet.DNSError
 	if errors.As(err, &dnsErr) && dnsErr.IsNotFound && strings.EqualFold(dnsErr.Name, host) {

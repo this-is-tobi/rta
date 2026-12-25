@@ -359,6 +359,64 @@ func useProxies(t *testing.T, byScheme map[string]string, direct ...string) {
 	t.Cleanup(func() { proxyFromEnvironment = previous })
 }
 
+// A / in the password of a proxy ends its address there, and what is left to dial is
+// who signs in and the start of the password: it was asked for, and then named in the
+// refusal. Nothing is asked, and the variable alone is named.
+func TestAProxyThatIsNotWrittenAsOneIsNeitherAskedNorNamed(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var asks atomic.Int32
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			asks.Add(1)
+			_ = c.Close()
+		}
+	}()
+	t.Cleanup(func() { _ = ln.Close() })
+	_, start, _ := net.SplitHostPort(ln.Addr().String())
+	req := asked(map[string]any{"url": "https://vault.internal"})
+	for _, end := range []string{"/", "?", "#"} {
+		for _, scheme := range []string{"http", "https"} {
+			useProxy(t, scheme+"://127.0.0.1:"+start+end+"ter2@proxy.corp:3128")
+			for name, ask := range map[string]func(Request) (*http.Client, *view.Error){"the server": vaultService.HTTPClient, "another host": vaultService.ElsewhereClient} {
+				client, verr := ask(req)
+				if verr != nil {
+					t.Fatal(verr)
+				}
+				resp, err := client.Get("https://vault.internal/v1")
+				if err == nil {
+					_ = resp.Body.Close()
+				}
+				verr = vaultService.Refusal(req, err)
+				if codeOf(verr) != "vault.proxy.invalid" || !strings.HasPrefix(verr.Message, "HTTPS_PROXY does not read as the address of a proxy") ||
+					!strings.Contains(verr.Hint, "%2F") || !strings.Contains(verr.Hint, "NO_PROXY naming vault.internal") {
+					t.Errorf("%s, a %s in the password: %+v, want vault.proxy.invalid naming the variable", name, end, verr)
+				}
+				for _, part := range []string{start, "ter2", "127.0.0.1", "corp"} {
+					if verr != nil && strings.Contains(verr.Message+verr.Hint, part) {
+						t.Errorf("a %s in the password: %+v holds %q, a part of the value", end, verr, part)
+					}
+				}
+			}
+			// A plugin with a client of its own reads the environment itself.
+			for name, failed := range map[string]error{"a dial": &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}, "a wait": stalled{}} {
+				if verr := vaultService.Refusal(req, atTheProxy(failed)); verr == nil || strings.Contains(verr.Message+verr.Hint, start) {
+					t.Errorf("%s, a %s in the password: %+v, want none of the value", name, end, verr)
+				}
+			}
+		}
+	}
+	if n := asks.Load(); n != 0 {
+		t.Errorf("%d connections to what the address was cut to", n)
+	}
+}
+
 // A plugin asks another service with the client of the one its setting names:
 // the images of a cloud whose sign-in is what url holds. The proxy that failed is
 // the one that request went through, which another variable may name, or the only

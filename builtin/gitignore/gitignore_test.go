@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer/noanswertest"
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -874,6 +875,14 @@ func TestAQuotaIsNotBelievedForLongerThanTheShareTakesToRenew(t *testing.T) {
 	until := src.spent[strings.TrimPrefix(repo.srv.URL, "http://")]
 	if until.After(time.Now().Add(maxSpent + time.Minute)) {
 		t.Errorf("the host is left alone until %s, which is %s from now", until, time.Until(until))
+	}
+}
+
+// A call that was not made for its proxy is not made by asking again.
+func TestARequestNotMadeForItsProxySaysHowOneIsWritten(t *testing.T) {
+	ve := requestFailed("the template listing", "https://a.example", &proxyenv.Unread{Variable: "HTTPS_PROXY"})
+	if ve.Retryable || ve.Hint != proxyenv.Form {
+		t.Errorf("%+v", ve)
 	}
 }
 

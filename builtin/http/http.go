@@ -252,8 +252,8 @@ func requestFailed(sf plugin.Surface, method, url string, err error) *view.Error
 	// Before every reader below, each of which answers for the host the URL
 	// names: a certificate, a name and a refused port are the proxy's when the
 	// request stopped there, and the host is not the one to ask about them.
-	if plugin.AtProxy(err) {
-		return verr.WithHint(viaproxy.Hint(sf, url, err))
+	if hint := viaproxy.Hint(sf, url, err); hint != "" {
+		return verr.WithHint(hint)
 	}
 	if hint := plugin.CertPolicyHint(err); hint != "" {
 		return verr.WithHint(hint)

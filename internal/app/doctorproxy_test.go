@@ -95,11 +95,11 @@ func TestDoctorSaysWhereACallGoes(t *testing.T) {
 
 // Other programs read ALL_PROXY, so one who set it alone takes rta's calls to go
 // where theirs do.
-func TestDoctorSaysThatAllProxyIsNotRead(t *testing.T) {
+func TestDoctorSaysWhatReadsAllProxy(t *testing.T) {
 	noProxy(t)
 	t.Setenv("all_proxy", "socks5://127.0.0.1:1080")
 	rows := proxyRows(t)
-	if len(rows) != 1 || rows[0].status != "info" || !strings.HasPrefix(rows[0].detail, "all_proxy is set and nothing here reads it") {
+	if len(rows) != 1 || rows[0].status != "info" || !strings.HasPrefix(rows[0].detail, "all_proxy is set and nothing but git reads it here") {
 		t.Errorf("rows = %+v, want one note that all_proxy is not read", rows)
 	}
 
@@ -107,6 +107,18 @@ func TestDoctorSaysThatAllProxyIsNotRead(t *testing.T) {
 	t.Setenv("HTTP_PROXY", "proxy.corp:3128")
 	if rows := proxyRows(t); len(rows) != 1 || rows[0].status != "ok" {
 		t.Errorf("rows = %+v, want nothing said of all_proxy beside the two that are read", rows)
+	}
+
+	t.Setenv("all_proxy", "socks5://user:2024/ter2@proxy.corp:1080")
+	rows = proxyRows(t)
+	if len(rows) != 2 || rows[1].status != "warn" ||
+		!strings.HasPrefix(rows[1].detail, "all_proxy does not read as the address of a proxy, so a git clone over SSH fails; it is a URL such as socks5://") {
+		t.Errorf("rows = %+v, want a word on an all_proxy that a clone is refused for", rows)
+	}
+	for _, part := range []string{"user", "2024", "ter2"} {
+		if strings.Contains(rows[len(rows)-1].detail, part) {
+			t.Errorf("%q holds %q, a part of the value", rows[len(rows)-1].detail, part)
+		}
 	}
 }
 

@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer/noanswertest"
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/internal/redirect/redirecttest"
+	"github.com/this-is-tobi/rta/internal/testenv"
 )
 
 // latestTags is github.com as far as a latest-release link goes: for each
@@ -502,4 +504,17 @@ func TestCallersThatArriveTogetherShareOneRequest(t *testing.T) {
 		t.Errorf("a caller whose context ended while waiting got %+v, want pkg.registry.unreachable", verr)
 	}
 	<-c.tags.gate
+}
+
+// Nothing was asked of the registry, which is not what stands in the way.
+func TestARegistryNotAskedForItsProxySaysHowOneIsWritten(t *testing.T) {
+	testenv.UnreadProxy(t)
+	c := newRegistryClient()
+	c.tags = newTagCache(time.Now)
+	if _, verr := c.getJSON(t.Context(), c.pypi+"/pypi/ruff/json", new(any)); verr == nil || verr.Hint != proxyenv.Form {
+		t.Errorf("a version: %+v", verr)
+	}
+	if _, _, verr := c.latestTag(t.Context(), "old", "name"); verr == nil || verr.Hint != proxyenv.Form {
+		t.Errorf("a release: %+v", verr)
+	}
 }

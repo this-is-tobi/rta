@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -99,7 +100,7 @@ func (c *registryClient) getJSON(ctx context.Context, rawURL string, out any) (f
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return false, view.Errorf(codeUnreachable, "%s: %v", hostOf(rawURL), redirect.Cause(rawURL, noanswer.Cause(ctx, "", err))).
-			WithHint("the latest-version lookup needs the registry; the installed column is still right")
+			WithHint(proxyenv.Hint(err, "the latest-version lookup needs the registry; the installed column is still right"))
 	}
 	defer resp.Body.Close()
 	switch {
@@ -269,7 +270,7 @@ func (c *registryClient) askLatestTag(ctx context.Context, owner, repo string) (
 			// The cause alone: this is the reason every row after the first
 			// gives as well, and the address names one repository.
 			return "", false, view.Errorf(codeUnreachable, "%s: %v", hostOf(target), redirect.Cause(target, noanswer.Cause(ctx, "", err))).
-				WithHint("the latest-version lookup needs github.com; the installed column is still right")
+				WithHint(proxyenv.Hint(err, "the latest-version lookup needs github.com; the installed column is still right"))
 		}
 		loc := resp.Header.Get("Location")
 		_ = resp.Body.Close()
