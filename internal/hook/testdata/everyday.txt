@@ -274,7 +274,7 @@ none	trap 'rm -rf "$tmp"' EXIT
 none	trap 'echo failed' ERR
 none	alias ll='ls -la'
 none	build() { go build ./...; }; build
-secret	date -u +%Y-%m-%dT%H:%M:%SZ
+none	date -u +%Y-%m-%dT%H:%M:%SZ
 none	sleep 5
 none	kill %1
 none	ps aux | grep rta

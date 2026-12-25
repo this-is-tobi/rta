@@ -375,10 +375,11 @@ var secretShapes = sync.OnceValue(func() secretPatterns {
 			// Quoted whole, the password runs to the closing quote; after a bare
 			// user it is a word, which may be quoted itself. One pattern for both
 			// took a quoted password for none, and cut a quoted pair at its first
-			// space.
-			{needs: `-u`, at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)'[^\s:']+:`), value: matching(`^(?P<value>(?:[^']|'\\'')+)`)},
-			{needs: `-u`, at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)"[^\s:"]+:`), value: matching(`^(?P<value>(?:[^"\\]|\\(?s:.)|\\$)+)`)},
-			{needs: `-u`, at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)[^\s:'"]+:`), value: word},
+			// space. No user is called as a date is written: in `date -u +%H:%M`, as
+			// in every script that writes the time, the -u is for UTC.
+			{needs: `-u`, at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)'(?:[^\s:'+]|\+[^\s:'%])[^\s:']*:`), value: matching(`^(?P<value>(?:[^']|'\\'')+)`)},
+			{needs: `-u`, at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)"(?:[^\s:"+]|\+[^\s:"%])[^\s:"]*:`), value: matching(`^(?P<value>(?:[^"\\]|\\(?s:.)|\\$)+)`)},
+			{needs: `-u`, at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)(?:[^\s:'"+]|\+[^\s:'"%])[^\s:'"]*:`), value: word},
 		},
 		// Whoever has the address can post to it, so the service gives it out as it does
 		// a token. What is before that part says which service it is.
