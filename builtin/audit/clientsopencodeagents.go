@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/goccy/go-yaml"
@@ -264,18 +265,33 @@ func inFront(data []byte) (object, bool) {
 	case !slices.Contains([]string{"", "yaml", "yml"}, language):
 		return object{}, false
 	}
+	// A carriage return by itself ends a line of YAML too.
+	front = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(front)
 	if says, ok := yamlObject(front); ok {
+		return says, true
+	}
+	if says, ok := yamlObject(withTexts(front)); ok {
 		return says, true
 	}
 	return byKey(front)
 }
 
-// yamlKey is a line that begins an entry of the outermost mapping.
-var yamlKey = regexp.MustCompile(`^([a-zA-Z_][a-zA-Z0-9_]*)\s*:`)
+// yamlKey is a line that begins an entry of the outermost mapping, by its name in quotes or
+// by one that needs none, and yamlGoesOn one that can go on with the entry before it
+// without a blank in front.
+var (
+	yamlKey = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile("^(?:\"([^\"\\\\]*)\"|'([^']*)'|([a-zA-Z_][^\\s:]*))\\s*:")
+	})
+	yamlGoesOn = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^(?:\s|$|#|-\s|[\]}]\s*(?:#.*)?$)`) })
+)
 
 // byKey is front read one entry at a time, of which only those that say what an agent may
-// do have to be YAML. People write a description with a colon in it, which is none, and
-// OpenCode reads the rest of such a file all the same.
+// do have to be YAML. This parser refuses some of what OpenCode's takes, an anchor in a
+// description for one, and the rules of such a file hold all the same.
+//
+// A line that is no entry and goes on with none is not passed over: `? permission` begins
+// one as well.
 //
 // An entry that decides nothing is there and says nothing, so that a file of a hundred
 // thousand of them is not read a hundred thousand times. One that is there twice is a
@@ -284,15 +300,18 @@ func byKey(front string) (object, bool) {
 	var keys []string
 	entries := map[string]string{}
 	for line := range strings.Lines(front) {
-		if key := yamlKey.FindStringSubmatch(line); key != nil {
-			if _, twice := entries[key[1]]; twice {
+		if found := yamlKey().FindStringSubmatch(line); found != nil {
+			key := orElse(found[1], orElse(found[2], found[3]))
+			if _, twice := entries[key]; twice {
 				return object{}, false
 			}
-			keys = append(keys, key[1])
+			keys = append(keys, key)
 		} else if len(keys) == 0 {
 			if line = strings.TrimSpace(line); line == "" || line[0] == '#' {
 				continue
 			}
+			return object{}, false
+		} else if !yamlGoesOn().MatchString(line) {
 			return object{}, false
 		}
 		entries[keys[len(keys)-1]] += line

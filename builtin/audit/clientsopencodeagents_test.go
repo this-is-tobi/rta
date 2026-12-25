@@ -44,6 +44,15 @@ func TestTheRulesInFrontOfAnOpenCodeAgentAreRead(t *testing.T) {
 		"a colon in what it is for":    {"agents/build.md", front("description: Reviews: all of it\n" + allows + "mode: primary\n"), "build"},
 		"a colon after a comment":      {"agents/build.md", front("# mine\n\ndescription: Reviews: all of it\n" + allows), "build"},
 		"a colon in a word of today's": {"agents/build.md", front("system: One: two\n" + allows), ""},
+		"a name in quotes":             {"agents/build.md", front("description: a: b\n\"permission\":\n  bash: allow\n"), "build"},
+		"a name in other quotes":       {"agents/build.md", front("description: &a b\n'permission': allow\n"), "build"},
+		"a name in quotes by itself":   {"agents/build.md", front("description: &a b\n\"permission\": allow\n"), "build"},
+		"a name behind a mark":         {"agents/build.md", front("description: a: b\n? permission\n: {bash: allow}\n"), "build"},
+		"words behind a list":          {"agents/build.md", front("description: [New] all: of it\n\"permission\": allow\n"), "build"},
+		"a list of more lines":         {"agents/build.md", front("tags: [a,\nb: c, d]\ndescription: a: b # c\n\"permission\": allow\n"), "build"},
+		"a colon in a comment":         {"agents/build.md", front("description: a: b\npermission: allow # note: mine\n"), "build"},
+		"another name before it":       {"agents/build.md", front("description: &a b\nallowed-tools: x\n" + allows), "build"},
+		"a line that only it ends":     {"agents/build.md", front("mine: &a b\ndescription: \"b\"\rpermission: allow\n"), "build"},
 		"lines of another system":      {"agents/build.md", strings.ReplaceAll(front(allows), "\n", "\r\n"), "build"},
 		"nothing that closes it":       {"agents/build.md", "---\n" + allows, "build"},
 		"a mark of its encoding":       {"agents/build.md", string(rune(0xfeff)) + front(allows), "build"},
@@ -150,12 +159,13 @@ func TestAnOpenCodeAgentThatCannotBeOpenedIsAFailedCheck(t *testing.T) {
 // everybody else's.
 func TestAnOpenCodeAgentThatWasNotReadIsSaid(t *testing.T) {
 	for name, body := range map[string]string{
-		"an alias":          "---\npermission: &all\n  bash: allow\n---\n",
-		"no yaml":           "---\npermission: {bash: allow\n---\n",
-		"another language":  "---toml\npermission.bash = \"allow\"\n---\n",
-		"no mapping":        "---\n- permission\n---\n",
-		"said twice":        "---\ndescription: a\ndescription: b\npermission:\n  bash: allow\n---\n",
-		"too much in front": "---\npermission:\n  bash: allow\n# " + strings.Repeat("a", maxFrontBytes) + "\n---\n",
+		"an alias":             "---\npermission: &all\n  bash: allow\n---\n",
+		"no yaml":              "---\npermission: {bash: allow\n---\n",
+		"a mark and an anchor": "---\ndescription: &a b\n? permission\n: allow\n---\n",
+		"another language":     "---toml\npermission.bash = \"allow\"\n---\n",
+		"no mapping":           "---\n- permission\n---\n",
+		"said twice":           "---\ndescription: a\ndescription: b\npermission:\n  bash: allow\n---\n",
+		"too much in front":    "---\npermission:\n  bash: allow\n# " + strings.Repeat("a", maxFrontBytes) + "\n---\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			openCodeAt(t, map[string]string{"opencode.json": asksShell})
