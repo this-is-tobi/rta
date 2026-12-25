@@ -258,11 +258,17 @@ func recordedAs(was, now any) bool {
 func asRecorded(v any) any {
 	switch t := v.(type) {
 	case string:
-		return textclean.Credentials(t)
+		return textclean.Kept(t)
 	case []string:
 		out := make([]string, len(t))
 		for i, s := range t {
-			out[i] = textclean.Credentials(s)
+			out[i] = textclean.Kept(s)
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, e := range t {
+			out[i] = asRecorded(e)
 		}
 		return out
 	}

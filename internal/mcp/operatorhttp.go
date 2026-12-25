@@ -195,7 +195,7 @@ func (h *operatorHandler) call(w http.ResponseWriter, r *http.Request) {
 	rec := h.mutationEntry(env, id.Label)
 	status, answer := h.answer(env, id, rec)
 	if rec != nil {
-		record(*rec)
+		record(rec.Entry)
 	}
 	writeJSON(w, status, answer)
 }
@@ -203,7 +203,7 @@ func (h *operatorHandler) call(w http.ResponseWriter, r *http.Request) {
 // answer runs one verified call, classifying the outcome into the wire
 // answer and — when rec is non-nil — the ledger row.
 func (h *operatorHandler) answer(env operator.Envelope, id operator.Identity,
-	rec *agentlog.Entry) (int, any) {
+	rec *row) (int, any) {
 	label := id.Label
 	// The frozen check sits past the signature and before everything else,
 	// the role gate included: a locked operator key gets no verb at all,
@@ -307,20 +307,27 @@ func (h *operatorHandler) answer(env operator.Envelope, id operator.Identity,
 //
 // The zero outcome is the bridge's: Refused/Blocked, "refused before
 // anything could authorize it", flipped only by the paths that allow.
-func (h *operatorHandler) mutationEntry(env operator.Envelope, label string) *agentlog.Entry {
+func (h *operatorHandler) mutationEntry(env operator.Envelope, label string) *row {
 	args, records, mutates := mutationArgs(env)
 	if !mutates {
 		return nil
 	}
-	return &agentlog.Entry{
+	// No verb takes a secret, so nothing here is one by its declaration, and what is masked is
+	// what a scope that is an address holds: as a call's is, in the row's own sentence as well.
+	var none plugin.Capability
+	rec := &row{Entry: agentlog.Entry{
 		Cap:        "operator." + env.Verb,
 		Agent:      h.cfg.Agent,
 		Credential: grant.FromOperatorPrefix + label,
 		Outcome:    agentlog.Refused,
 		Auth:       agentlog.Blocked,
-		Records:    records,
-		Args:       args,
+		Args:       auditArgs(none, args),
+	}}
+	for _, record := range records {
+		rec.Records = append(rec.Records, maskedString(record))
 	}
+	rec.sent(none, args)
+	return rec
 }
 
 // mutationArgs decodes what a mutation verb asked for into the ledger's
@@ -333,8 +340,9 @@ func (h *operatorHandler) mutationEntry(env operator.Envelope, label string) *ag
 // zero-width, direction and tag characters. An issue on "prod/db" and a
 // zero-width space, which grants nothing on the bare key, was recorded as
 // scope=prod/db, the one record it did not name; the bridge keeps a call's
-// records the same way (namedRecords). A scope is never a credential, so
-// there is nothing here to mask either.
+// records the same way (namedRecords). A scope is never a credential and can
+// hold one, in an address, and is masked where the row is made of it
+// (mutationEntry), as a call's is.
 //
 // Decoded beside dispatch rather than threaded through it — a second
 // unmarshal of a small payload buys every case staying untouched. Only
@@ -444,15 +452,15 @@ func OperatorLedgerCaps() []string {
 }
 
 // putArg records one string field, skipping empties so rows stay as tight
-// as the specs that made them. Masked and otherwise exactly as it arrived:
-// every value here crossed the network inside a payload rta did not write,
-// and the row says what the operator's request carried, which a cleaned copy
-// would not (see auditArgs).
+// as the specs that made them. Exactly as it arrived, and masked where the row
+// is made of it (mutationEntry): every value here crossed the network inside a
+// payload rta did not write, and the row says what the operator's request
+// carried, which a cleaned copy would not (see auditArgs).
 func putArg(args map[string]any, key, val string) {
 	if val == "" {
 		return
 	}
-	args[key] = maskedValue(val)
+	args[key] = val
 }
 
 // statusFor sorts a dispatch refusal into its HTTP class — and, because

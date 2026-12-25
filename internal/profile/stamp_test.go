@@ -429,6 +429,7 @@ func sendCapability() plugin.Capability {
 		{Name: "data", Type: plugin.String},
 		{Name: "wait", Type: plugin.Int, Default: 3, Config: "send.wait"},
 		{Name: "proxy", Type: plugin.String, Config: "proxy"},
+		{Name: "via", Type: plugin.StringSlice, Config: "via"},
 		{Name: "source", Type: plugin.String, Default: "any", Config: "source", Local: true},
 	}}
 }
@@ -460,7 +461,11 @@ func TestTheStampOfASectionIsWhatItDecidesOfACall(t *testing.T) {
 		"the agent set the wait itself":  {map[string]any{"wait": 7}, wait, map[string]any{"send.wait": 9}, true},
 		"it was given none, and now is":  {map[string]any{"wait": 3}, nil, proxied("b.internal"), false},
 		"an address behind a masked one": {map[string]any{"wait": 3, "proxy": "http://***@a.internal"}, proxied("a.internal"), proxied("b.internal"), false},
+		"a / in the password it masks":   {map[string]any{"wait": 3, "proxy": "http://***@a.internal"}, map[string]any{"proxy": "http://bob:k/" + word + "@a.internal"}, map[string]any{"proxy": "http://bob:k/" + word + "@b.internal"}, false},
 		"the same, left alone":           {map[string]any{"wait": 3, "proxy": "http://***@a.internal"}, proxied("a.internal"), proxied("a.internal"), true},
+		"a list with one of those in it": {map[string]any{"wait": 3, "via": []any{"b", "http://***@a.internal"}}, map[string]any{"via": []any{"b", "http://bob:k/" + word + "@a.internal"}}, map[string]any{"via": []any{"b", "http://bob:k/" + word + "@b.internal"}}, false},
+		"such a list, left alone":        {map[string]any{"wait": 3, "via": []any{"http://***@a.internal"}}, map[string]any{"via": []string{"http://bob:k/" + word + "@a.internal"}}, map[string]any{"via": []string{"http://bob:k/" + word + "@a.internal"}}, true},
+		"such a list, moved":             {map[string]any{"wait": 3, "via": []any{"http://***@a.internal"}}, map[string]any{"via": []string{"http://bob:k/" + word + "@a.internal"}}, map[string]any{"via": []string{"http://bob:k/" + word + "@b.internal"}}, false},
 		"one no agent gives":             {map[string]any{"wait": 3}, map[string]any{"source": "eth0"}, map[string]any{"source": "eth1"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
