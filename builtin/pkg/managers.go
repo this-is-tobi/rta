@@ -13,6 +13,7 @@ func managersCapability() plugin.Capability {
 		ID:         "pkg.managers",
 		Title:      "Package managers",
 		Summary:    "Which package managers this machine has, with version and path — and which of the ones pkg knows are not here",
+		Keywords:   managerKeywords,
 		Safety:     plugin.Read,
 		Idempotent: true,
 		Description: "One row per manager pkg knows, present or not. Detection is a $PATH lookup " +

@@ -75,6 +75,9 @@ func Plugin() plugin.Plugin {
 				ID:      "net.listen",
 				Title:   "Listeners",
 				Summary: "What this machine is listening on, and which process owns it",
+				// What people type to ask it, and the word they ask it with: "what is on
+				// port 8080" found the scan of somebody else's ports.
+				Keywords: []string{"port", "lsof", "ss", "netstat"},
 				// The other half of net.port, pointed inward: that one asks
 				// what a host answers from outside, this one asks what this
 				// host is offering — and nothing in rta joined a port to the
@@ -92,11 +95,10 @@ func Plugin() plugin.Plugin {
 					"sockets it may look into, so the Process column empties; macOS reads through lsof, which " +
 					"shows only what the caller may see, so the row is absent entirely.",
 				Agent: "Every TCP and UDP socket open here, with its bound address, how far that reaches " +
-					"(loopback, one address, or all interfaces) and the process behind it. Two limits. UDP has no " +
+					"(loopback, one address, or all interfaces) and the process behind it. UDP has no " +
 					"listening state, so a socket with a port and no peer shows whether it is a server or a " +
-					"resolver with a query in flight. And the answer is only as complete as the caller's " +
-					"privileges: Linux cannot name the process behind a socket it may not look into, so Process is " +
-					"empty; macOS reads through lsof, so the row is absent entirely.",
+					"resolver with a query in flight. A socket the caller's privileges do not reach has an empty " +
+					"Process on Linux, and on macOS is not listed at all.",
 				Inputs: []plugin.Field{
 					{Name: "port", Type: plugin.Int, Min: 1, Max: 65535,
 						Help: "only this port — the \"who has 8080\" question"},
@@ -129,6 +131,7 @@ func Plugin() plugin.Plugin {
 			{
 				ID:         "net.dns",
 				Summary:    "Resolve DNS records for a name, or a name for an address",
+				Keywords:   []string{"dig", "nslookup"},
 				Safety:     plugin.Read,
 				Idempotent: true,
 				Detailed:   true,
@@ -165,6 +168,7 @@ func Plugin() plugin.Plugin {
 			{
 				ID:         "net.trace",
 				Summary:    "Trace the route to a host, hop by hop",
+				Keywords:   []string{"traceroute"},
 				Safety:     plugin.Read,
 				Idempotent: true,
 				// Same reasoning as net.probe and net.ping: the host is the
@@ -176,6 +180,8 @@ func Plugin() plugin.Plugin {
 					"itself. Answers the question ping cannot — not just \"is it reachable\" but " +
 					"\"where does it stop\". Silent hops show as *; that is a router declining to " +
 					"reply, not necessarily a fault.",
+				Agent: "ICMP echo probes with a rising TTL, which say where a route stops and not only that it " +
+					"does. A silent hop shows as *: a router declining to reply, not necessarily a fault.",
 				Inputs: []plugin.Field{
 					{Name: "host", Type: plugin.String, Positional: true, Required: true,
 						Suggest: suggestHostnames, Help: "host to trace"},

@@ -81,6 +81,12 @@ func managers() []manager {
 	}
 }
 
+// managerKeywords find what pkg says of the managers by the command somebody has
+// in mind, `brew outdated` before "outdated packages": the ones most machines have.
+// A name can be the start of another word, `go` of a few dozen, so they are not all
+// here.
+var managerKeywords = []string{"brew", "apt", "npm"}
+
 // detected is every manager whose binary is on $PATH and is the person's, in
 // inventory order.
 func detected() []manager {

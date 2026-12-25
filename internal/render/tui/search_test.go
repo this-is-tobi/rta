@@ -32,12 +32,9 @@ func TestRankItemsPutsAnIDThatStartsWithTheQueryFirst(t *testing.T) {
 		{ID: "git.log", Summary: "The commit history, generated newest first"},
 		{ID: "gen.uuid", Summary: "A random identifier"},
 	}
-	got := foundIn("gen", items)
-	if len(got) != 4 || got[0] != 1 || got[1] != 3 {
-		t.Fatalf("rankItems(gen) = %v, want gen.password and gen.uuid first, then the other two", got)
-	}
-	if inside := map[int]bool{got[2]: true, got[3]: true}; !inside[0] || !inside[2] {
-		t.Errorf("rankItems(gen) ends %v, want agent.deny and git.log, which only have it inside", got[2:])
+	if got := foundIn("gen", items); !reflect.DeepEqual(got, []int{1, 3, 2}) {
+		t.Errorf("rankItems(gen) = %v, want gen.password and gen.uuid, then git.log for a word that begins with it, "+
+			"and not agent.deny, which only has it inside", got)
 	}
 }
 
@@ -115,7 +112,7 @@ func TestRankItemsOffersWhatALongQueryMisspellsAndNothingForAShortOne(t *testing
 // Over the real catalogue, which is what a person types into.
 func TestTheDashboardSearchAnswersWhatTheDocsQuote(t *testing.T) {
 	m, _ := realModel(t, 100, 40)
-	for query, want := range map[string]string{"ports": "net.port", "cpuu": "sys.cpu", "gen": "gen."} {
+	for query, want := range map[string]string{"ports": "net.port", "cpuu": "sys.cpu", "gen": "gen.", "df": "sys.disk"} {
 		m.query = query
 		found := m.searchResults()
 		if len(found) == 0 || !strings.HasPrefix(found[0].ID, want) {

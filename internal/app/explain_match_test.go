@@ -39,6 +39,34 @@ func TestExplainSuggestsByTheWordsTypedAndByTheirSpelling(t *testing.T) {
 	}
 }
 
+// The command somebody already knows is the word they look for its answer by, and
+// it is in neither the name nor the sentence of the capability that gives it: `df`
+// found nothing, and `lsof` the one capability whose text says it reads through it.
+func TestTheCommandSomebodyKnowsFindsTheCapabilityThatAnswersIt(t *testing.T) {
+	reg, err := NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for typed, want := range map[string]string{
+		"lsof": "net.listen", "ss": "net.listen", "netstat": "net.listen", "port 8080": "net.listen",
+		"df": "sys.disk", "du": "fs.usage", "ls": "fs.show",
+		"dig": "net.dns", "nslookup": "net.dns", "traceroute": "net.trace",
+		"openssl": "cert.inspect",
+		"sha256":  "fs.hash", "sha256sum": "fs.hash", "md5": "fs.hash",
+		"brew": "pkg.outdated", "apt": "pkg.outdated", "npm": "pkg.outdated",
+		"pwgen": "gen.password",
+		"top":   "sys.ps", "htop": "sys.ps", "free": "sys.mem", "uptime": "sys.host",
+	} {
+		_, _, err := run(t, reg, "explain", typed)
+		var ve *view.Error
+		if !errors.As(err, &ve) {
+			t.Errorf("`rta explain %s` answered %v, want what it is near", typed, err)
+		} else if !strings.Contains(ve.Hint, want) {
+			t.Errorf("`rta explain %s` hints %q, want %s", typed, ve.Hint, want)
+		}
+	}
+}
+
 // A list of suggestions ends where the likeness does: `ports` is `net.port`,
 // and kv.env is only there because its summary says "exports".
 func TestExplainOffersNothingThatOnlyContainsTheWord(t *testing.T) {

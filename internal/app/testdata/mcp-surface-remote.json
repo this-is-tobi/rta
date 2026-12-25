@@ -169,7 +169,7 @@
   },
   {
     "name": "cert_chain",
-    "description": "Show the certificate chain presented by a host\n\nOver MCP it reads a PEM or DER file under the server's roots and dials no host; `cert_expiry` checks a live host, with a grant.\n\nSafety: read.",
+    "description": "Show the certificate chain presented by a host\n\nOver MCP it reads a PEM or DER file under the server's roots and dials no host; `cert_expiry` checks a live host, with a grant.\n\nAlso called: openssl.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
@@ -228,7 +228,7 @@
   },
   {
     "name": "cert_inspect",
-    "description": "Show certificate details for a host or PEM file\n\nOver MCP it reads a PEM or DER file under the server's roots and dials no host; `cert_expiry` checks a live host, with a grant.\n\nSafety: read.",
+    "description": "Show certificate details for a host or PEM file\n\nOver MCP it reads a PEM or DER file under the server's roots and dials no host; `cert_expiry` checks a live host, with a grant.\n\nAlso called: openssl.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
@@ -603,7 +603,7 @@
   },
   {
     "name": "gen_password",
-    "description": "Generate a cryptographically random password\n\nCharacters are drawn uniformly, with no modulo bias. Reports entropy in bits: length x log2(alphabet size).\n\nSafety: read.",
+    "description": "Generate a cryptographically random password\n\nCharacters are drawn uniformly, with no modulo bias. Reports entropy in bits: length x log2(alphabet size).\n\nAlso called: pwgen.\n\nSafety: read.",
     "read_only_hint": true,
     "input_schema": {
       "additionalProperties": false,
@@ -1280,7 +1280,7 @@
   },
   {
     "name": "net_dns",
-    "description": "Resolve DNS records for a name, or a name for an address\n\nA `type` of auto (the default) asks the question you usually mean: A, AAAA and CNAME for a name, PTR for an address. The system resolver answers unless the operator has set another. With `detail`: the query, the resolver that answered, and how long it took.\n\nSafety: read.\n\nRequires a grant.",
+    "description": "Resolve DNS records for a name, or a name for an address\n\nA `type` of auto (the default) asks the question you usually mean: A, AAAA and CNAME for a name, PTR for an address. The system resolver answers unless the operator has set another. With `detail`: the query, the resolver that answered, and how long it took.\n\nAlso called: dig, nslookup.\n\nSafety: read.\n\nRequires a grant.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
@@ -1478,7 +1478,7 @@
   },
   {
     "name": "net_trace",
-    "description": "Trace the route to a host, hop by hop\n\nICMP echo probes with a rising TTL: each hop that expires one reports itself. Answers the question ping cannot — not just \"is it reachable\" but \"where does it stop\". Silent hops show as *; that is a router declining to reply, not necessarily a fault.\n\nSafety: read.\n\nRequires a grant.",
+    "description": "Trace the route to a host, hop by hop\n\nICMP echo probes with a rising TTL, which say where a route stops and not only that it does. A silent hop shows as *: a router declining to reply, not necessarily a fault.\n\nAlso called: traceroute.\n\nSafety: read.\n\nRequires a grant.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {

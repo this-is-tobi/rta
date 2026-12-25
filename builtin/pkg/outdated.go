@@ -107,6 +107,7 @@ func outdatedCapability() plugin.Capability {
 		ID:         "pkg.outdated",
 		Title:      "Outdated packages",
 		Summary:    "Every package behind its latest, across every manager on this machine, with the command that fixes each",
+		Keywords:   managerKeywords,
 		Safety:     plugin.Read,
 		Idempotent: true,
 		Description: "One table across whichever of brew, apt, dnf, apk, pacman, mise, pipx, uv, npm, " +

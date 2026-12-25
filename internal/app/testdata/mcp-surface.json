@@ -232,7 +232,7 @@
   },
   {
     "name": "cert_chain",
-    "description": "Show the certificate chain presented by a host\n\nOver MCP it reads a PEM or DER file under the server's roots and dials no host; `cert_expiry` checks a live host, with a grant.\n\nSafety: read.",
+    "description": "Show the certificate chain presented by a host\n\nOver MCP it reads a PEM or DER file under the server's roots and dials no host; `cert_expiry` checks a live host, with a grant.\n\nAlso called: openssl.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
@@ -291,7 +291,7 @@
   },
   {
     "name": "cert_inspect",
-    "description": "Show certificate details for a host or PEM file\n\nOver MCP it reads a PEM or DER file under the server's roots and dials no host; `cert_expiry` checks a live host, with a grant.\n\nSafety: read.",
+    "description": "Show certificate details for a host or PEM file\n\nOver MCP it reads a PEM or DER file under the server's roots and dials no host; `cert_expiry` checks a live host, with a grant.\n\nAlso called: openssl.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
@@ -651,7 +651,7 @@
   },
   {
     "name": "fs_hash",
-    "description": "Checksum a file, and compare it against an expected value\n\nHashes the file at `path` and, given `expect`, says whether it matches. A file that is not the one described is an error, and a checksum that cannot be this algorithm's, by its length, is refused rather than reported as a mismatch. The comparison is case-insensitive and tolerates a \"sha256:\" prefix and surrounding whitespace. It is not a signature check: it says a file is the one somebody described, not who described it.\n\nSafety: read.",
+    "description": "Checksum a file, and compare it against an expected value\n\nHashes the file at `path` and, given `expect`, says whether it matches. A file that is not the one described is an error, and so is a checksum of another algorithm's length. Case, a \"sha256:\" prefix and surrounding whitespace do not count. It is not a signature check: it says a file is the one somebody described, not who described it.\n\nAlso called: sha256, sha256sum, md5.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
@@ -724,7 +724,7 @@
   },
   {
     "name": "fs_usage",
-    "description": "Show what is using space under a path, biggest first\n\nTotals every entry under `path` and ranks them. Directories are summed recursively; the share column is of the scanned total, not of the disk. A size is the disk a file takes, as du counts it (a sparse file by what is written, a hard-linked file once); `apparent` counts lengths instead. `detail` adds the ranking, the largest files beneath it and what was skipped. Follows no symlinks and crosses no filesystem boundary. A name holding an escape or a newline is shown quoted, never cleaned into another name.\n\nAlso called: folder, directory.\n\nSafety: read.",
+    "description": "Show what is using space under a path, biggest first\n\nTotals every entry under `path` and ranks them. Directories are summed recursively; the share column is of the scanned total, not of the disk. A size is the disk a file takes, as du counts it (a sparse file by what is written, a hard-linked file once); `apparent` counts lengths instead. `detail` adds the ranking, the largest files beneath it and what was skipped. Follows no symlinks and crosses no filesystem boundary. A name holding an escape or a newline is shown quoted, never cleaned into another name.\n\nAlso called: folder, directory, du.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
@@ -777,7 +777,7 @@
   },
   {
     "name": "gen_password",
-    "description": "Generate a cryptographically random password\n\nCharacters are drawn uniformly, with no modulo bias. Reports entropy in bits: length x log2(alphabet size).\n\nSafety: read.",
+    "description": "Generate a cryptographically random password\n\nCharacters are drawn uniformly, with no modulo bias. Reports entropy in bits: length x log2(alphabet size).\n\nAlso called: pwgen.\n\nSafety: read.",
     "read_only_hint": true,
     "input_schema": {
       "additionalProperties": false,
@@ -1689,7 +1689,7 @@
   },
   {
     "name": "net_dns",
-    "description": "Resolve DNS records for a name, or a name for an address\n\nA `type` of auto (the default) asks the question you usually mean: A, AAAA and CNAME for a name, PTR for an address. The system resolver answers unless the operator has set another. With `detail`: the query, the resolver that answered, and how long it took.\n\nSafety: read.\n\nRequires a grant.",
+    "description": "Resolve DNS records for a name, or a name for an address\n\nA `type` of auto (the default) asks the question you usually mean: A, AAAA and CNAME for a name, PTR for an address. The system resolver answers unless the operator has set another. With `detail`: the query, the resolver that answered, and how long it took.\n\nAlso called: dig, nslookup.\n\nSafety: read.\n\nRequires a grant.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
@@ -1815,7 +1815,7 @@
   },
   {
     "name": "net_listen",
-    "description": "What this machine is listening on, and which process owns it\n\nEvery TCP and UDP socket open here, with its bound address, how far that reaches (loopback, one address, or all interfaces) and the process behind it. Two limits. UDP has no listening state, so a socket with a port and no peer shows whether it is a server or a resolver with a query in flight. And the answer is only as complete as the caller's privileges: Linux cannot name the process behind a socket it may not look into, so Process is empty; macOS reads through lsof, so the row is absent entirely.\n\nSafety: read.",
+    "description": "What this machine is listening on, and which process owns it\n\nEvery TCP and UDP socket open here, with its bound address, how far that reaches (loopback, one address, or all interfaces) and the process behind it. UDP has no listening state, so a socket with a port and no peer shows whether it is a server or a resolver with a query in flight. A socket the caller's privileges do not reach has an empty Process on Linux, and on macOS is not listed at all.\n\nAlso called: port, lsof, ss, netstat.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
@@ -2051,7 +2051,7 @@
   },
   {
     "name": "net_trace",
-    "description": "Trace the route to a host, hop by hop\n\nICMP echo probes with a rising TTL: each hop that expires one reports itself. Answers the question ping cannot — not just \"is it reachable\" but \"where does it stop\". Silent hops show as *; that is a router declining to reply, not necessarily a fault.\n\nSafety: read.\n\nRequires a grant.",
+    "description": "Trace the route to a host, hop by hop\n\nICMP echo probes with a rising TTL, which say where a route stops and not only that it does. A silent hop shows as *: a router declining to reply, not necessarily a fault.\n\nAlso called: traceroute.\n\nSafety: read.\n\nRequires a grant.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
@@ -2371,7 +2371,7 @@
   },
   {
     "name": "sys_disk",
-    "description": "Show disk usage per mounted filesystem\n\nStatus is the worse of bytes and inodes used.\n\nSafety: read.",
+    "description": "Show disk usage per mounted filesystem\n\nStatus is the worse of bytes and inodes used.\n\nAlso called: df.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
@@ -2409,7 +2409,7 @@
   },
   {
     "name": "sys_mem",
-    "description": "Show memory and swap usage\n\nSafety: read.",
+    "description": "Show memory and swap usage\n\nAlso called: free.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
@@ -2436,7 +2436,7 @@
   },
   {
     "name": "sys_ps",
-    "description": "List top processes by CPU or memory\n\nRanks the processes this account can read, by CPU over a 200ms window or by memory. Another user's processes cannot be read without privileges, and one that ends during the scan is gone before it is, so both are left out and counted in a note under the table.\n\nAlso called: process, pid, hog, task, running.\n\nSafety: read.",
+    "description": "List top processes by CPU or memory\n\nRanks the processes this account can read, by CPU over a 200ms window or by memory. Another user's processes cannot be read without privileges, and one that ends during the scan is gone before it is, so both are left out and counted in a note under the table.\n\nAlso called: process, pid, hog, task, running, top, htop.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {

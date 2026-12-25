@@ -55,7 +55,7 @@ func Plugin() plugin.Plugin {
 				Summary: "Show what is using space under a path, biggest first",
 				// The word a person uses for the path: "what is taking up space
 				// in this folder" found the kv tools, whose folders are keys'.
-				Keywords:     []string{"folder", "directory"},
+				Keywords:     []string{"folder", "directory", "du"},
 				Safety:       plugin.Read,
 				HostSpecific: true,
 				Idempotent:   true,
@@ -140,7 +140,7 @@ func Plugin() plugin.Plugin {
 				ID:           "fs.show",
 				Title:        "File",
 				Summary:      "Show a file as what it is, or what a directory holds",
-				Keywords:     []string{"view", "preview", "read", "open", "cat", "picture", "image"},
+				Keywords:     []string{"view", "preview", "read", "open", "cat", "ls", "picture", "image"},
 				Safety:       plugin.Read,
 				HostSpecific: true,
 				Idempotent:   true,
@@ -162,6 +162,7 @@ func Plugin() plugin.Plugin {
 			{
 				ID:           "fs.hash",
 				Summary:      "Checksum a file, and compare it against an expected value",
+				Keywords:     []string{"sha256", "sha256sum", "md5"},
 				Safety:       plugin.Read,
 				HostSpecific: true,
 				Idempotent:   true,
@@ -175,9 +176,8 @@ func Plugin() plugin.Plugin {
 					"signature check: it says a file is the one somebody described, not that the " +
 					"description came from anybody in particular.",
 				Agent: "Hashes the file at `path` and, given `expect`, says whether it matches. A file that is not " +
-					"the one described is an error, and a checksum that cannot be this algorithm's, by its length, " +
-					"is refused rather than reported as a mismatch. The comparison is case-insensitive and " +
-					"tolerates a \"sha256:\" prefix and surrounding whitespace. It is not a signature check: it " +
+					"the one described is an error, and so is a checksum of another algorithm's length. Case, a " +
+					"\"sha256:\" prefix and surrounding whitespace do not count. It is not a signature check: it " +
 					"says a file is the one somebody described, not who described it.",
 				Inputs: []plugin.Field{
 					{Name: "path", Type: plugin.Path, Positional: true, Required: true, Help: "file to hash"},

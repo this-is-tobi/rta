@@ -109,7 +109,7 @@ func Plugin() plugin.Plugin {
 			{
 				ID:      "gen.password",
 				Title:   "Password",
-				Summary: "Generate a cryptographically random password",
+				Summary: "Generate a cryptographically random password", Keywords: []string{"pwgen"},
 				Description: "Characters are drawn uniformly, with no modulo bias. Reports entropy in " +
 					"bits: length x log2(alphabet size).",
 				Safety: plugin.Read,

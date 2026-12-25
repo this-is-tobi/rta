@@ -19,13 +19,15 @@
 // nearest things (Nearest). An ID's own segments outrank prose: `ps` is the
 // leaf of sys.ps and a word in no summary at all, and it should win either way.
 // A word found only in the middle of another (`ports` in "exports") still
-// counts, last, because somebody typing a fragment of a name means it.
+// counts, last, because somebody typing a fragment of a name means it: one of a
+// few letters does not (shortWord).
 package match
 
 import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/internal/near"
 )
@@ -100,6 +102,12 @@ const idPrefixBonus = 50
 // `notes` finds note and `ports` finds port, a little below finding what was
 // typed.
 const penalty = 10
+
+// shortWord is the longest word that is no hit where it only sits inside a longer
+// one: `tar` is in "start" and "restart", `cat` in every "certificate", and neither
+// has anything to do with it, so whoever typed one was shown a page of them. The
+// start of a word is not inside it: a name is found from its first letters on.
+const shortWord = 4
 
 // Words splits s into the lower-cased words a query or an ID is made of.
 func Words(s string) []string {
@@ -232,11 +240,14 @@ func wordScore(w string, parts []idPart, tokens []text, near bool) (int, found) 
 	how := found{word: w, within: best <= withinID}
 	// "ports" is "port" with an s, and "notes" is "note": the plural is not
 	// another word. Not for a word short enough that dropping a letter makes it
-	// something else.
-	if best == 0 && len(w) > 3 && strings.HasSuffix(w, "s") {
-		if s := directScore(w[:len(w)-1], parts, tokens); s > penalty {
-			best = s - penalty
-			how = found{word: w[:len(w)-1], within: s <= withinID}
+	// something else. The better of the two places, since a sentence that has the
+	// plural is no reason to pass over a name that is the singular: net.port scans
+	// "ports", and was found by that word of its summary, below whatever is only
+	// about a port.
+	if len(w) > 3 && strings.HasSuffix(w, "s") {
+		if s := directScore(w[:len(w)-1], parts, tokens) - penalty; s > best {
+			best = s
+			how = found{word: w[:len(w)-1], within: s+penalty <= withinID}
 		}
 	}
 	if best == 0 && near {
@@ -253,6 +264,7 @@ func directScore(w string, parts []idPart, tokens []text) int {
 			best = s
 		}
 	}
+	fragment := utf8.RuneCountInString(w) > shortWord
 	for _, p := range parts {
 		switch {
 		case p.whole == w && p.leaf:
@@ -270,7 +282,7 @@ func directScore(w string, parts []idPart, tokens []text) int {
 				raise(partPrefix)
 			}
 		}
-		if strings.Contains(p.whole, w) {
+		if fragment && strings.Contains(p.whole, w) {
 			raise(withinID)
 		}
 	}
@@ -288,7 +300,7 @@ func directScore(w string, parts []idPart, tokens []text) int {
 			raise(keywordPrefix)
 		case strings.HasPrefix(t.word, w):
 			raise(summaryPrefix)
-		case strings.Contains(t.word, w):
+		case fragment && strings.Contains(t.word, w):
 			raise(withinText)
 		}
 	}
