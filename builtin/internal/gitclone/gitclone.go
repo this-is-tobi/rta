@@ -193,7 +193,8 @@ func InMemory(ctx context.Context, url string, opts Options) (*git.Repository, *
 
 // unreadSocks is the refusal of a clone over SSH whose proxy is not written as one
 // (proxyenv.Unread), nil for every other clone. What go-git dials SSH with reads the
-// variable for itself, once it is on its way, so whether it would is worked out here.
+// variable for itself, once it is on its way, and says nothing of one it cannot use, so
+// whether it would is worked out here.
 func unreadSocks(remote string) *view.Error {
 	variable, socks := proxyenv.Socks()
 	if socks == nil || proxyenv.NamesAHost(socks) {

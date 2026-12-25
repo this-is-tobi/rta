@@ -66,7 +66,8 @@ var proxyFromEnvironment = http.ProxyFromEnvironment
 // is the one to call such a host with.
 //
 // So does a call whose proxy is not written as one (<ns>.proxy.invalid): a / in its
-// password ends the address there, and what Go dials is the user and a part of it.
+// password ends the address there, and what Go dials is the user and a part of it. A bare
+// % leaves none that parses, and Go would call the server with no proxy at all.
 //
 // So does an https:// call that a proxy took and did not carry
 // (<ns>.proxy.auth.missing, .proxy.auth.failed, .proxy.refused), which Go says in

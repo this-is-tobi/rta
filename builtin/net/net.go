@@ -3,6 +3,7 @@
 package net
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -1208,16 +1209,14 @@ func (f ifacesFact) lines() []view.Pair {
 	return pairs
 }
 
-// proxyEnvVars in the order net/http consults them; both cases are honored.
+// proxyEnvVars in the order net/http consults them; both cases are honored, and the
+// capitals go before the other where the two hold something else.
 var proxyEnvVars = []string{"https_proxy", "http_proxy", "all_proxy", "no_proxy"}
 
 func proxySummary() string {
 	var parts []string
 	for _, name := range proxyEnvVars {
-		v := os.Getenv(name)
-		if v == "" {
-			v = os.Getenv(strings.ToUpper(name))
-		}
+		v := cmp.Or(os.Getenv(strings.ToUpper(name)), os.Getenv(name))
 		if v == "" {
 			continue
 		}

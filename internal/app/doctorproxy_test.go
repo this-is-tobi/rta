@@ -28,12 +28,12 @@ func proxyRows(t *testing.T) []proxyRow {
 	return rows
 }
 
-// A proxy Go cannot read is dropped, and one it reads as something else fails every
-// call, and neither is said where it happens.
+// Every call that would go through a proxy fails where its variable does not read, and
+// this is where one hears it before the first of them.
 func TestDoctorSaysAProxyThatDoesNotRead(t *testing.T) {
-	const dropped, fails = "goes out without the proxy", "call fails"
+	const fails = "call fails"
 	for name, c := range map[string]struct{ value, want string }{
-		"a percent in the password":    {"http://user:hunter%zz@proxy.corp:3128", dropped},
+		"a percent in the password":    {"http://user:hunter%zz@proxy.corp:3128", fails},
 		"a space after it":             {"http://proxy.corp:3128 ", fails},
 		"a hash in the password":       {"http://user:hun#ter2@proxy.corp:3128", fails},
 		"a slash in the password":      {"http://user:hun/ter2@proxy.corp:3128", fails},
@@ -109,15 +109,17 @@ func TestDoctorSaysWhatReadsAllProxy(t *testing.T) {
 		t.Errorf("rows = %+v, want nothing said of all_proxy beside the two that are read", rows)
 	}
 
-	t.Setenv("all_proxy", "socks5://user:2024/ter2@proxy.corp:1080")
-	rows = proxyRows(t)
-	if len(rows) != 2 || rows[1].status != "warn" ||
-		!strings.HasPrefix(rows[1].detail, "all_proxy does not read as the address of a proxy, so a git clone over SSH fails; it is a URL such as socks5://") {
-		t.Errorf("rows = %+v, want a word on an all_proxy that a clone is refused for", rows)
-	}
-	for _, part := range []string{"user", "2024", "ter2"} {
-		if strings.Contains(rows[len(rows)-1].detail, part) {
-			t.Errorf("%q holds %q, a part of the value", rows[len(rows)-1].detail, part)
+	for _, value := range []string{"socks5://user:2024/ter2@proxy.corp:1080", "socks5://user:2024%ter2@proxy.corp:1080"} {
+		t.Setenv("all_proxy", value)
+		rows = proxyRows(t)
+		if len(rows) != 2 || rows[1].status != "warn" ||
+			!strings.HasPrefix(rows[1].detail, "all_proxy does not read as the address of a proxy, so a git clone over SSH fails; it is a URL such as socks5://") {
+			t.Errorf("rows = %+v, want a word on an all_proxy that a clone is refused for", rows)
+		}
+		for _, part := range []string{"user", "2024", "ter2"} {
+			if strings.Contains(rows[len(rows)-1].detail, part) {
+				t.Errorf("%q holds %q, a part of the value", rows[len(rows)-1].detail, part)
+			}
 		}
 	}
 }

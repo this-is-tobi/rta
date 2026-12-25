@@ -6,15 +6,22 @@
 // a password with one of those in it leaves the name somebody signs in with as the
 // host and the start of the password as the port. The call then failed on a host
 // nobody wrote, and the refusal named the proxy by both.
+//
+// **What does not parse either way, it takes for a variable that is not set**, a
+// password with a bare % in it for one. The call then went to its host directly, on a
+// machine whose owner had said to go through a proxy, and nothing said that it had.
 package proxyenv
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"net/url"
 	"os"
 	"reflect"
 	"strings"
+
+	"golang.org/x/net/http/httpproxy"
 )
 
 // Form is how the address of a proxy is written, for the hint of whoever says that
@@ -45,7 +52,8 @@ func Hint(err error, otherwise string) string {
 }
 
 // Proxy is http.ProxyFromEnvironment, but for a proxy whose host was not written as
-// one (NamesAHost), which is an *Unread before anything is dialled.
+// one (NamesAHost) or whose variable that function drops, each of which is an *Unread
+// before anything is dialled.
 func Proxy(r *http.Request) (*url.URL, error) {
 	proxy, err := http.ProxyFromEnvironment(r)
 	return Checked(r.URL, proxy, err)
@@ -65,10 +73,49 @@ func Default() {
 // Checked is what Proxy answers for a call to target, of the proxy and the error the
 // environment was read as.
 func Checked(target, proxy *url.URL, err error) (*url.URL, error) {
-	if err == nil && proxy != nil && !NamesAHost(proxy) {
+	if err != nil {
+		return proxy, err
+	}
+	if proxy == nil && dropped(target) || proxy != nil && !NamesAHost(proxy) {
 		return nil, &Unread{Variable: Variable(target)}
 	}
-	return proxy, err
+	return proxy, nil
+}
+
+// dropped reports whether a call to target has no proxy only because the variable that
+// names it does not parse. Asked with an address that does, so that a host the exceptions
+// name, and this machine, are still called directly.
+func dropped(target *url.URL) bool {
+	value := os.Getenv(Variable(target))
+	if value == "" || Read(value) != nil {
+		return false
+	}
+	named := httpproxy.Config{HTTPProxy: standIn, HTTPSProxy: standIn, NoProxy: exceptions()}
+	proxy, err := named.ProxyFunc()(target)
+	return proxy != nil || err != nil
+}
+
+// exceptions is the hosts that net/http calls directly, whatever proxy is named.
+//
+// **Read here, and not by httpproxy.FromEnvironment.** net/http has a copy of that package
+// inside it, as old as the Go it came with, and the one a program is built with is another:
+// that one takes no_proxy before NO_PROXY now, and net/http takes the capitals first. With
+// both set, to two values, the call to a host that net/http sends through the proxy went
+// out directly, and one it calls directly was refused.
+func exceptions() string {
+	return cmp.Or(os.Getenv("NO_PROXY"), os.Getenv("no_proxy"))
+}
+
+// standIn is a proxy that reads, in the place of the one that does not. No name under
+// .invalid is anybody's, and nothing calls it.
+const standIn = "proxy.invalid"
+
+// Read is the proxy Go takes value for, nil for one it drops. Asked of the package
+// net/http has a copy of, which reads a value as that one does, and not of net/http, which
+// reads the environment once for the whole process.
+func Read(value string) *url.URL {
+	proxy, _ := (&httpproxy.Config{HTTPSProxy: value}).ProxyFunc()(&url.URL{Scheme: "https", Host: "proxied.invalid"})
+	return proxy
 }
 
 // Variable is the one that names the proxy a call to target goes through: the one in
@@ -88,6 +135,9 @@ func Variable(target *url.URL) string {
 // where there is none. It is read by what go-git dials with, golang.org/x/net/proxy, and
 // by nothing that speaks HTTP: a SOCKS address in ALL_PROXY, where anything else in it is
 // passed over.
+//
+// So is a SOCKS address that does not parse, and the clone went without the proxy. That
+// one is a proxy with no host here, which NamesAHost says is not written as one.
 func Socks() (variable string, proxy *url.URL) {
 	for _, variable := range []string{"ALL_PROXY", "all_proxy"} {
 		value := os.Getenv(variable)
@@ -95,7 +145,11 @@ func Socks() (variable string, proxy *url.URL) {
 			continue
 		}
 		proxy, err := url.Parse(value)
-		if err != nil || proxy.Scheme != "socks5" && proxy.Scheme != "socks5h" {
+		if err != nil {
+			scheme, _, _ := strings.Cut(strings.TrimSpace(value), "://")
+			proxy = &url.URL{Scheme: strings.ToLower(scheme)}
+		}
+		if proxy.Scheme != "socks5" && proxy.Scheme != "socks5h" {
 			return variable, nil
 		}
 		return variable, proxy

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,10 @@ import (
 // reads the variable as Go does calls that host, and says both when it does not answer.
 // Which of them do was a matter of who had written the client, so this asks all of rta:
 // here the host left over is this machine, where a call that goes out is counted.
+//
+// What a bare % leaves does not parse, and Go drops it: the call went to its own host, with
+// no word of the proxy that was asked for. git takes such a password as it is, and has
+// nothing to be refused for.
 func TestNoCallGoesToWhatIsLeftOfAProxyThatDoesNotRead(t *testing.T) {
 	if testing.Short() {
 		t.Skip("e2e builds the binary")
@@ -46,7 +51,7 @@ func TestNoCallGoesToWhatIsLeftOfAProxyThatDoesNotRead(t *testing.T) {
 		[]byte("module x\n\ngo 1.25\n\nrequire example.com/fine v1.0.0\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	value := "http://127.0.0.1:" + port + "/ter2@proxy.corp:3128"
+	cut, dropped := "http://127.0.0.1:"+port+"/ter2@proxy.corp:3128", "http://proxy.corp:ter2%@127.0.0.1:"+port
 	// Restored by t.Setenv, and gone rather than empty, which to git is a proxy too.
 	unset := func(names ...string) {
 		for _, name := range names {
@@ -66,17 +71,24 @@ func TestNoCallGoesToWhatIsLeftOfAProxyThatDoesNotRead(t *testing.T) {
 	}
 	for _, variable := range []string{"HTTPS_PROXY", "https_proxy"} {
 		unset("HTTPS_PROXY", "https_proxy")
-		t.Setenv(variable, value)
-		for _, line := range [][]string{
+		own := [][]string{
 			{"http", "get", "https://203.0.113.7/"},
 			{"audit", "web", "https://a.example/"},
 			{"audit", "deps", project},
 			{"eol", "check", "go"},
 			{"gitignore", "list"},
 			{"git", "log", "https://a.example/org/repo"},
+		}
+		gits := [][]string{
 			{"plugin", "index", "add", "other", "https://a.example/org/index"},
 			{"plugin", "index", "update", "before"},
-		} {
+		}
+		for i, line := range slices.Concat(own, gits, own) {
+			value := cut
+			if i >= len(own)+len(gits) {
+				value = dropped
+			}
+			t.Setenv(variable, value)
 			got := run(t, line...)
 			said := got.stdout + got.stderr
 			if !strings.Contains(said, variable+" does not read as the address of a proxy") {
@@ -97,6 +109,7 @@ func TestNoCallGoesToWhatIsLeftOfAProxyThatDoesNotRead(t *testing.T) {
 	}
 
 	// The variable is not what git goes by where it has a proxy of its own.
+	t.Setenv("https_proxy", cut)
 	for name, value := range map[string]string{"COUNT": "1", "KEY_0": "http.proxy", "VALUE_0": "http://127.0.0.1:1"} {
 		t.Setenv("GIT_CONFIG_"+name, value)
 	}

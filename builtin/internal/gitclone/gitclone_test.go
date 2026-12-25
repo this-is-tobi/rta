@@ -91,6 +91,8 @@ func TestACloneOverSSHIsNotSentToWhatIsLeftOfItsProxy(t *testing.T) {
 		"an ssh address":                    {left, "", "ssh://git@127.0.0.1:1/x", true},
 		"git's short form of one":           {left, "", "git@127.0.0.1:x", true},
 		"a # in the password":               {"socks5h://127.0.0.1:1#ter2@proxy.corp:1080", "", "git@127.0.0.1:x", true},
+		"a % in the password":               {"socks5://user:ter2%@proxy.corp:1080", "", "git@127.0.0.1:x", true},
+		"a %, and an exception":             {"socks5://user:ter2%@proxy.corp:1080", "127.0.0.1", "git@127.0.0.1:x", false},
 		"an exception for another host":     {left, "git.corp", "git@127.0.0.1:x", true},
 		"an exception for this one":         {left, "git.corp,127.0.0.1", "git@127.0.0.1:x", false},
 		"one for the host of a short name":  {left, "127.0.0.1", "git@shop:x", false},

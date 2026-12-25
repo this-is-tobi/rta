@@ -1,9 +1,11 @@
 package plugin
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"io"
 	"log"
 	"maps"
@@ -414,6 +416,39 @@ func TestAProxyThatIsNotWrittenAsOneIsNeitherAskedNorNamed(t *testing.T) {
 	}
 	if n := asks.Load(); n != 0 {
 		t.Errorf("%d connections to what the address was cut to", n)
+	}
+}
+
+// Go takes a variable it cannot parse for one that is not set, and answers that there is
+// no proxy: the call went to the server directly, on a machine whose owner had named one.
+func TestACallWhoseProxyGoDropsIsNotMadeWithoutIt(t *testing.T) {
+	useProxy(t, "")
+	for _, name := range []string{"HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"} {
+		t.Setenv(name, "")
+	}
+	t.Setenv("https_proxy", "http://user:ter2%@proxy.corp:3128")
+	req := asked(map[string]any{"url": "https://192.0.2.1"})
+	for name, ask := range map[string]func(Request) (*http.Client, *view.Error){"the server": vaultService.HTTPClient, "another host": vaultService.ElsewhereClient} {
+		client, verr := ask(req)
+		if verr != nil {
+			t.Fatal(verr)
+		}
+		transport := client.Transport.(*http.Transport)
+		dialled := false
+		transport.DialContext = func(context.Context, string, string) (net.Conn, error) {
+			dialled = true
+			return nil, net.ErrClosed
+		}
+		err := calling(t, client, "https://192.0.2.1/v1")
+		if verr := vaultService.Refusal(req, err); dialled || codeOf(verr) != "vault.proxy.invalid" ||
+			!strings.HasPrefix(verr.Message, "https_proxy does not read as the address of a proxy") || strings.Contains(verr.Error()+verr.Hint, "ter2") {
+			t.Errorf("%s: dialled %t, %+v, want vault.proxy.invalid naming the variable", name, dialled, verr)
+		}
+		t.Setenv("NO_PROXY", "192.0.2.1")
+		if err := calling(t, client, "https://192.0.2.1/v1"); !dialled || !errors.Is(err, net.ErrClosed) {
+			t.Errorf("%s, that NO_PROXY names: dialled %t, %v, want a call that goes directly", name, dialled, err)
+		}
+		t.Setenv("NO_PROXY", "")
 	}
 }
 
