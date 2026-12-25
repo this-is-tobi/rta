@@ -286,16 +286,14 @@ func (m *Model) fitForm() {
 }
 
 // formRows is how tall the form of a screen is drawn: what its panel holds, less
-// the palette's preview where one stands over the boxes. huh draws neither help
-// nor errors of its own here, so what it is given is what the fields get.
+// what stands over the boxes (overBoxes). huh draws neither help nor errors of its
+// own here, so what it is given is what the fields get.
 //
 // Six at least: it keeps a very short terminal usable rather than empty.
 func (m Model) formRows(screen mode) int {
 	rows := m.panelRows(screen)
-	if screen == modeTheme && m.themePick == nil {
-		if strip := m.themeStrip(); strip != "" {
-			rows -= lipgloss.Height(strip) + 1
-		}
+	if strip := m.overBoxes(screen); strip != "" {
+		rows -= lipgloss.Height(strip) + 1
 	}
 	return max(rows, 6)
 }
@@ -455,6 +453,12 @@ func (m Model) afterFormUpdate(cmd tea.Cmd) (tea.Model, tea.Cmd) {
 		// and calls what changes it is not Go's to promise.
 		sub := m.submitting()
 		values := sub.values
+		if nm, cmd, held := m.outOfView(values); held {
+			return nm, cmd
+		}
+		if nm, cmd, opened := m.showsFirst(values); opened {
+			return nm, cmd
+		}
 		m.form = nil
 		if m.current.Safety == plugin.Destructive {
 			// The form collected the inputs; the confirmation screen shows
@@ -596,6 +600,10 @@ func (m Model) formView() string {
 		head.Note = about
 	}
 	form := m.form.form.View()
+	if strip := m.shownStrip(); strip != "" {
+		form = strip + "\n\n" + form
+		head.Widest = true
+	}
 	head.Foot = m.form.layout.legend(footRoom(m.width))
 	return m.formPanel(head, m.recordCut(), form, footer)
 }
@@ -603,9 +611,12 @@ func (m Model) formView() string {
 // recordCut is the record the form is about where the title has room for a part of it, and
 // "" where it holds the whole. The two ends the title keeps tell the records of a list
 // apart, and do not say which one the call is about to change.
+//
+// "" on a form that says all of it over its boxes (shown) as well, which is laid out by the
+// widest count of a letter: a record cut by any other is several rows here on some terminal.
 func (m Model) recordCut() string {
 	whole := m.form.about.whole()
-	if whole == "" || m.formAbout() == whole {
+	if whole == "" || len(m.form.shown) > 0 || m.formAbout() == whole {
 		return ""
 	}
 	return theme.Subtle.Render(m.form.about.in(m.width - 4))
@@ -677,21 +688,22 @@ func aboutStage(keys []plugin.Field, answers map[string]any) string {
 
 // formAbout is what the panel's title says in place of the capability's
 // summary: the parked call an allow form answers or the record a key was pressed on
-// (set when it opened, since neither changes under it), or whom a lock form and what a
-// grant's form are about, which follow the boxes (aboutLock, aboutGrant).
+// (set when it opened, since neither changes under it), or whom a lock form is about,
+// which follows its boxes (aboutLock).
 //
 // In the cells the title has for it, beside the name of the capability and what is on the
 // right of the head.
 func (m Model) formAbout() string {
 	if m.form.about != (formSubject{}) {
 		room, _ := nameRoom(m.width, m.formRight())
-		return m.form.about.in(room - lipgloss.Width(capHead(m.current).Title) - 2)
+		room -= lipgloss.Width(capHead(m.current).Title) + 2
+		if len(m.form.shown) > 0 {
+			return textclean.CutCells(terminalText(m.form.about.said), room)
+		}
+		return m.form.about.in(room)
 	}
-	switch m.current.ID {
-	case lockCapability:
+	if m.current.ID == lockCapability {
 		return aboutLock(m.form)
-	case allowCapability:
-		return m.aboutGrant(m.form)
 	}
 	return ""
 }

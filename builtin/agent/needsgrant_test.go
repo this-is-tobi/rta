@@ -64,9 +64,9 @@ func TestThePageOpensOnWhatAsksForAnAnswer(t *testing.T) {
 	}
 }
 
-// One row for each grant that would answer a refusal, the newest asked first: a
-// call refused twice wants one grant, a call naming two records wants one on each,
-// and a record a standing grant covers wants none.
+// One row for each grant that would answer a refusal, the newest asked first and numbered
+// by the last call that lacked it: a call refused twice wants one grant, a call naming two
+// records wants one on each, and a record a standing grant covers wants none.
 func TestARowForEachGrantTheRefusalsAskFor(t *testing.T) {
 	isolate(t)
 	now := time.Now()
@@ -83,14 +83,14 @@ func TestARowForEachGrantTheRefusalsAskFor(t *testing.T) {
 		refusedForAGrant("note.rm", "2"),
 	)
 	tbl := neededGrants(t)
-	if want := []string{"Capability", "Record", "Agent", "Profile", "Last Asked"}; !slices.Equal(headings(tbl), want) {
+	if want := []string{"Capability", "Record", "Agent", "Profile", "Call", "Last Asked"}; !slices.Equal(headings(tbl), want) {
 		t.Fatalf("columns %q, want %q", headings(tbl), want)
 	}
 	// How long ago is left to the clock: a busy machine takes a second to get here.
 	want := [][]string{
-		{"note.rm", "2", "claude", "—"},
-		{"kv.get", "wifi", "copilot", "prod"},
-		{"kv.rename", "app/db-old", "claude", "—"},
+		{"note.rm", "2", "claude", "—", "4"},
+		{"kv.get", "wifi", "copilot", "prod", "3"},
+		{"kv.rename", "app/db-old", "claude", "—", "2"},
 	}
 	asked := func(row, want []string) bool {
 		last := len(row) - 1
@@ -109,7 +109,7 @@ func TestARowForEachGrantTheRefusalsAskFor(t *testing.T) {
 func TestThePageNamesAProfileOnlyWhereACallDid(t *testing.T) {
 	isolate(t)
 	appendAll(t, refusedForAGrant("note.rm", "2"))
-	if got, want := headings(neededGrants(t)), []string{"Capability", "Record", "Agent", "Last Asked"}; !slices.Equal(got, want) {
+	if got, want := headings(neededGrants(t)), []string{"Capability", "Record", "Agent", "Call", "Last Asked"}; !slices.Equal(got, want) {
 		t.Errorf("columns %q, want %q", got, want)
 	}
 }
@@ -244,7 +244,7 @@ func TestThePagesRowsAnswerAsTheQueuesDo(t *testing.T) {
 		t.Errorf("the waiting rows bind %d keys, want the queue's enter, a and d", len(page))
 	}
 	if allow == nil || allow.Key != "a" || allow.Target != "grant.allow" || allow.Bare || allow.Source != plugin.ActionRow ||
-		allow.Seed["target"] != "capability" || allow.Seed["scope"] != "record" {
-		t.Errorf("a on a needed grant is %+v, want grant.allow's form filled from the row", allow)
+		allow.Seed["from"] != "call" || allow.Seed["scope"] != "record" {
+		t.Errorf("a on a needed grant is %+v, want the grant of the call it numbers, on its record", allow)
 	}
 }

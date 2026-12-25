@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	rtagrant "github.com/this-is-tobi/rta/builtin/grant"
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/consent"
@@ -68,8 +69,10 @@ func TestAOnANeededGrantOpensTheFormFilledFromTheRow(t *testing.T) {
 	if form.mode != modeForm || form.current.ID != allowCapability {
 		t.Fatalf("a left %v on %q, want the form that issues a grant", form.mode, form.current.ID)
 	}
-	if want := map[string]any{"target": "kv.get", "scope": "prod/db-password", "agent": "claude"}; !maps.Equal(form.form.base, want) {
-		t.Errorf("the form holds %v, want %v", form.form.base, want)
+	held := maps.Clone(form.form.base)
+	delete(held, rtagrant.ShownInput)
+	if want := map[string]any{"from": 1, "target": "kv.get", "scope": "prod/db-password", "agent": "claude"}; !maps.Equal(held, want) {
+		t.Errorf("the form holds %v, want %v", held, want)
 	}
 	if fields := formFields(form); !fields["ttl"] || !fields["max-uses"] || fields["server"] {
 		t.Errorf("the form asks %v, want how long and how often, and no other machine", fields)
@@ -81,9 +84,9 @@ func TestAOnANeededGrantOpensTheFormFilledFromTheRow(t *testing.T) {
 		t.Fatalf("a issued %+v; the form has to be sent first", held)
 	}
 	pump(t, form, pressFor("ctrl+s"))
-	held := grantsHeld(t)
-	if len(held) != 1 || held[0].Target != "kv.get" || held[0].Scope != "prod/db-password" || held[0].Agent != "claude" {
-		t.Errorf("the form issued %+v, want the one grant its title named", held)
+	issued := grantsHeld(t)
+	if len(issued) != 1 || issued[0].Target != "kv.get" || issued[0].Scope != "prod/db-password" || issued[0].Agent != "claude" {
+		t.Errorf("the form issued %+v, want the one grant its title named", issued)
 	}
 }
 
@@ -103,33 +106,23 @@ func TestAGrantFromTheOverviewIsStillTheGuards(t *testing.T) {
 	}
 }
 
-// The title says how wide the grant is, since the record is the agent's word and
-// two of its spellings are not one record: one ending in a slash covers all that is
-// under it, and one left out covers them all, which is what the box for it being
-// empty means.
+// The title says how wide the grant is, since the record is the agent's word: one that
+// was left out is every record, and one with a character nobody sees is not the record it
+// looks like. One ending in a slash has no form (TestARecordThatIsNotOneIsGoneOnWithByHand).
 func TestTheGrantFormsTitleSaysHowWideItIs(t *testing.T) {
 	hidden := "wifi" + string(rune(0x200b))
 	for name, c := range map[string]struct {
 		call agentlog.Entry
 		want string
-		asks string
 	}{
-		"a folder": {agentlog.Entry{Cap: "kv.get", Agent: "claude", Records: []string{"prod/"}},
-			"allow claude kv.get on every record under prod/", ""},
-		"a connection": {agentlog.Entry{Cap: "kv.get", Agent: "claude", Records: []string{"wifi"}, Profile: "prod"},
-			"allow claude kv.get via profile prod on wifi", ""},
 		"a record with a hidden character": {agentlog.Entry{Cap: "kv.get", Agent: "claude", Records: []string{hidden}},
-			`allow claude kv.get on "wifi\u200b"`, ""},
+			`allow claude kv.get on "wifi\u200b"`},
 		"a record spelled as the mark for none": {agentlog.Entry{Cap: "kv.get", Agent: "claude", Records: []string{"—"}},
-			`allow claude kv.get on "—"`, ""},
+			`allow claude kv.get on "—"`},
 		"no record, where the capability takes one": {agentlog.Entry{Cap: "kv.get", Agent: "claude"},
-			"allow claude kv.get on any record", "scope"},
+			"allow claude kv.get on any record"},
 		"no record, where it takes none": {agentlog.Entry{Cap: "kv.init", Agent: "claude"},
-			"allow claude kv.init", "scope"},
-		"a whole plugin": {agentlog.Entry{Cap: "kv", Agent: "claude", Records: []string{"wifi"}},
-			"allow claude everything in kv on wifi", ""},
-		"a server with no name": {agentlog.Entry{Cap: "kv.get", Client: "claude-ai 0.1.0", Records: []string{"wifi"}},
-			"allow kv.get on wifi", "agent"},
+			"allow claude kv.init"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			form := press(t, inSection(t, refusedCalls(t, c.call), "Needs your grant", 0), "a")
@@ -139,28 +132,10 @@ func TestTheGrantFormsTitleSaysHowWideItIs(t *testing.T) {
 			if got := form.formAbout(); got != c.want {
 				t.Errorf("the form is about %q, want %q", got, c.want)
 			}
-			if c.asks != "" && !formFields(form)[c.asks] {
-				t.Errorf("the form does not ask for the %s: %v", c.asks, formFields(form))
-			}
-			if c.asks == "" && formFields(form)["scope"] {
-				t.Error("the form asks for the record the row gave it")
+			if formFields(form)["scope"] {
+				t.Error("the form asks for a record: what the call named is what it lacked a grant on")
 			}
 		})
-	}
-}
-
-// Read from the boxes as they stand: a title that went on saying "any record" over
-// a record that was typed since would be a line that lies.
-func TestTheGrantFormsTitleFollowsItsBoxes(t *testing.T) {
-	form := press(t, inSection(t, refusedCalls(t, agentlog.Entry{Cap: "kv.get", Agent: "claude"}), "Needs your grant", 0), "a")
-	*form.form.bindings["scope"] = "wifi"
-	if got, want := form.formAbout(), "allow claude kv.get on wifi"; got != want {
-		t.Errorf("the form is about %q, want %q", got, want)
-	}
-	// Typed whole, the target is a box on screen and the title is the capability's.
-	typed, _ := overviewPage(t).startForm(mustCap(t, form.reg, allowCapability), nil)
-	if got := typed.(Model).formAbout(); got != "" {
-		t.Errorf("a form opened on nothing is about %q", got)
 	}
 }
 

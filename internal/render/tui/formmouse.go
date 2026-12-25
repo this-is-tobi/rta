@@ -29,10 +29,8 @@ func (m Model) boxesOnScreen() *formLayout {
 // boxClicked is the box of l drawn on a row of the terminal, or -1.
 func (m Model) boxClicked(l *formLayout, y int) int {
 	over := 0
-	if m.mode == modeTheme {
-		if strip := m.themeStrip(); strip != "" {
-			over = lipgloss.Height(strip) + 1
-		}
+	if strip := m.overBoxes(m.mode); strip != "" {
+		over = lipgloss.Height(strip) + 1
 	}
 	border := 1
 	spare := len(l.over) > 0 && l.over[len(l.over)-1] < 0

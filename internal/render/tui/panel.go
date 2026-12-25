@@ -66,6 +66,20 @@ type panelHead struct {
 	// selection nobody could see. The size is the same: the grid and the
 	// mouse's hit-testing count on every panel being width by height cells.
 	Heavy bool
+	// Widest measures the note and the rows by the widest reading of them there is beside a
+	// border (textclean.FramedCells): a body somebody else wrote part of, laid out so that
+	// no terminal wraps a row of it. Filled up by the narrower one, a row would be
+	// as many cells too wide as the two counts differ by. On a terminal that draws the
+	// narrower one the border of such a row stands to the left of its place.
+	Widest bool
+}
+
+// cells is how wide s is by the count this panel is measured with.
+func (h panelHead) cells(s string) int {
+	if h.Widest {
+		return textclean.FramedCells(s)
+	}
+	return lipgloss.Width(s)
 }
 
 // boxGlyphs are the characters a panel's border is drawn in.
@@ -144,7 +158,7 @@ func panel(h panelHead, body string, width, height int, focus bool) string {
 		title += note.Render("  " + h.Note)
 	}
 	title = ansi.Truncate(title, room, "…")
-	fill := width - lipgloss.Width(title) - lipgloss.Width(rightSeg) - 6
+	fill := width - h.cells(title) - lipgloss.Width(rightSeg) - 6
 	top := border.Render(box.topLeft+box.across+" ") + title + " " +
 		border.Render(strings.Repeat(box.across, max(fill, 0))) +
 		rightSeg + border.Render(box.across+box.topRight)
@@ -164,7 +178,7 @@ func panel(h panelHead, body string, width, height int, focus bool) string {
 	b.WriteString(top)
 	for _, line := range lines {
 		line = ansi.Truncate(line, inner, "…")
-		pad := strings.Repeat(" ", max(inner-lipgloss.Width(line), 0))
+		pad := strings.Repeat(" ", max(inner-h.cells(line), 0))
 		b.WriteString("\n" + side + " " + line + pad + " " + side)
 	}
 	// Bottom border: "╰─fill─ foot ─╯", the foot dropped when it would not leave

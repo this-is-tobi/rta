@@ -105,7 +105,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 					{Key: "a", Label: "approve", Target: "agent.approve", Source: plugin.ActionRow, Section: waitingSection},
 					{Key: "d", Label: "deny", Target: "agent.deny", Source: plugin.ActionRow, Bare: true, Section: waitingSection},
 					{Key: "a", Label: "allow", Target: "grant.allow", Source: plugin.ActionRow, Section: needsGrantSection,
-						Seed: map[string]string{"target": "capability", "scope": "record"}},
+						Seed: map[string]string{"from": "call", "scope": "record"}},
 				},
 				Run: runOverview(catalog),
 			},
@@ -154,8 +154,14 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 						Help: "one call, by its number: what was asked, what became of it and why"},
 				},
 				HumanOnly: true,
+				// `a` is a parked call's letter and the overview's, and means here what it
+				// means there: the grant this call lacked, read before it is issued. By the
+				// call's number and not by its row, whose cells are an agent's words masked
+				// and cut to be read (grant.allow's `from`). A call that lacked none answers
+				// it with why.
 				Actions: []plugin.Action{
 					{Key: "enter", Label: "show", Target: "agent.log", Source: plugin.ActionRow, Bare: true},
+					{Key: "a", Label: "allow", Target: "grant.allow", Source: plugin.ActionRow, Seed: map[string]string{"from": "seq"}},
 				},
 				Run: func(_ context.Context, req plugin.Request) (view.View, error) {
 					return runLog(req, func(sf plugin.Surface, seq int64) bool {

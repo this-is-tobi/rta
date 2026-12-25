@@ -8,7 +8,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/lockdown"
 	"github.com/this-is-tobi/rta/internal/render/cli"
@@ -353,59 +352,6 @@ func aboutLock(f *capForm) string {
 		return "lock " + plugin.ListedName(name)
 	}
 	return "lock " + kind + " " + plugin.ListedName(name)
-}
-
-// aboutGrant is what the form that issues a grant is about, for the form opened on a
-// row that already named it: a refusal on the overview's page says which capability,
-// which record and which agent, a form does not ask for what it was given, and those
-// are what a yes here is a yes to.
-//
-// How wide the grant is, in the words of the receipt, and not only what it names. An
-// agent wrote the record, and two of the things it can write are not one record: a
-// name ending in a slash is a folder, and none at all is every record of a
-// capability that takes one. The agent, the capability and the connection come
-// first, since a title is cut from its end and the record can be any length.
-//
-// Read from the form as it stands, for aboutLock's reason: a row that names no record
-// leaves the box for one, and the title says what the grant covers once it is filled.
-func (m Model) aboutGrant(f *capForm) string {
-	target, _ := f.base["target"].(string)
-	if target == "" {
-		return ""
-	}
-	said := "allow "
-	if agent := f.textOf("agent"); agent != "" {
-		said += plugin.ListedName(agent) + " "
-	}
-	c, known := m.reg.Capability(target)
-	if known {
-		said += textclean.Terminal(target)
-	} else {
-		said += "everything in " + textclean.Terminal(target)
-	}
-	if profile := f.textOf("profile"); profile != "" {
-		said += " via profile " + plugin.ListedName(profile)
-	}
-	scope := f.textOf("scope")
-	switch {
-	case grant.IsFolderScope(scope):
-		return said + " on every record under " + textclean.Record(scope)
-	case scope != "":
-		return said + " on " + grant.ShownRecord(scope, "—")
-	case known && c.Scope != "":
-		return said + " on any record"
-	}
-	return said
-}
-
-// textOf is what the form holds for the text input name: what its box says now, or
-// what the form was given in place of asking.
-func (f *capForm) textOf(name string) string {
-	if bound, ok := f.bindings[name]; ok {
-		return strings.TrimSpace(*bound)
-	}
-	given, _ := f.base[name].(string)
-	return given
 }
 
 // callKinds are the kinds of lock a call gives a name for, the one on the client that asked

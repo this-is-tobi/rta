@@ -2,6 +2,7 @@ package agent
 
 import (
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/agentlog"
@@ -18,8 +19,8 @@ const (
 	needsGrantSection = "needs-grant"
 )
 
-// neededGrant is one grant that refusals of the last hour ask for: what
-// `grant.allow` would be given to answer them.
+// neededGrant is one grant that refusals of the last hour ask for: what a grant that
+// answers them names.
 type neededGrant struct {
 	capID, record, agent, profile string
 }
@@ -29,14 +30,14 @@ type neededGrant struct {
 const mostNeeded = 20
 
 // grantsNeeded is what the refusals ask for, the newest asked first, each grant
-// once and with the time of the last call that lacked it. A call naming several
+// once and with the last call that lacked it. A call naming several
 // records wants a grant on each, less the ones a standing grant covers.
 //
 // unlisted is how many are not among them because the record cannot be handed on:
 // the entry was too long to keep it (agentlog.Entry.RecordsOmitted), or it is too
 // long for a cell to hold as a value. A row for one would name no record, and the
 // grant a row naming none asks for covers every record there is.
-func grantsNeeded(refused []agentlog.Entry, standing []grant.Grant, now time.Time) (needed []neededGrant, asked []time.Time, unlisted int) {
+func grantsNeeded(refused []agentlog.Entry, standing []grant.Grant, now time.Time) (needed []neededGrant, asked []agentlog.Entry, unlisted int) {
 	for _, e := range slices.Backward(refused) {
 		if e.RecordsOmitted() {
 			unlisted++
@@ -56,7 +57,7 @@ func grantsNeeded(refused []agentlog.Entry, standing []grant.Grant, now time.Tim
 			}
 			g := neededGrant{capID: e.Cap, record: record, agent: e.Agent, profile: e.Profile}
 			if !slices.Contains(needed, g) {
-				needed, asked = append(needed, g), append(asked, e.At)
+				needed, asked = append(needed, g), append(asked, e)
 			}
 		}
 	}
@@ -64,8 +65,10 @@ func grantsNeeded(refused []agentlog.Entry, standing []grant.Grant, now time.Tim
 }
 
 // neededTable is grantsNeeded as a list, the counterpart of the queue for the
-// calls that were refused rather than parked: each row is what `a` fills
-// `grant.allow` from.
+// calls that were refused rather than parked. `a` on a row issues the grant of the call
+// it numbers, on the row's record alone (grant.allow's `from`): the number, because a
+// call is held there to what its cells do not say, such as whether its record is whole
+// and whether the record it is in verifies.
 //
 // The record, the agent and the profile are names (view.KindName), so that what a
 // row hands on is the one the call named and what it draws is that name with
@@ -81,6 +84,7 @@ func neededTable(sf plugin.Surface, refused []agentlog.Entry, standing []grant.G
 			{Name: "Capability", Role: view.RoleTitle},
 			{Name: "Record", Kind: view.KindName, Whole: true},
 			{Name: "Agent", Kind: view.KindName, Whole: true},
+			{Name: "Call", Kind: view.KindNumber, Role: view.RoleID, Priority: 2},
 			{Name: "Last Asked", Kind: view.KindTimestamp, Priority: 1},
 		},
 		Total: len(needed),
@@ -97,7 +101,8 @@ func neededTable(sf plugin.Surface, refused []agentlog.Entry, standing []grant.G
 				record.Text = clipRecord(record.Text)
 			}
 		}
-		row := []view.Cell{view.Plain(g.capID), record, namedOrDash(g.agent), view.Time(format.Ago(asked[i]), asked[i])}
+		row := []view.Cell{view.Plain(g.capID), record, namedOrDash(g.agent),
+			view.Plain(strconv.FormatInt(asked[i].Seq, 10)), view.Time(format.Ago(asked[i].At), asked[i].At)}
 		if profiled {
 			row = slices.Insert(row, 3, namedOrDash(g.profile))
 		}
