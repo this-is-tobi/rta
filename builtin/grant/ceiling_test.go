@@ -254,3 +254,16 @@ func TestTheDetailPageAccountsForWhatThePolicyHoldsBack(t *testing.T) {
 		}
 	}
 }
+
+// A request that gives no time is held to the policy as one that gives the default is.
+func TestTheDefaultWindowIsUnderTheCeiling(t *testing.T) {
+	setup(t)
+	withPolicy(t, "max-ttl: 5m\n")
+	got, verr := allowing(t, map[string]any{"target": "kv.get", "scope": "db", "agent": "test"})
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	if !strings.Contains(got, "for 5m (until") || !strings.Contains(got, "capped at 5m by your team's policy") {
+		t.Errorf("the receipt reads:\n%s", got)
+	}
+}
