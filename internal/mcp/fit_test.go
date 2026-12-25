@@ -70,11 +70,16 @@ func TestACutTableDoesNotHandOnACursorPastTheRowsItDropped(t *testing.T) {
 	if strings.Contains(text, "after-2000") {
 		t.Errorf("a cut table still carries the cursor past its dropped rows: %.200s", text)
 	}
-	if !strings.Contains(text, `"more":true`) {
+	if !strings.Contains(text, `"more":true`) || !strings.Contains(text, " of at least 2000 rows") {
 		t.Errorf("a cut table whose cursor went reads as 2000 rows and no more: %.200s", text)
 	}
 	if text, _ := sent(t, bigTable(2000)); strings.Contains(text, `"more"`) {
 		t.Errorf("a cut table that was a whole list says there is more than it counts: %.200s", text)
+	}
+	counted := bigTable(2000)
+	counted.Total, counted.Page = 7000, &view.Cursor{Next: "after-2000"}
+	if text, _ := sent(t, counted); strings.Contains(text, `"more"`) || !strings.Contains(text, " of 7000 rows") {
+		t.Errorf("a cut table whose rows were all counted says there may be more: %.200s", text)
 	}
 	whole := bigTable(10)
 	whole.Page = &view.Cursor{Next: "after-10"}
@@ -141,6 +146,194 @@ func TestAValueTooLargeIsCutAndTheRestOfThePageSurvives(t *testing.T) {
 	}
 	if !strings.Contains(text, `"200 OK"`) || !strings.Contains(text, "[cut: the first ") {
 		t.Errorf("the status was lost or the body was not marked cut: %.200s", text)
+	}
+}
+
+// Two values with no room for both are both cut, neither for the other's sake: the
+// longer one used to be sent as an empty value, which reads as one that is empty.
+func TestValuesThatDoNotFitAreEachCutAndSayTheyWere(t *testing.T) {
+	kv := view.KeyValue{Pairs: []view.Pair{
+		{Key: "findings", Value: strings.Repeat("root login is open\n", 9000)},
+		{Key: "note", Value: strings.Repeat("all of this is in order\n", 6000)},
+		{Key: "status", Value: "ok"},
+	}}
+	cut, verr := fitResult(kv, size(kv), narrowingFor(plugin.Capability{}))
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	for i, p := range cut.(view.KeyValue).Pairs[:2] {
+		if n := len(p.Value); n < maxResultBytes/3 || !strings.Contains(p.Value, "[cut: the first ") {
+			t.Errorf("%s has %d of %d bytes, and ends %q", p.Key, n, len(kv.Pairs[i].Value), p.Value[max(n-60, 0):])
+		}
+	}
+	if got := cut.(view.KeyValue).Pairs[2].Value; got != "ok" {
+		t.Errorf("a value there is room for is sent as %q", got)
+	}
+}
+
+// Where there is no room for the start of one, that it was cut is what is sent. A
+// value shorter than that is sent as it is, since nothing would be won.
+func TestAValueWithNoRoomForItsStartSaysThatItWasCut(t *testing.T) {
+	page := func(n, length int) view.KeyValue {
+		kv := view.KeyValue{Pairs: []view.Pair{{Key: "short", Value: "ok"}, {Key: "empty"}}}
+		for i := range n {
+			kv.Pairs = append(kv.Pairs, view.Pair{Key: strconv.Itoa(i), Value: strings.Repeat("v", length)})
+		}
+		return kv
+	}
+	kv := page(1000, 200)
+	cut, verr := fitResult(kv, size(kv), narrowingFor(plugin.Capability{}))
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	pairs := cut.(view.KeyValue).Pairs
+	if got := pairs[len(pairs)-1].Value; got != "[cut: all 200 bytes]" {
+		t.Errorf("a value there is no room for is sent as %q", got)
+	}
+	if pairs[0].Value != "ok" || pairs[1].Value != "" {
+		t.Errorf("the short values became %q and %q", pairs[0].Value, pairs[1].Value)
+	}
+}
+
+// Of a value that is shorter than the line that says how long it was is no more than that
+// it was cut, so a page of short ones, each worth little to cut, has most of them whole.
+func TestAPageOfShortValuesSaysOnlyThatOneWasCut(t *testing.T) {
+	kv := fieldsPage(1700, 25)
+	cut, verr := fitResult(kv, size(kv), narrowingFor(plugin.Capability{}))
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	pairs, whole := cut.(view.KeyValue).Pairs, 0
+	for whole < len(pairs) && len(pairs[whole].Value) == 25 {
+		whole++
+	}
+	if len(pairs) != 1700 || whole < 800 {
+		t.Errorf("%d fields, the first %d whole", len(pairs), whole)
+	}
+	for _, p := range pairs[whole:] {
+		if p.Value != "[cut]" {
+			t.Fatalf("a short value there is no room for is sent as %q", p.Value)
+		}
+	}
+}
+
+// The keys a page says are masked are ones it shows, or the names of the fields that were
+// left out come back with nothing to them, in the room of fields there was some for.
+func TestAPageOfTooManyMaskedFieldsNamesTheOnesItShows(t *testing.T) {
+	kv := fieldsPage(9000, 12)
+	for i, p := range kv.Pairs {
+		if i%2 == 0 {
+			kv.Redacted = append(kv.Redacted, p.Key)
+		}
+	}
+	masked := view.Redact(kv).(view.KeyValue)
+	cut, verr := fitResult(masked, size(masked), narrowingFor(plugin.Capability{}))
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	got := cut.(view.KeyValue)
+	if want := (len(got.Pairs) + 1) / 2; len(got.Redacted) != want || len(got.Pairs) < 1000 {
+		t.Errorf("%d fields, and %d keys said to be masked, want %d", len(got.Pairs), len(got.Redacted), want)
+	}
+	for i, p := range got.Pairs {
+		if got.IsRedacted(p.Key) != (i%2 == 0) {
+			t.Fatalf("%s: said to be masked %t", p.Key, got.IsRedacted(p.Key))
+		}
+	}
+	if len(masked.Redacted) != 4500 {
+		t.Error("the page that was cut was changed")
+	}
+}
+
+// fieldsPage is a page of n fields of length bytes each, as a hash of sessions is.
+func fieldsPage(n, length int) view.KeyValue {
+	kv := view.KeyValue{}
+	for i := range n {
+		kv.Pairs = append(kv.Pairs, view.Pair{Key: "session:" + strconv.Itoa(i), Value: strings.Repeat("v", length)})
+	}
+	return kv
+}
+
+// Values of one length are too long at one length and whole at the next, so a page a
+// little over the budget had room for nearly all of them and arrived with none.
+func TestAPageALittleOverTheBudgetKeepsTheValuesThereIsRoomFor(t *testing.T) {
+	for _, length := range []int{30, 100, 130} {
+		n := 1
+		for size(fieldsPage(n, length)) <= maxResultBytes {
+			n += 5
+		}
+		kv := fieldsPage(n, length)
+		cut, verr := fitResult(kv, size(kv), narrowingFor(plugin.Capability{}))
+		if verr != nil {
+			t.Fatalf("%d fields of %d bytes: %v", n, length, verr)
+		}
+		pairs, whole := cut.(view.KeyValue).Pairs, 0
+		for whole < len(pairs) && len(pairs[whole].Value) == length {
+			whole++
+		}
+		if len(pairs) != n || whole < n*9/10 || whole == n {
+			t.Errorf("of %d fields of %d bytes %d are there and the first %d whole", n, length, len(pairs), whole)
+		}
+		if weighs := size(cut); weighs > maxResultBytes || weighs < maxResultBytes*99/100 {
+			t.Errorf("%d fields of %d bytes were cut to %d of the %d bytes there are", n, length, weighs, maxResultBytes)
+		}
+	}
+}
+
+// A page of more fields than there is room to name was refused as one that cannot be
+// cut, which is what a list a thousand rows too long is not.
+func TestAPageOfTooManyFieldsShowsTheFirstAndSaysHowManyThereAre(t *testing.T) {
+	kv := fieldsPage(9000, 12)
+	kv.Numbers = map[string]float64{"fields": 9000}
+	kv.Warnings = []view.Error{{Code: "test.already", Message: "said before"}}
+	cut, verr := fitResult(kv, size(kv), narrowingFor(plugin.Capability{Inputs: []plugin.Field{{Name: "limit"}}}))
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	got := cut.(view.KeyValue)
+	if weighs := size(got); weighs > maxResultBytes || weighs < maxResultBytes*99/100 {
+		t.Errorf("cut to %d of the %d bytes there are", weighs, maxResultBytes)
+	}
+	for i, p := range got.Pairs {
+		if p != kv.Pairs[i] {
+			t.Fatalf("field %d is %+v, want %+v", i, p, kv.Pairs[i])
+		}
+	}
+	if got.Numbers["fields"] != 9000 || len(got.Warnings) != 2 || got.Warnings[0].Code != "test.already" {
+		t.Fatalf("the page lost what else it said: %v, %+v", got.Numbers, got.Warnings)
+	}
+	said := got.Warnings[1]
+	want := "showing the first " + strconv.Itoa(len(got.Pairs)) + " of 9000 fields: "
+	if said.Code != "core.mcp.result.cut" || !strings.HasPrefix(said.Message, want) || !strings.Contains(said.Hint, "lower `limit`") {
+		t.Errorf("a page with fields left out says %+v, want %q", said, want)
+	}
+	if len(kv.Warnings) != 1 || len(kv.Pairs) != 9000 {
+		t.Error("the page that was cut was changed")
+	}
+}
+
+// Two lists that are each over what a result holds are both shown in part: the page
+// was refused as one that cannot be cut.
+func TestASectionsPageOfTwoLongListsShowsSomeOfEach(t *testing.T) {
+	page := view.Sections{Items: []view.Section{
+		{ID: "one", Title: "one", View: bigTable(3000)},
+		{ID: "two", Title: "two", View: bigTable(2000)},
+	}}
+	cut, verr := fitResult(page, size(page), narrowingFor(plugin.Capability{}))
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	if n := size(cut); n > maxResultBytes {
+		t.Errorf("%d bytes, over the %d there is", n, maxResultBytes)
+	}
+	for _, s := range cut.(view.Sections).Items {
+		tbl := s.View.(view.Table)
+		if len(tbl.Rows) < 200 || len(tbl.Warnings) != 1 {
+			t.Errorf("%s shows %d of %d rows with %d warnings", s.ID, len(tbl.Rows), tbl.Total, len(tbl.Warnings))
+		}
+	}
+	if len(page.Items[0].View.(view.Table).Rows) != 3000 {
+		t.Error("the page that was cut lost its own rows")
 	}
 }
 
