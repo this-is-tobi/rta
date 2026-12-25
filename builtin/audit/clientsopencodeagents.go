@@ -67,11 +67,15 @@ func (c *openCodeConfig) readAgentFiles(r *agentReport) {
 				unopened = append(unopened, textclean.Name(shortPath(path)))
 				continue
 			}
-			agent, ok := c.agentOf(f, agentName(dir, path), data)
-			if !ok {
+			front := frontIn(data)
+			says, plain, ok := front.read()
+			if !ok || config.Place == aicli.InProject && !plain && aboutAnAgent().MatchString(front.text) {
 				unread = append(unread, textclean.Name(shortPath(path)))
+			}
+			if !ok {
 				continue
 			}
+			agent := c.agentOf(f, agentName(dir, path), says, plain)
 			gradeSettings(r, f, agent.asSettings())
 			files = append(files, openCodeFile{agentFile: f, agents: []openCodeAgent{agent}})
 		}
@@ -190,34 +194,39 @@ func agentName(dir, path string) string {
 	if err != nil {
 		return filepath.Base(path)
 	}
-	_, name, _ := strings.Cut(filepath.ToSlash(under), "/")
-	return strings.TrimSuffix(name, ".md")
+	_, name, _ := strings.Cut(under, "/")
+	return strings.TrimSuffix(strings.ReplaceAll(name, `\`, "/"), ".md")
 }
 
 // openCodeToday are the words that only today's form of an agent has. A file with one of
 // them is read by today's rules, and an older word beside it says nothing.
 var openCodeToday = []string{"permissions", "request", "system", "disabled"}
 
-// agentOf is the agent that data, which is f, describes; false for one with something in
-// front that this cannot read.
-func (c openCodeConfig) agentOf(f agentFile, name string, data []byte) (openCodeAgent, bool) {
-	says, ok := inFront(data)
-	if !ok {
-		return openCodeAgent{}, false
+// agentOf is the agent that says, in front of f, describes. Of a project's plain says that the
+// two readers have it in one form alone (readPlain).
+func (c openCodeConfig) agentOf(f agentFile, name string, says object, plain bool) openCodeAgent {
+	agent := openCodeAgent{id: name}
+	if says.of("name") != nil {
+		_ = json.Unmarshal(says.of("name"), &agent.id)
 	}
-	agent := openCodeAgent{id: orElse(textOf(says.of("name")), name)}
-	if slices.ContainsFunc(openCodeToday, func(key string) bool { return says.of(key) != nil }) {
-		agent.off, agent.rules = isTrue(says.of("disabled")), rulesIn(says.of("permissions"))
-	} else {
+	older := !slices.ContainsFunc(openCodeToday, func(key string) bool { return says.of(key) != nil })
+	if older {
 		agent.off, agent.rules = isTrue(says.of("disable")), olderAgent(says)
+	} else {
+		agent.off, agent.rules = isTrue(says.of("disabled")), rulesIn(says.of("permissions"))
 	}
 	for i := range agent.rules {
-		agent.rules[i].file, agent.rules[i].agent = &f, agent.id
+		agent.rules[i].file, agent.rules[i].agent = &f, orElse(agent.id, noName)
 	}
 	c.fromHome(agent.rules)
-	agent.maybe, agent.request = f.project && !readsAgent(says), says.of("request")
-	return agent, true
+	agent.maybe, agent.request = f.project && (!plain || !readsAgent(says, older)), says.of("request")
+	agent.alone = f.project && (!plain || string(says.of("name")) == "null")
+	return agent
 }
+
+// noName is what an agent is called here that has a name with nothing in it, so that its rules
+// are not taken for the ones of every agent.
+const noName = "(no name)"
 
 // asSettings is what a of a file of its own sends with its requests, in the form a
 // configuration file has it.
@@ -248,23 +257,52 @@ func languageInFront(data []byte) (language, rest string, has bool) {
 	return strings.ToLower(language), rest, true
 }
 
-// inFront is what stands in front of the text of a markdown file, between two lines of
-// dashes, none for a file with nothing there. In YAML, or in JSON where it says so, and
+// markdownFront is what stands in front of the text of a markdown file, between two lines of
+// dashes, in the language behind the first of them, and has that there is any.
+type markdownFront struct {
+	language, text string
+	has            bool
+	// again says that OpenCode reads it once more where it is no YAML, which it does for one
+	// between two lines of nothing else.
+	again bool
+}
+
+func frontIn(data []byte) markdownFront {
+	language, rest, has := languageInFront(data)
+	text, _, closes := strings.Cut("\n"+rest, "\n---")
+	first, _, _ := strings.Cut(strings.TrimPrefix(string(data), "\ufeff"), "\n")
+	return markdownFront{language, text, has, closes && strings.TrimSuffix(first, "\r") == "---"}
+}
+
+// aboutAnAgent is what says that a front has to do with what an agent may do or with which it
+// is, in any way that YAML has to write one: with the letters by their numbers, or with a tag,
+// which can stand for anything.
+var aboutAnAgent = lazily(`(?im)permission|tool|mode(?:[^l]|$)|name|disable|(?:^|[\s\[{,:])!|\\(?:[xu]|\s*$)`)
+
+// read is front as the object it is, whether it is one that OpenCode has in that form and no
+// other, and whether it could be read at all. In YAML, or in JSON where it says so, and
 // anything else is read by nobody here.
-func inFront(data []byte) (object, bool) {
-	language, front, has := languageInFront(data)
-	if !has {
-		return object{}, true
-	}
-	front, _, _ = strings.Cut("\n"+front, "\n---")
+func (front markdownFront) read() (says object, plain, ok bool) {
 	switch {
-	case len(front) > maxFrontBytes:
-		return object{}, false
-	case language == "json":
-		return members([]byte(front)), json.Valid([]byte(front))
-	case !slices.Contains([]string{"", "yaml", "yml"}, language):
-		return object{}, false
+	case !front.has:
+		return object{}, true, true
+	case len(front.text) > maxFrontBytes:
+		return object{}, false, false
+	case front.language == "json":
+		ok = json.Valid([]byte(front.text))
+		return members([]byte(front.text)), ok, ok
+	case !slices.Contains([]string{"", "yaml", "yml"}, front.language):
+		return object{}, false, false
 	}
+	if says, plain = readPlain(front.text, front.again); plain {
+		return says, true, true
+	}
+	says, ok = inYAML(front.text)
+	return says, false, ok
+}
+
+// inYAML is front as the object it is to a reader of YAML.
+func inYAML(front string) (object, bool) {
 	// A carriage return by itself ends a line of YAML too.
 	front = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(front)
 	if says, ok := yamlObject(front); ok {
