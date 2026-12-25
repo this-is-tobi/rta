@@ -239,8 +239,11 @@ bump-index: ## Pin Dockerfile.full's official index at REF (a commit of rta-plug
 
 ##@ Test
 
+# -count=1 as everywhere below: a run whose result Go may use again writes a list of every
+# file that its tests looked at, 200 MB of it for the large packages, and spends minutes on
+# checking the one of the run before.
 test: ## Run the root module's tests
-	go test ./...
+	go test -count=1 ./...
 
 # What a change to shared state should be checked against: no cached results,
 # no ordering luck, no data races. All three have caught something real. CI
