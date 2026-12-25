@@ -82,12 +82,13 @@ var programRules = sync.OnceValue(func() map[string]rule {
 		"tmux": tmux, "launchctl": launchctl, "systemctl": verb(Secret, []string{"-H", "-M", "-p", "-t"}, "show-environment"),
 	}
 	// Sockets and terminals: they read what the other end sends, and send.
-	for _, n := range []string{"nc", "ncat", "netcat", "socat", "telnet"} {
+	for _, n := range []string{"nc", "ncat", "netcat", "socat", "telnet", "websocat", "wscat", "ztcp"} {
 		rules[n] = always(Untrusted | Outbound)
 	}
 	rules["openssl"] = openssl
+	rules["awk"], rules["gawk"] = awk, awk
 	// Another machine's shell, a file server, the mail.
-	for _, n := range []string{"ssh", "mosh", "sftp", "ftp", "tftp", "mail", "mailx", "sendmail", "mutt"} {
+	for _, n := range []string{"ssh", "mosh", "sftp", "ftp", "lftp", "tftp", "mail", "mailx", "sendmail", "mutt"} {
 		rules[n] = always(Outbound)
 	}
 	// Browsers and downloaders.
@@ -490,9 +491,9 @@ func curl(args []string) Reach {
 		case strings.HasPrefix(a, "--"):
 			name, method, given := strings.Cut(a[2:], "=")
 			switch {
-			case strings.HasPrefix(name, "data") || strings.HasPrefix(name, "form") || name == "upload-file" || name == "json":
+			case strings.HasPrefix(name, "data") || strings.HasPrefix(name, "form") || shortens(name, "upload-file", 2) || shortens(name, "json", 2):
 				return Untrusted | Outbound
-			case name == "request":
+			case shortens(name, "request", 3):
 				if !given && i+1 < len(args) {
 					i++
 					method = args[i]
@@ -525,14 +526,20 @@ func curl(args []string) Reach {
 	return Untrusted
 }
 
+// shortens is whether name, a long flag, is long or the start of it, which a program
+// takes for all of it when no other of its own begins so: least is how much of it that is.
+func shortens(name, long string, least int) bool {
+	return len(name) >= least && strings.HasPrefix(long, name)
+}
+
 // wget reads a page, and sends one with a body or a method that writes.
 func wget(args []string) Reach {
 	for i, a := range args {
 		name, value, given := strings.Cut(a, "=")
-		switch name {
-		case "--post-data", "--post-file", "--body-data", "--body-file":
+		switch {
+		case strings.HasPrefix(name, "--post") || strings.HasPrefix(name, "--body"):
 			return Untrusted | Outbound
-		case "--method":
+		case shortens(name, "--method", len("--meth")):
 			if !given && i+1 < len(args) {
 				value = args[i+1]
 			}
@@ -1216,8 +1223,21 @@ func decrypts(sub string) rule {
 // takes a long flag cut short, as far as it is no other.
 func gpg(args []string) Reach {
 	if told(args, "d", "orRuNz", "--decrypt-files", "--export-secret-keys", "--export-secret-subkeys", "--export-secret-ssh-key") ||
-		slices.ContainsFunc(args, func(a string) bool { return len(a) >= len("--dec") && strings.HasPrefix("--decrypt", a) }) {
+		slices.ContainsFunc(args, func(a string) bool { return shortens(a, "--decrypt", len("--dec")) }) {
 		return Secret
+	}
+	return 0
+}
+
+// awk has files of its own that are none: gawk opens /inet/tcp/<port>/<host>/<port> as
+// a connection, and reads from it as it writes to it.
+func awk(args []string) Reach {
+	for _, a := range args {
+		for _, in := range []string{"/inet/", "/inet4/", "/inet6/"} {
+			if strings.Contains(a, in+"tcp/") || strings.Contains(a, in+"udp/") {
+				return Untrusted | Outbound
+			}
+		}
 	}
 	return 0
 }

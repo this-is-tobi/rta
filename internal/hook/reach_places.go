@@ -54,7 +54,7 @@ func (g going) at(args []string, i int) (dir string, next int, ok bool) {
 		name, value, given := strings.Cut(w, "=")
 		for _, long := range strings.Fields(g.long) {
 			// One may be cut short, as far as it is no other.
-			if name != long && (len(name) < len("--dir") || !strings.HasPrefix(long, name)) {
+			if name != long && !shortens(name, long, len("--dir")) {
 				continue
 			}
 			if given {

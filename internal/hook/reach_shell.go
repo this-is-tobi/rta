@@ -75,6 +75,9 @@ const (
 type shellCommand struct {
 	words, writes, reads, fed []string
 	level                     int
+	// input is whether one of the files it reads is its standard input, and not
+	// opened beside that (3<x).
+	input bool
 	// script is which of its words are a script read on its own, from the one
 	// up to the other: a credential in it is that script's, and is looked for
 	// there.
@@ -235,9 +238,11 @@ type lexer struct {
 	// its commas, but for those that are quoted.
 	braces []int
 	// target is what the next word is the target of: 'w' a file written, 'r'
-	// one read, 'd' a descriptor or a file (>&), 'h' a here-document's
-	// delimiter, 's' a here-string, 'n' none of them.
+	// one read, 'b' one opened for both, 'd' a descriptor or a file (>&), 'h' a
+	// here-document's delimiter, 's' a here-string, 'n' none of them. beside is whether
+	// the descriptor before the operator is another than the standard input's.
 	target byte
+	beside bool
 	// indented is a here-document whose lines may be indented (<<-), and docs
 	// are those whose bodies start at the next line, line being how many of those
 	// there were.
@@ -787,7 +792,9 @@ func (r *reading) arithmetic(s string, i int) int {
 // redirect reads the operator at i, and the descriptor written right before
 // it (2>), and says what the next word is the target of.
 func (l *lexer) redirect(s string, i int) int {
+	l.beside = false
 	if l.inWord && !l.marked && strings.Trim(l.word.String(), "0123456789") == "" {
+		l.beside = strings.Trim(l.word.String(), "0") != ""
 		l.drop()
 	} else {
 		l.endWord()
@@ -818,7 +825,7 @@ func (l *lexer) redirect(s string, i int) int {
 		l.target = 'n'
 		return i + 2
 	case next == '>':
-		l.target = 'w'
+		l.target = 'b'
 		return i + 2
 	}
 	l.target = 'r'
@@ -864,7 +871,7 @@ func (l *lexer) spellsBraces(w string, target byte, braces []int) bool {
 	switch target {
 	case 0:
 		return l.named || l.array > 0 || !assignment(w)
-	case 'w', 'r', 'd':
+	case 'w', 'r', 'b', 'd':
 		return true
 	}
 	return false
@@ -875,8 +882,12 @@ func (l *lexer) place(w string, target byte, marked bool, live string, filled bo
 	switch target {
 	case 'w':
 		l.cur.writes = append(l.cur.writes, w)
-	case 'r':
+	case 'r', 'b':
 		l.cur.reads = append(l.cur.reads, w)
+		l.cur.input = l.cur.input || !l.beside
+		if target == 'b' {
+			l.cur.writes = append(l.cur.writes, w)
+		}
 	case 'd':
 		// >&2 duplicates a descriptor; >&file, which bash also takes, writes.
 		if strings.Trim(w, "0123456789-") != "" {
@@ -1037,7 +1048,7 @@ func (l *lexer) endCommand() {
 			runs, said = handed, len(handed) == 1
 		}
 	}
-	if len(c.reads) == 0 && len(c.fed) == 0 && docs.from == docs.to {
+	if !c.input && len(c.fed) == 0 && docs.from == docs.to {
 		notes = l.reads(&runs[0], notes, r, all)
 	}
 	var next *feed

@@ -740,6 +740,7 @@ func FuzzReachOf(f *testing.F) {
 		"sh -c \"${a", "sh -c '${a' \"$b\"", "<(", "a<(b)c <()", "ENV=/a BASH_ENV+=b sh",
 		"cat .env{,}", "cp {a,b{c,d}}{1..3} {x..z..2}", "echo {1..999999999}{,}{,}", "{cat,.e{n,m}v} >{a,b}", "a{{b,c}", "x={a,b} y{,", "{08..-1..3}{}{a}",
 		"tar czfC a ~ -C", "tar C", "tar -C", "git -C ~ -C / show a:b:c", "env -C / sudo -D ~ sh -c 'cat a'", "(cd /); echo $(a)", "file:%", "FILE://LocalHost/%2e?#", "a:/b,@=:c/d",
+		"a 3<>/dev/tcp/$b/80 0<c <>d >&/dev/udp/", "9<", "gpg -d", "kubectl get --raw", "yq", "yq -p", "declare -p", "openssl", "tmux",
 	} {
 		f.Add(seed)
 	}

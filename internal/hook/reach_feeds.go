@@ -111,7 +111,7 @@ func (l *lexer) fedTo(c shellCommand, notes []notedWord, docs span) *group {
 			}
 		}
 		return &group{feed: f}
-	case len(c.reads) > 0:
+	case c.input:
 		// A file with a name, which is a script that has one.
 		return &group{feed: &feed{taken: true}}
 	}
@@ -185,7 +185,7 @@ func (l *lexer) writes(c shellCommand, words []string, notes []notedWord, docs s
 		if !slices.ContainsFunc(words, writesElse) {
 			f.found = words
 		}
-	case picks(words) && len(c.reads) == 0 && len(c.fed) == 0 && docs.to == docs.from && l.source() != nil:
+	case picks(words) && !c.input && len(c.fed) == 0 && docs.to == docs.from && l.source() != nil:
 		before := l.source()
 		f.found, f.text, f.picked = before.found, before.text, true
 		f.at = cover(before.at, c.at)
@@ -194,7 +194,7 @@ func (l *lexer) writes(c shellCommand, words []string, notes []notedWord, docs s
 		f.docs = docs
 	case len(c.fed) > 0:
 		f.text, f.known = c.fed[len(c.fed)-1], true
-	case len(c.reads) == 0 && l.source() != nil:
+	case !c.input && l.source() != nil:
 		before := *l.source()
 		before.taken, before.at = false, cover(before.at, c.at)
 		return &before
@@ -313,7 +313,7 @@ func (l *lexer) handed(c shellCommand, from int, h handing, notes []notedWord) (
 	switch {
 	case len(c.fed) > 0:
 		f = &feed{text: c.fed[len(c.fed)-1], filled: filledIn(notes, true, 0, len(c.fed)), at: c.at}
-	case f == nil || f.taken || len(c.reads) > 0:
+	case f == nil || f.taken || c.input:
 		f = &feed{}
 	}
 	names, all := f.names(h)

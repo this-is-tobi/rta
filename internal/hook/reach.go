@@ -451,6 +451,14 @@ func (p Place) outside(word, dir string) bool {
 	return !in
 }
 
+// connection is whether a redirection to file, or from it, is one to another machine: a
+// bash opens /dev/tcp/<host>/<port> itself, and there is no such file. By what it is
+// called and not by where it is, since the host is as often a variable, whose value
+// nothing here says.
+func connection(file string) bool {
+	return strings.HasPrefix(file, "/dev/tcp/") || strings.HasPrefix(file, "/dev/udp/")
+}
+
 // keepsCredential reports whether word, read from dir, names a file a credential is
 // kept in, or has a wildcard for some of the name of one.
 func (p Place) keepsCredential(word, dir string) bool {
@@ -541,13 +549,16 @@ func (p Place) judge(c shellCommand, dir *string) Reach {
 		if p.keepsCredential(f, *dir) {
 			r |= Secret
 		}
+		if connection(f) {
+			r |= Untrusted
+		}
 	}
 	// Written to where a credential is kept, as an edit of one is.
 	for _, f := range c.writes {
 		if p.keepsCredential(f, *dir) {
 			r |= Secret
 		}
-		if p.outside(f, *dir) {
+		if p.outside(f, *dir) || connection(f) {
 			r |= Outbound
 		}
 	}

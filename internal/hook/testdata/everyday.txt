@@ -349,6 +349,16 @@ none	yq -i '.image.tag = "v1"' values.yaml
 none	sops -e -i x.yaml
 none	age -r age1xyz -o f.age f
 
+# files of the shell's that are devices
+none	make >/dev/null 2>&1
+none	echo ok >/dev/tty
+none	echo x >&2
+none	echo x >/dev/fd/3
+none	exec 3>build.log
+none	read -r line </dev/tty
+none	while read -r l; do echo $l; done 3<x.txt
+none	awk '{ print $1 }' /etc/hosts
+
 # git
 none	git status
 none	git status --short --branch
