@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -604,6 +605,57 @@ func TestASearchDoesNotDrawALongListAgain(t *testing.T) {
 		t.Error("the page was drawn or read again")
 	}
 	standsOn(t, m, "disks", 0, "disk1900")
+}
+
+// foldedPlaces are the sections of the page that are folded, by their places.
+func foldedPlaces(m Model) []int {
+	if m.result.folds == nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(*m.result.folds))
+}
+
+// Whatever shape an answer has, each match is gone to once on the way round, on the pane
+// and marked, and the end of the search leaves the page as it was.
+func TestEveryMatchOfAnyPageIsGoneToOnce(t *testing.T) {
+	searched := 0
+	marked, _, _ := strings.Cut(foundStyle(true).Render("e"), "e")
+	for seed := range 100 {
+		m := readingPage(t, viewtest.Answer(viewtest.Rand(uint64(seed)), 14), 80, 24)
+		if m.result.err != nil || !searchable(m.result.returned) {
+			continue
+		}
+		folded, all := foldedPlaces(m), slices.Clone(m.result.drawn.lines)
+		if m = press(t, m, "/"); !m.filter.find {
+			m = press(t, m, "tab")
+		}
+		m = press(t, typed(t, m, "e"), "enter")
+		_, of := m.foundAt()
+		if of == 0 {
+			continue
+		}
+		searched++
+		gone, steps := map[matchSpan]bool{}, min(of, 25)
+		for range steps {
+			at, now := m.foundAt()
+			f := m.finds()
+			if at < 0 || !m.foundInSight(f, at) || !strings.Contains(m.paneView(), marked) {
+				t.Fatalf("seed %d: the match %d of %d is not on the pane:\n%s", seed, at+1, now, strings.Join(paneSays(m), "\n"))
+			}
+			gone[f.matches[at]] = true
+			m = press(t, m, "n")
+		}
+		if len(folded) == 0 && len(gone) != steps {
+			t.Errorf("seed %d: %d steps went to %d matches", seed, steps, len(gone))
+		}
+		m = press(t, m, "esc")
+		if got := foldedPlaces(m); m.finding() || !slices.Equal(got, folded) || !slices.Equal(m.result.drawn.lines, all) {
+			t.Errorf("seed %d: the search left folded %v, and there were %v", seed, got, folded)
+		}
+	}
+	if searched < 30 {
+		t.Errorf("premise: only %d pages were searched", searched)
+	}
 }
 
 // `/` opens no line, and the bar offers none, where there is nothing to look for: a page

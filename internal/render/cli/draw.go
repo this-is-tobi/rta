@@ -147,7 +147,7 @@ func Draw(v view.View, o Options) (Drawing, error) {
 	rec := &recorder{w: &buf}
 	st := stylesFor(o)
 	st.rec, st.steered = rec, true
-	err := renderPretty(rec, sanitize(v), o, st)
+	err := renderPretty(rec, sanitizeFor(v, o.Width), o, st)
 	return Drawing{Text: buf.String(), Marks: rec.marks, Pictures: rec.pictures, parts: rec.parts}, err
 }
 

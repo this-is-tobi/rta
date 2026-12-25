@@ -44,6 +44,54 @@ func sanitize(v view.View) view.View {
 	return view.MapStrings(v, textclean.Terminal)
 }
 
+// sanitizeFor is sanitize for a view about to be laid out in width cells, whose
+// tabs are the blanks they stand for (spread).
+//
+// A tab is measured as no cell and drawn as several, so a line holding one was
+// broken for a width it did not have: it ran past the edge, and an interactive
+// pane broke it a second time or left its end off. At no width nothing is
+// broken, and a text is what a pipe is owed byte for byte: a Makefile, or a
+// patch that has to apply.
+func sanitizeFor(v view.View, width int) view.View {
+	if width <= 0 {
+		return sanitize(v)
+	}
+	return view.MapStrings(v, func(s string) string { return spread(textclean.Terminal(s)) })
+}
+
+// tabStop is how far apart the stops of a tab are. Four is what markdown takes
+// a tab for, so that a list indented with tabs is the list it was when prettyMarkdown
+// reads it, and what keeps code that is indented several deep on a narrow screen.
+const tabStop = 4
+
+// spread is s with each tab as the blanks to the next stop, counted from where
+// its line begins.
+func spread(s string) string {
+	if !strings.Contains(s, "\t") {
+		return s
+	}
+	var b strings.Builder
+	at := 0
+	for {
+		i := strings.IndexAny(s, "\t\n")
+		if i < 0 {
+			b.WriteString(s)
+			return b.String()
+		}
+		b.WriteString(s[:i])
+		if s[i] == '\n' {
+			b.WriteByte('\n')
+			at = 0
+		} else {
+			at += textWidth(s[:i])
+			blanks := tabStop - at%tabStop
+			b.WriteString(strings.Repeat(" ", blanks))
+			at += blanks
+		}
+		s = s[i+1:]
+	}
+}
+
 // cleanPtr is sanitize for the pointer form RenderError is handed.
 func cleanPtr(e *view.Error) *view.Error {
 	return view.MapErrorStrings(e, textclean.Terminal)

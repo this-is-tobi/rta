@@ -76,7 +76,7 @@ func Inspect(t view.Table, row int, o InspectOptions) (Inspection, error) {
 	if row < len(t.Values) && t.Values[row] != nil {
 		one.Values = [][]string{t.Values[row]}
 	}
-	one, _ = view.Redact(sanitize(one)).(view.Table)
+	one, _ = view.Redact(sanitizeFor(one, o.Width)).(view.Table)
 	one.Rows = evenRows(one)
 
 	st := stylesFor(Options{NoColor: o.NoColor, ASCII: o.ASCII, Width: o.Width, Wrap: true, Screen: true})
