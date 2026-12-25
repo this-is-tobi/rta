@@ -162,7 +162,9 @@ func Plugin() plugin.Plugin {
 				// `d`, one key away from it: checking off the wrong note is a one-keystroke
 				// mistake and should cost one keystroke to take back. `A` shows the
 				// checked-off notes the list hides, without which `o` could never find a
-				// row to act on.
+				// row to act on. What undoes `x` has no key here: every action is on the bar
+				// ahead of the toggles, and on a list with nothing left to do it would take
+				// the place of `A`, the one key that list needs. The answer names the page.
 				Actions: []plugin.Action{
 					{Key: "enter", Label: "show", Target: "note.show", Source: plugin.ActionRow},
 					{Key: "a", Label: "add", Target: "note.add"},
@@ -287,9 +289,9 @@ func Plugin() plugin.Plugin {
 				Flash: true,
 				Scope: "id",
 				Description: "The note leaves every list, search and count, and is kept aside whole for " + keptFor +
-					". `purge` is the removal that has no undo: the note is destroyed when it returns, and " +
-					"it also finishes off one removed earlier. A write to the notebook drops what has had " +
-					"its " + keptFor + ", and the oldest past " + strconv.Itoa(itemstore.MaxRemoved) + " kept.\n\n" +
+					", where `note.removed` lists it and `note.restore` puts it back. `purge` is the removal " +
+					"that has no undo: the note is destroyed when it returns, and it also finishes off one " +
+					"removed earlier.\n\n" +
 					"Sub-notes are re-parented to the removed note's parent, never deleted silently. " +
 					"Several ids remove several notes in one call, all or none, each one a record a grant " +
 					"or a consent has to cover.",
@@ -301,8 +303,12 @@ func Plugin() plugin.Plugin {
 					{Name: "purge", Type: plugin.Bool,
 						Help: "destroy it, or one removed earlier — no restore"},
 				},
-				Run: runRemove,
+				// Run by name, the answer is a page of its own, with the way back on it.
+				Actions: []plugin.Action{{Key: "R", Label: "removed", Target: removedID}},
+				Run:     runRemove,
 			},
+			removedCapability(),
+			restoreCapability(),
 		},
 	}
 }
@@ -860,6 +866,15 @@ var titleArg = plugin.Arg{Name: "title", Value: plugin.Placeholder("title"), Pos
 
 func idArg(id int) plugin.Arg { return plugin.Arg{Name: "id", Value: id, Positional: true} }
 
+// idsArg is idArg for a verb that takes several.
+func idsArg(ids []int) plugin.Arg {
+	values := make([]string, len(ids))
+	for i, id := range ids {
+		values[i] = strconv.Itoa(id)
+	}
+	return plugin.Arg{Name: "id", Value: values, Positional: true}
+}
+
 // inputNames is each of names as the caller on sf gives it.
 func inputNames(sf plugin.Surface, names ...string) []string {
 	out := make([]string, len(names))
@@ -965,8 +980,10 @@ func runEdit(_ context.Context, req plugin.Request) (view.View, error) {
 			s.Items[i].Due = nil
 		}
 	}
-	if parent != noParentChange {
-		s.Items[i].Parent = parent
+	// The edit form sends the parent back as it opened on it, and that moves
+	// nothing: only another one is somebody choosing where the note goes.
+	if parent != noParentChange && parent != s.Items[i].Parent {
+		s.Items[i].Parent, s.Items[i].MovedUpFrom = parent, nil
 	}
 	if err := save(s); err != nil {
 		return nil, err
@@ -1009,18 +1026,25 @@ func clearedAndSet(it itemstore.Item, emptied []string, body string, rawTags []s
 // acts on, and a spelling the gate has never seen is refused rather than read
 // as a note it was not about: a grant for "3" would otherwise not cover "03",
 // which would still remove note 3. Repeats are one note.
-func namedIDs(sf plugin.Surface, req plugin.Request) ([]int, *view.Error) {
+//
+// verb is the capability called, which the refusals spell a call of.
+func namedIDs(req plugin.Request, verb string) ([]int, *view.Error) {
+	sf := req.Surface()
+	listed := sf.CapabilityWith("note.list", "all")
+	if verb == restoreID {
+		listed = sf.CapabilityName(removedID)
+	}
 	var ids []int
 	seen := map[int]bool{}
 	for _, raw := range req.StringSlice("id") {
 		n, err := strconv.Atoi(raw)
 		if err != nil || strconv.Itoa(n) != raw || n < 1 {
-			hint := "an id is a whole number — " + sf.CapabilityWith("note.list", "all") + " shows them"
+			hint := "an id is a whole number — " + listed + " shows them"
 			if strings.ContainsAny(raw, ", ") {
 				// "1,2" is the way several are written in most places, and the gate
 				// judges each id on its own, so they are separate arguments here.
 				hint = "several ids are separate arguments, not one joined: `" +
-					sf.Call("note.done", plugin.Arg{Name: "id", Value: []string{"1", "2"}, Positional: true}) + "`"
+					sf.Call(verb, idsArg([]int{1, 2})) + "`"
 			}
 			return nil, view.Errorf("note.id.invalid", "%q is not a note id", raw).WithHint(hint).WithInput("id")
 		}
@@ -1031,7 +1055,7 @@ func namedIDs(sf plugin.Surface, req plugin.Request) ([]int, *view.Error) {
 	}
 	if len(ids) == 0 {
 		return nil, view.Errorf("note.id.none", "no note id given").
-			WithHint("name the note, or several: " + sf.Call("note.done", plugin.Arg{Name: "id", Value: []string{"3", "4"}, Positional: true})).
+			WithHint("name the note, or several: " + sf.Call(verb, idsArg([]int{3, 4}))).
 			WithInput("id")
 	}
 	return ids, nil
@@ -1049,7 +1073,7 @@ func findAll(sf plugin.Surface, s itemstore.Store, ids []int) *view.Error {
 }
 
 func runDone(_ context.Context, req plugin.Request) (view.View, error) {
-	ids, verr := namedIDs(req.Surface(), req)
+	ids, verr := namedIDs(req, "note.done")
 	if verr != nil {
 		return nil, verr
 	}
@@ -1103,7 +1127,7 @@ func runDone(_ context.Context, req plugin.Request) (view.View, error) {
 }
 
 func runReopen(_ context.Context, req plugin.Request) (view.View, error) {
-	ids, verr := namedIDs(req.Surface(), req)
+	ids, verr := namedIDs(req, "note.reopen")
 	if verr != nil {
 		return nil, verr
 	}

@@ -131,16 +131,18 @@ func TestPluginIsValid(t *testing.T) {
 
 func TestSafetyClasses(t *testing.T) {
 	want := map[string]plugin.Safety{
-		"note.list":   plugin.Read,
-		"note.show":   plugin.Read,
-		"note.search": plugin.Read,
-		"note.tags":   plugin.Read,
-		"note.add":    plugin.Write,
-		"note.edit":   plugin.Write,
-		"note.toggle": plugin.Write,
-		"note.done":   plugin.Write,
-		"note.reopen": plugin.Write,
-		"note.rm":     plugin.Destructive,
+		"note.list":    plugin.Read,
+		"note.show":    plugin.Read,
+		"note.search":  plugin.Read,
+		"note.tags":    plugin.Read,
+		"note.add":     plugin.Write,
+		"note.edit":    plugin.Write,
+		"note.toggle":  plugin.Write,
+		"note.done":    plugin.Write,
+		"note.reopen":  plugin.Write,
+		"note.rm":      plugin.Destructive,
+		"note.removed": plugin.Read,
+		"note.restore": plugin.Write,
 	}
 	seen := map[string]bool{}
 	for _, c := range Plugin().Capabilities {

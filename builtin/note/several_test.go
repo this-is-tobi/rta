@@ -112,7 +112,7 @@ func TestSeveralIDsDryRun(t *testing.T) {
 	setup(t)
 	addNotes(t, "a", "b")
 
-	if got := text(t, runRemove, ids("1", "2"), true); got != "would remove note 1: a\nwould remove note 2: b\nkept until "+keptDay() {
+	if got := text(t, runRemove, ids("1", "2"), true); got != "would remove note 1: a\nwould remove note 2: b\nrestorable until "+keptDay()+" with `rta note restore 1 2`" {
 		t.Errorf("rm --dry-run = %q", got)
 	}
 	if got := text(t, runDone, ids("1", "2"), true); got != "would check off note 1: a\nwould check off note 2: b" {
@@ -153,7 +153,7 @@ func TestOneIDAnswersOnOneLine(t *testing.T) {
 	text(t, runAdd, map[string]any{"title": "parent"}, false)
 	text(t, runAdd, map[string]any{"title": "child", "parent": 1}, false)
 
-	if got := text(t, runRemove, ids("1"), false); got != "removed note 1: parent (1 sub-note moved up) — kept until "+keptDay() {
+	if got := text(t, runRemove, ids("1"), false); got != "removed note 1: parent (1 sub-note moved up) — restorable until "+keptDay()+" with `rta note restore 1`" {
 		t.Errorf("rm 1 = %q", got)
 	}
 }

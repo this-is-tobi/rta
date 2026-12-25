@@ -359,6 +359,19 @@ The name of a first-party plugin that is not installed is answered with the comm
 
 A command that takes more than one id says so with dots in its usage — `rta note done <id...>` — and takes them in one call: `rta note done 1 2`, or `rta note rm 1 2 --yes`. Completion offers the ids the command can still act on, and leaves out one already on the line. A due date is written the way it is said: `today`, `tomorrow`, a weekday, `+3d`, `2w`, `next-week`, `10-20` for the next 20 October, or `2026-10-20`, as in `rta note add "renew the certificate" --due +3d`; a due date makes the note a to-do, and `rta explain note.add` has the whole list.
 
+## A note removed by mistake
+
+```bash
+rta note rm 4                # out of every list, kept aside for 30 days
+rta note removed             # what was removed, and how long each is still kept
+rta note restore 4           # and back, under the note it was under
+rta note rm 4 --purge --yes  # the removal that is final, of a note removed earlier too
+```
+
+`note rm` answers with the command that undoes it and the day it stops working. A note comes back under the id it had, under its parent where that is still there and at the top where it is not, and the sub-notes that moved up when it went come back under it, except one that somebody has moved since. `rta note restore 4 5` puts both back or neither. At most 500 removed notes are kept, the oldest dropped first.
+
+A removed note is still in `notes.json`, in plain text, until `--purge` destroys it or the first change to the notebook after its 30 days drops it. The list and the restore are yours alone: an agent that was granted `note.rm` is told until when its removal can be undone and to ask you for it, and has no tool that shows or restores what was removed.
+
 ## Piping in
 
 A few capabilities read a pipe when the argument naming their input is left out: `debug ansi` the text it explains, `keys restore` the seed words, `codec jwt` the token, `codec jwk` the key, and `codec b64`, `codec hex` and `codec url` the value, taken byte for byte as `base64` takes it, so `echo` encodes the line break it adds and `printf %s` does not. `codec data` reads a data file the same way, `rta codec data --to json < values.yaml`, up to 64 MiB. For the seed words, the token and the key that is the point — a pipe keeps a bearer token or a seed phrase out of `ps` and out of your shell history, where an argument is readable by every user on the machine for as long as the call runs:
