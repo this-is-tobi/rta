@@ -259,9 +259,12 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 	}
 	openCode.readAgentFiles(r)
 	openCode.sayUnread(r)
-	gradeOpenCode(r, *openCode)
-	if err := gradeLinks(ctx, r, machine(home), wd); err != nil {
+	links := gradeOpenCode(r, *openCode)
+	if err := gradeLinks(ctx, r, machine(home), wd, links); err != nil {
 		return nil, err
+	}
+	if links != nil {
+		openCode.gradeLinked(r, *links)
 	}
 	if len(unreadable) > 0 {
 		r.AddFailed(grpAgentFiles, "unreadable", findings.Warn,

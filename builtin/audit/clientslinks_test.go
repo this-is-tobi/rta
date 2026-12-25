@@ -896,7 +896,7 @@ func TestTheWalkHasAnEndAndSaysWhenItIsReached(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	r := &agentReport{}
-	if err := gradeLinks(ctx, r, machine(home), wd); !errors.Is(err, context.Canceled) || len(r.Findings) != 0 {
+	if err := gradeLinks(ctx, r, machine(home), wd, nil); !errors.Is(err, context.Canceled) || len(r.Findings) != 0 {
 		t.Errorf("a run that was called off ends with %v and has %+v", err, r.Findings)
 	}
 	if v, err := runClients(ctx, req(map[string]any{}), testCatalog); !errors.Is(err, context.Canceled) || v != nil {
@@ -914,7 +914,7 @@ func TestALinkTooManyIsCounted(t *testing.T) {
 	}
 	home, project := projectWith(t, links)
 	r := &agentReport{}
-	if err := gradeLinks(t.Context(), r, machine(home), project); err != nil {
+	if err := gradeLinks(t.Context(), r, machine(home), project, nil); err != nil {
 		t.Fatal(err)
 	}
 	var more []string

@@ -66,9 +66,15 @@ var linksLookedAt = linkBounds{looks: 2_000_000, steps: 400_000, depth: 64, rows
 // have meant to share between their projects, and copying what is at its end into the project
 // is the harm itself: which of the two it is, the person says.
 //
+// The walk of the project puts every link of it in notes as well, unless that is nil: whoever
+// wants them has no walk of their own.
+//
 // The error is that of a run that was called off, which has nothing to report.
-func gradeLinks(ctx context.Context, r *agentReport, env aicli.Env, wd string) error {
+func gradeLinks(ctx context.Context, r *agentReport, env aicli.Env, wd string, notes *linkNotes) error {
 	walks := linkWalks(ctx, env, wd, linksLookedAt)
+	if len(walks) > 0 && !walks[0].named && notes != nil {
+		walks[0].notes, notes.root, notes.wd = notes, walks[0].root, walks[0].wd
+	}
 	var links []linkOut
 	for _, w := range walks {
 		w.walk()
@@ -456,6 +462,8 @@ type linkWalk struct {
 	// list.
 	stopped, passed []string
 	shut            []string
+	// notes takes down where each link leads, nil where nobody asked for that.
+	notes *linkNotes
 
 	readlink func(string) (string, error)
 	lstat    func(string) (fs.FileInfo, error)
@@ -838,6 +846,7 @@ func (w *linkWalk) meet(d linkDir, name string, kind fs.FileMode) {
 func (w *linkWalk) follow(link linkDir) {
 	by, loaded := link.readBy()
 	if by == 0 {
+		w.note(link.path)
 		return
 	}
 	if had := w.out[link.path]; had != nil {
@@ -865,6 +874,9 @@ func (w *linkWalk) follow(link linkDir) {
 // judge is where link leads, whether that is a directory, and what there is to say of it.
 func (w *linkWalk) judge(link linkDir) (l linkOut, dir bool) {
 	l, way := w.leads(link.path)
+	if w.notes != nil {
+		w.notes.add(l)
+	}
 	dir = !l.endless && l.apart == "" && w.isDir(l.to)
 	for _, name := range append([]string{l.to}, way...) {
 		if w.isCredential(name, dir) || dir && link.under != 0 && w.holdsCredentials(name) {

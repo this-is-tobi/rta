@@ -109,22 +109,37 @@ func TestAFileOfAMegabyteIsGradedInTheTimeOfOne(t *testing.T) {
 	}
 	asks := rule("*", "*", "ask")
 	asksAll := `{"permissions": [` + asks + `]}`
+	to := func(n int, name, target string) map[string]string {
+		links := map[string]string{}
+		for i := range n {
+			links[fmt.Sprintf(name, i)] = target
+		}
+		return links
+	}
+	few := rules(4000, "edit", "d/l*#*z", "allow")
+	fewByAgents := `{"permissions": [` + asks + `, ` + few + `], ` + agents(4000, rule("edit", "d/*y*z", "allow"))
 	for name, tc := range map[string]struct {
 		project string
 		row     string // "" for none
+		links   map[string]string
 	}{
-		"policies by agents":             {`{"permissions": [` + asks + `], "policies": [` + rules(8000, "tool.use", "x#", "deny") + `], ` + agents(8000, "") + `}`, ""},
-		"rules for outside by agents":    {`{"permissions": [` + asks + `, ` + rules(8000, "external_directory", "x#", "ask") + `], ` + agents(8000, "") + `}`, ""},
-		"questions by agents that allow": {`{"permissions": [` + asks + `, ` + rules(4000, "edit", own+"a#*?z", "ask") + `], ` + agents(4000, rule("edit", own+"a*.ts", "allow")+", "+rule("edit", own+"*", "ask")) + `}`, ""},
-		"questions about the home by agents that let it": {`{"permissions": [` + asks + `, ` + rules(3000, "edit", home+"a#*", "allow") + `, ` + rule("edit", home+"a*", "ask") + `], ` +
-			agents(4000, rule("external_directory", home+"*", "allow")) + `}`, "edits"},
-		"policies that go on by agents that allow": {`{"permissions": [` + asks + `], "policies": [` + rules(4000, "tool.use", "edit:"+own+"a#*?z", "deny") + `], ` +
-			agents(4000, rule("edit", own+"a*.ts", "allow")+", "+rule("edit", own+"*", "ask")) + `}`, ""},
-		"many ways through a pattern": {`{"permissions": [` + asks + `, ` + rules(4000, "edit", strings.Repeat("*a", 60)+"x*#", "allow") + `, ` + rule("edit", "*a"+strings.Repeat("?", 40)+"b*", "ask") + `]}`, "edits"},
+		"another directory by agents":        {project: fewByAgents + `, "experimental": {"machines": true}}`},
+		"links by agents":                    {project: fewByAgents + `}`, row: "edits", links: to(200, "d/l%d", "../.opencode")},
+		"links that lead round, by agents":   {project: fewByAgents + `}`, row: "edits", links: to(4, "d/l%d", "..")},
+		"a great many links that lead aside": {project: fewByAgents + `}`, links: to(20000, "d/l%d", "../src")},
+		"policies by agents":                 {project: `{"permissions": [` + asks + `], "policies": [` + rules(8000, "tool.use", "x#", "deny") + `], ` + agents(8000, "") + `}`},
+		"rules for outside by agents":        {project: `{"permissions": [` + asks + `, ` + rules(8000, "external_directory", "x#", "ask") + `], ` + agents(8000, "") + `}`},
+		"questions by agents that allow":     {project: `{"permissions": [` + asks + `, ` + rules(4000, "edit", own+"a#*?z", "ask") + `], ` + agents(4000, rule("edit", own+"a*.ts", "allow")+", "+rule("edit", own+"*", "ask")) + `}`},
+		"questions about the home by agents that let it": {project: `{"permissions": [` + asks + `, ` + rules(3000, "edit", home+"a#*", "allow") + `, ` + rule("edit", home+"a*", "ask") + `], ` +
+			agents(4000, rule("external_directory", home+"*", "allow")) + `}`, row: "edits"},
+		"policies that go on by agents that allow": {project: `{"permissions": [` + asks + `], "policies": [` + rules(4000, "tool.use", "edit:"+own+"a#*?z", "deny") + `], ` +
+			agents(4000, rule("edit", own+"a*.ts", "allow")+", "+rule("edit", own+"*", "ask")) + `}`},
+		"many ways through a pattern": {project: `{"permissions": [` + asks + `, ` + rules(4000, "edit", strings.Repeat("*a", 60)+"x*#", "allow") + `, ` + rule("edit", "*a"+strings.Repeat("?", 40)+"b*", "ask") + `]}`, row: "edits"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			openCodeAt(t, map[string]string{"opencode.json": asksAll})
 			openCodeHere(t, map[string]string{"opencode.json": tc.project})
+			linksHere(t, tc.links)
 			began := time.Now()
 			rows := agentRowList(t)
 			if took := time.Since(began); took > 8*time.Second {

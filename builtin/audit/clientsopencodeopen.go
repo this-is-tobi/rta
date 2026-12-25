@@ -272,8 +272,8 @@ type readyOnce struct {
 	ruled  map[string]*ruling
 	held   map[string][2][]heldBy
 	// own are the files that OpenCode goes by, and anywhere the same by every name they have for
-	// an agent that can go to another directory.
-	own, anywhere *ownFiles
+	// an agent that can go to another directory, and linked some by the names that links give them.
+	own, anywhere, linked *ownFiles
 }
 
 func newReadyOnce() *readyOnce {
