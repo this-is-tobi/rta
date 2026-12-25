@@ -11,6 +11,7 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer/noanswertest"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -122,4 +123,16 @@ func TestRefuseOverMCPRefusesOnlyOnMCP(t *testing.T) {
 	if RefuseOverMCP(mcp, "repository") == nil {
 		t.Error("an MCP call reading a remote was not refused")
 	}
+}
+
+// A host that takes the request and says nothing: told as a clone that did not
+// finish, since most of one can have arrived when the time runs out.
+func TestACloneThatRanOutOfTimeSaysItDidNotFinish(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	_, verr := InMemory(ctx, noanswertest.Server(t, "")+"/a.git", Options{})
+	if verr == nil || verr.Code != "git.clone.failed" {
+		t.Fatalf("got %v, want git.clone.failed", verr)
+	}
+	noanswertest.Told(t, verr.Message, ": it did not finish in time")
 }

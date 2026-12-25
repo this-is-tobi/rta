@@ -17,6 +17,7 @@ import (
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -253,7 +254,7 @@ func runTrace(ctx context.Context, req plugin.Request) (view.View, error) {
 
 	ips, err := stdnet.DefaultResolver.LookupIP(ctx, "ip", host)
 	if err != nil || len(ips) == 0 {
-		return nil, namingHost(resolveFailed("net.trace.resolve", req.Surface(), host, err), err)
+		return nil, namingHost(resolveFailed("net.trace.resolve", req.Surface(), host, noanswer.Cause(ctx, host, err)), err)
 	}
 	target := ips[0]
 

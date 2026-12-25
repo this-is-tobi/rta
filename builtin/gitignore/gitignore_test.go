@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer/noanswertest"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -750,9 +751,11 @@ func TestACallerWaitingForTheListingLeavesWhenItsContextEnds(t *testing.T) {
 	}()
 	select {
 	case err := <-second:
-		if ve := asViewError(t, err); ve.Code != "gitignore.request.failed" || !ve.Retryable {
+		ve := asViewError(t, err)
+		if ve.Code != "gitignore.request.failed" || !ve.Retryable {
 			t.Errorf("error = %+v", ve)
 		}
+		noanswertest.Told(t, ve.Message, ": no answer in time")
 	case <-time.After(5 * time.Second):
 		t.Fatal("a caller whose context ended was still waiting for another's request")
 	}
@@ -908,6 +911,22 @@ func TestAHostThatCannotBeReachedIsRetryableAndNamesTheHosts(t *testing.T) {
 	ve := asViewError(t, err)
 	if ve.Code != "gitignore.request.failed" || !ve.Retryable || !strings.Contains(ve.Hint, "api.github.com") {
 		t.Errorf("error = %+v", ve)
+	}
+}
+
+func TestAHostThatDoesNotAnswerIsSaidAsOne(t *testing.T) {
+	for begun, c := range map[string]struct{ code, want string }{
+		"":  {"gitignore.request.failed", ": no answer in time"},
+		"{": {"gitignore.response.read", ": it did not finish in time"},
+	} {
+		_, src := newRepo(t, sample())
+		src.client = &http.Client{Transport: noanswertest.Transport{Begun: begun}}
+		_, err := list(t, src, nil)
+		ve := asViewError(t, err)
+		if ve.Code != c.code {
+			t.Fatalf("reported %s, want %s", ve.Code, c.code)
+		}
+		noanswertest.Told(t, ve.Message, c.want)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -97,7 +98,7 @@ func (c *registryClient) getJSON(ctx context.Context, rawURL string, out any) (f
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return false, view.Errorf(codeUnreachable, "%s: %v", hostOf(rawURL), redirect.Cause(rawURL, err)).
+		return false, view.Errorf(codeUnreachable, "%s: %v", hostOf(rawURL), redirect.Cause(rawURL, noanswer.Cause(ctx, "", err))).
 			WithHint("the latest-version lookup needs the registry; the installed column is still right")
 	}
 	defer resp.Body.Close()
@@ -112,7 +113,7 @@ func (c *registryClient) getJSON(ctx context.Context, rawURL string, out any) (f
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, registryBody+1))
 	if err != nil {
-		return false, view.Errorf("pkg.registry.read", "%s: %v", hostOf(rawURL), err)
+		return false, view.Errorf("pkg.registry.read", "%s: %v", hostOf(rawURL), noanswer.Unfinished(ctx, err))
 	}
 	if len(body) > registryBody {
 		return false, view.Errorf("pkg.registry.read", "%s answered more than %d MB", hostOf(rawURL), registryBody>>20)
@@ -267,7 +268,7 @@ func (c *registryClient) askLatestTag(ctx context.Context, owner, repo string) (
 		if err != nil {
 			// The cause alone: this is the reason every row after the first
 			// gives as well, and the address names one repository.
-			return "", false, view.Errorf(codeUnreachable, "%s: %v", hostOf(target), redirect.Cause(target, err)).
+			return "", false, view.Errorf(codeUnreachable, "%s: %v", hostOf(target), redirect.Cause(target, noanswer.Cause(ctx, "", err))).
 				WithHint("the latest-version lookup needs github.com; the installed column is still right")
 		}
 		loc := resp.Header.Get("Location")

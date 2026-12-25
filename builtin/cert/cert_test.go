@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer/noanswertest"
 	"github.com/this-is-tobi/rta/builtin/internal/x509check"
 	"github.com/this-is-tobi/rta/internal/pathguard"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -468,6 +469,7 @@ func TestDialIsBoundedByTheDeclaredTimeout(t *testing.T) {
 		if elapsed := time.Since(start); elapsed > 5*time.Second {
 			t.Errorf("dial returned after %s, want about 1s", elapsed)
 		}
+		noanswertest.Told(t, err.Error(), "connecting to "+addr+": no answer within 1s")
 	case <-time.After(10 * time.Second):
 		t.Fatal("runInspect never returned — the dial is not bounded by --timeout")
 	}

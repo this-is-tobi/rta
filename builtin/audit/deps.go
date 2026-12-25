@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/builtin/internal/gitclone"
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -88,7 +89,7 @@ func runDeps(ctx context.Context, req plugin.Request) (view.View, error) {
 	)
 	if !offline && len(inv.queryable) > 0 {
 		timeout := req.Duration("timeout")
-		qctx, cancel := context.WithTimeout(ctx, timeout)
+		qctx, cancel := noanswer.WithTimeout(ctx, timeout)
 		defer cancel()
 		// The query is a POST: a 301 or 302 answered to it would send it again
 		// as a GET without its body, and a hop down to plain http would hand

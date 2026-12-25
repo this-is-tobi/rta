@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer/noanswertest"
 	"github.com/this-is-tobi/rta/internal/redirect/redirecttest"
 )
 
@@ -300,6 +301,30 @@ func TestARegistryThatFailsWhereItSentTheRequestNamesThatHostAlone(t *testing.T)
 		t.Fatalf("got %v, want %s", verr, codeUnreachable)
 	}
 	redirecttest.Told(t, verr.Message)
+}
+
+func TestARegistryThatDoesNotAnswerIsSaidAsOne(t *testing.T) {
+	c := newRegistryClient()
+	c.tags = newTagCache(time.Now)
+	c.http = &http.Client{Transport: noanswertest.Transport{}}
+	c.noFollow = c.http
+	_, verr := c.getJSON(t.Context(), c.pypi+"/pypi/ruff/json", new(any))
+	if verr == nil || verr.Code != codeUnreachable {
+		t.Fatalf("got %v, want %s", verr, codeUnreachable)
+	}
+	noanswertest.Told(t, verr.Message, "pypi.org: no answer in time")
+	_, _, verr = c.latestTag(t.Context(), "old", "name")
+	if verr == nil || verr.Code != codeUnreachable {
+		t.Fatalf("got %v, want %s", verr, codeUnreachable)
+	}
+	noanswertest.Told(t, verr.Message, "github.com: no answer in time")
+
+	c.http = &http.Client{Transport: noanswertest.Transport{Begun: "{"}}
+	_, verr = c.getJSON(t.Context(), c.pypi+"/pypi/ruff/json", new(any))
+	if verr == nil || verr.Code != "pkg.registry.read" {
+		t.Fatalf("got %v, want pkg.registry.read", verr)
+	}
+	noanswertest.Told(t, verr.Message, "pypi.org: it did not finish in time")
 }
 
 // Only the answers that every further request would get too end the asking:

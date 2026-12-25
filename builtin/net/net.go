@@ -570,7 +570,7 @@ func runDNS(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	if timeout := req.Duration("timeout"); timeout > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
+		ctx, cancel = noanswer.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
 	resolver, label := resolverFor(req.String("resolver"))
@@ -594,6 +594,7 @@ func runDNS(ctx context.Context, req plugin.Request) (view.View, error) {
 			if errors.As(err, &ve) {
 				return nil, ve.WithInput("type")
 			}
+			err = noanswer.Cause(ctx, name, err)
 			lastErr = err
 			failures[rt] = err
 		}
@@ -791,8 +792,9 @@ func runPort(ctx context.Context, req plugin.Request) (view.View, error) {
 	// resolved, and a lookup that failed is no answer from a port. Resolved
 	// once, a name that does not resolve is refused as one, and every row is
 	// the answer of the addresses it gave.
-	lctx, cancel := context.WithTimeout(ctx, max(timeout, portLookupTimeout))
+	lctx, cancel := noanswer.WithTimeout(ctx, max(timeout, portLookupTimeout))
 	ips, err := lookupPortHost(lctx, host)
+	err = noanswer.Cause(lctx, host, err)
 	cancel()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()

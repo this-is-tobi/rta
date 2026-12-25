@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -198,7 +199,7 @@ func FetchCatalogue(ctx context.Context, client *http.Client, base string) ([]Ca
 // audit does, and says how long to wait. A second refusal, or a wait that would
 // outlast the budget, is the answer, as any other status is.
 func getJSON(ctx context.Context, client *http.Client, reqURL, what string, out any) (int, *view.Error) {
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	ctx, cancel := noanswer.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
 	status, retryAfter, verr := getOnce(ctx, client, reqURL, what, out)
@@ -228,7 +229,7 @@ func getOnce(ctx context.Context, client *http.Client, reqURL, what string, out 
 
 	resp, err := client.Do(httpReq)
 	if err != nil {
-		return 0, "", view.Errorf("eol.request.failed", "asking endoflife.date about %s: %v", what, redirect.Cause(reqURL, err)).
+		return 0, "", view.Errorf("eol.request.failed", "asking endoflife.date about %s: %v", what, redirect.Cause(reqURL, noanswer.Cause(ctx, "", err))).
 			WithHint("check network access — endoflife.date must be reachable")
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -238,7 +239,7 @@ func getOnce(ctx context.Context, client *http.Client, reqURL, what string, out 
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
-		return resp.StatusCode, "", view.Errorf("eol.response.read", "reading the response for %s: %v", what, err)
+		return resp.StatusCode, "", view.Errorf("eol.response.read", "reading the response for %s: %v", what, noanswer.Unfinished(ctx, err))
 	}
 	if err := json.Unmarshal(body, out); err != nil {
 		return resp.StatusCode, "", view.Errorf("eol.response.invalid", "decoding the response for %s: %v", what, err)
