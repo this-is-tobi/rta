@@ -43,7 +43,7 @@ func noReport(cmd *cobra.Command) *view.Error {
 func auditCommands(parent *cobra.Command) []string {
 	var found []string
 	for _, cmd := range parent.Commands() {
-		if cmd.Annotations[annotAudit] != "" {
+		if writesReport(cmd) {
 			found = append(found, "`"+cmd.CommandPath()+"`")
 		}
 		found = append(found, auditCommands(cmd)...)
@@ -51,8 +51,20 @@ func auditCommands(parent *cobra.Command) []string {
 	return found
 }
 
+// writesReport is whether the answer of cmd is a report of findings.
+func writesReport(cmd *cobra.Command) bool { return cmd.Annotations[annotAudit] != "" }
+
+// outputsOf is every format cmd can answer in, as cli.Formats has them.
+func outputsOf(cmd *cobra.Command) []string {
+	formats := cli.Formats()
+	if writesReport(cmd) {
+		formats = append(formats, string(sarifFormat)+"\tfor code scanning")
+	}
+	return formats
+}
+
 // annotAudit marks the command of a capability whose answer is a report of findings, for
-// the completion of -o and for a refusal to name.
+// the help and the completion of -o and for a refusal to name.
 //
 // **It decides nothing.** Whether an answer is one is read off the answer
 // (findings.Read), which a capability does not declare, so a plugin's report is written in

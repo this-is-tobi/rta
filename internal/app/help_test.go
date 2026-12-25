@@ -34,8 +34,8 @@ func walkCommands(c *cobra.Command, visit func(*cobra.Command)) {
 // mid-word, with no indent, on the first screen anybody sees. Every screen of
 // the real tree is drawn at 80 columns and at 60, and no line is wider than
 // that — except an example or a code block of the long text, which are never
-// cut short because a command truncated is one that cannot be copied, and a
-// single word with no place to break.
+// cut short because a command truncated is one that cannot be copied. Those are
+// written to fit the eighty columns a terminal opens with.
 func TestEveryHelpScreenFitsTheTerminal(t *testing.T) {
 	reg, err := NewRegistry()
 	if err != nil {
@@ -46,7 +46,8 @@ func TestEveryHelpScreenFitsTheTerminal(t *testing.T) {
 		walkCommands(root, func(c *cobra.Command) {
 			verbatim := map[string]bool{}
 			for _, l := range exampleLines(c) {
-				verbatim["    "+l] = true
+				command, _ := splitTitle(l)
+				verbatim["    "+l], verbatim["    "+command] = true, true
 			}
 			// At either indent the long text is drawn at: the summary's, and the
 			// details section's under its heading.
@@ -57,15 +58,11 @@ func TestEveryHelpScreenFitsTheTerminal(t *testing.T) {
 				}
 			}
 			for _, line := range strings.Split(plainHelp(c, width), "\n") {
-				if ansi.StringWidth(line) <= width || verbatim[line] {
-					continue
+				limit := width
+				if verbatim[line] {
+					limit = 80
 				}
-				indent := len(line) - len(strings.TrimLeft(line, " "))
-				longest := 0
-				for _, word := range strings.Fields(line) {
-					longest = max(longest, ansi.StringWidth(word))
-				}
-				if indent+longest > width {
+				if ansi.StringWidth(line) <= limit {
 					continue
 				}
 				t.Errorf("`%s --help` at %d columns has a line %d wide: %q", c.CommandPath(), width, ansi.StringWidth(line), line)

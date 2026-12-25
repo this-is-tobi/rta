@@ -148,10 +148,12 @@ func invalidOutputDefault(value string) *view.Error {
 
 // formatNames is cli.Formats without the descriptions, as a sentence, so a
 // refusal lists the formats that are accepted rather than a copy of them.
-func formatNames() string {
-	all := cli.Formats()
-	names := make([]string, len(all))
-	for i, f := range all {
+func formatNames() string { return inWords(cli.Formats()) }
+
+// inWords is formats, each with its description behind a tab, as a list in a sentence.
+func inWords(formats []string) string {
+	names := make([]string, len(formats))
+	for i, f := range formats {
 		names[i], _, _ = strings.Cut(f, "\t")
 	}
 	if len(names) < 2 {

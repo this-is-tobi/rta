@@ -88,7 +88,7 @@ func profileSetCommand(reg *registry.Registry, render renderFn, opts *globalOpts
 			"      --set host=db.staging.internal --set port=5432 \\\n" +
 			"      --secret password=kv:staging-db-password\n" +
 			"  rta profile set staging --note 'shared staging' --ttl 8h\n" +
-			"  rta profile set staging --color '#dd3333' --theme label='" + theme.Builtin("label") + "' --theme accent='" + theme.Builtin("accent") + "'\n" +
+			"  rta profile set staging --color '#dd3333' --theme label='" + theme.Builtin("label") + "'\n" +
 			"  rta profile set staging --plugin pg \\\n" +
 			"      --only database=app --only database=app-jobs\n" +
 			"  rta profile set staging --plugin pg/analytics \\\n" +
