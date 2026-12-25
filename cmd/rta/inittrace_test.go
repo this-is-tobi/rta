@@ -22,6 +22,13 @@ import (
 // is a sync.OnceValue at its use, as with ociTagRe.
 const maxInitAllocs = 2000
 
+// maxInitBytes is what any package may put on the heap before main, a dependency too: rta
+// links one for what it does and starts it for every command. The BIP39 module built its
+// word lists there, every language of them, for the two capabilities that need the English
+// one, and the binary carried them all, because an init is not something the linker can
+// leave out.
+const maxInitBytes = 320 << 10
+
 // laidOut is the package that does nothing before main. The hook receiver is a
 // process started for every tool call an agent makes, and it looks one entry of
 // this package up: the compiler lays the entries out, which costs a process
@@ -31,7 +38,7 @@ const laidOut = "github.com/this-is-tobi/rta/internal/aicli"
 
 var initLine = regexp.MustCompile(`^init (\S+) @[\d.]+ ms, [\d.]+ ms clock, (\d+) bytes, (\d+) allocs$`)
 
-func TestNoPackageOfOursDoesHeavyWorkBeforeMain(t *testing.T) {
+func TestNoPackageDoesHeavyWorkBeforeMain(t *testing.T) {
 	t.Setenv("GODEBUG", "inittrace=1")
 	r := run(t, "--version")
 	if r.code != 0 {
@@ -40,7 +47,14 @@ func TestNoPackageOfOursDoesHeavyWorkBeforeMain(t *testing.T) {
 	seen := 0
 	for _, line := range strings.Split(r.stderr, "\n") {
 		m := initLine.FindStringSubmatch(line)
-		if m == nil || !strings.HasPrefix(m[1], "github.com/this-is-tobi/rta/") {
+		if m == nil {
+			continue
+		}
+		if bytes, _ := strconv.Atoi(m[2]); bytes > maxInitBytes {
+			t.Errorf("%s allocates %d bytes at load, over %d: every start pays for it, whatever it is asked for",
+				m[1], bytes, maxInitBytes)
+		}
+		if !strings.HasPrefix(m[1], "github.com/this-is-tobi/rta/") {
 			continue
 		}
 		seen++
