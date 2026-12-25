@@ -71,17 +71,21 @@ var programRules = sync.OnceValue(func() map[string]rule {
 		"vault": vault, "op": onePassword, "pass": pass, "gopass": pass,
 		"bw":       verb(Secret, nil, "get list export"),
 		"security": verb(Secret, nil, "find-generic-password find-internet-password dump-keychain"),
-		"sops":     decrypts("decrypt"), "age": decrypts(""), "gpg": decrypts(""),
-		"doppler": doppler, "infisical": infisical, "rta": rtaCLI,
+		"sops":     decrypts("decrypt"), "age": decrypts(""), "rage": decrypts(""), "gpg": gpg, "gpg2": gpg,
+		"ansible-vault": verb(Secret, nil, "view decrypt edit"),
+		"secret-tool":   verb(Secret, nil, "lookup search"),
+		"lpass":         verb(Secret, nil, "show export"),
+		"keepassxc-cli": verb(Secret, nil, "show clip export"),
+		"doppler":       doppler, "infisical": infisical, "rta": rtaCLI,
 		"printenv": printenv, "export": exportDump, "set": setDump, "declare": declareDump, "typeset": declareDump,
+		"readonly": printsNamed, "local": printsNamed,
+		"tmux": tmux, "launchctl": launchctl, "systemctl": verb(Secret, []string{"-H", "-M", "-p", "-t"}, "show-environment"),
 	}
 	// Sockets and terminals: they read what the other end sends, and send.
-	// openssl s_client is one over TLS: what its stdin holds goes to the
-	// server, and the server's answer is printed.
 	for _, n := range []string{"nc", "ncat", "netcat", "socat", "telnet"} {
 		rules[n] = always(Untrusted | Outbound)
 	}
-	rules["openssl"] = verb(Untrusted|Outbound, nil, "s_client")
+	rules["openssl"] = openssl
 	// Another machine's shell, a file server, the mail.
 	for _, n := range []string{"ssh", "mosh", "sftp", "ftp", "tftp", "mail", "mailx", "sendmail", "mutt"} {
 		rules[n] = always(Outbound)
@@ -298,8 +302,12 @@ func inRevision(word string) (string, bool) {
 // wording is how a program is given text: whether its first word that is no flag is one,
 // and by which flags. One of those, or one that takes the place of the text, as a grep's
 // -f does, leaves that first word to be a file. The rest take a word after them, or two.
+//
+// filter, where there is one, says of that first word whether it is a text, for a program
+// that takes a file in its place.
 type wording struct {
 	first                  bool
+	filter                 func(args []string, word string) bool
 	text, instead          []string
 	valued, takesTwo, both []string
 }
@@ -314,6 +322,9 @@ var wordings = sync.OnceValue(func() map[string]wording {
 	grep := of(true, "-e --regexp", "-f --file", "-d -D --include --exclude --exclude-dir --exclude-from --label"+context, "")
 	// How many lines ag shows around one may be left out, so what follows -C may be the pattern.
 	ag := of(true, "--match", "-f -g", "-G --ignore --ignore-dir -m --max-count --depth", "")
+	// What yq makes of a word is told by the word: a filter, or a file where it is given
+	// none, of which it then says all there is.
+	yq := func(w wording) wording { w.filter = yqFilter; return w }
 	jq := of(true, "--expression", "-f --from-file", "-L --library-path --indent -o --output-format -p --input-format -I", "--arg --argjson --slurpfile --rawfile")
 	log := of(false, "-S -G --grep --author --committer --format --pretty", "", "-n -L -O -U", "")
 	written := of(false, "-m --message", "", "-F -C -c -t -u -S", "")
@@ -322,7 +333,7 @@ var wordings = sync.OnceValue(func() map[string]wording {
 		"grep": grep, "egrep": grep, "fgrep": grep, "zgrep": grep, "git grep": grep, "ag": ag, "ack": ag,
 		"rg": of(true, "-e --regexp", "-f --file --files", "-g --glob --iglob -t --type -T --type-not --context -j --threads -r --replace -M --max-columns "+
 			"-d --max-depth --sort --sortr -E --encoding --ignore-file --max-filesize --engine --pre --pre-glob"+context, ""),
-		"jq": jq, "gojq": jq, "jaq": jq, "yq": jq,
+		"jq": jq, "gojq": jq, "jaq": jq, "yq": yq(jq),
 		"git log": log, "git show": log, "git diff": log, "git shortlog": log,
 		"git commit": written, "git tag": written, "git checkout": of(false, "-b -B --orphan", "", "", ""),
 		"gh": forge, "glab": forge,
@@ -367,10 +378,23 @@ func (w wording) texts(args []string) (at []int) {
 			i += 2
 		}
 	}
-	if w.first && !given && first >= 0 {
+	if w.first && !given && first >= 0 && (w.filter == nil || w.filter(args, wordAt(args, first))) {
 		at = append(at, first)
 	}
 	return at
+}
+
+// yqFilter is whether word, the first of args, a yq's, is what it looks for and not
+// the file it looks in: one that begins with a . as a key does, or that has a mark of the
+// language in it. A .env is a key, but for a yq that is told to read variables.
+func yqFilter(args []string, word string) bool {
+	if strings.HasPrefix(word, ".env") && slices.ContainsFunc(flagValues(args, "-p", "--input-format"), func(f string) bool { return f == "p" || f == "props" }) {
+		return false
+	}
+	if strings.HasPrefix(word, ".") {
+		return !strings.HasPrefix(word, "./") && !strings.HasPrefix(word, "../")
+	}
+	return strings.ContainsAny(word, "()[]{}|\"$*=, ")
 }
 
 // excluded is where in args are the names that a program is told to leave out. One that
@@ -560,25 +584,32 @@ func dataItem(a string) bool {
 // apiWrites is whether a forge's api command writes: a method that sends, or
 // a field or an input, which make it a POST.
 func apiWrites(args []string) Reach {
-	for i, a := range args {
-		name, method, given := strings.Cut(a, "=")
-		switch {
-		case oneOf(name, "-f -F --field --raw-field --input"):
-			return Outbound
-		case len(a) > 2 && a[0] == '-' && (a[1] == 'f' || a[1] == 'F'):
-			return Outbound
-		case name == "-X" || name == "--method":
-			if !given && i+1 < len(args) {
-				method = args[i+1]
-			}
-			if sends(method) {
-				return Outbound
-			}
-		case strings.HasPrefix(a, "-X") && sends(a[2:]):
-			return Outbound
-		}
+	if told(args, "fF", "XHqtp", "--field", "--raw-field", "--input") || slices.ContainsFunc(flagValues(args, "-X", "--method"), sends) {
+		return Outbound
 	}
 	return 0
+}
+
+// told reports whether args have one of the long flags, given a value or not, or
+// one of letters: alone or in a group (gpg -qd), up to the first in it that is one of
+// valued, whose value the rest of the group is.
+func told(args []string, letters, valued string, long ...string) bool {
+	for _, a := range args {
+		switch {
+		case a == "--":
+			return false
+		case strings.HasPrefix(a, "--"):
+			name, value, _ := strings.Cut(a, "=")
+			if value != "false" && slices.Contains(long, name) {
+				return true
+			}
+		case len(a) > 1 && a[0] == '-':
+			if i := strings.IndexAny(a[1:], letters+valued); i >= 0 && strings.IndexByte(letters, a[i+1]) >= 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // forge judges a forge CLI's command by its group and verb against what reads
@@ -607,7 +638,7 @@ func forge(args []string, reads, writes func(group string) string) Reach {
 
 func gh(args []string) Reach {
 	if pos := positionals(args); len(pos) > 1 && pos[0] == "auth" &&
-		(pos[1] == "token" || pos[1] == "status" && (slices.Contains(args, "--show-token") || slices.Contains(args, "-t"))) {
+		(pos[1] == "token" || pos[1] == "status" && told(args, "t", "h", "--show-token") || pos[1] == "git-credential" && wordAt(pos, 2) == "get") {
 		return Secret
 	}
 	return forge(args, func(group string) string {
@@ -656,8 +687,7 @@ func gh(args []string) Reach {
 }
 
 func glab(args []string) Reach {
-	if pos := positionals(args); len(pos) > 1 && pos[0] == "auth" && pos[1] == "status" &&
-		(slices.Contains(args, "--show-token") || slices.Contains(args, "-t")) {
+	if pos := positionals(args); len(pos) > 1 && pos[0] == "auth" && pos[1] == "status" && told(args, "t", "h", "--show-token") {
 		return Secret
 	}
 	return forge(args, func(group string) string {
@@ -695,8 +725,6 @@ func glab(args []string) Reach {
 	})
 }
 
-// git sends with push and send-email, brings somebody else's repository in
-// with clone, and prints a credential with credential fill.
 // gitValued are git's own flags that take the word after them, before its
 // command.
 var gitValued = []string{"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
@@ -706,6 +734,8 @@ var (
 	pulumiValued = []string{"-C", "--cwd", "-s", "--stack"}
 )
 
+// git sends with push and send-email, brings somebody else's repository in
+// with clone, and prints a credential with credential fill.
 func git(args []string) Reach {
 	pos := positionals(args, gitValued...)
 	if len(pos) == 0 {
@@ -720,6 +750,10 @@ func git(args []string) Reach {
 		if len(pos) > 1 && pos[1] == "fill" {
 			return Secret
 		}
+	}
+	// What keeps them for it is a program of git's as well: git credential-store get.
+	if strings.HasPrefix(pos[0], "credential-") && slices.Contains(pos[1:], "get") {
+		return Secret
 	}
 	return 0
 }
@@ -756,7 +790,10 @@ func rclone(args []string) Reach {
 }
 
 var kubeValued = []string{"-n", "--namespace", "--context", "--kubeconfig", "--cluster", "--user", "-s", "--server",
-	"--token", "--as", "--as-group", "--as-uid", "-l", "--selector", "-o", "--output", "-f", "--filename", "-c", "--container"}
+	"--token", "--as", "--as-group", "--as-uid", "-l", "--selector", "-o", "--output", "-f", "--filename", "-c", "--container",
+	"-v", "--v", "--vmodule", "--request-timeout", "--certificate-authority", "--client-certificate", "--client-key",
+	"--tls-server-name", "--username", "--password", "--cache-dir", "--profile", "--profile-output", "--log-file", "--log-dir",
+	"--log-flush-frequency", "--field-selector", "--sort-by", "--template", "--chunk-size", "-L", "--label-columns"}
 
 // kubectl changes a cluster with the commands that write to it, and prints a
 // secret with get on secrets.
@@ -768,8 +805,11 @@ func kubectl(args []string) Reach {
 	switch sub := pos[0]; {
 	case sub == "create" && len(pos) > 1 && pos[1] == "token":
 		return Secret | Outbound
-	case sub == "config" && len(pos) > 1 && pos[1] == "view" && slices.Contains(args, "--raw"),
-		sub == "whoami" && (slices.Contains(args, "-t") || slices.Contains(args, "--show-token")):
+	case sub == "config" && len(pos) > 1 && pos[1] == "view" && told(args, "", "", "--raw"),
+		sub == "whoami" && told(args, "t", "", "--show-token"),
+		sub == "extract" && slices.ContainsFunc(pos[1:], secretKind),
+		(sub == "sa" || sub == "serviceaccounts") && len(pos) > 1 && oneOf(pos[1], "get-token new-token"),
+		sub == "view-secret":
 		return Secret
 	case oneOf(sub, "apply delete create patch replace edit scale set label annotate taint cordon uncordon drain "+
 		"exec cp run expose autoscale attach debug"):
@@ -778,15 +818,32 @@ func kubectl(args []string) Reach {
 		sub == "certificate" && len(pos) > 1 && oneOf(pos[1], "approve deny"):
 		return Outbound
 	case sub == "get":
-		for _, p := range pos[1:] {
-			for _, kind := range strings.Split(p, ",") {
-				if kind, _, _ = strings.Cut(kind, "/"); kind == "secret" || kind == "secrets" {
-					return Secret
-				}
-			}
+		if slices.ContainsFunc(pos[1:], secretKind) || slices.ContainsFunc(flagValues(args, "--raw", "--raw"), secretPath) {
+			return Secret
 		}
 	}
 	return 0
+}
+
+// secretKind is whether word asks a cluster for secrets, among the kinds it is a list
+// of: in any case, each alone, with its version and its group (secrets.v1.), or with
+// the name of one (secret/x).
+func secretKind(word string) bool {
+	for kind := range strings.SplitSeq(strings.ToLower(word), ",") {
+		if i := strings.IndexAny(kind, "./"); i >= 0 {
+			kind = kind[:i]
+		}
+		if kind == "secret" || kind == "secrets" {
+			return true
+		}
+	}
+	return false
+}
+
+// secretPath is whether path is one of a cluster's API that its secrets are under.
+func secretPath(path string) bool {
+	path, _, _ = strings.Cut(path, "?")
+	return strings.Contains(path+"/", "/secrets/")
 }
 
 // terraform changes what it manages with apply and its kin, and terragrunt's
@@ -1141,11 +1198,11 @@ func infisical(args []string) Reach {
 	return 0
 }
 
-// decrypts prints what it decrypts with -d or --decrypt, or with its sub
-// command.
+// decrypts prints what it decrypts with -d or --decrypt, which age has with one
+// hyphen as well, or with its sub command.
 func decrypts(sub string) rule {
 	return func(args []string) Reach {
-		if slices.Contains(args, "-d") || slices.Contains(args, "--decrypt") {
+		if slices.Contains(args, "-decrypt") || told(args, "d", "rRioa", "--decrypt") {
 			return Secret
 		}
 		if pos := positionals(args); sub != "" && len(pos) > 0 && pos[0] == sub {
@@ -1153,6 +1210,34 @@ func decrypts(sub string) rule {
 		}
 		return 0
 	}
+}
+
+// gpg prints what it decrypts, and a secret key that it is told to export. It
+// takes a long flag cut short, as far as it is no other.
+func gpg(args []string) Reach {
+	if told(args, "d", "orRuNz", "--decrypt-files", "--export-secret-keys", "--export-secret-subkeys", "--export-secret-ssh-key") ||
+		slices.ContainsFunc(args, func(a string) bool { return len(a) >= len("--dec") && strings.HasPrefix("--decrypt", a) }) {
+		return Secret
+	}
+	return 0
+}
+
+// openssl talks to a server over TLS with s_client: what its stdin holds goes there,
+// and the answer is printed. And it prints what it decrypts, which taking base64 off is
+// not.
+func openssl(args []string) Reach {
+	ciphers := []string{"aes", "aria", "bf", "blowfish", "camellia", "cast", "chacha", "des", "idea", "rc2", "rc4", "seed", "sm4"}
+	enciphers := func(w string) bool {
+		w = strings.TrimLeft(w, "-")
+		return slices.ContainsFunc(ciphers, func(c string) bool { return strings.HasPrefix(w, c) })
+	}
+	switch {
+	case wordAt(positionals(args), 0) == "s_client":
+		return Untrusted | Outbound
+	case slices.Contains(args, "-decrypt"), slices.Contains(args, "-d") && slices.ContainsFunc(args, enciphers):
+		return Secret
+	}
+	return 0
 }
 
 // rtaCLI is rta's own command line run from the shell, which prints a stored
@@ -1167,14 +1252,45 @@ func rtaCLI(args []string) Reach {
 }
 
 // exportDump is export printing every exported variable, as it does with
-// nothing to export.
+// nothing to export, or the ones it names.
 func exportDump(args []string) Reach {
 	for _, a := range args {
 		if a != "-p" {
-			return 0
+			return printsNamed(args)
 		}
 	}
 	return Secret
+}
+
+// printsNamed is a command of the shell's that sets the variables it names, or
+// with -p prints them, with their values: a credential's when one is named for one.
+func printsNamed(args []string) Reach {
+	if told(args, "p", "") && slices.ContainsFunc(positionals(args), credname.Env) {
+		return Secret
+	}
+	return 0
+}
+
+// tmux prints the variables that what it starts is given, all of them or one.
+func tmux(args []string) Reach {
+	pos := positionals(args, "-t", "-f", "-L", "-S", "-c")
+	if len(pos) == 0 || pos[0] != "show-environment" && pos[0] != "showenv" {
+		return 0
+	}
+	return printenv(pos[1:])
+}
+
+// launchctl prints a variable that a Mac gives every program it starts.
+func launchctl(args []string) Reach {
+	switch wordAt(args, 0) {
+	case "getenv":
+		if credname.Env(wordAt(args, 1)) {
+			return Secret
+		}
+	case "export":
+		return Secret
+	}
+	return 0
 }
 
 // printenv prints the environment, all of it or the variables it names: a
@@ -1194,10 +1310,11 @@ func setDump(args []string) Reach {
 }
 
 // declareDump is declare printing the variables, as it does with no name:
-// with -p or -x, or nothing at all. -f prints functions.
+// with -p or -x, or nothing at all. -f prints functions. With -p it prints those it
+// names too.
 func declareDump(args []string) Reach {
 	if len(positionals(args)) > 0 {
-		return 0
+		return printsNamed(args)
 	}
 	if len(args) == 0 || slices.ContainsFunc(args, func(a string) bool { return strings.ContainsAny(a, "px") }) {
 		return Secret
