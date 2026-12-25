@@ -221,7 +221,7 @@ rta dashboard list                   # every tile bare rta would draw, and where
 rta config set theme.primary '#7aa2f7'
 ```
 
-In the TUI the same changes are keys: `+` adds a tile from the catalogue or a search match, `H` hides one, `[` and `]` move it, `ctrl+z` takes back the last of those, and `t` opens the colour editor. A tile you added from another terminal reaches an open dashboard on its next refresh.
+In the TUI the same changes are keys: `+` adds a tile from the catalogue or a search match, `H` hides one, `[` and `]` move it, `{` and `}` make it narrower and wider, `ctrl+z` takes back the last of those, and `t` opens the colour editor. A tile you added from another terminal reaches an open dashboard on its next refresh.
 
 ## Related
 

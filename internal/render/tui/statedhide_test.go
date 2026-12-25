@@ -74,7 +74,7 @@ func TestHOnOneOfTwoStatedTilesThatAskTheSameTakesTheSelectedOne(t *testing.T) {
 	m := sized.(Model)
 	m.selected = -1
 	for i, tl := range m.tiles {
-		if tl.source == tileStated && !tl.widthDemand {
+		if tl.source == tileStated && tl.width == 0 {
 			m.selected = i
 		}
 	}

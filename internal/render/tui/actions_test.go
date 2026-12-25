@@ -17,7 +17,7 @@ func TestTheShellsOwnKeysAreReservedToPlugins(t *testing.T) {
 	for _, b := range []binding{
 		bindQuit, bindHelp, bindBack, bindOpen, bindRerun, bindEdit, bindCopy,
 		bindBrowse, bindSearch, bindSelect, bindScroll, bindColumn, bindFilter, bindSort, bindColumns, bindWrap, bindWiden, bindTurn, bindCommands,
-		bindInspect, bindFields, bindStep, bindFold, bindFoldAll,
+		bindInspect, bindFields, bindStep, bindFold, bindFoldAll, bindSize,
 	} {
 		for _, k := range b.keys {
 			if strings.TrimSpace(k) == "" {

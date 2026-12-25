@@ -365,12 +365,22 @@ func swapRuns(tiles []tile, a, b, c int) []tile {
 // the tiles again. Two entries alike in every field draw alike, and the file
 // is the same whichever of them goes.
 func dropEntry(entries []config.Tile, t tile) []config.Tile {
+	i := entryOf(entries, t)
+	if i < 0 {
+		return entries
+	}
+	return slices.Delete(slices.Clone(entries), i, i+1)
+}
+
+// entryOf is where in entries the one the tile t was built from is, -1 when it is not
+// there.
+func entryOf(entries []config.Tile, t tile) int {
 	for i := len(entries) - 1; i >= 0; i-- {
 		if reflect.DeepEqual(entries[i], t.stated) {
-			return slices.Delete(slices.Clone(entries), i, i+1)
+			return i
 		}
 	}
-	return entries
+	return -1
 }
 
 // dropTile removes every entry with the given key (config.Tile.Key).

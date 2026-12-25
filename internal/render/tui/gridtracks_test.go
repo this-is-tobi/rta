@@ -86,7 +86,7 @@ func TestADefaultWidthYieldsToACapabilitysMinimumAndADemandDoesNot(t *testing.T)
 	if got := m.span(1); got != 8 {
 		t.Errorf("a quarter of 160 cells under a capability that needs 100 is %d twelfths, want the 8 that fit", got)
 	}
-	m.tiles[1].widthDemand = true // the same width, asked for by the tile itself
+	m.tiles[1].widthFrom = fromTile // the same width, asked for by the tile itself
 	if got := m.span(1); got != 3 {
 		t.Errorf("a width the tile asked for is %d twelfths, want the 3 it said", got)
 	}

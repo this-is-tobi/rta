@@ -528,7 +528,7 @@ func everyKey() []string {
 		out = append(out, string(c), strings.ToUpper(string(c)))
 	}
 	out = append(out,
-		"[", "]", "<", ">", "/", ":", ".", ",", "-", "=", "?", "!", "@", "#", "$", "%",
+		"[", "]", "{", "}", "<", ">", "/", ":", ".", ",", "-", "=", "?", "!", "@", "#", "$", "%",
 		"up", "down", "left", "right", "enter", "esc", "tab", "shift+tab", "home", "end", "pgup", "pgdown", " ",
 		"ctrl+c", "ctrl+k", "ctrl+u", "ctrl+d", "ctrl+z",
 	)
@@ -553,7 +553,7 @@ func TestAPressReplaysAsTheKeyboardSendsIt(t *testing.T) {
 		bindEnvironment, bindFastSubmit, bindBrowse, bindAdd, bindAddResult, bindSearch, bindToggle, bindSort,
 		bindFilter, bindColumns, bindWrap, bindWiden, bindTurn, bindInspect, bindFields, bindStep, bindCopyField, bindCopyRecord,
 		bindMore, bindTrust, bindAllow, bindFold, bindFoldAll, bindSelect, bindScroll, bindColumn, bindPage,
-		bindEnds, bindPageView, bindCommands, bindNextProblem, bindUndo,
+		bindEnds, bindPageView, bindCommands, bindNextProblem, bindUndo, bindSize,
 	} {
 		for _, k := range b.keys {
 			keys[k] = true
@@ -652,7 +652,7 @@ func TestNoTwoBindingsClaimTheSameKeyWithDifferentWords(t *testing.T) {
 		"edit": bindEdit, "copy": bindCopy, "move": bindMove, "hide": bindHide,
 		"plugins": bindPlugin, "browse": bindBrowse, "search": bindSearch,
 		"toggle": bindToggle, "commands": bindCommands, "next problem": bindNextProblem,
-		"undo": bindUndo,
+		"undo": bindUndo, "resize": bindSize,
 	}
 	owner := map[string]string{}
 	for name, b := range all {

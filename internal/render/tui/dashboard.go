@@ -79,11 +79,11 @@ type tile struct {
 	// section or the screen states, nearest first (resolveGrid); 0 when none does,
 	// and the tile has what the terminal makes of it (Model.span).
 	//
-	// widthDemand says which: true when it is the tile's own entry that states it,
-	// a demand that beats the capability's MinWidth, and false when it is a
-	// default from the section or the screen, which yields to it.
-	width       int
-	widthDemand bool
+	// widthFrom says which, in the words of paceFrom, and is "" with none. The tile's
+	// own entry is a demand, which beats the capability's MinWidth, and the other two
+	// are defaults, which yield to it.
+	width     int
+	widthFrom string
 	// height is the height of the tile's box in lines, resolved the same way; 0
 	// leaves it to what the tile has to say.
 	height int
@@ -820,6 +820,13 @@ func buildTilesWith(reg *registry.Registry, dash config.Dashboard, instances Ins
 	return append([]tile{search}, tiles...)
 }
 
+// Where a width or a pace that a tile has is stated, for the list that says so.
+const (
+	fromTile    = "tile"
+	fromSection = "section"
+	fromScreen  = "screen"
+)
+
 // resolvePace is the pace a tile runs at, and where it was stated: the tile's own
 // `refresh:`, else its section's, else the screen's, else what its capability
 // gets (plugin.Capability.Pace). The nearest one wins, which is the one rule
@@ -833,14 +840,14 @@ func buildTilesWith(reg *registry.Registry, dash config.Dashboard, instances Ins
 // tile; a demand on the tile itself that cannot be met is `rta config check`'s
 // to say.
 func resolvePace(t tile, dash config.Dashboard) (time.Duration, string) {
-	want, from := t.refresh, "tile"
+	want, from := t.refresh, fromTile
 	if want == 0 && t.section != "" {
 		want, _ = config.ParseRefresh(dash.SectionOf(t.section).Refresh)
-		from = "section"
+		from = fromSection
 	}
 	if want == 0 {
 		want, _ = config.ParseRefresh(dash.Refresh)
-		from = "screen"
+		from = fromScreen
 	}
 	every, cut := plugin.ClampPace(t.cap, want)
 	if want == 0 || cut {
@@ -860,15 +867,17 @@ func PaceOf(c plugin.Capability, entry config.Tile, dash config.Dashboard) (time
 
 // resolveGrid gives a tile the width and the height its section or the screen
 // states when its own entry states none: the same cascade as a pace, the nearest
-// statement wins, and it is told apart from a demand by widthDemand. A tile's own
+// statement wins, and which it was is told apart by widthFrom. A tile's own
 // width is kept as it is, and a default width is only ever a default.
 func resolveGrid(t *tile, dash config.Dashboard) {
 	sec := dash.SectionOf(t.section)
-	if t.width == 0 {
-		t.width = sec.Width
-		if t.width == 0 {
-			t.width = dash.Width
-		}
+	switch {
+	case t.width > 0:
+		t.widthFrom = fromTile
+	case sec.Width > 0:
+		t.width, t.widthFrom = sec.Width, fromSection
+	case dash.Width > 0:
+		t.width, t.widthFrom = dash.Width, fromScreen
 	}
 	if t.height == 0 {
 		t.height = sec.Height
@@ -889,11 +898,11 @@ func (t tile) pace() time.Duration {
 // joinTiles puts the added entries on the dashboard: after the tiles
 // already there, except that an entry whose key is already on screen takes
 // that tile's place. The automatic set picks sys.overview for sys on its
-// own, and `rta dashboard add sys.overview --span 2` is the one way to say
-// how that tile runs — there is no `span:` for a tile nobody wrote — so
-// the entry is the tile, in the position the tile had, rather than a twin
-// beside it refreshing the same answer twice. H on it withdraws the entry,
-// and the automatic tile is back on the next build.
+// own, and `rta dashboard add sys.overview --width 6` or a brace on the tile
+// (resizeSelected) says how that tile is drawn — there is no `width:` for a
+// tile nobody wrote — so the entry is the tile, in the position the tile had,
+// rather than a twin beside it refreshing the same answer twice. H on it
+// withdraws the entry, and the automatic tile is back on the next build.
 //
 // **It takes the place of the tile it is, and of no other.** The key names a
 // capability and a connection, not what the tile is about, and a stated list may
@@ -1057,7 +1066,7 @@ func statedTiles(reg *registry.Registry, entries []config.Tile, source tileSourc
 			continue
 		}
 		t := tile{cap: c, values: ct.With, profile: ct.Profile, source: source, stated: ct,
-			width: ct.Width, widthDemand: ct.Width > 0, height: ct.Height,
+			width: ct.Width, height: ct.Height,
 			section: strings.TrimSpace(ct.Section), refusal: refusal, err: refusal}
 		if refusal == nil {
 			t.withRefused = pluginconf.TileWith(c, pluginconf.RenamedIn(reg.Plugins(), plugin.Namespace(c.ID)), ct.With)
@@ -1080,7 +1089,13 @@ type Placement struct {
 	// PaceFrom is where the pace was stated — "tile", "section" or "screen" — and
 	// "" when it is the capability's own.
 	PaceFrom string
-	With     map[string]any
+	// Width is the width that is stated for the tile, in twelfths of the screen, and
+	// WidthFrom where, in the words of PaceFrom: 0 and "" when none is, and the
+	// terminal makes it. A narrow terminal draws it wider, and so may the capability of
+	// a tile whose width is a default (Model.span).
+	Width     int
+	WidthFrom string
+	With      map[string]any
 	// Hidden marks a panel `hidden:` keeps off the screen, listed anyway:
 	// a person asking why a tile is missing is asking this list.
 	Hidden bool
@@ -1112,7 +1127,7 @@ func Layout(reg *registry.Registry, dash config.Dashboard, instances Instances) 
 	for _, t := range tiles[1:] {
 		out = append(out, Placement{
 			ID: t.cap.ID, Profile: t.profile, Source: t.source.String(),
-			Refresh: t.pace(), PaceFrom: t.paceFrom, With: t.values, Expanded: t.expanded, Section: t.section,
+			Refresh: t.pace(), PaceFrom: t.paceFrom, Width: t.width, WidthFrom: t.widthFrom, With: t.values, Expanded: t.expanded, Section: t.section,
 			Hidden: (t.source == tileAuto && hidden[t.cap.ID]) || (t.expanded && hidden[t.key()]), Refused: t.refusal,
 		})
 	}

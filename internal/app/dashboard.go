@@ -137,6 +137,7 @@ func dashboardTable(reg *registry.Registry, cfg config.Config, v string) view.Vi
 		{Name: "Source"},
 		{Name: "Screen"},
 		{Name: "Re-runs"},
+		{Name: "Width"},
 		{Name: "With"},
 	}}
 	for _, p := range layoutNow(reg, cfg, v) {
@@ -157,7 +158,7 @@ func dashboardTable(reg *registry.Registry, cfg config.Config, v string) view.Vi
 			screen = "hidden"
 		}
 		t.Add(view.Plain(p.ID), view.Plain(p.Profile), nameCell(p.Section), view.Plain(source), view.Plain(screen),
-			view.Plain(every), view.Plain(withLine(p.With)))
+			view.Plain(every), widthCell(p), view.Plain(withLine(p.With)))
 	}
 	t.Total = len(t.Rows)
 	return t
@@ -1313,6 +1314,15 @@ func refreshFlag(cmd *cobra.Command, c plugin.Capability) (string, *view.Error) 
 			WithHint("a pace a capability declared is what a run costs it, and a configuration can only make it slower")
 	}
 	return config.FormatRefresh(want), nil
+}
+
+// widthCell is the width stated for a tile and where, valued as the number, and "auto"
+// for a tile nothing states one for, whose width is what the terminal has room for.
+func widthCell(p tui.Placement) view.Cell {
+	if p.Width == 0 {
+		return view.Plain("auto")
+	}
+	return view.Number(strconv.Itoa(p.Width)+" ("+p.WidthFrom+")", float64(p.Width))
 }
 
 // sizeCell is a section's stated width or height, as text says (a number, or
