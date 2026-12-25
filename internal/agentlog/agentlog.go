@@ -324,11 +324,31 @@ type Entry struct {
 	// a string for the seal's sake — omitempty does not omit a zero
 	// time.Time, and a field that appeared on every old row re-marshalled
 	// would read as every old row edited.
-	Role       string        `json:"role,omitempty"`
-	RoleIssued string        `json:"roleIssued,omitempty"`
-	Profile    string        `json:"profile,omitempty"`
-	Outcome    Outcome       `json:"outcome"`
-	Auth       Authorization `json:"auth"`
+	Role       string `json:"role,omitempty"`
+	RoleIssued string `json:"roleIssued,omitempty"`
+	Profile    string `json:"profile,omitempty"`
+	// Pin is the stamp of the connection a refused call would have used: the
+	// one a grant for it is bound to where it named a profile
+	// (profile.ConnStamp), and otherwise that of what the plugin's own section
+	// decided of the call (profile.SectionStamp). Written on a call the grant
+	// gate let through no further, and on no other.
+	//
+	// **So that a person who reads the refusal later can be told whether the
+	// call would go to the same place now.** An agent never says where a
+	// connection leads and the row keeps no address, so what the operator's
+	// file said at the time was nowhere, and the dates of the files are no
+	// answer: a file renamed into place keeps its own, and a server goes by
+	// what it read when it started. A stamp says that it is the same or that it
+	// is not, and nothing of what it was, so this holds no value of the file.
+	//
+	// Append is given the stamp and writes what the record's key makes of it
+	// (pinOf), which Pinned holds another against.
+	//
+	// omitempty, like Records, so every seal written before the field existed
+	// still verifies.
+	Pin     string        `json:"pin,omitempty"`
+	Outcome Outcome       `json:"outcome"`
+	Auth    Authorization `json:"auth"`
 	// Code is the machine's half of what went wrong: the dotted, stable
 	// code of the refusal or the error ("core.grant.required"), alone. It
 	// used to ride Reason as a "code: message" prefix, which made every jq
@@ -761,6 +781,7 @@ func Append(e Entry) (err error) {
 	}
 	e.Seq = last.Seq + 1
 	e.Prev = last.Seal
+	e.Pin = pinOf(key, e.Pin)
 	// The mark is read once and compared with what is on disk. Ahead of it,
 	// entries were removed from the end (Entry.Cut). Missing or unverifiable
 	// beside a record, nothing vouched for the end (Entry.MarkLost); and a

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 func profileWith(set map[string]any, secrets map[string]string, ttl string) config.Profile {
@@ -419,5 +420,83 @@ func TestValuesStampTellsSectionsApartAndHoldsNoneOfTheirValues(t *testing.T) {
 	const inside = "written-in-the-address"
 	if got := ValuesStamp("pg", section("app:"+inside+"@db.internal")); strings.Contains(got, inside) {
 		t.Errorf("the stamp says what the section holds: %s", got)
+	}
+}
+
+func sendCapability() plugin.Capability {
+	return plugin.Capability{ID: "net.send", Scope: "host", Inputs: []plugin.Field{
+		{Name: "host", Type: plugin.String, Required: true, Config: "host"},
+		{Name: "data", Type: plugin.String},
+		{Name: "wait", Type: plugin.Int, Default: 3, Config: "send.wait"},
+		{Name: "proxy", Type: plugin.String, Config: "proxy"},
+		{Name: "source", Type: plugin.String, Default: "any", Config: "source", Local: true},
+	}}
+}
+
+// The stamp a server writes beside a call and the one taken of the files later are the same
+// while a call made now would be given the same things, and only then. What the agent gave
+// itself is not among them, whatever the configuration says of it.
+//
+// Fails with the section stamped whole, where an edit of a wait the agent set reads as a call
+// that moved, and with an input the record does not hold taken for one the agent gave, where
+// a proxy stated since goes unnoticed.
+func TestTheStampOfASectionIsWhatItDecidesOfACall(t *testing.T) {
+	c := sendCapability()
+	wait := map[string]any{"send.wait": 5}
+	word := strings.Repeat("hunter", 2)
+	proxied := func(host string) map[string]any {
+		return map[string]any{"proxy": "http://bob:" + word + "@" + host}
+	}
+	for name, tc := range map[string]struct {
+		args      map[string]any
+		then, now map[string]any
+		same      bool
+	}{
+		"nothing was written":            {map[string]any{"wait": 5}, wait, wait, true},
+		"a record is not its business":   {map[string]any{"host": "a", "wait": 3}, nil, map[string]any{"host": "b"}, true},
+		"the default, written out":       {map[string]any{"wait": 3}, nil, map[string]any{"send.wait": 3}, true},
+		"the wait it was given moved":    {map[string]any{"wait": 5}, wait, map[string]any{"send.wait": 9}, false},
+		"the wait it was given is gone":  {map[string]any{"wait": 5}, wait, nil, false},
+		"the agent set the wait itself":  {map[string]any{"wait": 7}, wait, map[string]any{"send.wait": 9}, true},
+		"it was given none, and now is":  {map[string]any{"wait": 3}, nil, proxied("b.internal"), false},
+		"an address behind a masked one": {map[string]any{"wait": 3, "proxy": "http://***@a.internal"}, proxied("a.internal"), proxied("b.internal"), false},
+		"the same, left alone":           {map[string]any{"wait": 3, "proxy": "http://***@a.internal"}, proxied("a.internal"), proxied("a.internal"), true},
+		"one no agent gives":             {map[string]any{"wait": 3}, map[string]any{"source": "eth0"}, map[string]any{"source": "eth1"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			then, _ := SectionStamp(c, tc.then, tc.args)
+			now, _ := SectionStamp(c, tc.now, tc.args)
+			if then == "" || (then == now) != tc.same {
+				t.Errorf("the stamps are %q and %q, want the same: %v", then, now, tc.same)
+			}
+		})
+	}
+	other := sendCapability()
+	other.ID = "net.ping"
+	one, _ := SectionStamp(c, nil, nil)
+	if two, _ := SectionStamp(other, nil, nil); one == two {
+		t.Error("two capabilities have one stamp")
+	}
+}
+
+// Whether the arguments of a call say by themselves that no file decided anything of it that
+// a file could since have changed: what a call written down with no stamp is judged by.
+func TestACallThatWasToldEverythingIsSaidToBe(t *testing.T) {
+	c := sendCapability()
+	c.Inputs = c.Inputs[:3]
+	for name, tc := range map[string]struct {
+		args, says map[string]any
+		unsaid     bool
+	}{
+		"the wait is what it would be now": {map[string]any{"wait": 3}, nil, false},
+		"the wait is another":              {map[string]any{"wait": 3}, map[string]any{"send.wait": 9}, true},
+		"nothing is known of it":           {nil, nil, true},
+	} {
+		if _, unsaid := SectionStamp(c, tc.says, tc.args); unsaid != tc.unsaid {
+			t.Errorf("%s: unsaid = %v", name, unsaid)
+		}
+	}
+	if _, unsaid := SectionStamp(sendCapability(), nil, map[string]any{"wait": 3}); !unsaid {
+		t.Error("an input no agent gives is said to be in the record")
 	}
 }

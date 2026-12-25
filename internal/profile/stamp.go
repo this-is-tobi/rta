@@ -3,6 +3,7 @@ package profile
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
@@ -10,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 // Stamp fingerprints everything about an environment that a resolution of it
@@ -198,6 +201,72 @@ func ValuesStamp(heading string, values map[string]any) string {
 		write("value", k, canonical(values[k]))
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// SectionStamp fingerprints what a plugin's own section decides of one call of c that names
+// no profile: where it goes, and whatever else its configuration fills in. says is what the
+// section states, by config key, and args is what the call ran with, as the record of agent
+// calls keeps it (agentlog.Entry.Args).
+//
+// **What the caller gave is no part of it.** An agent tells net.send its host, its port and
+// its data, and the configuration only how long to wait: a stamp of the whole section would
+// call every such call moved by an edit that could not touch it. An input no agent gives
+// (plugin.Field.Local) is the configuration's, always. Any other is in args with the value
+// the call ran with, whoever gave it, and is the caller's where a call that gave none would
+// have another. So a value the agent gave is left out before an edit and after it, and one
+// the configuration gave is in before it and gone after. One that args does not hold at all
+// was given by nobody, and is the configuration's from the day it states one.
+//
+// A record the call names is left out as well: a grant is for it, whoever named it.
+//
+// Both sides ask this one function, the server that writes the stamp down (internal/mcp)
+// and whoever compares it with the files later, for the reason Stamp and ConnStamp share
+// theirs. unsaid reports that args alone does not say what the section decided: what is
+// left to go by for a call written down before there was a stamp.
+func SectionStamp(c plugin.Capability, says, args map[string]any) (stamp string, unsaid bool) {
+	bare := c
+	bare.Inputs = slices.Clone(c.Inputs)
+	for i := range bare.Inputs {
+		// The checkout and the environment one process stands in are not another's.
+		bare.Inputs[i].Checkout, bare.Inputs[i].EnvFallback = plugin.CheckoutNone, false
+	}
+	now := plugin.Resolve(bare, plugin.Inputs{Config: says})
+	decided := map[string]any{}
+	for _, f := range c.Inputs {
+		if f.Config == "" || plugin.IsScope(c, f) {
+			continue
+		}
+		was, held := args[f.Name]
+		same := recordedAs(was, now[f.Name])
+		unsaid = unsaid || f.Local || !same
+		if v, has := now[f.Name]; has && (f.Local || !held || same) {
+			decided[f.Name] = v
+		}
+	}
+	return ValuesStamp(c.ID, decided), unsaid
+}
+
+// recordedAs reports whether was, a value as the record of agent calls holds it, is what
+// that record would hold of now: compared as it writes them, a number of a file being one
+// kind of number and a number read back another, and with the same credentials masked.
+func recordedAs(was, now any) bool {
+	before, err := json.Marshal(was)
+	after, err2 := json.Marshal(asRecorded(now))
+	return err == nil && err2 == nil && string(before) == string(after)
+}
+
+func asRecorded(v any) any {
+	switch t := v.(type) {
+	case string:
+		return textclean.Credentials(t)
+	case []string:
+		out := make([]string, len(t))
+		for i, s := range t {
+			out[i] = textclean.Credentials(s)
+		}
+		return out
+	}
+	return v
 }
 
 // appendPart writes one encoded element length-prefixed, so a concatenation of

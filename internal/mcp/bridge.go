@@ -649,7 +649,12 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			// the answer never comes.
 			allowed, decided := askConsent(ctx, c, opts, gated, profileName, by.Pin, verr, rec)
 			spent := decided != nil && decided.Code == "core.consent.spent"
+			// Where the call led when it was made, for whoever reads the refusal
+			// later. Taken before anything below reads the file again, and written
+			// on the rows of the calls that end here.
+			led := opts.connectionStamp(c, profileName, by.Pin, rec.Args)
 			if !allowed && !spent {
+				rec.Pin = led
 				if decided == nil {
 					// Never asked: the refusal is the gate's own.
 					refusedBy(rec, verr)
@@ -736,6 +741,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 					covered = verr == nil
 				}
 				if !covered {
+					rec.Pin = led
 					refusedBy(rec, decided)
 					return errResult(decided), nil
 				}
