@@ -30,6 +30,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/credname"
+	"github.com/this-is-tobi/rta/internal/shellquote"
 	"github.com/this-is-tobi/rta/internal/textclean"
 )
 
@@ -208,10 +209,23 @@ const writtenBytes = 2 * shellBytes
 // It is what a shell would run and not the text it came from, whose comments,
 // messages and here-documents hold tokens that are examples as often as not.
 //
+// A word with a blank in it is quoted again, as it was in the line. Without that, what
+// follows a name there runs on into the words after it: in `rg 'session: \w+' src`
+// the pattern was a value and the directory the rest of it.
+//
 // Of the code an interpreter is given it is the strings: `sorted(a, key=b)`
 // assigns nothing.
 func writtenIn(cs []shellCommand) (text string, all bool) {
 	var b strings.Builder
+	write := func(w string) {
+		if strings.ContainsAny(w, " \t\r\n") {
+			option := optionOf(w)
+			b.WriteString(option)
+			w = shellquote.Arg(w[len(option):])
+		}
+		b.WriteString(w)
+		b.WriteByte(' ')
+	}
 	for _, c := range cs {
 		if b.Len() > writtenBytes {
 			break
@@ -226,20 +240,34 @@ func writtenIn(cs []shellCommand) (text string, all bool) {
 				b.WriteString("'' ")
 			}
 			if !slices.ContainsFunc(c.scripts, func(s span) bool { return s.from <= i && i < s.to }) {
-				b.WriteString(w)
-				b.WriteByte(' ')
+				write(w)
 			}
 		}
 		for _, more := range [][]string{c.fed, c.reads, c.writes} {
 			for _, w := range more {
-				b.WriteString(w)
-				b.WriteByte(' ')
+				write(w)
 			}
 		}
 		b.WriteByte('\n')
 	}
 	text = b.String()
 	return text[:min(len(text), writtenBytes)], len(text) <= writtenBytes
+}
+
+// optionOf is the option that w, a word of a command, begins with where its value is in
+// the same word: the --header= of --header='X-Api-Key: x', the -p of -p'a b'.
+func optionOf(w string) string {
+	if !strings.HasPrefix(w, "-") {
+		return ""
+	}
+	end := min(len(w), 2)
+	if strings.HasPrefix(w, "--") {
+		end = strings.IndexByte(w, '=') + 1
+	}
+	if strings.ContainsAny(w[:end], " \t\r\n") {
+		return ""
+	}
+	return w[:end]
 }
 
 // own is the directory that c itself runs in, where dir is the shell's: another one

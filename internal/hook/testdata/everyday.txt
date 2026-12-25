@@ -660,6 +660,30 @@ none	rsync -av -e 'ssh -p 2222' prod:/srv/logs ./logs
 outbound	rsync -av dist/ prod:/srv/www
 none	scp prod:/srv/x.log .
 
+# names and values that only look like a credential's
+none	docker run --rm --user 1000:1000 -v "$PWD":/w alpine ls /w
+none	docker run --rm -u $(id -u):$(id -g) -v "$PWD":/w alpine ls /w
+none	docker run --rm -u "$(id -u):$(id -g)" alpine id
+none	docker run --rm --user "$UID:$GID" alpine id
+none	docker run --rm -p 8080:8080 quay.io/keycloak/keycloak:26.7 start-dev
+none	docker compose logs keycloak
+none	ssh-keygen -lf id.pub && echo "keys: $?"
+none	git commit -m "fix(keyboard): one key opens it"
+none	git commit -m "docs: keywords: a, b"
+none	git log -1 --author=ada --format='Author: %an <%ae>'
+none	git log --format='Author: %an'
+none	grep -rn 'Key: *"' .
+none	grep -oE 'password: .*' values.yaml
+none	grep -n "token: " app.log
+none	rg 'session: \w+' src
+none	jest --testNamePattern="session: "
+none	make auth; echo "auth=$?"
+none	sed -i 's/persist-credentials: true/persist-credentials: false/' ci.yml
+none	yq -i '.keywords = "a"' package.yaml
+outbound	helm upgrade keycloak ./chart --set auth.enabled=true
+none	openstack --os-auth-url http://keystone:5000 server list
+none	python3 -c "print(sorted(d.items(), key=lambda v: v[1]))"
+none	redis-cli info keyspace
 # keys that are not read
 none	gpg --version
 none	gpg -k

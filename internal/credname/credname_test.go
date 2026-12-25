@@ -14,11 +14,12 @@ func TestAVariableIsNamedForACredential(t *testing.T) {
 		"AWS_SHARED_CREDENTIALS_FILE": false, "KEYCHAIN_PATH": false, "TOKEN_URL": false, "VAULT_ADDR": false,
 		"author": false, "CO_AUTHORS": false, "AUTHOR_TOKEN": true, "AUTHORIZATION": true, "PROXY_AUTHORIZATION": true,
 		"RTA_KV_PASSPHRASE": true, "DB_PASS": true, "DB_PW": true, "MYSQL_PWD": true, "SSHPASS": true, "PWD": false, "OLDPWD": false,
-		"BYPASS": false, "PASSPHRASE_FILE": false, "DB_PASS_FILE": false,
+		"BYPASS": false, "PASSPHRASE_FILE": false, "KEYFILE": false, "AUTH_PROFILE": false, "DB_PASS_FILE": false,
 		"AUTH_MODE": false, "TOKEN_TYPE": false, "PASSWORD_STDIN": false, "TOKEN_LIMIT": false,
 		"SESSION_TIMEOUT": false, "TOKEN_TTL": false, "GNUPG_SOCKET": false, "SECRETS_DIR": false, "": false,
 		"API_KEY_HELPER_TTL_MS": false, "OAUTH_SCOPES": false, "CREDENTIAL_HOSTS": false, "OAUTH_CLIENT_ID": false, "OAUTH_CLIENT_SECRET": true,
 		"TOKENIZER": false, "TOKENIZERS_PARALLELISM": false, "TOKENIZER_TOKEN": true,
+		"KEYCLOAK_VERSION": false, "KEYCLOAK_ADMIN_PASSWORD": true, "KEYCLOAK_API_KEY": true, "KEYBOARD": false, "KEYSTONE_URL": false,
 	} {
 		if got := Env(name); got != want {
 			t.Errorf("Env(%q) = %v, want %v", name, got, want)
@@ -33,9 +34,46 @@ func TestAHeaderIsACredentialByWhatItIsCalled(t *testing.T) {
 		"Authorization": true, "Proxy-Authorization": true, "Cookie": true, "PRIVATE-TOKEN": true, "X-Honeycomb-Team": true,
 		"X-Api-Key": true, "x_api_key": true, "XApiKey": true, "X-Vault-Token": true, "X-Amz-Signature": true,
 		"Accept": false, "Content-Type": false, "X-Request-Id": false, "User-Agent": false, "": false,
+		// Words that begin as a key or an authorization does and are another thing. One
+		// that is only made of the same letters across two others is a key still.
+		"Author": false, "Co-Authors": false, "keywords": false, "keyboard": false, "keycloak": false, "KeyError": false,
+		"X-Author-Token": true, "Authorisation": true, "X-Keycloak-Session": true, "keyboard-key": true,
+		"commonKey": true, "apiKeyMap": true, "api_key_map": true, "MONKEY": true,
 	} {
 		if got := Header(name); got != want {
 			t.Errorf("Header(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// A field is one by a narrower list, and an option of a command line by that list
+// without the names that say something about a credential and hold none.
+func TestAnOptionHoldsACredentialByItsName(t *testing.T) {
+	for name, want := range map[string]struct{ field, option bool }{
+		"token":          {true, true},
+		"os-auth-token":  {true, true},
+		"pass":           {true, true},
+		"db_password":    {true, true},
+		"client-secret":  {true, true},
+		"password-file":  {true, false},
+		"authfile":       {true, false},
+		"creds":          {true, true},
+		"src-creds":      {true, true},
+		"password-stdin": {true, false},
+		"os-auth-url":    {true, false},
+		"token-ttl":      {true, false},
+		"secret-name":    {true, false},
+		"auth-type":      {true, false},
+		"tokenUrl":       {true, true},
+		"author":         {false, false},
+		"tokenizer":      {false, false},
+		"key":            {false, false},
+	} {
+		if got := Field(name); got != want.field {
+			t.Errorf("Field(%q) = %v, want %v", name, got, want.field)
+		}
+		if got := Option(name); got != want.option {
+			t.Errorf("Option(%q) = %v, want %v", name, got, want.option)
 		}
 	}
 }

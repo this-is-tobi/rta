@@ -58,7 +58,7 @@ func maskOnce(s string) string {
 	s = p.privateKey.ReplaceAllString(s, "-----BEGIN ${kind}PRIVATE KEY-----"+Masked+"${end}")
 	s = Credentials(s)
 	for _, r := range p.rules {
-		s = r.mask(s)
+		s = p.mask(r, s)
 	}
 	s = p.webhooks.ReplaceAllString(s, "${at}"+Masked)
 	return p.tokens.ReplaceAllString(s, Masked)
@@ -102,7 +102,7 @@ type rule struct {
 // mask replaces each value the rule finds with Masked. Only the value's span
 // changes, so what surrounds it — a quote, a flag, the name — stays as the
 // text had it. A start inside a value already masked is not read again.
-func (r rule) mask(s string) string {
+func (p secretPatterns) mask(r rule, s string) string {
 	if !strings.Contains(s, r.needs) {
 		return s
 	}
@@ -118,7 +118,7 @@ func (r rule) mask(s string) string {
 			continue
 		}
 		from, to := r.value(s, m, open.at(m[1]))
-		if from == to || r.refuses != nil && r.refuses(s[from:to]) {
+		if from == to || r.refuses != nil && r.refuses(s[from:to]) || r.named != nil && p.nothing.MatchString(s[from:to]) {
 			continue
 		}
 		b.WriteString(s[last:from])
@@ -317,7 +317,7 @@ func assignedName(name string) bool {
 	return credentialFlag(name[strings.LastIndexByte(name, '.')+1:])
 }
 
-// credentialFlag is credname's field list, the narrower one: a flag named for
+// credentialFlag is credname's list for options, the narrower one: a flag named for
 // a key or a session is as often a switch that takes no value
 // (`--show-signature`), and masking the word after it would rewrite the
 // command. Every other name is held to the header list, the broader one: a
@@ -325,7 +325,7 @@ func assignedName(name string) bool {
 // to hold one as a header is, and the cost of masking one that did not is a
 // value nobody needed.
 func credentialFlag(name string) bool {
-	return credname.Field(strings.TrimLeft(name, "-"))
+	return credname.Option(strings.TrimLeft(name, "-"))
 }
 
 // nextFlag is a value that is itself a flag: the next option, not this one's
@@ -337,7 +337,9 @@ func maskedAlready(value string) bool { return strings.HasPrefix(value, Masked) 
 
 type secretPatterns struct {
 	privateKey, webhooks, tokens *regexp.Regexp
-	rules                        []rule
+	// nothing is a value that says no secret, whatever the name before it.
+	nothing *regexp.Regexp
+	rules   []rule
 }
 
 // secretShapes is compiled on first use and not at init: the receiver of the
@@ -348,6 +350,14 @@ var secretShapes = sync.OnceValue(func() secretPatterns {
 	const assignment = `(?:export[ \t]+)?(?P<name>[A-Za-z_][A-Za-z0-9_.\-]*)=`
 	re := regexp.MustCompile
 	return secretPatterns{
+		// Whether a setting is on; the pattern a search has for what follows a name,
+		// which is a single one and no more; where a printf puts a value; how many
+		// arguments a shell has, or how its last command ended; what a loop goes over.
+		nothing: re(`^[ \t]*(?:(?i:yes|no|true|false|on|off|none|null|nil)` +
+			`|(?:\(?(?:\.|\\[sSwWdD]|\[\^?[^\]\w\s]{1,3}\])?(?:[*+]\??)\)?)?[$"]?` +
+			`|%[a-zA-Z]{1,2}(?:\\n)?` +
+			`|\$[?#]` +
+			`|=[ \t]*range[ \t]+[\w.]+[ \t]*\{?)[ \t]*$`),
 		// A whole block, or what is left of one cut short: the body is the
 		// secret, the markers say what it was.
 		privateKey: re(`-----BEGIN (?P<kind>[A-Z0-9 ]*)PRIVATE KEY-----(?s:.*?)(?P<end>-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)`),
@@ -374,7 +384,9 @@ var secretShapes = sync.OnceValue(func() secretPatterns {
 			{needs: `"`, at: re(`(?:^|[^\\])"` + headerName + `(?:[^"\\\r\n]|\\[^\r\n])*"`), value: joined, named: credname.Header},
 			// A field in braces, whose name is held to the narrower list, as an option's is.
 			{needs: `"`, at: re(`[{,][ \t]*(?P<name>[A-Za-z_][A-Za-z0-9_\-]*)[ \t]*:[ \t]*"`), value: matching(`^(?P<value>(?:[^"\\]|\\.)*)`), named: credentialFlag},
-			{needs: `:`, at: re(`(?m)(?:^|[\s(]|\\n|\s--?[A-Za-z][A-Za-z0-9_\-]*=)` + headerName), value: matching(`^[ \t]*(?P<value>[^\r\n]+)`), named: credname.Header},
+			// The path of a field is none, in the braces where jq is told what to make:
+			// '{id, key: .metadata.key}'.
+			{needs: `:`, at: re(`(?m)(?:^|[\s(]|\\n|\s--?[A-Za-z][A-Za-z0-9_\-]*=)` + headerName), value: matching(`^[ \t]*(?P<value>[^\r\n]+)`), named: credname.Header, refuses: re(`^\.[A-Za-z_][\w.\[\]]*[ \t]*[,}]`).MatchString},
 			// npm's, whose names begin with the address of a registry.
 			{needs: `_`, at: re(`:(?P<name>_(?:authToken|auth|password))=`), value: word, named: credname.Header},
 			{needs: `-`, at: re(`(?:^|[\s"'])(?P<name>--?[A-Za-z][A-Za-z0-9_\-]*)`), value: wordAfter(`^(?:=|[ \t]+)`), named: credentialFlag, refuses: nextFlag},

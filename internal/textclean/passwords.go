@@ -2,6 +2,7 @@ package textclean
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/credname"
@@ -59,8 +60,9 @@ func passwordRules(re func(string) *regexp.Regexp) []rule {
 // of the word are quoted: 'ada:a b', "ada":"$PW", ada:'a b'. The quote that closes a word
 // quoted whole is left where it was.
 //
-// Two words with a colon in them hold none. In `date -u +%H:%M`, as in every script that
-// writes the time, the -u is for UTC. And after the -u of a scanner is an address.
+// Three words with a colon in them hold none. In `date -u +%H:%M`, as in every script
+// that writes the time, the -u is for UTC. After the -u of a scanner is an address. And a
+// container runs as a user and a group, under the same option as a client's.
 func userPassword(colon byte) func(s string, m []int, in byte) (from, to int) {
 	return func(s string, m []int, in byte) (int, int) {
 		start, end := m[1], commandWord(s, m[1], in)
@@ -79,8 +81,15 @@ func userPassword(colon byte) func(s string, m []int, in byte) (from, to int) {
 			return start, start
 		}
 		user, password := unquote(s[start:from-1]), unquote(s[from:end])
-		if strings.HasPrefix(user, "+%") || strings.HasPrefix(password, "//") && isWeb(user) {
+		switch {
+		case strings.HasPrefix(user, "+%"), strings.HasPrefix(password, "//") && isWeb(user), isGroup(password):
 			return start, start
+		case isID(user) && isID(password):
+			before := s[max(0, m[0]-lookedBack):m[0]]
+			before = before[strings.LastIndexAny(before, "|;&\n")+1:]
+			if hasWord(before, "docker", "podman", "nerdctl") && !hasWord(before, "curl", "wget", "http", "https", "xh") {
+				return start, start
+			}
 		}
 		return from, end
 	}
@@ -94,19 +103,38 @@ const readsPassword = `\s--(?:password|token|secret)-stdin\b|\s--with-token\b|\b
 func piped(re func(string) *regexp.Regexp) func(s string, m []int, in byte) (from, to int) {
 	reads := re(`^[ \t]*\|[^|;&\n]*?(?:` + readsPassword + `)`)
 	return func(s string, m []int, in byte) (int, int) {
-		from, to := words(s[:min(len(s), m[1]+lookedAhead)], m[1], in)
-		if from == to || !reads.MatchString(s[to:min(len(s), to+lookedAhead)]) {
+		from, to := words(s[:min(len(s), m[1]+lookedBack)], m[1], in)
+		if from == to || !reads.MatchString(s[to:min(len(s), to+lookedBack)]) {
 			return from, from
 		}
 		return m[1], to
 	}
 }
 
-// lookedAhead is how much of a line is read again for the command that one is piped to,
-// for each one there: a line can be a whole file.
-const lookedAhead = 1 << 10
+// lookedBack is how much of a line is read again for the program that an option is
+// given to, or for the one that is fed by it, for each one there: a line can be a whole
+// file.
+const lookedBack = 1 << 10
 
 func unquote(s string) string { return strings.Trim(s, `\"'`) }
+
+// hasWord is whether one of words is in s as a word of its own. No pattern, since it is
+// asked of the same stretch again for each option there.
+func hasWord(s string, words ...string) bool {
+	return slices.ContainsFunc(words, func(w string) bool {
+		for from := 0; ; {
+			i := strings.Index(s[from:], w)
+			if i < 0 {
+				return false
+			}
+			at, end := from+i, from+i+len(w)
+			if (at == 0 || !inWord(s[at-1])) && (end == len(s) || !inWord(s[end])) {
+				return true
+			}
+			from = end
+		}
+	})
+}
 
 func inWord(c byte) bool {
 	return c == '_' || '0' <= c && c <= '9' || 'a' <= c|0x20 && c|0x20 <= 'z'
@@ -114,6 +142,17 @@ func inWord(c byte) bool {
 
 func isWeb(scheme string) bool {
 	return scheme == "http" || scheme == "https" || scheme == "ws" || scheme == "wss"
+}
+
+// isGroup is whether s is the group that a shell runs as, whatever it is.
+func isGroup(s string) bool {
+	return s == "$(id -g)" || s == "`id -g`" || s == "$GID" || s == "${GID}"
+}
+
+// isID is whether s is a number as a user's or a group's is, or a $(), which is what a
+// caller leaves of a command whose output is put there.
+func isID(s string) bool {
+	return s == "$()" || s == "$(id -u)" || s != "" && len(s) <= 10 && strings.Trim(s, "0123456789") == ""
 }
 
 // commandWord is where the shell word at i ends, as wordEnd has it, and past the
@@ -125,7 +164,7 @@ func commandWord(s string, i int, in byte) int {
 		if open < 0 || strings.IndexByte(s[i+open:end], ')') >= 0 {
 			return end
 		}
-		closes := strings.IndexByte(s[end:min(len(s), end+lookedAhead)], ')')
+		closes := strings.IndexByte(s[end:min(len(s), end+lookedBack)], ')')
 		if closes < 0 {
 			return end
 		}

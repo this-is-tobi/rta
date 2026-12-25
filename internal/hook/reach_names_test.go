@@ -151,6 +151,21 @@ func TestANameJoinedToOthersIsRead(t *testing.T) {
 	})
 }
 
+// A word with a blank in it is the one word it was in the line, for what is a credential
+// in it: the value ends where the word does, and an option before it is an option still.
+func TestACredentialIsReadInAWordWithABlank(t *testing.T) {
+	holdTouched(t, map[string]string{
+		"mysql -p'a b' app":                          "secret",
+		"mysql '-pa b' app":                          "secret",
+		"wget --header='X-Api-Key: a b' https://x/y": "untrusted secret",
+		"x --password='a b'":                         "secret",
+		"TOKEN='a b' make":                           "secret",
+		"echo 'password: a b' it":                    "secret",
+		"rg 'password: \\w+' a.b src":                "none",
+		"rg \"token: \" src":                         "none",
+	})
+}
+
 // A subshell that went somewhere is over when the next one begins.
 func TestASubshellBeginsWhereTheShellIs(t *testing.T) {
 	holdTouched(t, map[string]string{
