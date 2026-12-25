@@ -48,6 +48,10 @@ type resultMsg struct {
 	// (retell), which is another place once somebody switched environments.
 	from *callPlace
 	now  callPlace
+	// asked is what the call was given, as the title of the page says it (askedFor), and
+	// empty for one that was given nothing. Kept as those words and not as the values: a
+	// credential one of them holds is not on the page for having been typed.
+	asked string
 	// at is when the answer came, on the wall clock alone (cleaned).
 	at time.Time
 	// missed is why the last refresh of a live page brought nothing, its rows being the
@@ -2046,8 +2050,13 @@ func scrollPercent(atTop, atBottom bool, fraction float64) string {
 
 // resultView frames the result in a titled panel: identity in the top
 // border, how far down it the pane is on the right, contextual keys below.
+//
+// The identity is the capability and what it was asked, and its summary where that
+// was nothing: the summary is on the screen the capability was chosen from, and is the
+// same over every answer.
 func (m Model) resultView() string {
 	head := capHead(m.current)
+	head.Note = cmp.Or(m.result.asked, head.Note)
 	// How far down the answer the pane is, or what a refusal cost; the ad hoc
 	// marker joins them below and outlasts both on a narrow terminal.
 	var right []string

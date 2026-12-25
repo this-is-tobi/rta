@@ -797,7 +797,7 @@ func (m *Model) startRunThen(c plugin.Capability, values map[string]any, yes boo
 		m.runSeq++
 		m.mode = modeResult
 		m.refusedInPlace(c, values)
-		m.result = resultMsg{cap: c, err: verr, seq: m.runSeq}
+		m.result = resultMsg{cap: c, err: verr, seq: m.runSeq, asked: askedFor(c, values)}
 		// Without this, m.result held the refusal but View() kept drawing
 		// whatever renderResult last produced — the previous run's body under
 		// this one's title, or a blank one on a session's first run — because

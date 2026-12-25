@@ -86,7 +86,7 @@ func (m *Model) startConfirm(c plugin.Capability, values map[string]any) tea.Cmd
 		m.runSeq++
 		m.mode = modeResult
 		m.refusedInPlace(c, values)
-		m.result = resultMsg{cap: c, err: verr, seq: m.runSeq}
+		m.result = resultMsg{cap: c, err: verr, seq: m.runSeq, asked: askedFor(c, values)}
 		m.renderResult()
 		m.viewport.GotoTop()
 		return nil
