@@ -57,8 +57,16 @@ var headerWords = append([]string{"cookie", "session", "signature", "key", "hone
 // Field reports whether a field, an input or a setting, named name holds a
 // credential, whatever separators its name is spelled with.
 func Field(name string) bool {
-	folded := fold(name)
+	folded := fold(ownWords(name))
 	return containsAny(folded, fieldWords) || slices.Contains(shortFields, folded) || shortened(name)
+}
+
+// Option reports whether an option of a command line named name holds a credential:
+// named as a field that holds one is, but for the names placeSuffixes end.
+// `--password-file`, `--os-auth-url`, `--token-ttl` and `--password-stdin` are given
+// what is no secret, and the first is how a secret is kept off the line.
+func Option(name string) bool {
+	return Field(name) && !placed(strings.ReplaceAll(name, "-", "_"))
 }
 
 // shortFields are a field's whole name where it is a password's: `--pass` of curl
@@ -83,8 +91,25 @@ func shortened(name string) bool {
 // separators go first, so that `X-Api-Key`, `x_api_key` and `XApiKey` are one
 // word.
 func Header(name string) bool {
-	return containsAny(fold(name), headerWords) || shortened(name)
+	return containsAny(fold(ownWords(name)), headerWords) || shortened(name)
 }
+
+// ownWords is name without the words in it that begin as a credential's does and are
+// another thing: an author, a tokenizer, a keyboard, Keycloak.
+//
+// Taken out before the separators are, and only the ones that two words cannot make
+// between them: commonKey has a monkey in it, and apiKeyMap a keymap.
+func ownWords(name string) string {
+	lower := strings.ToLower(name)
+	if !strings.Contains(lower, "key") && !strings.Contains(lower, "author") && !strings.Contains(lower, "tokenizer") {
+		return lower
+	}
+	return otherWords.Replace(lower)
+}
+
+// otherWords leaves the start of authorization and authority as it is.
+var otherWords = strings.NewReplacer("authori", "authori", "author", "", "tokenizer", "",
+	"keyboard", "", "keycloak", "", "keyerror", "", "keyframe", "", "keynote", "", "keyspace", "", "keystone", "", "keyword", "")
 
 // Param reports whether a URL query parameter named name carries a
 // credential: one named as such a header is (`?api_key=…`,
@@ -100,31 +125,24 @@ func Param(name string) bool {
 // credential: SSH_AUTH_SOCK, AWS_SHARED_CREDENTIALS_FILE, AUTH_MODE, TOKEN_TTL,
 // OAUTH_SCOPES, GIT_AUTHOR_NAME.
 var placeSuffixes = []string{
-	"_SOCK", "_SOCKET", "_FILE", "_PATH", "_DIR", "_ADDR", "_URL", "_HOST", "_PORT", "_NAME", "_EMAIL", "_TTL",
+	"_SOCK", "_SOCKET", "FILE", "_PATH", "_DIR", "_ADDR", "_URL", "_HOST", "_PORT", "_NAME", "_EMAIL", "_TTL",
 	"_TIMEOUT", "_TYPE", "_MODE", "_METHOD", "_SCHEME", "_PROVIDER", "_STDIN", "_LIMIT",
 	"_MS", "_SCOPES", "_HOSTS", "_CLIENT_ID",
 }
 
 // Env reports whether an environment variable named name holds a credential:
-// named as a header that carries one is, but for the names placeSuffixes end, and for
-// an author and a tokenizer, whose names begin as authorization and token do.
+// named as a header that carries one is, but for the names placeSuffixes end.
 // Narrower than the record's masking (internal/textclean), which holds a
 // variable to the header list: a value masked for nothing costs nothing there,
 // where a mark set for nothing (internal/hook) costs a warning nobody can
 // believe the next time.
-func Env(name string) bool {
-	upper := strings.ToUpper(name)
-	for _, s := range placeSuffixes {
-		if strings.HasSuffix(upper, s) {
-			return false
-		}
-	}
-	return Header(otherWords.Replace(upper))
-}
+func Env(name string) bool { return !placed(name) && Header(name) }
 
-// otherWords takes an author and a tokenizer out of a variable's name, and leaves the
-// start of authorization and authority as it is.
-var otherWords = strings.NewReplacer("AUTHORI", "AUTHORI", "AUTHOR", "", "TOKENIZER", "")
+// placed is whether one of placeSuffixes ends name.
+func placed(name string) bool {
+	upper := strings.ToUpper(name)
+	return slices.ContainsFunc(placeSuffixes, func(s string) bool { return strings.HasSuffix(upper, s) })
+}
 
 // HomeLocations are where in a home directory the standard tools keep their
 // credentials, relative to it.

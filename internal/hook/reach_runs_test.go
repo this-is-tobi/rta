@@ -328,7 +328,7 @@ func TestWhatRunsElsewhereIsRead(t *testing.T) {
 	for run, flags := range map[string]string{
 		"docker run % img ": "--memory-reservation=1 --memory-reservation --dns-search --dns-option --mac-address --ip6 --domainname --umask " +
 			"--cpuset-mems --cpu-quota --oom-score-adj --device-read-bps --volume-driver --health-start-period --cgroup-parent",
-		"podman run % img ":  "--pod --arch --uidmap --sdnotify --tz --userns --systemd --requires --timeout",
+		"podman run % img ":  "--pod --arch --authfile --uidmap --sdnotify --tz --userns --systemd --requires --timeout",
 		"nerdctl run % img ": "--rdt-class --init-binary --verify", "podman exec % c ": "--preserve-fds --env-file", "docker compose run % web ": "--env-from-file --cap-add",
 		"docker compose % exec web ": "--progress --ansi --parallel --profile", "docker % exec c ": "--tlscacert --context", "podman % exec c ": "--url --root --identity",
 		"nerdctl % exec c ": "-n --namespace --address",
