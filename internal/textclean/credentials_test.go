@@ -90,6 +90,7 @@ func TestAParameterIsReadAsTheClientReadsIt(t *testing.T) {
 // it: a client that takes it sends the credential, whether a URL parser reads it or not.
 func TestASettingIsShownWithoutTheCredentialInIt(t *testing.T) {
 	const secret = "hunter" + "2"
+	aToken, sum := "gh"+"p_"+strings.Repeat("n0", 18), strings.Repeat("ab", 32)
 	for in, want := range map[string]string{
 		"postgres://app:" + secret + "@db/x":          "postgres://***@db/x",
 		"app:" + secret + "@tcp(db:3306)/prod":        "***@tcp(db:3306)/prod",
@@ -102,6 +103,34 @@ func TestASettingIsShownWithoutTheCredentialInIt(t *testing.T) {
 		"app:" + secret + "@bastion/db:5432":          "***@bastion/db:5432",
 		"host=db user=app password=" + secret:         "host=db user=app password=***",
 		"https://db/x?password=" + secret:             "https://db/x?password=***",
+		// What a / in it leaves of a password is no path.
+		"https://ana:k/" + secret + "@host/x":                   "https://***@host/x",
+		"https://ana:2024/" + secret + "@host/x":                "https://***@host/x",
+		"https://ana:/" + secret + "@host/x":                    "https://***@host/x",
+		"https://ana:80/@" + secret + "@host/x":                 "https://***@host/x",
+		"https://ana:p@w/" + secret + "@host/x":                 "https://***@host/x",
+		"ana:2024/" + secret + "@host":                          "***@host",
+		"user/p:" + secret + "@db":                              "***@db",
+		"postgres://ana@corp.example:k/" + secret + "@db/x":     "postgres://***@db/x",
+		"https://a.example/x,https://ana:k/" + secret + "@b":    "https://***@b",
+		"db1/x,app:" + secret + "@db2/x":                        "***@db2/x",
+		"http://localhost/x,http://ana:k/" + secret + "@b":      "http://***@b",
+		"https://a.example/x?next=https://a:k/" + secret + "@b": "https://***@b",
+		// A name alone is a token to whatever is not known to ask for the password by itself.
+		"https://" + secret + "@git.example/org/repo.git@v1":            "https://***@git.example/org/repo.git@v1",
+		"nats://" + secret + "@mq.example:4222":                         "nats://***@mq.example:4222",
+		"ssh://" + aToken + "@git.example/x":                            "ssh://***@git.example/x",
+		"postgres://reader@db/x?password=" + secret:                     "postgres://reader@db/x?password=***",
+		"postgres://ana%3A" + secret + "@db/x":                          "postgres://***@db/x",
+		"https//ana:k/" + secret + "@host":                              "***@host",
+		"https://[::1]:k/" + secret + "@host":                           "https://***@host",
+		"https://ana:70000/@" + secret + "@host":                        "https://***@host",
+		"https://ana:70000/" + secret + "/@host":                        "https://***@host",
+		"https://ana:2024/x?" + secret + "@host":                        "https://***@host",
+		"https://a.example/x?next=https://a:k/" + secret + "&z=1@b":     "https://***@b",
+		"https://ana:k?a=" + secret + "@host":                           "https://***@host",
+		"https://a.example/x?at=ana:" + secret + "@host":                "https://***@host",
+		"https://ana:" + secret + "@registry.example/web@sha256:" + sum: "https://***@registry.example/web@sha256:" + sum,
 	} {
 		got := Setting(in)
 		if got != want || strings.Contains(got, secret) {
@@ -112,6 +141,22 @@ func TestASettingIsShownWithoutTheCredentialInIt(t *testing.T) {
 		"", "db.internal:5432", "reader@internal", "me@bastion:2222/vault.internal:8200", "admin@homelab/databases/svc/postgres:5432",
 		"admin@homelab/databases", "git@github.com:org/repo.git", "org/img@sha256:" + strings.Repeat("ab", 32), "/srv/app@2/x",
 		"docker.io/library/nginx@1", "https://db.internal/x?page=2", "@scope/pkg@1.2.0",
+		// Packages of a scope, on a registry of the network's or of this machine's.
+		"https://registry.npmjs.org/@types/node", "http://localhost:4873/@types/node", "https://npm.internal:4873/a/@types/node",
+		"registry.npmjs.org/@types/node", "npm.internal:4873/@types/node", "@types/node",
+		// Repositories, and who signs in to a host.
+		"ssh://git@github.com/org/repo.git", "ssh://git@github.com:22/org/repo.git", "git+https://github.com/org/repo.git@v1.2",
+		"git@github.com:org/repo.git#v1", "me@host:/srv/x", "sftp://me@host:22/srv/x",
+		// A mail address, in a path and in a query.
+		"https://api.example/x?mail=ana@example.org", "https://api.example:8443/x?at=10:30&mail=ana@example.org&page=2",
+		"https://api.example/users/ana@example.org", "http://127.0.0.1:8080/users/ana@example.org",
+		"http://localhost:8080/users/ana@example.org", "https://api.example/ana@example.org/at:10", "http://[::1]:8080/a@b", "ana@example.org",
+		// Images.
+		"registry.example:5000/web:1@sha256:" + sum, "localhost:5000/web@sha256:" + sum, "web:1@sha256:" + sum,
+		// Buckets and databases that nobody signs in to here.
+		"s3://bucket/reports/ana@example.org.csv", "https://s3.eu-west-1.amazonaws.com/bucket/a@b", "https://minio.internal:9000/bucket",
+		"postgres://db.internal:5432/shop", "postgresql://reader@db.internal:5432/shop?sslmode=require", "mysql://reader@10.0.0.5/shop",
+		"mongodb+srv://reader@db.internal/shop", "postgres://reader@db1:5432,db2:5432/shop", "redis://cache.internal:6379/0",
 	} {
 		if got := Setting(s); got != s {
 			t.Errorf("%q is shown %q", s, got)

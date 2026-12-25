@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/shellquote"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -95,7 +96,7 @@ func writeConfigKey(key configKey, values []string, dryRun bool) (configWrite, *
 		return w, nil
 	}
 
-	label, verb := "wrote", "set "+key.Name+" to "+strings.Join(configValueLines(after), ", ")
+	label, verb := "wrote", "set "+key.Name+" to "+strings.Join(shownLines(key, after), ", ")
 	if !has {
 		verb = key.Name + " " + configStated(key, after, has) + ", so the key is left out of the file"
 	}
@@ -132,7 +133,7 @@ func outputOutranked(key configKey, now string) []view.Pair {
 // the file says nothing.
 func configStated(key configKey, v any, has bool) string {
 	if has {
-		return "is already " + strings.Join(configValueLines(v), ", ")
+		return "is already " + strings.Join(shownLines(key, v), ", ")
 	}
 	def := key.Default
 	if def == "" {
@@ -141,15 +142,29 @@ func configStated(key configKey, v any, has bool) string {
 	return "is " + def
 }
 
+// shownLines is configValueLines for a receipt, which holds no more of a plugin's setting
+// than `rta config get` prints of it (withoutCredentials).
+func shownLines(key configKey, v any) []string {
+	if strings.HasPrefix(key.Name, "plugins.") {
+		v = profile.WithoutCredential(v)
+	}
+	return configValueLines(v)
+}
+
 // configBack is the command that undoes a write, which the receipt gives right
 // after the write: the old value if there was one, and a removal if there was
-// none.
+// none. An old value with a password in it is in no command: one that is masked
+// would write the mask.
 func configBack(key configKey, before any, had bool) string {
 	if !had {
 		return "`rta config unset " + key.Name + "` returns it to " + defaultWords(key)
 	}
+	lines := configValueLines(before)
+	if !slices.Equal(lines, shownLines(key, before)) {
+		return "the value before held a credential, so it is not printed: `rta config set " + key.Name + " <value>` states it again"
+	}
 	args := []string{"rta", "config", "set", key.Name}
-	for _, line := range configValueLines(before) {
+	for _, line := range lines {
 		args = append(args, shellquote.Arg(line))
 	}
 	return "`" + strings.Join(args, " ") + "` puts it back"

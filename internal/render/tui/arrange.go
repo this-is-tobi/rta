@@ -6,6 +6,8 @@ import (
 	"slices"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/profile"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 // Rearranging the dashboard from inside the dashboard.
@@ -78,13 +80,19 @@ func (m *Model) hideSelected() string {
 		gist = "removed " + gone.key()
 		note = m.fitting(gist+" from the stated dashboard"+back, gist+back)
 	case gone.source == tileAdded:
-		way := addedEntry(m.dash.Add, gone).AddCommand(m.view)
+		// Not where the command would hold a credential, which no note does: the key
+		// is the way back then.
+		entry := addedEntry(m.dash.Add, gone)
+		so := ", and so does `" + entry.AddCommand(m.view) + "`"
+		if _, whole := profile.ShownTile([]plugin.Capability{gone.cap}, entry); !whole {
+			so = ""
+		}
 		m.dash.Add = dropTile(m.dash.Add, gone.key())
 		// Say how it comes back, as the exact command: an undo that is
 		// "find the config file" is one people are right to be nervous
 		// about pressing toward.
 		gist = "removed " + gone.key()
-		note = m.fitting(fmt.Sprintf("%s%s, and so does `%s`", gist, back, way), gist+back)
+		note = m.fitting(gist+back+so, gist+back)
 		// An entry that stood in the automatic tile's place: with the
 		// entry gone that tile is back on the next build, and H meant off
 		// the screen, so the tile is hidden as well — p shows it the way
@@ -94,7 +102,7 @@ func (m *Model) hideSelected() string {
 				m.dash.Hidden = append(m.dash.Hidden, gone.cap.ID)
 			}
 			whole := gist + " and hid the automatic tile it stood for"
-			note = m.fitting(fmt.Sprintf("%s%s, and so does `%s`, p the plain one", whole, back, way), whole+back, gist+back)
+			note = m.fitting(whole+back+so+", p the plain one", whole+back, gist+back)
 		}
 	default:
 		m.dash.Hidden = append(m.dash.Hidden, gone.cap.ID)

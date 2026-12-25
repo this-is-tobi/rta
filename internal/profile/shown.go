@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/this-is-tobi/rta/internal/config"
@@ -49,6 +50,22 @@ func Shown(caps []plugin.Capability, key string, v any) (any, Withheld) {
 		return textclean.Masked, WithheldUnknown
 	}
 	return WithoutCredential(v), NotWithheld
+}
+
+// ShownTile is t as a screen may hold it, what its `with:` states shown by the rule of a
+// connection's (Shown) for the capability it runs, one of declared, and whether that is the
+// whole of it: a tile with something withheld is not put back by the line that prints it.
+func ShownTile(declared []plugin.Capability, t config.Tile) (shown config.Tile, whole bool) {
+	caps := slices.DeleteFunc(slices.Clone(declared), func(c plugin.Capability) bool { return c.ID != t.ID })
+	shown, whole = t, true
+	if t.With != nil {
+		shown.With = make(map[string]any, len(t.With))
+	}
+	for name, v := range t.With {
+		shown.With[name], _ = Shown(caps, name, v)
+		whole = whole && fmt.Sprint(shown.With[name]) == fmt.Sprint(v)
+	}
+	return shown, whole
 }
 
 // HoldsCredential reports whether f's value is one a screen and a file must not
