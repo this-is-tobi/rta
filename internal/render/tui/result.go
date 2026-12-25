@@ -556,8 +556,9 @@ func (m Model) rowSpan(opts cli.Options) (lineSpan, bool) {
 // with the pane at the bottom of a list the last row is on the last line, and
 // read as off the pane, the wheel and the page keys turned a pane that could
 // not move and never walked the cursor back up. Nor where the pane has one line
-// left for the answer, which is the row's: read as off the pane there, a row's
-// key said at every press that the row was back and to press again.
+// left for the answer, which is the row's.
+//
+// That is where to stop, and not what is on the screen: rowInSight is.
 //
 // A row the drawing has no mark for is not hidden: there is nothing to bring
 // back onto the pane.
@@ -575,6 +576,19 @@ func (m Model) shows(span lineSpan) bool {
 		below = top + h
 	}
 	return line >= top+covered && line < below
+}
+
+// rowInSight says whether the line the cursor's row is read by, its first, is on
+// the screen: on any line of the pane under what is held over its top.
+//
+// Asked before a row's key acts, and not rowShown, which leaves out the line the
+// render keeps under the row. A page that opens at its top with the first row of
+// its list on the pane's last line drew that row highlighted, and its key said
+// that the row was back on the screen and to press again.
+func (m Model) rowInSight() bool {
+	span, found := m.rowSpan(m.resultOptions())
+	top := m.viewport.YOffset()
+	return !found || span.first >= top+len(m.pinnedAt(top)) && span.first < top+m.viewport.Height()
 }
 
 // rowCount is the figure for what a table came back with: "N of M rows", M
@@ -752,7 +766,7 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 	// once. So the press brings the row back, and the next one acts on it.
 	// The record beside the list, or over it, shows the row wherever the list
 	// is scrolled to.
-	if a.src.picks() && m.mode == modeResult && m.walked() && !m.rowShown() && !m.inspecting() {
+	if a.src.picks() && m.mode == modeResult && m.walked() && !m.rowInSight() && !m.inspecting() {
 		m.attend()
 		m.renderResult()
 		m.guide(fmt.Sprintf("%s %s acts on the highlighted %s, back on screen now — press %s again", a.key, a.label, a.src.line(), a.key))
