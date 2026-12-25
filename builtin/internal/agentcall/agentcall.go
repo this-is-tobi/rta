@@ -105,6 +105,8 @@ func RefusalWords(code string) string {
 		return "approval already used"
 	case "core.consent.expired", "core.consent.abandoned":
 		return "nobody answered"
+	case "core.consent.moved":
+		return "changed while it waited"
 	case "core.profile.required":
 		return "needs a profile"
 	case "core.record.unwritable":

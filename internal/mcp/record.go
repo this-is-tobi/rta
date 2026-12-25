@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -214,7 +216,11 @@ func record(e agentlog.Entry) {
 // will not draw as itself), and the ledger file holds none of them raw
 // (agentlog.marshalLine), which is also how the records beside them are kept.
 // The consent digest binds the same text, so an answer is to the call that runs
-// and not to a cleaned copy of it.
+// and not to a cleaned copy of it. What is masked here is told beside it (maskedArgs), since
+// a yes allows that as well.
+//
+// An empty Secret is kept as the nothing it is: whether a password was given is what the
+// mask is there to say.
 func auditArgs(c plugin.Capability, values map[string]any) map[string]any {
 	if len(values) == 0 {
 		return nil
@@ -228,13 +234,28 @@ func auditArgs(c plugin.Capability, values map[string]any) map[string]any {
 	out := make(map[string]any, len(values))
 	for k, v := range values {
 		switch {
-		case secret[k]:
+		case secret[k] && v != "":
 			out[k] = view.Mask
 		default:
 			out[k] = maskedValue(v)
 		}
 	}
 	return out
+}
+
+// maskedArgs names each of values that shown, which is auditArgs of them, does not hold as
+// the call runs with it (consent.Request.Masked), in order.
+//
+// Found by comparing the two, so that whatever auditArgs comes to mask is named with it.
+func maskedArgs(values, shown map[string]any) []string {
+	var masked []string
+	for name, v := range values {
+		if !reflect.DeepEqual(v, shown[name]) {
+			masked = append(masked, name)
+		}
+	}
+	slices.Sort(masked)
+	return masked
 }
 
 // namedRecords is what the ledger keeps of the records a call names
@@ -310,7 +331,13 @@ func maskedValue(v any) any {
 // pin is the stamp the grant gate judged the call by, and the question carries
 // that one rather than a stamp of its own: the operator is asked about the
 // connection the gate saw, and the caller holds an approval to it.
-func askConsent(ctx context.Context, c plugin.Capability, opts Options, values map[string]any,
+//
+// values is what the call runs with (runsWith), which is shown, less what is masked. With
+// sent, which is what its client gave, it tells this call from another one
+// (consent.Call.Runs). Without that a client could try what a connection sets: a call that
+// leaves an input out and one that guesses it took one place of the queue when it was right,
+// and two when it was wrong or there is no such connection.
+func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, values map[string]any,
 	profileName, pin string, verr *view.Error, rec *agentlog.Entry) (allowed bool, decided *view.Error) {
 	if !opts.Consent || verr == nil {
 		return false, nil
@@ -342,6 +369,7 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, values m
 	if !grant.InsideActive(profileName, opts.active()) {
 		return false, nil
 	}
+	shown := auditArgs(c, values)
 	parked, err := consent.Ask(consent.Call{
 		Cap:        c.ID,
 		Safety:     string(c.Safety),
@@ -350,7 +378,9 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, values m
 		Pin:        pin,
 		Agent:      opts.Agent,
 		Credential: credentialName(ctx),
-		Args:       auditArgs(c, values),
+		Args:       shown,
+		Masked:     maskedArgs(values, shown),
+		Runs:       []any{sent, values},
 		Why:        verr.Message,
 		Preview:    propose(ctx, c, opts, values, profileName),
 	}, opts.ConsentWait)

@@ -134,6 +134,10 @@ func TestEveryDisplayedFieldIsPartOfTheBinding(t *testing.T) {
 		"no credential":        func(r *Request) { r.Credential = "" },
 		"argument":             func(r *Request) { r.Args = map[string]any{"key": "something-harmless"} },
 		"no args":              func(r *Request) { r.Args = nil },
+		// What a person is told of what they cannot see: that it is there, and which it is.
+		"note of what is masked":  func(r *Request) { r.Masked = nil },
+		"argument that is masked": func(r *Request) { r.Masked = []string{"key"} },
+		"argument masked as well": func(r *Request) { r.Masked = append(r.Masked, "key") },
 		// The cheapest thing a blind writer produces: a file with no binding
 		// in it at all. An absent digest has to fail the check rather than
 		// skip it, or the whole mechanism is opt-in for anybody willing to
@@ -146,6 +150,7 @@ func TestEveryDisplayedFieldIsPartOfTheBinding(t *testing.T) {
 			call := aCall()
 			call.Agent, call.Credential = "gateway", "ci-bot"
 			call.Scopes = []string{"prod/db-password", "old/db-password"}
+			call.Args["token"], call.Masked = "***", []string{"token"}
 			parked, err := Ask(call, 5*time.Second)
 			if err != nil {
 				t.Fatal(err)
