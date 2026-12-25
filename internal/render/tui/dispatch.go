@@ -2,7 +2,6 @@ package tui
 
 import (
 	"cmp"
-	"maps"
 	"time"
 
 	"charm.land/bubbles/v2/list"
@@ -757,13 +756,7 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		}
 	case "M":
 		if limit, ok := m.moreRows(); ok {
-			values := maps.Clone(m.lastValues)
-			if values == nil {
-				values = map[string]any{}
-			}
-			values["limit"] = limit
-			m.lastValues = values
-			return m, m.runAgain(values), true
+			return m, m.runRaised(limit), true
 		}
 	case "q":
 		return m.quit()

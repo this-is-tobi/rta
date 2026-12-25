@@ -67,18 +67,23 @@ func reached(opened tea.Model, byName bool) tea.Model {
 }
 
 // runAgain runs the capability on screen another time, for the keys that ask
-// its page the same thing or a little more of it. Nobody filled anything in, so
-// the run is not kept, and the page is still the one it was.
+// its page the same thing. Nobody filled anything in, so the run is not kept, and
+// the page is still the one it was, with the rows it had.
 func (m *Model) runAgain(values map[string]any) tea.Cmd {
+	return m.runForRows(values, m.rowsAgain(values))
+}
+
+// runForRows is runAgain for a number of rows, which may be more than the page had.
+func (m *Model) runForRows(values map[string]any, rows paneRows) tea.Cmd {
 	byName := m.byName
-	cmd := m.startRun(m.current, values, m.lastYes)
+	cmd := m.startRunThen(m.current, values, m.lastYes, rows, nil)
 	m.byName = byName
 	return cmd
 }
 
 // startSent runs what form sent, and is the one way a run is kept.
 func (m *Model) startSent(form *capForm, values map[string]any, yes bool) tea.Cmd {
-	cmd := m.startRunThen(m.current, values, yes, keepRun(form, values))
+	cmd := m.startRunThen(m.current, values, yes, m.rowsFor(m.current, values), keepRun(form, values))
 	m.byName = form.byName
 	return cmd
 }
