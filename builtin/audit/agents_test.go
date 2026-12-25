@@ -429,7 +429,7 @@ func TestARuleThatNamesTheCommandsItAllowsIsNotAShell(t *testing.T) {
 		"Bash(sudo systemctl status:*)", "Bash(sudo python3 script.py:*)", "Bash(bun test:*)", "Bash(time make:*)", "Bash(perldoc:*)", "Bash(pythonic:*)",
 		"Bash(python3 script.py)", "Bash(python3 -m pytest:*)", "Bash(npx prettier:*)", "Bash(xargs grep:*)",
 		"Bash(env FOO=bar git:*)", "Bash(env FOO=1 python3 -m pytest:*)", "Bash(/usr/bin/git:*)", "Bash(./sh/run:*)",
-		"Bash(shred:*)", "Bash(bashful:*)", "Bash(pythonista:*)", "Bash(nodemon:*)",
+		"Bash(shred:*)", "Bash(bashful:*)", "Bash(pythonista:*)", "Bash(nodeenv:*)",
 		"Read", "Read(*)", "WebFetch(*)", "Edit(**)", "Bashful", "Bash(rta grant:*)",
 	} {
 		t.Run(rule, func(t *testing.T) {

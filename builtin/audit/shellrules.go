@@ -38,20 +38,25 @@ const (
 // runners are those programs by their names, in small letters and without a version. A list,
 // and so not all of them: what it has are shells, the languages people have on a machine to work
 // on, what starts another program, and what fetches a package to run it. Of one that does many
-// things only the part that does this is here, so that `npm *` is a decision as `git *` is. None that
-// is one by a single word begins with a g: `g* status`, for git, would be a rule for that as well.
+// things only the part that does this is here, so that `npm *` is a decision as `git *` is.
+//
+// The hook that reads what an agent runs has a table of the same programs (internal/hook), for
+// which of the words are the command. One that is in either of them has a line in
+// internal/runners, by which the tests hold the other to it.
 var runners = sync.OnceValue(func() map[string]runner {
 	out := map[string]runner{}
 	for how, names := range map[runner]string{
 		runsAFile: "sh bash zsh dash ash ksh mksh csh tcsh fish pwsh nu node nodejs bun deno python pypy perl ruby php lua luajit tclsh expect " +
 			"julia elixir osascript rscript r tsx ts-node source . yash osh oil elvish xonsh rbash powershell " +
-			"jshell scala clojure clj bb babashka racket sbcl octave ocaml erl runghc runhaskell",
+			"oksh ysh jshell scala clojure clj bb babashka racket sbcl octave ocaml erl runghc runhaskell",
 		runsAProgram: "env xargs command builtin exec sudo doas nohup time nice ionice setsid stdbuf unshare nsenter busybox toybox arch " +
 			"caffeinate strace ltrace fakeroot setpriv systemd-run pkexec runuser unbuffer rlwrap cross-env noglob nocorrect - npx bunx pnpx uvx pipx " +
-			"valgrind lldb entr watchexec chrt numactl prlimit cgexec setarch linux32 linux64 firejail bwrap proot sandbox-exec eatmydata torsocks " +
-			"proxychains proxychains4 tini dumb-init chpst softlimit daemonize start-stop-daemon srun mpirun mpiexec wine sshpass screen lima dotenv",
-		runsBehindOne: "timeout chroot flock script su faketime su-exec s6-setuidgid",
-		runsALine:     "eval ssh watch parallel trap sem mosh autossh hyperfine nix-shell",
+			"valgrind lldb entr watchexec chrt numactl prlimit cgexec linux32 linux64 firejail bwrap proot sandbox-exec eatmydata torsocks " +
+			"proxychains proxychains4 tini dumb-init chpst softlimit daemonize start-stop-daemon srun mpirun mpiexec wine sshpass screen lima dotenv " +
+			"chronic torify xvfb-run dbus-run-session xcrun xterm alacritty",
+		runsBehindOne:    "timeout chroot setarch flock script su sg faketime su-exec gosu s6-setuidgid taskset envchain",
+		runsBehindDashes: "onchange gnome-terminal",
+		runsALine:        "eval ssh watch parallel trap sem mosh autossh hyperfine nix-shell at batch nodemon chokidar concurrently ansible",
 	} {
 		for name := range strings.FieldsSeq(names) {
 			out[name] = how
@@ -62,13 +67,21 @@ var runners = sync.OnceValue(func() map[string]runner {
 		runsAProgram: {"npm exec", "npm x", "npm init", "npm create", "pnpm dlx", "pnpm exec", "pnpm create", "yarn dlx", "yarn exec", "yarn create",
 			"bun x", "bun create", "uv run", "uv tool run", "pipx run", "poetry run", "pdm run", "pipenv run", "bundle exec",
 			"hatch run", "pixi run", "rye run", "conda run", "mamba run", "micromamba run", "asdf exec", "rbenv exec", "pyenv exec", "jenv exec", "fnm exec", "volta run",
-			"nix run", "flatpak run", "heroku run", "perf stat", "perf record"},
+			"nix run", "flatpak run", "heroku run", "perf stat", "perf record", "perf trace", "goenv exec", "nodenv exec", "opam exec", "stack exec",
+			"cabal exec", "lerna exec", "foreman run", "honcho run", "devbox run", "devcontainer exec", "git bisect run",
+			"doppler run", "infisical run", "dotenvx run", "teller run"},
 		runsBehindOne: {"direnv exec", "docker run", "docker exec", "docker container run", "docker container exec", "docker compose run",
-			"docker compose exec", "docker-compose run", "docker-compose exec", "podman run", "podman exec", "nerdctl run", "nerdctl exec", "kubectl exec", "kubectl run", "kubectl debug",
-			"nvm exec", "aws-vault exec", "limactl shell", "multipass exec"},
-		runsBehindDashes: {"mise exec", "mise x", "op run"},
-		runsALine: {"deno eval", "nix develop", "nix shell", "vagrant ssh", "tsh ssh", "colima ssh", "gh codespace ssh", "gcloud compute ssh",
-			"tmux new", "tmux new-session", "tmux new-window", "tmux split-window", "tmux send-keys", "tmux run-shell"},
+			"docker compose exec", "docker-compose run", "docker-compose exec", "podman run", "podman exec", "podman container run", "podman container exec",
+			"podman compose run", "podman compose exec", "nerdctl run", "nerdctl exec", "nerdctl container run", "nerdctl container exec",
+			"nerdctl compose run", "nerdctl compose exec", "kubectl exec", "kubectl run", "kubectl debug", "oc exec", "oc run", "oc debug", "oc rsh",
+			"nvm exec", "rustup run", "aws-vault exec", "limactl shell", "multipass exec", "lxc exec", "incus exec"},
+		runsBehindDashes: {"mise exec", "mise x", "rtx exec", "rtx x", "op run", "chamber exec", "rta kv exec"},
+		runsALine: {"deno eval", "nix develop", "nix shell", "vagrant ssh", "tsh ssh", "colima ssh", "gh codespace ssh", "gh cs ssh",
+			"gcloud compute ssh", "gcloud beta compute ssh", "gcloud alpha compute ssh", "minikube ssh", "fly ssh console", "flyctl ssh console",
+			"aws ecs execute-command", "adb shell", "sops exec-env", "sops exec-file", "cargo watch", "git submodule foreach", "git filter-branch",
+			"tmux new", "tmux new-session", "tmux new-window", "tmux neww", "tmux split-window", "tmux splitw", "tmux respawn-pane", "tmux respawnp",
+			"tmux respawn-window", "tmux respawnw", "tmux display-popup", "tmux popup", "tmux run-shell", "tmux run", "tmux if-shell", "tmux if",
+			"tmux pipe-pane", "tmux pipep", "tmux send-keys", "tmux send"},
 	} {
 		for _, name := range names {
 			out[name] = how
@@ -87,12 +100,13 @@ var runners = sync.OnceValue(func() map[string]runner {
 var shellWords = strings.Fields("if then else elif while until do for select case function coproc not and or begin")
 
 // programNames are the first words of their names, and programRunners those that are one by that
-// word alone.
+// word alone. They are what a wildcard in a name can be finished as, and so without the few of the
+// second kind that begin with a g: `g* status`, for git, would be a rule for those as well.
 var (
 	programNames = sync.OnceValue(func() []string {
 		var out []string
-		for name := range runners() {
-			if !strings.Contains(name, " ") && name != "-m" {
+		for name, how := range runners() {
+			if !strings.Contains(name, " ") && name != "-m" && (how == goesOn || name[0] != 'g') {
 				out = append(out, name)
 			}
 		}
@@ -100,7 +114,7 @@ var (
 		return out
 	})
 	programRunners = sync.OnceValue(func() []string {
-		return slices.DeleteFunc(slices.Clone(programNames()), func(name string) bool { return runners()[name] == goesOn })
+		return slices.DeleteFunc(slices.Clone(programNames()), func(name string) bool { return !isRunner(name) })
 	})
 )
 
@@ -117,6 +131,7 @@ var standAlone = sync.OnceValue(func() map[string][]string {
 		"time":         {"-p", "-l", "-v"},
 		"timeout":      {"-f", "-p", "-v", "--foreground", "--preserve-status"},
 		"flock":        {"-n", "-x", "-s", "-e", "-u", "-o", "-F"},
+		"taskset":      {"-c", "--cpu-list", "-a", "--all-tasks", "-p", "--pid"},
 		"script":       {"-q", "-a", "-e", "-f"},
 		"npx":          {"-y", "--yes", "--no", "--no-install", "-q", "--quiet"},
 		"bunx":         {"--bun"},
@@ -131,6 +146,21 @@ var standAlone = sync.OnceValue(func() map[string][]string {
 		"docker compose run":  {"--rm", "-T", "-d"},
 	}
 })
+
+// takesTwo reports whether flag, one for the program name, has the next two words, so that the
+// second of them is not taken for the program: `bwrap --bind / / *`.
+func takesTwo(name, flag string) bool {
+	switch name {
+	case "bwrap":
+		return slices.Contains([]string{"--setenv", "--bind", "--bind-try", "--dev-bind", "--dev-bind-try", "--ro-bind", "--ro-bind-try", "--bind-fd",
+			"--ro-bind-fd", "--file", "--bind-data", "--ro-bind-data", "--symlink", "--chmod"}, flag)
+	case "mpirun", "mpiexec":
+		return slices.Contains([]string{"-mca", "--mca", "-gmca", "--gmca", "-env", "-genv"}, flag)
+	case "nix run":
+		return slices.Contains([]string{"--option", "--override-input", "--override-flake", "--arg", "--argstr"}, flag)
+	}
+	return false
+}
 
 // takesAlone reports whether flag, one for the program name, is all there is of it.
 func takesAlone(name, flag string) bool {
@@ -210,11 +240,11 @@ func isAWord(w string) bool {
 }
 
 // commandWay is one way to read the words so far: which program the next one is for. valued says
-// that a flag goes before it which may take it.
+// that a flag goes before it which may take it, and twice that this one takes the next as well.
 type commandWay struct {
-	how    runner
-	name   string
-	valued bool
+	how           runner
+	name          string
+	valued, twice bool
 }
 
 // leaves is how much f leaves open, by every way to read it.
@@ -247,7 +277,13 @@ func (f shellFront) leaves() reach {
 func (f shellFront) behind(way commandWay, w string) []commandWay {
 	switch {
 	case way.valued && !isAWord(w):
+		if way.how == goesOn {
+			return []commandWay{way} // a text, which goes on or ends with any word behind it
+		}
 		return []commandWay{{how: runsALine}} // code, and nobody here says where it ends
+	case way.twice:
+		way.twice = false
+		return []commandWay{way}
 	case way.valued:
 		way.valued = false
 		return append(f.behind(way, w), way)
@@ -297,7 +333,7 @@ func (f shellFront) flagged(way commandWay, flag string) []commandWay {
 	case takesAlone(way.name, flag):
 		return []commandWay{way}
 	}
-	way.valued = true
+	way.valued, way.twice = true, takesTwo(way.name, flag)
 	return []commandWay{way}
 }
 
@@ -318,7 +354,9 @@ func (f shellFront) named(before, w string) []commandWay {
 // leftBy is what is left of the command where way has come to the wildcard.
 func (f shellFront) leftBy(way commandWay) reach {
 	switch {
-	case way.how == goesOn && !way.valued:
+	case way.how == goesOn:
+		// Whether or not a flag takes the next word, there is no more in it than in a rule for the
+		// program with nothing behind it: `git -C *` leaves what `git *` does.
 		return reachNamed
 	case way.name == "" && f.begun != "":
 		return reachProgram
@@ -367,6 +405,10 @@ func (f shellFront) names(w string) []string {
 const longestRunner = 64
 
 func withoutVersion(name string) string {
+	switch name {
+	case "gchroot", "genv", "gnice", "gnohup", "gstdbuf", "gtime", "gtimeout", "gxargs":
+		return name[1:] // GNU's, as a Mac has them beside its own
+	}
 	if runners()[name] != 0 {
 		return name
 	}
@@ -448,9 +490,14 @@ func shellRule(rule string) int {
 	return shellScoped
 }
 
+// isRunner reports whether a program is one by its name alone.
+func isRunner(name string) bool {
+	how := runners()[name]
+	return how != 0 && how != goesOn
+}
+
 // beginsRunner reports whether the name of one can go on from begun.
 func beginsRunner(begun string) bool {
 	name := strings.ToLower(begun[strings.LastIndexByte(begun, '/')+1:])
-	return name != "" && (slices.Contains(programRunners(), withoutVersion(name)) ||
-		slices.ContainsFunc(programRunners(), func(runner string) bool { return strings.HasPrefix(runner, name) }))
+	return isRunner(withoutVersion(name)) || name != "" && slices.ContainsFunc(programRunners(), func(runner string) bool { return strings.HasPrefix(runner, name) })
 }

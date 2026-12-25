@@ -2,6 +2,7 @@ package audit
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -41,8 +42,12 @@ func (c openCodeConfig) startsAnything(rule openCodeRule) textKind {
 	dir := front.begun[:strings.LastIndexByte(front.begun, '/')+1]
 	if left == reachProgram {
 		flags := again(inTurn(text(" -"), maybe(notBlank, byAny)))
+		names := programRunners()
+		if isRunner(front.begun) {
+			names = append(slices.Clip(names), front.begun) // it is not in them where it begins with a g
+		}
 		kinds = append(kinds, inTurn(oneOfTexts("", dir, "/bin/", "/usr/bin/", "/usr/local/bin/", "/opt/homebrew/bin/"),
-			oneOfTexts(programRunners()...), aVersion(), flags, text(" "), first, whatever))
+			oneOfTexts(names...), aVersion(), flags, text(" "), first, whatever))
 		if names := c.finishedAs(rule, at-len(front.begun)); len(names) > 0 {
 			kinds = append(kinds, inTurn(aPathTo(), oneOfTexts(names...), aVersion(), text(" "), whatever, first, whatever))
 		}
