@@ -824,6 +824,7 @@ func conformanceInputs(dir string) map[string]map[string]any {
 		// and a request that does not exist still has to leave it alone.
 		"agent.approve": {"id": "absent"},
 		"agent.deny":    {"id": "absent"},
+		"note.restore":  {"id": []string{"1"}},
 
 		// keys.restore is driven with a real mnemonic on purpose. The all-zero
 		// entropy BIP39 vector reaches the key derivation and the write, which
