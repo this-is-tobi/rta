@@ -236,14 +236,25 @@ func nameHint(sf plugin.Surface) string {
 // dialHint is what to check after a dial that failed, which depends on how far
 // it got. A name the resolver could not answer for never reached a port, and
 // "the port may be closed or filtered" sent whoever typed a mistyped hostname
-// off to scan the ports of a host that does not exist.
+// off to scan the ports of a host that does not exist. It also left the two to the
+// reader, where the dial had just told them apart as net.port does: a refusal came
+// from a host that is up, and a silence may not have reached one.
 func dialHint(sf plugin.Surface, host string, err error) string {
 	if isResolveFailure(err) {
 		return "the name did not resolve, so no port was tried — " + sf.CapabilityName("net.dns") +
 			" asks the resolver for " + host + " directly"
 	}
-	return "the port may be closed or filtered — " + sf.CapabilityName("net.port") +
-		" scans a range of " + host + "'s ports"
+	scan := sf.CapabilityName("net.port") + " scans a range of " + host + "'s ports"
+	switch {
+	case plugin.DialRefused(err):
+		return "the host refused, so it is up and nothing is open on that port — " + scan
+	case plugin.DialUnroutable(err):
+		return "this machine has no way to the host: check the address, and the VPN or the tunnel that leads to it"
+	case noanswer.Is(err):
+		return "nothing came back: a firewall that drops the call, a host that is down, or a wait too short, which " +
+			sf.InputName("timeout") + " makes longer — " + scan
+	}
+	return scan
 }
 
 func isResolveFailure(err error) bool {
