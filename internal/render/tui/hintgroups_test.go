@@ -82,6 +82,12 @@ func hintStates() map[string]func(*testing.T) (Model, mode) {
 	states["a list while a filter is typed"] = func(t *testing.T) (Model, mode) {
 		return filterRows(t, deploysOn(t, 60, 100, 14), "orbit"), modeResult
 	}
+	states["a list of a page while a filter is typed"] = func(t *testing.T) (Model, mode) {
+		return filterRows(t, machineOn(t, machinePage(), 100, 24), "disk"), modeResult
+	}
+	states["a page with a list while a search is typed"] = func(t *testing.T) (Model, mode) {
+		return searchFor(t, machineOn(t, machinePage(), 100, 24), "core1"), modeResult
+	}
 	states["note.list with its toggle"] = func(t *testing.T) (Model, mode) {
 		return screenOf(t, "note.list", nil), modeResult
 	}

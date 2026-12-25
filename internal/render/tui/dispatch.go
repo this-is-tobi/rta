@@ -723,10 +723,11 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "home", "end":
 		return m.toEnd(msg.String() == "end"), nil, true
 	case "/":
-		if _, ok := m.filterList(); ok {
+		// A search that is on is the one to correct, on a page with a list as well.
+		if _, ok := m.filterList(); ok && !m.finding() {
 			return m.openFilter(), nil, true
 		}
-		if searchable(m.result.view) {
+		if searchable(m.result.returned) {
 			return m.openFind(), nil, true
 		}
 	case "n", "tab", "N", "shift+tab":

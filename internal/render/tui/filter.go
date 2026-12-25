@@ -56,6 +56,14 @@ type filterBox struct {
 	section, text string
 }
 
+// readingAt is where a page is being read: the line the pane is at, the row the cursor is
+// on, and whether nobody has moved it there (rests).
+type readingAt struct {
+	top     int
+	resting bool
+	cursor  rowHold
+}
+
 // arrangement is how the rows of one table are in view, or the nodes of a tree, each by
 // its index in the list as returned: sorted is every row, in the order they are read in,
 // and shown the ones of them the filter leaves.
@@ -162,6 +170,14 @@ func (t rowCursor) filteredBy(text string) (left view.View, found []int) {
 	// are there more of the rows found, as far as anybody looked.
 	table.Total, table.More, table.Empty = 0, false, t.nothingMatches(text)
 	return table, found
+}
+
+// found is how many of the places of the list t the words of text find.
+func (t rowCursor) found(text string) int {
+	if t.tree != nil {
+		return len(t.tree.matching(text))
+	}
+	return len(matching(t.table, text))
 }
 
 // everyPlace is the index of every place of a list of n, in order.
@@ -343,6 +359,9 @@ func (m Model) openFilter() Model {
 	}
 	m.inspect.focus = false
 	m.filter = filterBox{open: true, section: p.section, text: m.result.lens.filters[p.section]}
+	if m.readAt = nil; m.filter.text == "" {
+		m.readAt = &readingAt{m.viewport.YOffset(), m.resting, holdAt(m.result.stopsIn(m.result.raw), m.row)}
+	}
 	m.renderResult()
 	return m
 }
@@ -388,6 +407,11 @@ func (m Model) filterKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return m.stepFiltered(-1), nil, true
 	case "down", "ctrl+n":
 		return m.stepFiltered(1), nil, true
+	case "tab":
+		if searchable(m.result.returned) {
+			m = m.searchInstead()
+		}
+		return m, nil, true
 	}
 	if msg.String() == "backspace" && m.filter.text == "" {
 		return m.closeFilter(), nil, true
@@ -452,7 +476,7 @@ func (m Model) forgetFilterBox() Model {
 	}
 	_, there := listAt(m.result.returned, m.filter.section)
 	if m.filter.find {
-		there = searchable(m.result.view)
+		there = searchable(m.result.returned)
 	}
 	if there && m.mode == modeResult {
 		return m
@@ -477,7 +501,7 @@ func (m Model) listFilters() []listFilter {
 	var out []listFilter
 	for _, p := range walkedLists(m.result.returned) {
 		f := listFilter{rowCursor: p, text: m.result.lens.filters[p.section], shown: p.stops()}
-		if m.filter.open && m.filter.section == p.section {
+		if m.filter.open && !m.filter.find && m.filter.section == p.section {
 			f.text, f.typed = m.filter.text, true
 		}
 		if f.text == "" && !f.typed {
@@ -636,7 +660,11 @@ func (m Model) filterItems() []hintItem {
 	if cur, ok := m.cursorIn(m.result.raw); ok && !cur.heading && cur.section == m.filter.section {
 		keys = append(keys, leads(hintItem{display: "↑↓", label: cur.line(), rank: rankPrimary, keys: []string{"up", "down"}, group: groupNavigate}))
 	}
-	return append(keys, leads(enterActs("keep")), labelled(bindBack, "clear"),
+	keys = append(keys, leads(enterActs("keep")))
+	if searchable(m.result.returned) {
+		keys = append(keys, leads(item(bindSearchPage)))
+	}
+	return append(keys, labelled(bindBack, "clear"),
 		hintItem{display: "ctrl+c", label: "quit", rank: rankLeave, keys: []string{"ctrl+c"}, group: groupNavigate})
 }
 

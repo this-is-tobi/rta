@@ -378,6 +378,13 @@ func advertisedScreens() map[string]func(*testing.T) (Model, mode) {
 		"a page being searched": func(t *testing.T) (Model, mode) {
 			return press(t, lookFor(t, readingPage(t, pageWithNoList(), 100, 24), "harbour"), "enter"), modeResult
 		},
+		// And on a page with a list, which `/` filters, with and without the record.
+		"a page with a list being searched": func(t *testing.T) (Model, mode) {
+			return press(t, searchFor(t, machineOn(t, machinePage(), 100, 24), "core1"), "enter"), modeResult
+		},
+		"a page searched beside a record": func(t *testing.T) (Model, mode) {
+			return send(t, press(t, searchFor(t, machineOn(t, machinePage(), 140, 24), "core1"), "enter"), "space"), modeResult
+		},
 		"a list filtered to nothing": func(t *testing.T) (Model, mode) {
 			return send(t, filterRows(t, deploysOn(t, 60, 100, 14), "nowhere"), "enter"), modeResult
 		},
@@ -568,7 +575,7 @@ func TestAPressReplaysAsTheKeyboardSendsIt(t *testing.T) {
 		bindEnvironment, bindFastSubmit, bindBrowse, bindAdd, bindAddResult, bindSearch, bindToggle, bindSort,
 		bindFilter, bindColumns, bindWrap, bindWiden, bindTurn, bindInspect, bindFields, bindStep, bindCopyField, bindCopyRecord,
 		bindMore, bindTrust, bindAllow, bindFold, bindFoldAll, bindSelect, bindScroll, bindColumn, bindPage,
-		bindEnds, bindPageView, bindCommands, bindNextProblem, bindUndo, bindSize, bindFind, bindMatch,
+		bindEnds, bindPageView, bindCommands, bindNextProblem, bindUndo, bindSize, bindFind, bindSearchPage, bindMatch,
 	} {
 		for _, k := range b.keys {
 			keys[k] = true

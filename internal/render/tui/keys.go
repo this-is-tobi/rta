@@ -289,11 +289,14 @@ var (
 	// thing done to the rows of an answer.
 	bindFilter = binding{display: "/", keys: []string{"/"}, label: "filter", rank: rankExtra, group: groupArrange,
 		detail: "show only the rows or nodes that hold the words typed", words: []string{"search", "find", "grep", "match"}}
-	// bindFind searches a page with no rows to leave out (textfind.go): the key a pager
-	// searches with, and the word the dashboard has on it for finding rather than
-	// narrowing.
+	// bindFind searches a page with no rows to leave out, or the whole of one that has
+	// (textfind.go): the key a pager searches with, and the word the dashboard has on it
+	// for finding rather than narrowing.
 	bindFind = binding{display: "/", keys: []string{"/"}, label: "search", rank: rankExtra, group: groupNavigate,
 		detail: "find words on the page and go from one place to the next", words: []string{"find", "grep", "match"}}
+	// bindSearchPage makes the line a filter is typed in a search of the page, and back
+	// (searchInstead, filterInstead). No letter could, where a letter is typed.
+	bindSearchPage = binding{display: "tab", keys: []string{"tab"}, label: "search page", rank: rankPrimary, group: groupNavigate}
 	// bindMatch goes from one place a search found to the next and back, on a pager's own
 	// letters for it. Not reserved to the shell, as bindCopyField's c is not: a plugin
 	// may bind either (grant.list renews on n), and where the page on screen has an

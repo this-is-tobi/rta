@@ -14,6 +14,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -23,6 +24,18 @@ import (
 // has no rows to leave out, and what is around the line somebody looks for is why they read
 // it here, so nothing of it is hidden: the matches are marked where they are and the pane
 // is taken from one to the next.
+//
+// **On a page with a list too, `/` filters it, and tab makes the same line a search of the
+// whole page**, and back, with what is typed kept (searchInstead, filterInstead). One key
+// opens the line whatever the page holds, and whoever typed a word into the wrong one of
+// the two has it said on the bar what to press. Only where the page has more to search than
+// the rows of its one list (searchable): a tab that finds in a table what its filter does
+// is a second way to say one thing.
+//
+// **A step to a match in a row puts the cursor on that row**, as a click there does, so that
+// the keys of a row act on the one that was found. A match anywhere else moves the pane and
+// leaves the cursor, and a key pressed then acts on no row that is not on the screen
+// (rowInSight).
 //
 // **What is searched is what is drawn**, the lines the pane has, without the codes that
 // colour them: a word that a document's colours part in two is one word to whoever reads
@@ -56,7 +69,9 @@ type textFind struct {
 // that it is told from the others on a terminal with no colour.
 func foundStyle(at bool) lipgloss.Style { return markStyle().Reverse(at) }
 
-// textFinds is a drawn text as a search reads it, and what the last one found.
+// textFinds is a drawn text as a search reads it, and what the last one found. filterable
+// says how many rows a filter finds where the search has found nothing, "" for none: it reads
+// the whole of a value the drawing cut, and the columns there was no room for.
 type textFinds struct {
 	// exact is the rows as they are and small the same in small letters, each made when
 	// the first search that wants it is.
@@ -64,6 +79,7 @@ type textFinds struct {
 	query        string
 	in           *readRows
 	matches      []matchSpan
+	filterable   string
 }
 
 // matchSpan is where one match is in the rows it was found in (readRows.said), in bytes.
@@ -284,8 +300,24 @@ func (d *keptDrawing) find(raw view.View, query string) *textFinds {
 	if *kept == nil {
 		*kept = d.read(raw, small)
 	}
-	f.query, f.in, f.matches = query, *kept, (*kept).all(query)
+	f.query, f.in, f.matches, f.filterable = query, *kept, (*kept).all(query), ""
+	if len(f.matches) == 0 {
+		f.filterable = filterFinds(raw, query)
+	}
 	return f
+}
+
+// filterFinds is how many rows of the lists of v a filter finds query in, or nodes where
+// they are all trees, and "" where it finds none.
+func filterFinds(v view.View, query string) string {
+	n, trees := 0, true
+	for _, list := range walkedLists(v) {
+		n, trees = n+list.found(query), trees && list.tree != nil
+	}
+	if n == 0 {
+		return ""
+	}
+	return format.CountOf(n, lineWord(trees))
 }
 
 // marked is line, which is the drawing's at index on, with the matches on it drawn as ones,
@@ -344,8 +376,11 @@ func searchable(v view.View) bool {
 }
 
 // finding reports whether the page on screen is being searched, or a search typed.
+//
+// By the answer as returned: a filter that leaves no row of one of a page's lists takes
+// nothing from what there is to search.
 func (m Model) finding() bool {
-	return (m.filter.open && m.filter.find || m.result.lens.find.query != "") && searchable(m.result.view)
+	return (m.filter.open && m.filter.find || m.result.lens.find.query != "") && searchable(m.result.returned)
 }
 
 // finds is what the search of the page on screen found, and nil where there is none.
@@ -366,11 +401,36 @@ func (m Model) foundAt() (at, of int) {
 }
 
 // openFind gives the keys to the line a search is typed in, on the one that is on to be
-// corrected.
+// corrected. A record gives them up, as it does to a filter (openFilter).
 func (m Model) openFind() Model {
+	m.inspect.focus = false
 	m.filter = filterBox{open: true, find: true, text: m.result.lens.find.query}
 	m.renderResult()
 	return m
+}
+
+// searchInstead is the page searched for what was typed to filter a list, which has all its
+// rows again, and is being read where it was when the line was opened: the filter had taken
+// the pane and the cursor to a row that the word was not meant for.
+func (m Model) searchInstead() Model {
+	was := m.filter
+	m.filter = filterBox{open: true, find: true}
+	m = m.typeFind(was.text)
+	m = m.refiltered(m.result.lens.filteredWith(was.section, ""))
+	if at := m.readAt; at != nil {
+		m.row, _ = rowNamedIn(m.result.stopsIn(m.result.raw), at.cursor, m.row)
+		m.resting, m.adrift = at.resting, true
+		m.renderResult()
+		m.viewport.SetYOffset(at.top)
+		m.adrift = m.strayed()
+	}
+	return m
+}
+
+// filterInstead is the list `/` filters, filtered by what was typed to search the page.
+func (m Model) filterInstead() Model {
+	text := m.filter.text
+	return m.endFind().openFilter().typeFilter(text)
 }
 
 // typeFind is the line holding text. The page stays where it is until a match is gone to.
@@ -450,6 +510,11 @@ func (m Model) findKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return m.stepFound(-1), nil, true
 	case "down", "ctrl+n":
 		return m.stepFound(1), nil, true
+	case "tab":
+		if _, ok := m.filterList(); ok {
+			m = m.filterInstead()
+		}
+		return m, nil, true
 	}
 	if msg.String() == "backspace" && m.filter.text == "" {
 		return m.closeFilter(), nil, true
@@ -465,10 +530,18 @@ func (m Model) findKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 //
 // From the match only while it is on the pane. Turned past it, the reader is somewhere
 // else, and it is the first match from there on that comes after what they read.
+//
+// A record with the keys gives them back, and one over the page goes with them: what is
+// stepped through is the page.
 func (m Model) stepFound(by int) Model {
 	f := m.finds()
 	if f == nil || len(f.matches) == 0 {
 		return m
+	}
+	if m.inspect.focus {
+		m.inspect.focus = false
+		m.renderResult()
+		f = m.finds()
 	}
 	at, of := m.foundAt()
 	top := m.viewport.YOffset()
@@ -500,7 +573,12 @@ func (m Model) stepFound(by int) Model {
 		}
 	}
 	m.result.lens.find.at, m.result.lens.find.round = at+1, round
-	m.showFound(m.finds(), at)
+	f = m.finds()
+	first, _ := f.in.rowsOf(f.matches[at])
+	if row, on := m.rowMarked(m.markOn(first.line + metaLines)); on && !m.standsOn(row) {
+		m = m.pointTo(row)
+	}
+	m.showFound(f, at)
 	return m
 }
 
@@ -532,12 +610,18 @@ func (m Model) openedOver(at, place int) (Model, int) {
 	return m, min(under+nth, len(f.matches)-1)
 }
 
-// foundInSight says whether the match at index at is on the pane, the whole of it and under
-// what the pane keeps over its top.
+// foundInSight says whether the match at index at is on the pane, the whole of it, under
+// what the pane keeps over its top or in that: the names of the columns of a long list are
+// on the screen while its rows are.
 func (m Model) foundInSight(f *textFinds, at int) bool {
 	first, last := f.in.rowsOf(f.matches[at])
 	top := m.viewport.YOffset()
-	return first.behind == 0 && first.line+metaLines >= top+len(m.pinnedAt(top)) && last.line+metaLines < top+m.viewport.Height()
+	if first.behind > 0 {
+		return false
+	}
+	over := m.pinnedAt(top)
+	return first.line+metaLines >= top+len(over) && last.line+metaLines < top+m.viewport.Height() ||
+		slices.Contains(over, first.line+metaLines) && slices.Contains(over, last.line+metaLines)
 }
 
 // showFound scrolls the pane for the match at index at to be on it, with a third of the
@@ -560,16 +644,26 @@ func (m *Model) showFound(f *textFinds, at int) {
 // what was found the page is. One line always, and in the place of the filter's, so that
 // opening it, closing it and leaving it on move no line of the text.
 //
-// The count first and what was looked for last, which is what a narrow pane cuts.
+// The count first and what was looked for last, which is what a narrow pane cuts. A page
+// with a list says that it is the whole of it that is searched, since the same line is the
+// list's filter a key away, and that a filter is on, which has the line otherwise: the rows
+// it leaves out look like rows there are not.
 func (m Model) findLine() string {
 	width := max(m.viewport.Width()-2, 1)
 	said, count := m.foundSaid()
+	beside := m.roundSaid()
+	if on := len(m.listFilters()); on > 0 {
+		beside += " · " + format.CountOf(on, "filter") + " on"
+	}
 	if !m.filter.open {
-		line := said.Render(count) + theme.Subtle.Render(m.roundSaid()+" · ")
+		line := said.Render(count) + theme.Subtle.Render(beside+" · ")
 		return " " + ansi.Truncate(line+`"`+endOf(m.result.lens.find.query, width-ansi.StringWidth(line)-2)+`"`, width, "…")
 	}
 	lead := theme.AccentTxt.Render("/") + " "
-	tail := said.Render(count) + theme.Subtle.Render(m.roundSaid())
+	if _, ok := m.filterList(); ok {
+		lead += theme.Subtle.Render("whole page › ")
+	}
+	tail := said.Render(count) + theme.Subtle.Render(beside)
 	if m.result.lens.find.query == "" {
 		tail = ""
 	}
@@ -578,11 +672,15 @@ func (m Model) findLine() string {
 }
 
 // foundSaid is how many matches there are, or which of them the page is at, in the style it
-// is said in.
+// is said in. Where there is none and a filter finds rows it says so: `no match` for a name
+// that is there with its end cut to the column is believed.
 func (m Model) foundSaid() (lipgloss.Style, string) {
 	at, of := m.foundAt()
 	switch {
 	case of == 0:
+		if f := m.finds(); f != nil && f.filterable != "" {
+			return theme.WarnText, "no match · a filter finds " + f.filterable
+		}
 		return theme.WarnText, "no match"
 	case at >= 0:
 		return lipgloss.NewStyle(), fmt.Sprintf("%d of %d", at+1, of)
@@ -666,7 +764,11 @@ func (m Model) findItems() []hintItem {
 	if at >= 0 || of == 0 {
 		enter = "keep"
 	}
-	return append(keys, leads(enterActs(enter)), labelled(bindBack, "end search"),
+	keys = append(keys, leads(enterActs(enter)))
+	if list, ok := m.filterList(); ok {
+		keys = append(keys, leads(labelled(bindSearchPage, "filter "+list.line()+"s")))
+	}
+	return append(keys, labelled(bindBack, "end search"),
 		hintItem{display: "ctrl+c", label: "quit", rank: rankLeave, keys: []string{"ctrl+c"}, group: groupNavigate})
 }
 

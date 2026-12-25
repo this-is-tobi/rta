@@ -407,13 +407,21 @@ func (m Model) inspectFooterItems() []hintItem {
 	// What the record copies, in the place of the list's own two copies: a `c`
 	// the view declares is as much the key of what is under the cursor there, so
 	// it leads from the same place.
-	var copies []hintItem
+	var copies, steps []hintItem
 	if m.copiesField() {
 		copies = append(copies, leads(item(bindCopyField)))
 	}
 	for _, it := range listed {
 		is := func(key string) bool { return slices.Contains(it.keys, key) }
 		switch {
+		case is("/"):
+		case is("N") && m.finding():
+			// Beside the record tab is the way into it, and the letters alone step.
+			if it = without(it, []string{"tab", "shift+tab"}); len(it.keys) == 2 {
+				it.lead = !m.inspect.focus
+				steps = append(steps, it)
+			}
+			continue
 		case it.group == groupNavigate || is("space"):
 			continue
 		case m.inspect.focus && is("y"):
@@ -429,7 +437,7 @@ func (m Model) inspectFooterItems() []hintItem {
 		rest = append(rest, it)
 	}
 	if !m.inspect.focus {
-		keys := []hintItem{leads(alias(labelled(bindColumn, m.line()), "home", "end"))}
+		keys := append(steps, leads(alias(labelled(bindColumn, m.line()), "home", "end")))
 		if cur, ok := m.onHeading(); ok {
 			keys = append(keys, m.headingHint(cur, "enter"))
 		} else {
@@ -448,7 +456,7 @@ func (m Model) inspectFooterItems() []hintItem {
 		return append(keys, closes, item(bindQuit))
 	}
 	keys := append([]hintItem{alias(labelled(bindColumn, "field"), "home", "end"), leads(labelled(bindStep, m.line()))}, copies...)
-	keys = append(keys, rest...)
+	keys = append(append(keys, steps...), rest...)
 	if shape == inspectSplit {
 		keys = append(keys, labelled(bindFields, "list"))
 	}

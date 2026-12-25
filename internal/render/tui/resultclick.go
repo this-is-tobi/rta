@@ -64,9 +64,17 @@ func (m Model) resultClick(msg tea.MouseClickMsg) Model {
 // record that is open stays: closing it is for a key, or the third click of a
 // quick hand would close what the second opened.
 func (m Model) clickRow(row int) Model {
-	if row == min(m.row, m.lastWalkedRow(m.result.raw)) {
+	if m.standsOn(row) {
 		return m.openRecord()
 	}
+	return m.pointTo(row)
+}
+
+// standsOn reports whether row is the one the cursor is on.
+func (m Model) standsOn(row int) bool { return row == min(m.row, m.lastWalkedRow(m.result.raw)) }
+
+// pointTo puts the cursor on row and leaves the pane where it is.
+func (m Model) pointTo(row int) Model {
 	top := m.viewport.YOffset()
 	m.goTo(row)
 	m.renderResult()
@@ -77,8 +85,11 @@ func (m Model) clickRow(row int) Model {
 // rowAt is the row drawn on a line of the pane, as the cursor counts them, and
 // false for a line that is no row's: a heading, also where it is kept over the
 // pane's top, what is around a list, and a table the cursor does not walk.
-func (m Model) rowAt(line, room int) (int, bool) {
-	marks, i := m.markAt(line, room)
+func (m Model) rowAt(line, room int) (int, bool) { return m.rowMarked(m.markAt(line, room)) }
+
+// rowMarked is the row the mark at index i of marks is of, as the cursor counts them, and
+// false for one that is no row's or of a list the cursor does not walk.
+func (m Model) rowMarked(marks []cli.Mark, i int) (int, bool) {
 	if i < 0 || marks[i].Row < 0 {
 		return 0, false
 	}
@@ -106,6 +117,11 @@ func (m Model) markAt(line, room int) ([]cli.Mark, int) {
 	if over := m.pinnedAt(m.viewport.YOffset()); line < len(over) {
 		at = over[line]
 	}
+	return m.markOn(at)
+}
+
+// markOn is markAt for a line of the answer.
+func (m Model) markOn(at int) ([]cli.Mark, int) {
 	marks := m.result.drawn.marksFor(m.result.raw, m.resultOptions())
 	return marks, slices.IndexFunc(marks, func(mark cli.Mark) bool {
 		span := spanOf(mark, metaLines)

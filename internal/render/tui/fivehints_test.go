@@ -188,11 +188,15 @@ func TestTheHintsEachScreenLeadsWith(t *testing.T) {
 		"roster":                                "x revoke · n renew · esc back" + rest,
 		"a filtered list":                       "p promote · x roll back · esc clear filter" + rest,
 		// No row to act on: what is left is the filter and what asks again.
-		"a list filtered to nothing":     "/ filter · r refresh · esc clear filter" + rest,
-		"a list while a filter is typed": "↑↓ row · enter keep · esc clear · ctrl+k commands",
-		"a list beside a record":         "↑↓ row · tab fields · space close" + rest,
-		"a record beside its list":       "←→ row · c copy · esc close" + rest,
-		"a record over its list":         "←→ row · c copy · esc close" + rest,
+		"a list filtered to nothing":                 "/ filter · r refresh · esc clear filter" + rest,
+		"a list while a filter is typed":             "↑↓ row · enter keep · esc clear · ctrl+k commands",
+		"a list of a page while a filter is typed":   "↑↓ row · enter keep · tab search page · esc clear · ctrl+k commands",
+		"a page with a list while a search is typed": "↑↓ match · enter go to it · tab filter rows · esc end search · ctrl+k commands",
+		"a page with a list being searched":          "n/N match · x remove · esc end search" + rest,
+		"a page searched beside a record":            "n/N match · ↑↓ row · space close" + rest,
+		"a list beside a record":                     "↑↓ row · tab fields · space close" + rest,
+		"a record beside its list":                   "←→ row · c copy · esc close" + rest,
+		"a record over its list":                     "←→ row · c copy · esc close" + rest,
 
 		"a page of sections": "o open · space inspect · esc back" + rest,
 		// As on a dashboard's header: there is no row for the keys of one.
