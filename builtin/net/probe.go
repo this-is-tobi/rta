@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/builtin/internal/x509check"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -335,9 +336,11 @@ func probe(ctx context.Context, req plugin.Request, send string) (view.View, err
 	}
 
 	start := time.Now()
-	conn, err := (&stdnet.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", address)
+	dctx, cancel := noanswer.WithTimeout(ctx, timeout)
+	defer cancel()
+	conn, err := (&stdnet.Dialer{}).DialContext(dctx, "tcp", address)
 	if err != nil {
-		return nil, namingHost(view.Errorf("net.probe.unreachable", "connecting to %s: %v", address, err).
+		return nil, namingHost(view.Errorf("net.probe.unreachable", "connecting to %s: %v", address, noanswer.Cause(dctx, address, err)).
 			WithHint(dialHint(req.Surface(), host, err)), err)
 	}
 	defer func() { _ = conn.Close() }()
@@ -362,7 +365,7 @@ func probe(ctx context.Context, req plugin.Request, send string) (view.View, err
 		// with no grant needed and no gating at all,
 		// since this capability is Read. timeout already bounds the dial
 		// above; it bounds the handshake the same way.
-		hctx, cancel := context.WithTimeout(ctx, timeout)
+		hctx, cancel := noanswer.WithTimeout(ctx, timeout)
 		defer cancel()
 		if err := tc.HandshakeContext(hctx); err != nil {
 			hint := req.Surface().WithoutInputs("tls") + ", the plain connection is inspected"
@@ -375,7 +378,7 @@ func probe(ctx context.Context, req plugin.Request, send string) (view.View, err
 				hint = req.Surface().CapabilityWith("net.probe", "tls") + " shows what the host speaks and sends " +
 					"nothing; a send needs TLS 1.2 or newer"
 			}
-			return nil, view.Errorf("net.probe.tls", "TLS handshake with %s: %v", address, err).WithHint(hint)
+			return nil, view.Errorf("net.probe.tls", "TLS handshake with %s: %v", address, noanswer.Cause(hctx, address, err)).WithHint(hint)
 		}
 		state := tc.ConnectionState()
 		pairs = append(pairs,
@@ -397,11 +400,14 @@ func probe(ctx context.Context, req plugin.Request, send string) (view.View, err
 
 	if send != "" {
 		payload := unescape(send)
-		if err := stream.SetWriteDeadline(time.Now().Add(timeout)); err != nil {
+		wctx, cancel := noanswer.WithTimeout(ctx, timeout)
+		defer cancel()
+		until, _ := wctx.Deadline()
+		if err := stream.SetWriteDeadline(until); err != nil {
 			return nil, view.Errorf("net.send.write", "%v", err)
 		}
 		if _, err := stream.Write([]byte(payload)); err != nil {
-			return nil, view.Errorf("net.send.write", "sending to %s: %v", address, err)
+			return nil, view.Errorf("net.send.write", "sending to %s: %v", address, noanswer.Unfinished(wctx, err))
 		}
 		pairs = append(pairs, view.Pair{Key: "sent", Value: format.Bytes(len(payload))})
 	}

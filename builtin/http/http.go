@@ -24,6 +24,7 @@ import (
 
 	"golang.org/x/net/http/httpguts"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/builtin/internal/viaproxy"
 	"github.com/this-is-tobi/rta/internal/credname"
@@ -317,8 +318,7 @@ func requestFailed(sf plugin.Surface, method, url string, err error) *view.Error
 	}
 	// The deadline is only what a request that ran out of time can change; a
 	// refused or reset connection answered at once.
-	var netErr stdnet.Error
-	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+	if noanswer.Is(err) {
 		return verr.WithHint("check the URL is reachable; " + sf.InputName("timeout") + " extends the deadline")
 	}
 	return verr.WithHint("check the URL is reachable")
@@ -596,7 +596,7 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 	own := req.Bool("local-network") && req.Surface() != plugin.SurfaceMCP
 	url := withScheme(req.String("url"), own)
 	timeout := req.Duration("timeout")
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := noanswer.WithTimeout(ctx, timeout)
 	defer cancel()
 	if own {
 		ctx = withOwnNetwork(ctx)
@@ -684,7 +684,7 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 		if verr := blockedRefusal(req.Surface(), method, url, err); verr != nil {
 			return nil, verr
 		}
-		return nil, requestFailed(req.Surface(), method, url, err)
+		return nil, requestFailed(req.Surface(), method, url, noanswer.Cause(ctx, httpReq.URL.Hostname(), err))
 	}
 	httpReq = withTrustedProxy(httpReq)
 
@@ -703,7 +703,7 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 		if verr := blockedRefusal(req.Surface(), method, url, err); verr != nil {
 			return nil, verr
 		}
-		return nil, requestFailed(req.Surface(), method, url, err)
+		return nil, requestFailed(req.Surface(), method, url, noanswer.Cause(ctx, "", err))
 	}
 	defer resp.Body.Close()
 	// One byte past the cap, so that a body of exactly maxBody bytes is told
@@ -711,7 +711,11 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 	// filling the read.
 	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
-		return nil, view.Errorf("http.body.read", "reading response body: %v", err)
+		verr := view.Errorf("http.body.read", "reading response body: %v", noanswer.Unfinished(ctx, err))
+		if noanswer.Is(err) {
+			verr = verr.WithHint(req.Surface().InputName("timeout") + " extends the deadline")
+		}
+		return nil, verr
 	}
 	truncated := len(bodyBytes) > maxBody
 	if truncated {

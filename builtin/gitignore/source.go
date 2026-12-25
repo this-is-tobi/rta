@@ -33,6 +33,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -151,7 +152,7 @@ func (s *source) catalogue(ctx context.Context) (cat *catalogue, cached bool, ve
 			// caller asks next, with its own context.
 			waited = true
 		case <-ctx.Done():
-			return nil, false, requestFailed("the template listing", "", ctx.Err())
+			return nil, false, requestFailed("the template listing", "", noanswer.Cause(ctx, "", ctx.Err()))
 		}
 	}
 }
@@ -271,7 +272,7 @@ func escapePath(p string) string {
 }
 
 func (s *source) get(ctx context.Context, rawURL, accept string, limit int64, what string) ([]byte, *view.Error) {
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	ctx, cancel := noanswer.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
@@ -291,7 +292,7 @@ func (s *source) get(ctx context.Context, rawURL, accept string, limit int64, wh
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil, requestFailed(what, rawURL, err)
+		return nil, requestFailed(what, rawURL, noanswer.Cause(ctx, "", err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -307,7 +308,7 @@ func (s *source) get(ctx context.Context, rawURL, accept string, limit int64, wh
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, view.Errorf("gitignore.response.read", "reading %s: %v", what, err)
+		return nil, view.Errorf("gitignore.response.read", "reading %s: %v", what, noanswer.Unfinished(ctx, err))
 	}
 	if int64(len(body)) > limit {
 		return nil, view.Errorf("gitignore.response.toolarge", "%s is larger than the %s this reads", what, format.Bytes(limit))

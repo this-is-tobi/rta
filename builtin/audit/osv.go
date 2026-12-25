@@ -9,6 +9,7 @@ import (
 	stdhttp "net/http"
 	"strings"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/pkg/format"
 )
@@ -130,7 +131,7 @@ func queryOSVAt(ctx context.Context, client *stdhttp.Client, endpoint string, co
 
 		resp, err := client.Do(req)
 		if err != nil {
-			return nil, redirect.Cause(endpoint, err)
+			return nil, redirect.Cause(endpoint, noanswer.Cause(ctx, "", err))
 		}
 		status := resp.StatusCode
 		if status != stdhttp.StatusOK {
@@ -141,7 +142,7 @@ func queryOSVAt(ctx context.Context, client *stdhttp.Client, endpoint string, co
 		decodeErr := decodeOSV(resp.Body, osvBatchMaxBytes, &parsed)
 		_ = resp.Body.Close()
 		if decodeErr != nil {
-			return nil, fmt.Errorf("reading osv.dev response: %w", decodeErr)
+			return nil, fmt.Errorf("reading osv.dev response: %w", noanswer.Unfinished(ctx, decodeErr))
 		}
 		if len(parsed.Results) != len(batch) {
 			return nil, fmt.Errorf("osv.dev answered %d queries out of %d — results are positional, "+

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer/noanswertest"
 	"github.com/this-is-tobi/rta/internal/redirect/redirecttest"
 )
 
@@ -83,6 +84,19 @@ func TestAProductThatFailsWhereItWasSentNamesThatHostAlone(t *testing.T) {
 		t.Fatalf("got %v, want eol.request.failed", verr)
 	}
 	redirecttest.Told(t, verr.Message)
+}
+
+func TestAProductNobodyAnsweredForIsSaidAsOne(t *testing.T) {
+	for begun, c := range map[string]struct{ code, want string }{
+		"":  {"eol.request.failed", "asking endoflife.date about \"postgresql\": no answer in time"},
+		"{": {"eol.response.read", "reading the response for \"postgresql\": it did not finish in time"},
+	} {
+		_, verr := FetchProduct(t.Context(), &http.Client{Transport: noanswertest.Transport{Begun: begun}}, APIBase, "postgresql")
+		if verr == nil || verr.Code != c.code {
+			t.Fatalf("got %v, want %s", verr, c.code)
+		}
+		noanswertest.Told(t, verr.Message, c.want)
+	}
 }
 
 // endoflife.date answers 429 with a Retry-After when a client asks for many

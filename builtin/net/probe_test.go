@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer/noanswertest"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -316,6 +317,7 @@ func TestProbeTLSHandshakeRespectsTimeout(t *testing.T) {
 		if ve == nil || ve.Code != "net.probe.tls" {
 			t.Fatalf("want net.probe.tls, got %v", err)
 		}
+		noanswertest.Told(t, ve.Message, ": no answer within 1s")
 	case <-time.After(30 * time.Second):
 		t.Fatal("probe did not return — the TLS handshake was not bounded by --timeout")
 	}

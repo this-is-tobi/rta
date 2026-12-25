@@ -29,6 +29,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/builtin/internal/x509check"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
@@ -418,11 +419,11 @@ func dialCerts(ctx context.Context, sf plugin.Surface, target string, timeout ti
 	// target, against a host that drops packets instead of refusing them.
 	// Cancelling after a successful handshake does not affect the returned
 	// connection, so the deferred cancel is safe to hold to the whole call.
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := noanswer.WithTimeout(ctx, timeout)
 	defer cancel()
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return nil, nil, view.Errorf("cert.dial.failed", "connecting to %s: %v", addr, err).
+		return nil, nil, view.Errorf("cert.dial.failed", "connecting to %s: %v", addr, noanswer.Cause(ctx, addr, err)).
 			WithHint("check the host is reachable and speaks TLS on this port")
 	}
 	defer func() { _ = conn.Close() }()

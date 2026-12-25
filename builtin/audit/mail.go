@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -56,7 +57,7 @@ func runMail(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr.WithInput("selector")
 	}
 	timeout := req.Duration("timeout")
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := noanswer.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	res := &stdnet.Resolver{}
@@ -280,6 +281,7 @@ func lookupMail(ctx context.Context, res *stdnet.Resolver, domain, selector stri
 	if f.mx, f.mxErr = res.LookupMX(ctx, domain); f.mxErr != nil && notFound(f.mxErr) {
 		f.mxErr = nil // "this domain receives no mail" is an answer, not a failure
 	}
+	f.mxErr = noanswer.Cause(ctx, "", f.mxErr)
 	return f
 }
 
@@ -305,7 +307,7 @@ func txt(ctx context.Context, res *stdnet.Resolver, name string) ([]string, erro
 		if notFound(err) {
 			return nil, nil
 		}
-		return nil, err
+		return nil, noanswer.Cause(ctx, "", err)
 	}
 	return got, nil
 }
@@ -837,7 +839,7 @@ func requireDomain(ctx context.Context, res *stdnet.Resolver, f mailFacts) *view
 	case err == nil:
 		return nil
 	case !notFound(err):
-		return view.Errorf("audit.mail.resolver", "resolving %q: %v", f.domain, err).
+		return view.Errorf("audit.mail.resolver", "resolving %q: %v", f.domain, noanswer.Cause(ctx, f.domain, err)).
 			WithHint("the lookup failed rather than coming back empty — check your resolver, or raise " +
 				f.surface.InputName("timeout"))
 	}

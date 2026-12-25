@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/builtin/internal/viaproxy"
 	"github.com/this-is-tobi/rta/builtin/internal/x509check"
 	"github.com/this-is-tobi/rta/internal/redirect"
@@ -128,7 +129,7 @@ func runWeb(ctx context.Context, req plugin.Request) (view.View, error) {
 			WithInput("host")
 	}
 	timeout := req.Duration("timeout")
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := noanswer.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	// Inspect, don't trust: skip verification so a bad chain still yields a
@@ -176,7 +177,7 @@ func runWeb(ctx context.Context, req plugin.Request) (view.View, error) {
 	httpReq.Header.Set("Origin", corsProbeOrigin)
 	resp, err := client.Do(httpReq)
 	if err != nil {
-		return nil, webUnreachable(req.Surface(), target, u.Hostname(), err)
+		return nil, webUnreachable(req.Surface(), target, u.Hostname(), noanswer.Cause(ctx, "", err))
 	}
 	defer resp.Body.Close()
 
@@ -930,8 +931,7 @@ func webUnreachable(sf plugin.Surface, target, host string, err error) *view.Err
 			sf.Call("net.dns", plugin.Arg{Name: "name", Value: host, Positional: true}) +
 			"` asks the resolver for it directly").WithInput("host")
 	}
-	var netErr stdnet.Error
-	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+	if noanswer.Is(err) {
 		return verr.WithHint("check the host is reachable over HTTPS; " + sf.InputName("timeout") + " extends the deadline")
 	}
 	return verr.WithHint("check the host is reachable over HTTPS")

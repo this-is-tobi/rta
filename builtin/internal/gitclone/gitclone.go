@@ -21,6 +21,7 @@ import (
 	"github.com/go-git/go-git/v5/storage"
 	"github.com/go-git/go-git/v5/storage/memory"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -128,7 +129,7 @@ type Options struct {
 // tree does arrive in memory, which is the honest cost and the reason
 // ShallowSingleBranch exists — and the reason maxObjectBytes bounds it.
 func InMemory(ctx context.Context, url string, opts Options) (*git.Repository, *view.Error) {
-	cctx, cancel := context.WithTimeout(ctx, Timeout)
+	cctx, cancel := noanswer.WithTimeout(ctx, Timeout)
 	defer cancel()
 	co := &git.CloneOptions{URL: url}
 	if opts.ShallowSingleBranch {
@@ -138,7 +139,7 @@ func InMemory(ctx context.Context, url string, opts Options) (*git.Repository, *
 	}
 	repo, err := git.CloneContext(cctx, newCappedStorage(), memfs.New(), co)
 	if err != nil {
-		return nil, view.Errorf("git.clone.failed", "cloning %s: %v", url, err).
+		return nil, view.Errorf("git.clone.failed", "cloning %s: %v", url, noanswer.Unfinished(cctx, err)).
 			WithHint("only unauthenticated (public) URLs are supported")
 	}
 	return repo, nil

@@ -8,6 +8,7 @@ import (
 
 	probing "github.com/prometheus-community/pro-bing"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -56,7 +57,7 @@ func runPing(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	pinger, err := probing.NewPinger(host)
 	if err != nil {
-		return nil, namingHost(resolveFailed("net.ping.resolve", req.Surface(), host, err), err)
+		return nil, namingHost(resolveFailed("net.ping.resolve", req.Surface(), host, noanswer.Cause(ctx, host, err)), err)
 	}
 	run := pingRun{count: req.Int("count"), graph: req.Bool("graph")}
 	run.timeout = pingTimeout(req, run.count)

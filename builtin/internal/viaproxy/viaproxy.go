@@ -5,12 +5,11 @@
 package viaproxy
 
 import (
-	"context"
 	"crypto/tls"
 	"errors"
-	"net"
 	"net/url"
 
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -35,7 +34,6 @@ func Hint(sf plugin.Surface, target string, err error) string {
 	}
 	hint := "the request got no further than the proxy " + variable + " names in the environment rta runs in"
 	var unverified *tls.CertificateVerificationError
-	var netErr net.Error
 	switch {
 	case errors.As(err, &unverified):
 		hint += ": the certificate that did not pass is the proxy's"
@@ -48,7 +46,7 @@ func Hint(sf plugin.Surface, target string, err error) string {
 		if variable == "HTTPS_PROXY" {
 			hint += "; an http:// proxy carries the request with its TLS still end to end"
 		}
-	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()):
+	case noanswer.Is(err):
 		hint += "; " + sf.InputName("timeout") + " extends the deadline"
 	}
 	return hint + "; NO_PROXY naming " + host + " there as well sends it directly"
