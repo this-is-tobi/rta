@@ -67,6 +67,9 @@ type openCodeAgent struct {
 	// out the whole of an agent when one word of it is not as it should be, so what it lets
 	// is taken as said, and what it takes back is not.
 	maybe bool
+	// alone is one that nobody here knows the name of for sure, so that what another file says of
+	// an agent by the name it seems to have is nothing about this one.
+	alone bool
 	// request is what one of a file of its own sends to the model beside the messages.
 	request json.RawMessage
 }
@@ -271,7 +274,7 @@ func openCodeFileOf(f agentFile, text openCodeText) openCodeFile {
 			} else {
 				agent.off, agent.rules = isTrue(says.of("disable")), olderAgent(says)
 			}
-			agent.rules, agent.maybe = in(agent.rules, agent.id), f.project && (!readsAgent(says) || saysByAReference(members(written.of(m.key))))
+			agent.rules, agent.maybe = in(agent.rules, orElse(agent.id, noName)), f.project && (!readsAgent(says, key != "agents") || saysByAReference(members(written.of(m.key))))
 			if at, had := named[m.key]; had && !agent.maybe {
 				out.agents[at] = agent
 				continue
@@ -285,35 +288,6 @@ func openCodeFileOf(f agentFile, text openCodeText) openCodeFile {
 		out.plugins = append(out.plugins, pluginsIn(top.of(key))...)
 	}
 	return out
-}
-
-// readsAgent reports whether says has nothing in it that OpenCode could refuse, as far as
-// that can be told here.
-func readsAgent(says object) bool {
-	return !slices.ContainsFunc(says.list, func(m member) bool {
-		var one any
-		_ = json.Unmarshal(m.value, &one)
-		_, isText := one.(string)
-		_, isBool := one.(bool)
-		switch m.key {
-		case "disable", "disabled", "hidden":
-			return !isBool
-		case "name", "description", "system", "prompt":
-			return !isText
-		case "mode":
-			return one != "subagent" && one != "primary" && one != "all"
-		case "permissions":
-			list, isList := one.([]any)
-			return !isList || len(rulesIn(m.value)) != len(list)
-		case "permission":
-			return !saysEffect("", one) && !everyEntry(one, func(tool string, value any) bool {
-				return saysEffect("", value) || !slices.Contains(openCodeWhole, tool) && everyEntry(value, saysEffect)
-			})
-		case "tools":
-			return !everyEntry(one, func(_ string, value any) bool { _, isBool := value.(bool); return isBool })
-		}
-		return true
-	})
 }
 
 // saysByAReference reports whether a word of an agent that is one of a few to OpenCode has
@@ -625,10 +599,12 @@ func (c openCodeConfig) lettingAny(lets func(openCodeConfig, []openCodeRule) (op
 		rules = append(rules, f.rules...)
 		for _, agent := range f.agents {
 			i, had := at[agent.id]
-			if !had {
+			if !had || agent.alone {
 				i = len(agents)
-				at[agent.id] = i
 				agents = append(agents, openCodeAgent{id: agent.id})
+			}
+			if !agent.alone {
+				at[agent.id] = i
 			}
 			switch {
 			case agent.maybe:

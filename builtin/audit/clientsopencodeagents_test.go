@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,6 +18,9 @@ import (
 func TestTheRulesInFrontOfAnOpenCodeAgentAreRead(t *testing.T) {
 	const allows = "permission:\n  bash: allow\n"
 	front := func(yaml string) string { return "---\n" + yaml + "---\nReview what is there.\n" }
+	// What is not of the plain kind has a row that says it was not graded, beside what it lets.
+	doubted := []string{"a name in other quotes", "a name in quotes by itself", "a name behind a mark", "words behind a list",
+		"a list of more lines", "another name before it", "a line that only it ends"}
 	for name, tc := range map[string]struct {
 		file, body string
 		want       string // the agent the row names, "" for no row
@@ -65,8 +69,8 @@ func TestTheRulesInFrontOfAnOpenCodeAgentAreRead(t *testing.T) {
 			if tc.want == "" && len(rows) > 0 || tc.want != "" && (len(rows) != 1 || !has(rows, findings.Fail, want...)) {
 				t.Errorf("the rows are %v, want one of %q", rows, tc.want)
 			}
-			if unread := rowsNamed(agentRowList(t), "agents"); len(unread) > 0 {
-				t.Errorf("one that was read is said not to be: %v", unread)
+			if unread := rowsNamed(agentRowList(t), "agents"); len(unread) > 0 != slices.Contains(doubted, name) {
+				t.Errorf("what is said of how it was read is %v", unread)
 			}
 		})
 	}
