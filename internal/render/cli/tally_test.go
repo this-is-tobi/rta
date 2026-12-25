@@ -175,6 +175,28 @@ func TestATallySaysThatAGradedTableIsCut(t *testing.T) {
 	if got := TallyOf(summed); got.Cut {
 		t.Error("the first rows under a status line are said to be all that was looked at")
 	}
+	// Whoever names a pod or writes a label does not get to say that the rest is well.
+	named := nodes([3]string{view.OverallRow, "ok", ""}, [3]string{"b", "ok", ""})
+	named.Total = 40
+	if got := TallyOf(named); !got.Cut || got.Rows != 2 || got.Total != 40 {
+		t.Errorf("two rows of forty, the first called overall, are tallied as %+v", got)
+	}
+	labels := view.Section{Title: "labels", View: view.KeyValue{Pairs: []view.Pair{{Key: view.StatusKey, Value: "ok"}}}}
+	about := view.Section{Title: "about", View: view.KeyValue{Pairs: []view.Pair{{Key: "name", Value: "a"}}}}
+	if got := TallyOf(view.Sections{Items: []view.Section{about, labels, {Title: "nodes", View: cut}}}); !got.Cut {
+		t.Error("a label called status speaks for the rows of a list")
+	}
+}
+
+// A part of a page that this rta has no way to read is not a part with nothing wrong.
+func TestATallyDoesNotPassWhatItCannotRead(t *testing.T) {
+	page := view.Sections{Items: []view.Section{
+		{Title: "summary", View: view.KeyValue{Pairs: []view.Pair{view.StatusLine("ok", "")}}},
+		{Title: "nodes", View: view.Errorf("plugin.view.unknown", "the plugin answered in a form this rta does not know")},
+	}}
+	if got := TallyOf(page); got.Bad != 1 || !strings.Contains(got.Worst, "a form this rta does not know") {
+		t.Errorf("a page with a part nobody could read is tallied as %+v", got)
+	}
 }
 
 // The name and the words of the worst are somebody else's, on the one line that a

@@ -54,6 +54,9 @@ type tallyWalk struct {
 	Tally
 	worst     theme.StatusKind
 	summaries []verdict
+	// opened is whether a page's lines have been read, and spoken whether the first of
+	// them say how all of it stands.
+	opened, spoken bool
 }
 
 // verdict is one thing an answer says, how bad it is and in what words.
@@ -73,6 +76,14 @@ func (w *tallyWalk) view(v view.View) {
 			if s.View != nil {
 				w.view(s.View)
 			}
+		}
+	case *view.Error:
+		// Where an error is a part of a page and not the end of the call, it is a part
+		// a newer plugin sent and this rta cannot read (wire.ViewFromProto). It is drawn
+		// in red, and nobody has looked at what it says.
+		if v != nil {
+			w.Graded = true
+			w.add(verdict{theme.StatusBad, oneClean(v.Message, mostOfAReason)})
 		}
 	}
 	// A warning is drawn in amber, and what it says is that a part of the answer is
@@ -148,6 +159,8 @@ func rowVerdict(t view.Table, graded []int, i int) verdict {
 // how it stands (view.Pair.Status), or the one line that is for saying it. "up 3 days" is
 // drawn green for the word it begins with, and is no evidence that anything was looked at.
 func (w *tallyWalk) lines(kv view.KeyValue) {
+	opening := !w.opened
+	w.opened = true
 	for i, p := range kv.Pairs {
 		if kv.IsRedacted(p.Key) || syntax.Known(p.Syntax) {
 			continue // masked, or drawn in the colours of its language
@@ -163,6 +176,7 @@ func (w *tallyWalk) lines(kv view.KeyValue) {
 		found := verdict{kind, oneClean(p.Key, mostOfAName) + ": " + oneClean(p.Value, mostOfAReason)}
 		if summary {
 			w.summaries = append(w.summaries, found)
+			w.spoken = w.spoken || opening
 			continue
 		}
 		w.add(found)
@@ -194,8 +208,10 @@ func (w *tallyWalk) settled() Tally {
 			w.add(s)
 		}
 	}
-	// The one line speaks for all of it, the rows a page leaves out included.
-	if len(w.summaries) > 0 {
+	// The line a page opens with speaks for all of it, the rows it leaves out included.
+	// No other does: the first row of a list is called what somebody called it, and so is
+	// a label further down, and either could then pass a list for whole that is not.
+	if w.spoken {
 		w.Cut, w.Rows, w.Total = false, 0, 0
 	}
 	return w.Tally
