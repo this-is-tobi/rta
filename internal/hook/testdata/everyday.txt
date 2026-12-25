@@ -295,6 +295,17 @@ none	git diff | $PAGER
 none	git log | ${PAGER:-less}
 none	cat x | "$JQ" .
 
+# a credential's file, named with braces
+secret	cp .env{,.bak}
+secret	mv .env{.bak,}
+secret	diff .env{,.local}
+secret	cat certs/server.{key,crt}
+none	cp config.yaml{,.bak}
+none	mkdir -p {src,test}/{unit,e2e}
+none	touch {a,b,c}.txt
+none	cp .env{.example,.sample} docs/
+none	diff -u {old,new}/main.go
+
 # git
 none	git status
 none	git status --short --branch
