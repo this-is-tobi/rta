@@ -1431,13 +1431,50 @@ func (p *filePatches) String() string {
 	for _, fp := range p.patches {
 		var buf bytes.Buffer
 		_ = diff.NewUnifiedEncoder(&buf, diff.DefaultContextLines).Encode(&filePatches{patches: []diff.FilePatch{fp}})
-		if own, ok := fp.(*filePatch); ok && own.bare {
-			out.WriteString(withoutPathLines(buf.String()))
-			continue
+		encoded := buf.String()
+		if own, ok := fp.(*filePatch); ok {
+			encoded = own.abbreviated(encoded)
+			if own.bare {
+				encoded = withoutPathLines(encoded)
+			}
 		}
-		out.Write(buf.Bytes())
+		out.WriteString(encoded)
 	}
 	return out.String()
+}
+
+// patchHashLen is how much of a content's name the index line of a patch has.
+//
+// More than the seven characters a commit is shown by: nobody types these, and
+// `git apply --3way` looks the content up by them where the text no longer fits, so
+// they have to name one object in a repository of any size. Twelve is what the
+// largest ones are kept with.
+const patchHashLen = 12
+
+// abbreviated is fp's encoded patch with the names of its two contents cut to
+// patchHashLen, as git writes them: whole, the line that holds them is 95 cells
+// between a header of forty and the lines of the patch, and a terminal broke it in
+// three.
+//
+// **Not of a file it says no more of than that it is binary.** The two names are
+// then all there is of the change, and git applies such a patch by looking the new
+// content up by its whole name, or refuses it (`without full index line`).
+//
+// Looked for from the start and after a line break: the header is first, so no line
+// of the file is taken for its own, and no name in it holds a break.
+func (fp *filePatch) abbreviated(encoded string) string {
+	if fp.binary {
+		return encoded
+	}
+	from, to := plumbing.ZeroHash.String(), plumbing.ZeroHash.String()
+	if fp.from != nil {
+		from = fp.from.hash.String()
+	}
+	if fp.to != nil {
+		to = fp.to.hash.String()
+	}
+	return strings.Replace(encoded, "\nindex "+from+".."+to,
+		"\nindex "+from[:patchHashLen]+".."+to[:patchHashLen], 1)
 }
 
 // withoutPathLines is a file patch's header with the `--- a` and `+++ b` lines

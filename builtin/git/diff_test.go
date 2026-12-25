@@ -3,7 +3,9 @@ package git
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -460,6 +462,84 @@ func TestDiffWorktreeShowsEveryOtherChangeBesideALinkItCannotFollow(t *testing.T
 				t.Errorf("the diff read through a link out of the repository:\n%s", body)
 			}
 		})
+	}
+}
+
+// The line that names the two contents of a file was 95 cells, which an 80-column
+// terminal broke in three between a patch's first line and the rest of it. git
+// abbreviates them, and still applies the patch it wrote: a file added, changed
+// and removed, and by the names of the contents where the text no longer fits.
+// It takes a file it cannot show, whose whole names are all there is of the
+// change, by those names alone.
+func TestAPatchAbbreviatesTheNamesOfItsContentsAndStillApplies(t *testing.T) {
+	dir, repo := testRepo(t)
+	commitFile(t, repo, dir, "changed.txt", "one\ntwo\nthree\n", "changed")
+	commitFile(t, repo, dir, "removed.txt", "gone\n", "removed")
+	commitFile(t, repo, dir, "binary.dat", "a\x00b", "binary")
+	wt, err := repo.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wt.Remove("removed.txt"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "added.txt", "new\n")
+	writeFile(t, dir, "binary.dat", "a\x00c")
+	for _, name := range []string{"added.txt", "binary.dat"} {
+		if _, err := wt.Add(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hash := commitFile(t, repo, dir, "changed.txt", "one\n2\nthree\n", "every kind of change")
+	parent := hash.String() + "~1"
+
+	body := text(t, runDiff, req(t, dir, map[string]any{"commit": hash.String()}))
+	short := regexp.MustCompile(`^index [0-9a-f]{12}\.\.[0-9a-f]{12}( [0-7]{6})?$`)
+	whole := regexp.MustCompile(`^index [0-9a-f]{40}\.\.[0-9a-f]{40}( [0-7]{6})?$`)
+	file, seen := "", 0
+	for line := range strings.Lines(body) {
+		line = strings.TrimSuffix(line, "\n")
+		if name, ok := strings.CutPrefix(line, "diff --git a/"); ok {
+			file, _, _ = strings.Cut(name, " b/")
+		}
+		if !strings.HasPrefix(line, "index ") {
+			continue
+		}
+		seen++
+		if want := map[bool]*regexp.Regexp{true: whole, false: short}[file == "binary.dat"]; !want.MatchString(line) {
+			t.Errorf("%s: %q, want %s", file, line, want)
+		}
+	}
+	if seen != 4 {
+		t.Fatalf("%d index lines, want one for each of the four files:\n%s", seen, body)
+	}
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git to apply the patch with")
+	}
+	patch := filepath.Join(t.TempDir(), "x.patch")
+	if err := os.WriteFile(patch, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+	git("checkout", "-q", "--detach", parent)
+	git("apply", "--index", patch)
+	git("diff", "--cached", "--quiet", hash.String())
+}
+
+// A line of a file is its own, whatever it spells: only the header of a patch is
+// abbreviated.
+func TestALineThatReadsAsAnIndexLineIsLeftAsItIs(t *testing.T) {
+	dir, repo := testRepo(t)
+	line := "index " + strings.Repeat("a", 40) + ".." + strings.Repeat("b", 40) + " 100644\n"
+	hash := commitFile(t, repo, dir, "a.patch", line, "a patch kept as a file")
+	if body := text(t, runDiff, req(t, dir, map[string]any{"commit": hash.String()})); !strings.Contains(body, "\n+"+line) {
+		t.Errorf("the file's own line is not in its patch:\n%s", body)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -239,7 +240,17 @@ func TestACommitPatchIsGoGitsPatch(t *testing.T) {
 	// go-git writes `Binary files /dev/null and b/empty.txt differ` for the
 	// empty file, which is false of it and which git leaves out: an empty file
 	// added is a header and no more.
+	// And it names the contents whole, which a patch does here for a binary file
+	// alone (abbreviated).
 	wanted := strings.Replace(want.String(), "Binary files /dev/null and b/empty.txt differ\n", "", 1)
+	wanted = regexp.MustCompile(`(?m)^index ([0-9a-f]{12})[0-9a-f]{28}\.\.([0-9a-f]{12})[0-9a-f]{28}(.*)$(\nBinary)?`).
+		ReplaceAllStringFunc(wanted, func(line string) string {
+			if strings.HasSuffix(line, "\nBinary") {
+				return line
+			}
+			from, to, _ := strings.Cut(strings.TrimPrefix(line, "index "), "..")
+			return "index " + from[:patchHashLen] + ".." + to[:patchHashLen] + to[40:]
+		})
 	if got != wanted || len(coarse) != 0 {
 		t.Errorf("patch:\n%s\nwant go-git's:\n%s", got, wanted)
 	}
