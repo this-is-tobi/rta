@@ -332,6 +332,23 @@ none	git diff HEAD~3:a.go HEAD:a.go
 none	npm install file:../lib
 none	kubectl get pods -o custom-columns=NAME:.metadata.name,NODE:.spec.nodeName
 
+# programs that print a credential, doing something else
+none	gpg --verify x.asc x
+none	openssl base64 -d -in x
+none	openssl x509 -in x.crt -noout -text
+none	openssl rand -hex 16
+none	openssl dgst -sha256 dist.tgz
+none	local token
+none	declare -A seen
+none	kubectl describe secret app
+none	kubectl get externalsecrets -A
+none	kubectl --request-timeout 5s get pods
+none	yq .env config.yaml
+none	yq -o json values.yaml
+none	yq -i '.image.tag = "v1"' values.yaml
+none	sops -e -i x.yaml
+none	age -r age1xyz -o f.age f
+
 # git
 none	git status
 none	git status --short --branch
