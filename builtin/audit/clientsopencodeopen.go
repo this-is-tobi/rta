@@ -194,6 +194,11 @@ func maybe(is func(rune) bool, by standIn) textKind { return textKind{{is: is, b
 func inTurn(kinds ...textKind) textKind { return slices.Concat(kinds...) }
 
 // oneOf is any of kinds.
+//
+// Never inlined: the tables below are made of it, one inside another, and it was
+// written out for each.
+//
+//go:noinline
 func oneOf(kinds ...textKind) textKind {
 	all := 1
 	for _, k := range kinds {

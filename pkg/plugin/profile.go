@@ -42,6 +42,11 @@ import (
 //     rename lands, moved after a grant had passed the name it was given.
 //     Nothing declares such an input today — this is here so nothing ever
 //     can.
+//
+// Never inlined: it is handed a whole Capability, which was copied out at every
+// loop over the inputs of one.
+//
+//go:noinline
 func ProfileFillable(c Capability, f Field) bool {
 	if f.Type == Path {
 		return false
