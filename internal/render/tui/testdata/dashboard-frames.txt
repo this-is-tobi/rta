@@ -887,8 +887,8 @@
 │ SERVICE     STATUS   STARTED        │ │ dns    192.0.2.53 (+2)               │
 │ service-01  ok       12m ago        │ ╰──────────────────────────────────────╯
 │ service-02  ok       24m ago        │ ╭─ Grants  grant.list ─────────────────╮
-│ service-03  ok       36m ago        │ │ CAPABILITY  EXPIRES IN               │
-│ … 38 more · 2 failed                │ │ … 2 more                             │
+│ service-03  ok       36m ago        │ │ note.add    38m                      │
+│ … 38 more · 2 failed                │ │ kv.get      1h 52m                   │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === automatic 100x30 initial ===

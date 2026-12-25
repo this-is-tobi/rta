@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -181,7 +182,7 @@ func TestAHighlightIsOnTheFirstListOfItsKeyWhateverItIs(t *testing.T) {
 func TestATreeOnAPageNothingWalksHasNoMarks(t *testing.T) {
 	page := view.Sections{Items: []view.Section{{ID: "tree", Title: "Tree", View: filesTree()}}}
 	d, err := Draw(page, Options{Format: Pretty, Screen: true, Tile: true, Width: 60})
-	if err != nil || len(d.Marks) != 0 {
+	if err != nil || slices.ContainsFunc(d.Marks, func(m Mark) bool { return m.Row != TitleRow }) {
 		t.Errorf("a tile's tree is marked %v (%v)", d.Marks, err)
 	}
 }

@@ -66,7 +66,7 @@ var answersDrawn atomic.Int64
 func drawTile(t tile, width int, selected bool, most int) tileDrawing {
 	inner := width - 4
 	if t.kept == nil && t.err == nil && t.view == nil {
-		return tileDrawing{lines: strings.Split(theme.Subtle.Render(t.waitsFor(inner)), "\n")}
+		return tileDrawing{lines: strings.Split(theme.Subtle.Render(t.waitsFor(inner)), "\n"), inner: inner}
 	}
 	// At the most the screen could ask for, so that a box given more lines by the
 	// next paint is cut from what is here.
@@ -108,7 +108,7 @@ func (t tile) current() tile {
 // drawAnswer draws the answer a tile holds, with no row of a list past most.
 func drawAnswer(t tile, inner int, selected bool, most int) tileDrawing {
 	answersDrawn.Add(1)
-	drawn := tileDrawing{most: most}
+	drawn := tileDrawing{inner: inner, most: most}
 	body := ""
 	now := t.current()
 	switch say, quiet := quietSentence(t); {

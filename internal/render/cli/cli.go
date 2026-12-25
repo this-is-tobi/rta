@@ -665,11 +665,17 @@ func csvUnit(t view.Table, col int) string {
 func (st styles) within(opts Options, key string, first bool) styles {
 	in := stylesFor(opts)
 	in.rec, in.steered = st.rec, st.steered && first
-	in.section = key
-	if st.section != "" {
-		in.section = st.section + "/" + key
-	}
+	in.section = st.sectionOf(key)
 	return in
+}
+
+// sectionOf is what the section keyed key of the page being drawn is marked as
+// (Mark.Section).
+func (st styles) sectionOf(key string) string {
+	if st.section == "" {
+		return key
+	}
+	return st.section + "/" + key
 }
 
 // stylesFor is the styles one pretty render draws with under opts.
@@ -852,8 +858,8 @@ func prettySections(w io.Writer, s view.Sections, st styles, opts Options) error
 		heading := func(w io.Writer, rec *recorder, here bool) error {
 			from := rec.line()
 			_, err := fmt.Fprintln(w, st.sectionHeading(title, folded, here))
-			if opts.Folds != nil {
-				rec.mark(item.Key(), TitleRow, from)
+			if opts.Folds != nil || st.tile {
+				rec.mark(st.sectionOf(item.Key()), TitleRow, from)
 			}
 			return err
 		}

@@ -32,12 +32,13 @@ import (
 // and where one key names two lists of a page, the first of them is the one a
 // host acts on, as it is the one Options.Highlight and Options.Sorted reach.
 //
-// A tile's drawing (Options.Tile) marks three things more, for a host that cuts it
+// A tile's drawing (Options.Tile) marks four things more, for a host that cuts it
 // at the lines its box holds and says what is under the cut: each line of a page
 // of facts, its Row the pair it draws, what a table that was sent in part says of
-// that under its rows (CountRow), and the warnings of a view as one mark of all of
-// them (WarningsRow). A page has no use for them, and is walked by the marks of its
-// tables.
+// that under its rows (CountRow), the warnings of a view as one mark of all of
+// them (WarningsRow), and the heading of each section, those of a page in a page
+// too (TitleRow), which is worth a line for as long as something is drawn under it.
+// A page has no use for them, and is walked by the marks of its tables.
 //
 // A page that folds (Options.Folds) marks the heading of each of its own sections as
 // well (TitleRow), in the order of the page, for a host that is asked to fold the one
@@ -56,7 +57,8 @@ const (
 	// CountRow is the Row of the mark of the line that says how much of a table the
 	// rows are, or where the listing continues, in a tile's drawing.
 	CountRow = -3
-	// TitleRow is the Row of the mark of a section's heading, on a page that folds.
+	// TitleRow is the Row of the mark of a section's heading, on a page that folds
+	// and in a tile's drawing.
 	TitleRow = -4
 )
 

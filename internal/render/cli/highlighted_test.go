@@ -38,7 +38,7 @@ func checkSteps(t *testing.T, name string, v view.View, o Options) (highlighted 
 		switch {
 		case m.Row >= 0:
 			steps[RowMark{Section: m.Section, Row: m.Row + 1}], steps[RowMark{Section: m.Section, Row: m.Row + 2}] = true, true
-		case m.Row == TitleRow:
+		case m.Row == TitleRow && o.Folds != nil: // a tile marks them too, and nothing walks it
 			headings++
 			steps[RowMark{Item: headings}] = true
 		}
