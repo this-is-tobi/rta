@@ -9,6 +9,7 @@ package grant
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -728,25 +729,30 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	if verr != nil {
 		return nil, verr.WithInput("agent")
 	}
-	g, notes, verr := buildGrant(req.Surface(), catalog, artifact, refused, operatorid.IssueSpec{
-		Target:  req.String("target"),
-		Scope:   req.String("scope"),
-		Profile: req.String("profile"),
-		Agent:   agent,
-		TTL:     req.String("ttl"),
-		Note:    req.String("note"),
-		MaxUses: req.Int("max-uses"),
-		Rate:    req.String("rate"),
-	}, core.Origin(req.Surface(), term.IsTerminal(int(stdio.Real().Fd()))))
+	origin := core.Origin(req.Surface(), term.IsTerminal(int(stdio.Real().Fd())))
+	read := func() (core.Grant, buildNotes, *view.Error) {
+		g, notes, verr := buildGrant(req.Surface(), catalog, artifact, refused, operatorid.IssueSpec{
+			Target:  req.String("target"),
+			Scope:   req.String("scope"),
+			Profile: req.String("profile"),
+			Agent:   agent,
+			TTL:     req.String("ttl"),
+			Note:    req.String("note"),
+			MaxUses: req.Int("max-uses"),
+			Rate:    req.String("rate"),
+		}, origin)
+		if verr != nil {
+			return g, notes, verr
+		}
+		// The ceiling before the passphrase: a target the team policy forbids
+		// is refused before anybody types anything, not after.
+		return g, notes, core.CheckCeiling(g.Target, g.Scope, g.Profile)
+	}
+	g, notes, verr := read()
 	if verr != nil {
 		return nil, verr
 	}
 	ttl := notes.ttl
-	// The ceiling before the passphrase: a target the team policy forbids
-	// is refused before anybody types anything, not after.
-	if verr := core.CheckCeiling(g.Target, g.Scope, g.Profile); verr != nil {
-		return nil, verr
-	}
 	// A passphrase on argv is refused whether or not the guard would read
 	// it. With the guard on, the prompt refuses it; with the guard off,
 	// nothing read the flag and the command succeeded — leaving the value
@@ -763,23 +769,43 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	// (Request.CanConfirm), with --yes, on a dry run, which is the same card
 	// without the question, or under a remote guard, which refuses a grant made
 	// here whatever the answer.
+	asked := false
 	if !req.DryRun && !req.Yes && req.CanConfirm() && (!guard.Enabled() || !guard.Remote()) {
 		if reach := wideReach(catalog, g); len(reach) > 0 {
 			if !req.Confirm(wouldLet(g, ttl) + "\n" + strings.Join(reach, "\n")) {
 				return nil, notConfirmed(g)
 			}
-			g = g.StartingAt(time.Now())
+			asked = true
+		}
+	}
+	guarded := !req.DryRun && guard.Enabled()
+	var signer guard.Signer
+	if guarded {
+		if signer, verr = guard.UnlockPrompted(req); verr != nil {
+			return nil, verr
+		}
+	}
+	// A yes is to what the question said, and it is open for as long as the
+	// person takes: the policy and the profile are files, and either may say
+	// something else by now. So the grant is built again on what they say, and
+	// one that is not the one asked about is not issued under a yes to the
+	// other.
+	if asked {
+		again, _, verr := read()
+		if verr != nil {
+			return nil, verr
+		}
+		now := time.Now()
+		if g = g.StartingAt(now); !reflect.DeepEqual(g, again.StartingAt(now)) {
+			return nil, view.Errorf("grant.changed", "the team's policy or the profile changed while this was asked, and the grant would be another now — no grant was issued").
+				WithHint("run it again to be asked about the one it would be")
 		}
 	}
 	// The guard, before anything is written: prove the passphrase, sign the
 	// authority. After the Grant is fully built — the signature covers the
 	// struct as issued, and signing a draft that a later field-set would
 	// silently invalidate is the bug this ordering forbids.
-	if !req.DryRun && guard.Enabled() {
-		signer, verr := guard.UnlockPrompted(req)
-		if verr != nil {
-			return nil, verr
-		}
+	if guarded {
 		core.SignWith(signer, &g)
 	}
 	// Reading the file and replacing it used to be two unlocked steps here,
