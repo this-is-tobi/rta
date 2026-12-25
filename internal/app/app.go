@@ -1488,10 +1488,10 @@ func attach(parent *cobra.Command, c plugin.Capability, opts *globalOpts) {
 // with no registry to ask.
 func connAddress(ns string, caps []plugin.Capability, conn config.Connection, fallback string) string {
 	if conn.Kube != "" {
-		return conn.Kube
+		return textclean.Setting(conn.Kube)
 	}
 	if conn.SSH != "" {
-		return conn.SSH
+		return textclean.Setting(conn.SSH)
 	}
 	var keys []string
 	for _, role := range []plugin.EndpointRole{plugin.EndpointURL, plugin.EndpointAddress, plugin.EndpointHost} {
@@ -1510,7 +1510,7 @@ func connAddress(ns string, caps []plugin.Capability, conn config.Connection, fa
 	keys = append(keys, "host", "endpoint", "url", "bucket", "database", "addr")
 	for _, k := range keys {
 		if v, ok := conn.Set[k]; ok {
-			return fmt.Sprintf("%v", v)
+			return fmt.Sprint(profile.WithoutCredential(v))
 		}
 	}
 	return fallback

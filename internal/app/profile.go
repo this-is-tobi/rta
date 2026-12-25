@@ -16,6 +16,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -927,11 +928,11 @@ func profileCard(scope config.Config, name string, p config.Profile, reg *regist
 		// that wins. A page describing a connection that did not mention the
 		// tunnel would be describing somewhere else.
 		if conn.Kube != "" {
-			pairs = append(pairs, view.Pair{Key: "  kube", Value: conn.Kube + " (port-forward, per call)"})
+			pairs = append(pairs, view.Pair{Key: "  kube", Value: textclean.Setting(conn.Kube) + " (port-forward, per call)"})
 			pairs = append(pairs, tunnelledPairs(config.PluginNamespace(key), reg)...)
 		}
 		if conn.SSH != "" {
-			pairs = append(pairs, view.Pair{Key: "  ssh", Value: conn.SSH + " (ssh tunnel, per call)"})
+			pairs = append(pairs, view.Pair{Key: "  ssh", Value: textclean.Setting(conn.SSH) + " (ssh tunnel, per call)"})
 			pairs = append(pairs, tunnelledPairs(config.PluginNamespace(key), reg)...)
 		}
 		set := make([]string, 0, len(conn.Set))
@@ -952,17 +953,22 @@ func profileCard(scope config.Config, name string, p config.Profile, reg *regist
 		//
 		// Redacted by the plugin's own declaration rather than by guessing at
 		// names like "password": what counts as a secret is something the
-		// capability already states, and this is the same list credentialPairs
-		// reads two lines down.
-		secretInputs := plaintextCredentials(config.PluginNamespace(key), reg)
+		// capability already states, and a name it does not state is where a
+		// mistyped one is.
+		ns := config.PluginNamespace(key)
+		declared := reg.DeclaredBy(ns)
 		for _, k := range set {
-			value := fmt.Sprint(conn.Set[k])
-			if secretInputs[k] {
+			shown, why := profile.Shown(declared, k, conn.Set[k])
+			value := fmt.Sprint(shown)
+			switch why {
+			case profile.WithheldCredential:
 				value = "(redacted — a secret under `set:` is inert; map it with `secrets:` instead)"
+			case profile.WithheldUnknown:
+				value = unknownKeyShown(ns, declared, k)
 			}
 			pairs = append(pairs, view.Pair{Key: "  set:" + k, Value: value, Status: view.StatusPlain})
 		}
-		pairs = append(pairs, fencePairs(conn)...)
+		pairs = append(pairs, fencePairs(ns, declared, conn)...)
 		pairs = append(pairs, credentialPairs(name, key, conn, reg)...)
 	}
 	// withTrust rather than the bare registry, so this page distinguishes
@@ -991,7 +997,7 @@ func profileCard(scope config.Config, name string, p config.Profile, reg *regist
 // otherwise, and an `only:` row is the list nobody can go outside. A list that
 // is not a list is printed as what it is, beside the problem row that refuses
 // it, so the page does not hide the line the problem is about.
-func fencePairs(conn config.Connection) []view.Pair {
+func fencePairs(ns string, declared []plugin.Capability, conn config.Connection) []view.Pair {
 	keys := make([]string, 0, len(conn.Only))
 	for k := range conn.Only {
 		keys = append(keys, k)
@@ -999,8 +1005,15 @@ func fencePairs(conn config.Connection) []view.Pair {
 	sort.Strings(keys)
 	pairs := make([]view.Pair, 0, len(keys))
 	for _, k := range keys {
-		value := fmt.Sprint(conn.Only[k]) + " (written as something other than a list)"
-		if list, isList := plugin.FenceList(conn.Only[k]); isList {
+		shown, why := profile.Shown(declared, k, conn.Only[k])
+		value := fmt.Sprint(shown) + " (written as something other than a list)"
+		list, isList := plugin.FenceList(shown)
+		switch {
+		case why == profile.WithheldCredential:
+			value = "(redacted — a credential is mapped with `secrets:`, and no list of them belongs in a file)"
+		case why == profile.WithheldUnknown:
+			value = unknownKeyShown(ns, declared, k)
+		case isList:
 			entries := make([]string, len(list))
 			for i, e := range list {
 				entries[i] = fmt.Sprint(e)
@@ -1010,6 +1023,18 @@ func fencePairs(conn config.Connection) []view.Pair {
 		pairs = append(pairs, view.Pair{Key: "  only:" + k, Value: value, Status: view.StatusPlain})
 	}
 	return pairs
+}
+
+// unknownKeyShown stands for the value of a key that nothing ns declares goes by. Its
+// name is on the row and what is wrong with it is on a row of its own, so all that is
+// left to say is why the value is not there.
+//
+// A plugin that is not registered declares nothing, which is not a plugin that says no.
+func unknownKeyShown(ns string, declared []plugin.Capability, key string) string {
+	if len(declared) == 0 {
+		return fmt.Sprintf("(redacted — %s is not registered, so nothing says it is not a credential)", ns)
+	}
+	return fmt.Sprintf("(redacted — nothing in %s is called %q, so nothing says it is not a credential)", ns, key)
 }
 
 // saidOnce is the problem rows of a profile's page, or its warning rows,
@@ -1141,7 +1166,7 @@ func credentialPairs(name, key string, conn config.Connection, reg *registry.Reg
 		if instance != "" {
 			value := "not mapped — a labeled instance takes its credentials from `secrets:` only"
 			if referenced {
-				value = ref.Scheme + ":" + ref.Ref
+				value = profile.ShownRef(ref)
 			}
 			pairs = append(pairs, view.Pair{Key: "  credential:" + f, Value: value})
 			continue
@@ -1152,11 +1177,11 @@ func credentialPairs(name, key string, conn config.Connection, reg *registry.Reg
 		var value string
 		switch {
 		case exported && referenced:
-			value = "$" + env + " (set — wins over " + ref.Scheme + ":" + ref.Ref + ")"
+			value = "$" + env + " (set — wins over " + profile.ShownRef(ref) + ")"
 		case exported:
 			value = "$" + env + " (set)"
 		case referenced:
-			value = ref.Scheme + ":" + ref.Ref
+			value = profile.ShownRef(ref)
 		default:
 			value = "$" + env + " (not set) — or map one with `secrets:`"
 		}
@@ -1187,13 +1212,13 @@ func credentialPairs(name, key string, conn config.Connection, reg *registry.Reg
 			// and would otherwise be invisible. It still decides what the
 			// connection is, which is exactly what this page is for.
 			pairs = append(pairs, view.Pair{
-				Key: "  " + r.Input, Value: r.Scheme + ":" + r.Ref + " (from the connection)"})
+				Key: "  " + r.Input, Value: profile.ShownRef(r) + " (from the connection)"})
 		case !known:
 			// Same guard as the coordinate row above: with nothing registered
 			// under this namespace there is no declaration to hold the
 			// mapping against, and the pin row already says why.
 			pairs = append(pairs, view.Pair{
-				Key: "  " + r.Input, Value: r.Scheme + ":" + r.Ref})
+				Key: "  " + r.Input, Value: profile.ShownRef(r)})
 		default:
 			pairs = append(pairs, view.Pair{
 				Key:   "  problem",
@@ -1253,7 +1278,7 @@ func plaintextCredentials(ns string, reg *registry.Registry) map[string]bool {
 	}
 	for _, refused := range reg.RefusedBy(ns) {
 		for _, f := range refused.Capability.Inputs {
-			if holdsCredential(f) {
+			if profile.HoldsCredential(f) {
 				out[f.Name] = true
 			}
 		}

@@ -56,6 +56,110 @@ func TestALiteralSecretUnderSetIsNotPrintedBack(t *testing.T) {
 	}
 }
 
+// A credential reaches the block under a name nobody declares, inside a value that is an
+// address, and where the name of one goes, and every screen that says where a connection
+// leads keeps it back: this page, the config file printed by name, and the completion that
+// tells two instances apart.
+//
+// Fails with an undeclared key shown as it is written, with the userinfo of an address ended
+// at the first slash of its password, and with a reference that names no source printed.
+func TestNoScreenOfAConnectionPrintsACredential(t *testing.T) {
+	word := strings.Repeat("hunter", 2)
+	cfg := strings.ReplaceAll(`profiles:
+  staging:
+    plugins:
+      db:
+        set:
+          host: bob:s/WORD@db.internal
+          pasword: WORD
+        only:
+          pasword: [WORD]
+        secrets:
+          password: WORD
+      db/reports:
+        set:
+          host: postgres://bob:s/WORD@reports.internal/app
+        secrets:
+          password: WORD
+      absent@0123456789ab:
+        set:
+          host: WORD.internal
+`, "WORD", word)
+	for _, args := range [][]string{
+		{"profile", "show", "staging"},
+		{"profile", "show", "staging", "-o", "json"},
+		{"config", "get", "profiles"},
+		{"config", "get", "profiles.staging.plugins.db"},
+		{"config", "get", "profiles.staging.plugins.db.set.host"},
+		{"config", "get", "profiles.staging.plugins.db.set.pasword"},
+		{"config", "get", "profiles.staging.plugins.db.secrets.password"},
+		{"__complete", "db", "status", "--profile", "staging"},
+		{"__complete", "profile", "show", ""},
+		{"doctor"},
+	} {
+		out, errOut, _ := runWith(t, connRegistry(t), cfg, args...)
+		if strings.Contains(out+errOut, word) {
+			t.Errorf("%v printed a credential:\n%s\n%s", args, out, errOut)
+		}
+	}
+	out, _, err := runWith(t, connRegistry(t), cfg, "profile", "show", "staging", "-o", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"***@db.internal", "postgres://***@reports.internal/app", "pasword", "absent is not registered"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the page does not say %q:\n%s", want, out)
+		}
+	}
+	out, _, _ = runWith(t, connRegistry(t), cfg, "__complete", "db", "status", "--profile", "staging")
+	if !strings.Contains(out, "reports.internal") {
+		t.Errorf("the completion does not tell the instances apart: %s", out)
+	}
+	_, errOut, err := runWith(t, connRegistry(t), cfg, "config", "get", "profiles.staging.plugins.db.set.pasword")
+	if err == nil || !strings.Contains(errOut, "core.config.key.secret") {
+		t.Errorf("a key nothing reads is printed when it is asked for by name: %q, %v", errOut, err)
+	}
+}
+
+// A forward and the source of the secrets are written in one word each, and either may hold a
+// credential: a target copied from an ssh command, an address with its userinfo. They are said
+// on their own row and quoted again by whatever finds them malformed, and the second reached a
+// page the first was masked on.
+func TestNoScreenQuotesTheCredentialOfAForward(t *testing.T) {
+	word := strings.Repeat("hunter", 2)
+	for name, stated := range map[string]string{
+		"ssh":          "ssh: 'app:WORD@bastion'",
+		"kube":         "kube: 'https://app:WORD@h/ns/svc:80'",
+		"secrets-from": "secrets-from: 'https://app:WORD@secrets.example'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := strings.ReplaceAll("profiles:\n  staging:\n    plugins:\n      db:\n        "+stated+"\n", "WORD", word)
+			for _, args := range [][]string{
+				{"profile", "show", "staging"},
+				{"profile", "show", "staging", "-o", "json"},
+				{"profile", "list"},
+				{"profile", "list", "-o", "json"},
+				{"config", "get", "profiles"},
+				{"config", "get", "profiles.staging.plugins.db"},
+				{"config", "get", "profiles.staging.plugins.db." + name},
+				{"config", "check"},
+				{"doctor"},
+				{"db", "status", "--profile", "staging"},
+				{"__complete", "db", "status", "--profile", "staging"},
+			} {
+				out, errOut, _ := runWith(t, connRegistry(t), cfg, args...)
+				if strings.Contains(out+errOut, word) {
+					t.Errorf("%v printed a credential:\n%s\n%s", args, out, errOut)
+				}
+			}
+			out, _, _ := runWith(t, connRegistry(t), cfg, "profile", "show", "staging", "-o", "json")
+			if !strings.Contains(out, "***@") {
+				t.Errorf("the page does not say where %s leads:\n%s", name, out)
+			}
+		})
+	}
+}
+
 // The same, through --output json. That is the form that gets pasted, and a
 // redaction applied only to the pretty renderer would miss the path where it
 // matters most.
