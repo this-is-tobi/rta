@@ -67,6 +67,10 @@ type State struct {
 	// (config.Fingerprint): they are read again only when it changes.
 	Print string           `json:"print,omitempty"`
 	Rules config.HookRules `json:"rules"`
+	// Unread is the fingerprint of a configuration found not to read since then,
+	// so that a call over the same bytes does not parse them to find it again, or
+	// unopened; "" while it reads.
+	Unread string `json:"unread,omitempty"`
 	// Untrusted is the first untrusted input since Yes, and Secret the first
 	// secret the session touched. A yes clears the one and not the other:
 	// the person let a send through for what the session had read by then,

@@ -529,3 +529,105 @@ func TestDoctorNamesTheRulesTheHooksDoNotCarry(t *testing.T) {
 		}
 	}
 }
+
+// A configuration that does not read is not one with every rule off. The hooks
+// that carry the rules are said to have none in a session that starts, wherever
+// their state is read, and nothing says to write them again, which would take the
+// rules out of them for good.
+func TestAConfigurationThatDoesNotReadIsNoReasonToRewriteTheHooks(t *testing.T) {
+	var bins []string
+	for _, c := range installableCLIs() {
+		bins = append(bins, c.Bin)
+	}
+	hookMachine(t, bins...)
+	setRules(t, map[string]string{config.RuleSecret: "tell"})
+	if _, _, err := hookRun(t, "hook", "install", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	breakRules(t)
+	rows := statusRows(t)
+	for _, c := range installableCLIs() {
+		if r := rows[c.Label]; r["Hook"] != "rules not read" || r["Next"] != "rta config check" {
+			t.Errorf("%s = %q, want that its rules are not read and what says why", c.Label, r)
+		}
+	}
+	out, _, err := hookRun(t, "hook", "status", "--no-color")
+	flat := strings.Join(strings.Fields(out), " ")
+	if err != nil || strings.Count(flat, "core.hook.rules_unread") != 1 || !strings.Contains(flat, "a session that starts now") {
+		t.Errorf("status (%v) does not say once what it means:\n%s", err, out)
+	}
+	for _, c := range installableCLIs() {
+		if _, warning, _ := strings.Cut(flat, "core.hook.rules_unread"); !strings.Contains(warning, c.Label) {
+			t.Errorf("the warning does not name %s:\n%s", c.Label, out)
+		}
+	}
+	row := report(t)["hooks"]
+	if row[0] != "warn" || !strings.Contains(row[1], "Claude Code") || !strings.Contains(row[1], "a session that starts now") ||
+		strings.Contains(row[1], "every rule is off") || strings.Contains(row[1], "rta hook install") {
+		t.Errorf("doctor = %v, want the rules said not to be read, and no install", row)
+	}
+}
+
+// Hooks written while every rule was off lose nothing to a configuration that
+// does not read.
+func TestHooksWithoutRulesAreAsTheyWereOverAConfigurationThatDoesNotRead(t *testing.T) {
+	hookMachine(t, "claude")
+	if _, _, err := hookRun(t, "hook", "install", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	breakRules(t)
+	if r := statusRows(t)["Claude Code"]; r["Hook"] != "installed (plugin)" || r["Next"] != "—" {
+		t.Errorf("Claude Code = %q, want its hooks installed and nothing to do", r)
+	}
+	if row := report(t)["hooks"]; row[0] != "ok" {
+		t.Errorf("doctor = %v, want nothing wrong with the hooks", row)
+	}
+}
+
+// What the hooks are written for, and what a rule would answer, is what the
+// configuration says of the rules: over one that does not read, each is refused
+// for it, said once, and the hooks stay as they were.
+func TestWhatNeedsTheRulesIsRefusedOverAConfigurationThatDoesNotRead(t *testing.T) {
+	home, _ := hookMachine(t, "claude")
+	savedTerminal := stderrIsTerminal
+	t.Cleanup(func() { stderrIsTerminal = savedTerminal })
+	stderrIsTerminal = func() bool { return false }
+	setRules(t, map[string]string{config.RuleSecret: "tell"})
+	if _, _, err := hookRun(t, "hook", "install", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	was := readHookFile(t, claudeHooksFile(home))
+	if !strings.Contains(was, "--rules") {
+		t.Fatalf("the hooks installed do not carry the rules:\n%s", was)
+	}
+	breakRules(t)
+	for _, line := range [][]string{
+		{"hook", "install", "--yes"}, {"hook", "install", "claude", "--yes"}, {"hook", "install", "--dry-run"},
+		{"hook", "install", "--show"}, {"hook", "rules"}, {"hook", "rules", "check", "--", "cat", ".env"},
+		{"hook", "rules", "set", "secret", "off"},
+	} {
+		stdout, stderr, err := answered(t, line...)
+		if errCode(err) != "config.invalid" || strings.TrimSpace(stdout) != "" {
+			t.Errorf("rta %s: %v, and it answers\n%s", strings.Join(line, " "), err, stdout)
+		}
+		if n := strings.Count(stderr, theFault); n != 1 || saidUnder(stderr) != "ERROR" {
+			t.Errorf("rta %s says the fault %d times, under %q:\n%s", strings.Join(line, " "), n, saidUnder(stderr), stderr)
+		}
+	}
+	if now := readHookFile(t, claudeHooksFile(home)); now != was {
+		t.Errorf("the hooks were rewritten:\n%s", now)
+	}
+}
+
+// breakRules leaves the rules in the test's config file, and makes the file one
+// that does not parse.
+func breakRules(t *testing.T) {
+	t.Helper()
+	text, err := os.ReadFile(os.Getenv("RTA_CONFIG"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("RTA_CONFIG"), append(text, "profiles: [unclosed\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

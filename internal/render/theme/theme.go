@@ -823,12 +823,13 @@ func ClassifyStatus(s string) StatusKind {
 		// refused, which is an answer and muted, nor a failure anybody has seen,
 		// and the one state of a scan that leaves a question.
 		strings.HasPrefix(v, "no answer") ||
-		// rta's hooks in an AI CLI that are not what this rta wrote, or that
-		// did not report a CLI that ran: the doctor warns of each, and the
-		// hook status drew every one but "outdated" plain. Not "silent": a
+		// rta's hooks in an AI CLI that are not what this rta wrote, that did not
+		// report a CLI that ran, or whose rules are in a configuration that does
+		// not read: the doctor warns of each, and the hook status drew every one
+		// but "outdated" plain. Not "silent": a
 		// trace says it of a hop that did not answer, where nothing is wrong.
 		isWord(v, "edited") || strings.HasPrefix(v, "records elsewhere") ||
-		strings.HasPrefix(v, "not reporting") ||
+		strings.HasPrefix(v, "not reporting") || strings.HasPrefix(v, "rules not read") ||
 		// A call in a session's timeline that rta asked the person about
 		// before it ran: what they let through after a warning is what a
 		// person reading it back comes to find. One that failed grades as a

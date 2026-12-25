@@ -1419,7 +1419,8 @@ func perCLICounts(t tally) string {
 
 // hooksRow is the overview's row about hooks on disk that are not what this
 // rta wrote — edited, out of date, or recording where this rta does not read
-// — and hooks that are, in a CLI that ran since they last reported it: read
+// — hooks that are, in a CLI that ran since they last reported it, and hooks
+// whose rules are in a configuration that does not read: read
 // the way `rta hook status` reads them (hook.Conditions), with what fixes
 // each on a page and the problem in a word on a tile. Nothing to say is no
 // row: a CLI without hooks is a choice, and status is where it is listed.
@@ -1442,11 +1443,11 @@ func hooksRow(sf plugin.Surface, tile bool, now time.Time, found *view.Verdict) 
 		return activityRow{}, false
 	}
 	used, heard := usedUnheard(env, p.DataDir, conds, now)
-	var problems, wrong, quiet []string
+	var problems, wrong, quiet, unruled []string
 	for _, c := range conds {
 		name, label := c.CLI.Name, c.CLI.Label
 		var problem, fix string
-		unheard := false
+		into := &wrong
 		health := c.Health()
 		yours := c.Yours(env)
 		switch {
@@ -1467,21 +1468,24 @@ func hooksRow(sf plugin.Surface, tile bool, now time.Time, found *view.Verdict) 
 			problem = "out of date"
 			fix = fmt.Sprintf("%s's hooks are out of date: `rta hook install %s`", label, name)
 		case c.Unheard(used[name], heard[name].Last):
-			problem, unheard = "not reporting", true
+			problem, into = "not reporting", &quiet
 			fix = c.UnheardLine(used[name], heard[name].Last) + " — " + c.CLI.Install.Unheard.Hint
+		case c.RulesUnread:
+			problem, into = "rules not read", &unruled
 		default:
 			continue
 		}
-		if unheard {
-			quiet = append(quiet, label)
-		} else {
-			wrong = append(wrong, label)
-		}
+		*into = append(*into, label)
 		if tile {
 			problems = append(problems, label+" "+problem)
-		} else {
+		} else if fix != "" {
 			problems = append(problems, fix)
 		}
+	}
+	// One file is what is wrong in all of them, so a page says it once.
+	if len(unruled) > 0 && !tile {
+		problems = append(problems, "the configuration does not read, so a session that starts now in "+
+			format.Or(unruled)+" has none of rta's rules on: `rta config check` says why")
 	}
 	if len(problems) == 0 {
 		return activityRow{}, false
@@ -1493,8 +1497,10 @@ func hooksRow(sf plugin.Surface, tile bool, now time.Time, found *view.Verdict) 
 		found.Warn(format.And(wrong) + "'s hooks are not what rta wrote")
 	case len(quiet) == 1:
 		found.Warn(quiet[0] + " ran, and its hooks did not report it")
-	default:
+	case len(quiet) > 0:
 		found.Warn(format.And(quiet) + " ran, and their hooks did not report them")
+	default:
+		found.Warn("which rules " + format.And(unruled) + "'s hooks answer with could not be read")
 	}
 	return activityRow{Pair: view.Pair{Key: "hooks", Value: "warn — " + strings.Join(problems, "; ")}}, true
 }

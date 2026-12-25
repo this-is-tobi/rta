@@ -54,7 +54,7 @@ A hooks file of yours is never written, nor deleted, nor followed through a link
 
 Each CLI takes the hooks up on its own terms, and the answer to the install says how: Claude Code in a new session, and in a running one after `/reload-plugins`; Copilot CLI and Antigravity in a new session or conversation; Codex once you trust them in `/hooks` (Settings > Hooks in its app), as it asks of every hook that is new or changed.
 
-`rta hook status` is a row per CLI: whether its hooks are installed, when the CLI was last used, when it last reported and how many events it reported today, and what puts right a hook that is missing, outdated, edited or writing into another data directory. `rta doctor` says the same in its `hooks` row, and `rta agent overview` warns when a hook needs it.
+`rta hook status` is a row per CLI: whether its hooks are installed, when the CLI was last used, when it last reported and how many events it reported today, and what puts right a hook that is missing, outdated, edited or writing into another data directory, or one whose [rules cannot be read](#when-the-rules-cannot-be-read). `rta doctor` says the same in its `hooks` row, and `rta agent overview` warns when a hook needs it.
 
 ```
 CLI                 HOOK                 LAST USED  LAST HEARD  TODAY  STATUS LINE  NEXT
@@ -469,6 +469,16 @@ What a sentence quotes of a call is the agent's to write, and your CLI prints it
 ```
 
 A session's page counts the calls a rule told of, and each rule's share, in `What it did`: `told 3 — 2 destructive, 1 secret`. Its timeline's `Touched` column ends in the rules that told of each call, as `told: destructive, secret`, and its `Rule of two` section keeps to the rule of two's own.
+
+### When the rules cannot be read
+
+The rules are in your config file, and the hooks read them there. Over a file that [does not parse](../20-using/22-your-config-file.md#check-it), a session that read them before goes on with those, and one that starts has none on. No call is stopped for it, since a typo in a file of yours would then stop every agent on the machine, and it is not passed over either:
+
+- **Claude Code** and **Codex** show you, before the session's next call, ``rta · rules: your configuration does not read, so none of rta's rules is on in this session. `rta config check` says why.``, or that the session goes on with the rules it read before, or that none was on when it last read the file and none is now. It is said once, and again only when the file was mended and broke once more. The agent is not told.
+- **GitHub Copilot CLI** and **Antigravity** have no way to show it, so for them it is said in rta's own pages alone.
+- `rta hook status` says `rules not read` of each CLI whose hooks carry the rules, `rta doctor` says it in its `hooks` row, and `rta agent overview` warns of it.
+
+`rta hook install`, `rta hook rules` and the two commands under it are refused until the file reads. What the hooks are written for is what the file says of the rules, and an install that took a file it cannot read for one with every rule off would leave the rules out of the hooks after you mended it.
 
 ### The commands that destroy
 

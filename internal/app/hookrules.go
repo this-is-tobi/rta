@@ -47,6 +47,9 @@ func newHookRulesCommand(opts *globalOpts) *cobra.Command {
 			if verr != nil {
 				return verr
 			}
+			if verr := refuseUnreadRules(p.RulesUnread); verr != nil {
+				return verr
+			}
 			rec, verr := loadHookRecord(p.DataDir)
 			if verr != nil {
 				return verr
@@ -160,6 +163,9 @@ func newHookRulesSetCommand(opts *globalOpts) *cobra.Command {
 			if verr != nil {
 				return verr
 			}
+			if verr := refuseUnreadRules(was.RulesUnread); verr != nil {
+				return verr
+			}
 			rec, verr := loadHookRecord(was.DataDir)
 			if verr != nil {
 				return verr
@@ -256,7 +262,11 @@ func newHookRulesCheckCommand(opts *globalOpts) *cobra.Command {
 			if verr != nil {
 				return verr
 			}
-			return renderView(cmd, opts, checkView(kind, subject, herePlace(hook.HostEnv()), hook.RulesIn(config.Load), time.Now()))
+			rules, unread := hook.RulesIn(config.Load)
+			if verr := refuseUnreadRules(unread); verr != nil {
+				return verr
+			}
+			return renderView(cmd, opts, checkView(kind, subject, herePlace(hook.HostEnv()), rules, time.Now()))
 		},
 	}
 	cmd.Flags().StringVar(&mcp, "mcp", "", "a tool of an MCP server, as server/tool")

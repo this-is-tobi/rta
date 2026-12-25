@@ -157,6 +157,19 @@ func hookParams(titles bool) (hook.Params, *view.Error) {
 	return p, nil
 }
 
+// refuseUnreadRules refuses what is written for the rules that are on, or says what
+// they are, over a configuration that does not read. Taken as every rule off, it
+// has an install write the hooks without the rules, which stay out of them once the
+// file is mended, and the rules' page call each one off.
+func refuseUnreadRules(unread error) *view.Error {
+	if unread == nil {
+		return nil
+	}
+	refusal := *view.AsError(unread, "config.invalid")
+	refusal.Message = "which of rta's rules are on is not known: " + refusal.Message
+	return &refusal
+}
+
 func loadHookRecord(dataDir string) (hook.Record, *view.Error) {
 	rec, err := hook.LoadRecord(dataDir)
 	if err != nil {
@@ -430,6 +443,9 @@ func newHookInstallCommand(opts *globalOpts) *cobra.Command {
 			}
 			p, verr := hookParams(!noTitles)
 			if verr != nil {
+				return verr
+			}
+			if verr := refuseUnreadRules(p.RulesUnread); verr != nil {
 				return verr
 			}
 			rec, verr := loadHookRecord(p.DataDir)
@@ -830,6 +846,9 @@ func (h hookCondition) statusOf(env hook.Env, dataDir string) (state, next strin
 		return "not reporting", u.Next, &view.Error{Code: "core.hook.unheard", Advisory: true,
 			Message: h.UnheardLine(h.used, h.heard.Last), Hint: u.Hint}
 	}
+	if h.RulesUnread {
+		return "rules not read", "rta config check", nil
+	}
 	if yours != "" {
 		return "installed (in your hooks file)", "", nil
 	}
@@ -879,8 +898,33 @@ func statusTable(env hook.Env, conds []hookCondition, p hook.Params) view.Table 
 		line := view.Plain(statusLineCell(env, h.CLI, health != hook.NotHere, p))
 		t.Add(view.Plain(h.CLI.Label), view.Plain(state), used, last, today, line, view.Plain(next))
 	}
+	// Once for them all, and without what is wrong in the file or a hint: the
+	// warning the command goes on under says both (configFault).
+	if unruled := unreadRulesOf(conds); len(unruled) > 0 {
+		t.Warnings = append(t.Warnings, view.Error{Code: "core.hook.rules_unread", Advisory: true,
+			Message: rulesUnreadIn(unruled)})
+	}
 	t.Total = len(t.Rows)
 	return t
+}
+
+// unreadRulesOf is the CLIs whose hooks carry rules that could not be read.
+func unreadRulesOf(conds []hookCondition) []string {
+	var out []string
+	for _, h := range conds {
+		if h.RulesUnread {
+			out = append(out, h.CLI.Label)
+		}
+	}
+	return out
+}
+
+// rulesUnreadIn is what a configuration that does not read means for the rules in
+// clis, as status and the doctor say it. The hooks before a call say it as well
+// where the CLI shows it, which Copilot CLI and Antigravity do not.
+func rulesUnreadIn(clis []string) string {
+	return "the configuration does not read, so a session that starts now in " + format.Or(clis) +
+		" has none of rta's rules on; one that read them before goes on with those"
 }
 
 func newHookStatusCommand(opts *globalOpts) *cobra.Command {
@@ -892,7 +936,8 @@ func newHookStatusCommand(opts *globalOpts) *cobra.Command {
 			"events it reported today, and what fixes a hook that is missing, outdated, edited, " +
 			"recording into another data directory, or not reporting a CLI that ran since it was " +
 			"installed — which is the CLI's to fix, not rta's: a hook it was never told to trust, or " +
-			"a release too old to read it.",
+			"a release too old to read it. A hook whose rules are not read carries rules, and the " +
+			"configuration that says which are on does not read.",
 		Args:        cobra.NoArgs,
 		Annotations: readOnly(),
 		RunE: func(cmd *cobra.Command, args []string) error {
