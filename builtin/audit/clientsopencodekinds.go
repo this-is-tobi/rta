@@ -6,9 +6,9 @@ import (
 	"sync"
 )
 
-// The three things that OpenCode's rules are asked about, each as the texts it is made of:
-// commands that can be any other, files that OpenCode goes by, and files of the kind it asks
-// about by itself.
+// What OpenCode's rules are asked about, each thing as the texts it is made of: commands that
+// can be any other, command lines that OpenCode cannot read, files that it goes by, and files
+// of the kind it asks about by itself.
 
 // oneCommand is any command. What has nothing in it but blanks is none.
 var oneCommand = sync.OnceValue(func() textKind {
@@ -131,6 +131,62 @@ func (c openCodeConfig) letsShell(rules []openCodeRule) (openCodeRule, bool) {
 		}
 	}
 	return openCodeRule{}, false
+}
+
+// aLineWithMore is a command line in which a rule leaves room for another command, `;eval` and
+// what that runs. It is not looked for by its words: what OpenCode's reader gives up on can be
+// written in more ways than one, and a rule that names one of them takes back that one.
+var aLineWithMore = sync.OnceValue(func() textKind {
+	kind := maybe(anything, byAny)
+	for range len(";eval") {
+		kind = append(kind, textPart{is: notBlank, by: byWildcard})
+	}
+	return append(kind, maybe(anything, byAny)...)
+})
+
+// letsUnread is the rule by which rules let the agent run command lines that OpenCode cannot
+// read, those with an `eval`, an alias or a here-document in them.
+//
+// It splits the ones it can read into their commands and asks about each. Of any other it asks
+// about the whole as one text, and about every folder, as `*`, so that a rule for `git status *`
+// lets whatever stands behind that. Unless a rule can deny a command: then it refuses the line,
+// since it cannot tell whether one that is denied is in it. By its own reckoning of whether a
+// rule can, for which one that is for every text takes out those before it, and nothing else
+// does. And where a policy takes back some command it asks, whichever that is.
+func (c openCodeConfig) letsUnread(rules []openCodeRule) (openCodeRule, bool) {
+	shell, outside := c.ruling(rules, "shell"), c.ruling(rules, "external_directory")
+	if shell.canDeny() || c.asksOfUnread() {
+		return openCodeRule{}, false
+	}
+	theirs := func(r ruling, kind textKind) []int {
+		if r.before == nil {
+			return nil
+		}
+		return r.before.about(kind)
+	}
+	everyFolder, line := text("*"), aLineWithMore()
+	if _, let := outside.leavesAny(outside.about(everyFolder), theirs(outside, everyFolder), everyFolder); !let {
+		return openCodeRule{}, false
+	}
+	return shell.leavesAny(shell.about(line), theirs(shell, line), line)
+}
+
+// canDeny reports whether one of the rules can still deny something, those before them among them.
+func (r ruling) canDeny() bool {
+	return r.denies || !r.clears && r.before != nil && r.before.denies
+}
+
+// asksOfUnread reports whether a policy has OpenCode ask about every command line that it cannot
+// read: the last of a kind that takes back any command, or lets all of them.
+func (c openCodeConfig) asksOfUnread() bool {
+	for _, kind := range []string{"tool.use", "experimental.tool.auto"} {
+		if c.policy(kind, func(p openCodeRule) bool {
+			return p.resource == "*" || p.resource == "shell:*" || p.effect == "deny" && strings.HasPrefix(p.resource, "shell:")
+		}) == "deny" {
+			return true
+		}
+	}
+	return false
 }
 
 // aName is the name of a file or of a directory, and aPath one or more directories.

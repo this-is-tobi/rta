@@ -259,6 +259,9 @@ type ruling struct {
 	// held are the policies that refuse the action or have it asked about, for each of the
 	// two apart, in the order that they go in.
 	held [2][]heldBy
+	// denies says that one of the rules denies something and that none behind it is for every
+	// text, and clears that there is one of those, before which nothing counts.
+	denies, clears bool
 }
 
 // readyOnce is what is the same for every agent that a list of rules is asked about for. A
@@ -303,6 +306,8 @@ func (c openCodeConfig) ruling(rules []openCodeRule, action string) ruling {
 		}
 		*c.tried += len(rule.resource)
 		g := globOf(rule.resource, r.fold)
+		r.denies = r.denies || rule.effect == "deny" && !r.clears
+		r.clears = r.clears || g.holds(g.start)
 		if rule.effect == "allow" {
 			r.allows, r.globs, r.later = append(r.allows, rule), append(r.globs, g), append(r.later, len(r.asks))
 			continue

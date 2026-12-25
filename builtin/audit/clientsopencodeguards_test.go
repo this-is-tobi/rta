@@ -28,6 +28,16 @@ func openCodeHere(t *testing.T, files map[string]string) string {
 	return wd
 }
 
+// homeOf is the home that openCodeAt gave the test.
+func homeOf(t *testing.T) string {
+	t.Helper()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
 // section is one edit as `--fix` prints it.
 type section struct{ title, body string }
 
@@ -282,6 +292,64 @@ func TestOpenCodeWritingItsOwnFilesUnaskedIsSaidOnceTheShellIsGated(t *testing.T
 	}
 }
 
+// Of a command line that OpenCode cannot read it asks one question, about the whole of it, and
+// a rule for one command that goes on with anything fits that. It asks none and refuses the
+// line where a rule can deny a command.
+func TestACommandLineOpenCodeCannotReadIsLetByARuleForItsBeginning(t *testing.T) {
+	const git = "`git status *`"
+	rule := func(action, resource, effect string) string {
+		return fmt.Sprintf(`{"action": %q, "resource": %q, "effect": %q}`, action, resource, effect)
+	}
+	ask, status := rule("shell", "*", "ask"), rule("shell", "git status *", "allow")
+	of := func(rules ...string) string { return `"permissions": [` + strings.Join(rules, ", ") + `]` }
+	for name, tc := range map[string]struct {
+		own, project string
+		want         []string
+	}{
+		"one that goes on":             {own: of(ask, status), want: []string{git, "a rule in ~/", "without asking"}},
+		"one in the middle":            {own: of(ask, rule("shell", "git * --stat", "allow")), want: []string{"`git * --stat`"}},
+		"behind the command's name":    {own: of(ask, rule("shell", "git status*", "allow")), want: []string{"`git status*`"}},
+		"one command and no more":      {own: of(ask, rule("shell", "git status", "allow"))},
+		"a few characters more":        {own: of(ask, rule("shell", "git log -??", "allow"))},
+		"none":                         {own: of(ask)},
+		"asked about again":            {own: of(ask, status, rule("shell", "git *", "ask"))},
+		"asked about in part":          {own: of(ask, status, rule("shell", "*;*", "ask"), rule("shell", "*eval*", "ask")), want: []string{git}},
+		"another one denied":           {own: of(ask, status, rule("shell", "eval *", "deny"))},
+		"another one denied before":    {own: of(ask, rule("shell", "rm *", "deny"), status)},
+		"denied before all are asked":  {own: of(rule("shell", "rm *", "deny"), ask, status), want: []string{git}},
+		"the same with two stars":      {own: of(rule("shell", "rm *", "deny"), rule("shell", "** *", "ask"), status), want: []string{git}},
+		"denied before all are let":    {own: of(rule("shell", "rm *", "deny"), rule("shell", "*", "allow"), rule("shell", "?*", "ask"), status), want: []string{git}},
+		"all others denied":            {own: of(rule("shell", "*", "deny"), status)},
+		"another tool denied":          {own: of(ask, status, rule("edit", "*", "deny")), want: []string{git}},
+		"every folder asked about":     {own: of(ask, status, rule("external_directory", "*", "ask"))},
+		"a folder asked about":         {own: of(ask, status, rule("external_directory", "/srv/*", "ask")), want: []string{git}},
+		"every folder but one":         {own: of(ask, status, rule("external_directory", "*", "ask"), rule("external_directory", "~/dev/*", "allow"))},
+		"the shell open":               {own: of(rule("shell", "*", "allow"), status)},
+		"refused in part by a policy":  {own: of(ask, status) + `, "policies": [` + rule("tool.use", "shell:rm *", "deny") + `]`},
+		"asked in part by a policy":    {own: of(ask, status) + `, "policies": [` + rule("experimental.tool.auto", "shell:rm *", "deny") + `]`},
+		"a policy taken back":          {own: of(ask, status) + `, "policies": [` + rule("tool.use", "shell:rm *", "deny") + `, ` + rule("tool.use", "*", "allow") + `]`, want: []string{git}},
+		"a policy taken back for some": {own: of(ask, status) + `, "policies": [` + rule("tool.use", "shell:rm *", "deny") + `, ` + rule("tool.use", "shell:git *", "allow") + `]`},
+		"by a project":                 {own: of(ask), project: of(status), want: []string{git, "a file of this project,"}},
+		"a project lifts the denial":   {own: of(ask, rule("shell", "eval *", "deny")), project: of(ask, status), want: []string{git, "a file of this project,"}},
+		"an agent":                     {own: of(ask) + `, "agents": {"build": {` + of(status) + `}}`, want: []string{git, "a rule of the agent build in ~/"}},
+		"an agent, denied for all":     {own: of(ask, rule("shell", "eval *", "deny")) + `, "agents": {"build": {` + of(status) + `}}`},
+		"an agent that denies":         {own: of(ask, rule("external_directory", "*", "ask")) + `, "agents": {"build": {` + of(rule("external_directory", "*", "allow"), status, rule("shell", "eval *", "deny")) + `}}`},
+		"an agent let every folder":    {own: of(ask, status, rule("external_directory", "*", "ask")) + `, "agents": {"build": {` + of(rule("external_directory", "*", "allow")) + `}}`, want: []string{git}},
+		"an agent asked for all":       {own: of(ask, status, rule("external_directory", "*", "ask")) + `, "agents": {"build": {` + of(rule("external_directory", "*", "allow"), ask) + `}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			openCodeAt(t, map[string]string{"opencode.json": "{" + tc.own + "}"})
+			if tc.project != "" {
+				openCodeHere(t, map[string]string{"opencode.json": "{" + tc.project + "}"})
+			}
+			rows := rowsNamed(agentRowList(t), "unread commands")
+			if tc.want == nil && len(rows) > 0 || tc.want != nil && (len(rows) != 1 || !has(rows, findings.Warn, tc.want...)) {
+				t.Errorf("the rows are %v, want %q", rows, tc.want)
+			}
+		})
+	}
+}
+
 // It asks about one thing by itself, an .env file, and a rule for everything lifts that.
 func TestARuleThatLiftsOpenCodesOwnQuestionIsSaid(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -452,10 +520,35 @@ func TestTheEditsForOpenCodesGuardsAnswerTheirRows(t *testing.T) {
 	env := body(t, "OpenCode — have it ask about .env files again")
 	writeClientFile(t, filepath.Join(dir, "opencode.jsonc"), "{"+paste(t, env, "permissions", all, strings.TrimSuffix(strings.TrimPrefix(paste(t, fix, "permissions"), `"permissions": [`), "]"))+"}")
 	rows := agentRowList(t)
-	for _, name := range []string{"shell", "edits", "env files"} {
+	for _, name := range []string{"shell", "unread commands", "edits", "env files"} {
 		if left := rowsNamed(rows, name); len(left) > 0 {
 			t.Errorf("after its edit: %v", left)
 		}
+	}
+	if !strings.Contains(fix, "every command line that it cannot read") {
+		t.Errorf("the edit does not say what the denial is there for: %s", fix)
+	}
+
+	// A command that goes on with anything, of the person's own and of a project.
+	const some = `{"action":"shell","resource":"*","effect":"ask"}`
+	const status = `{"action":"shell","resource":"git status *","effect":"allow"}`
+	openCodeAt(t, map[string]string{"opencode.json": `{"permissions": [` + some + `,` + status + `]}`})
+	fix = body(t, "OpenCode — have it refuse a command line it cannot read")
+	openCodeAt(t, map[string]string{"opencode.json": "{" + paste(t, fix, "permissions", some, status) + "}"})
+	if rows = agentRowList(t); len(rowsNamed(rows, "unread commands"))+len(rowsNamed(rows, "shell")) > 0 {
+		t.Errorf("after its edit: %v", rows)
+	}
+	openCodeAt(t, map[string]string{"opencode.json": asksShell})
+	openCodeHere(t, map[string]string{"opencode.json": `{"permissions": [` + status + `]}`})
+	fix = body(t, "OpenCode — take `shell` back from a project's file")
+	clientFile := filepath.Join(clientNamed(t, "opencode").HomeIn(machine(homeOf(t))), "opencode.json")
+	writeClientFile(t, clientFile, strings.TrimSuffix(asksShell, "}")+", "+paste(t, fix, "policies")+"}")
+	if left := rowsNamed(agentRowList(t), "unread commands"); len(left) > 0 {
+		t.Errorf("after its edit: %v", left)
+	}
+	openCodeAt(t, map[string]string{"opencode.json": strings.TrimSuffix(asksShell, "}") + `, "agents": {"build": {"permissions": [` + status + `]}}}`})
+	if fix = body(t, "OpenCode — have it refuse a command line it cannot read"); !strings.Contains(fix, "the agent build") {
+		t.Errorf("the edit reads %s", fix)
 	}
 
 	// The files alone.
@@ -473,8 +566,7 @@ func TestTheEditsForOpenCodesGuardsAnswerTheirRows(t *testing.T) {
 	if !strings.Contains(fix, "opencode.json") || !strings.Contains(fix, "asks each time") {
 		t.Errorf("the edit reads %s", fix)
 	}
-	home, _ := os.UserHomeDir()
-	own := filepath.Join(clientNamed(t, "opencode").HomeIn(machine(home)), "opencode.json")
+	own := filepath.Join(clientNamed(t, "opencode").HomeIn(machine(homeOf(t))), "opencode.json")
 	writeClientFile(t, own, strings.TrimSuffix(asksShell, "}")+", "+paste(t, fix, "policies")+"}")
 	if left := rowsNamed(agentRowList(t), "shell"); len(left) > 0 {
 		t.Errorf("after its edit: %v", left)
