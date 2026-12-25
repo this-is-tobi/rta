@@ -1579,7 +1579,7 @@ func doctorConfinement(add func(check, status, detail string), detail bool) {
 	}
 	// A file of rta's own, or a client's sign-in, whose path the profile has
 	// no spelling for is left out of it rather than stopping every plugin
-	// loading (pluginhost.ResolveAllowing), which leaves it readable by any
+	// loading (pluginhost.ResolveAllowing), which leaves it open to any
 	// plugin. The row above counts what is denied; this says what is not
 	// and what would put it back. Wherever the deny list is what confines,
 	// with `confine: strict` set or not, since the setting changes nothing
@@ -1658,22 +1658,22 @@ func said(detail bool, summary, rest string) string {
 // what is protected; the exception itself, and why it is there, is what
 // --detail adds.
 func sandboxDetail(deny pluginhost.DenySet, detail bool) string {
-	noRead := len(deny.NoRead) + len(deny.NoReadLike)
+	noAccess, noRead := len(deny.NoAccess)+len(deny.NoSignIn), len(deny.NoRead)
 	if !detail {
 		return fmt.Sprintf(
 			"sandbox-exec: %s denied read+write, %d denied read, %s pinned; everything else is "+
 				"readable — one exception, which --detail names",
-			format.Count(len(deny.NoAccess), "path", "paths"), noRead,
+			format.Count(noAccess, "path", "paths"), noRead,
 			format.Count(len(deny.NoMove), "directory", "directories"))
 	}
 	return fmt.Sprintf(
-		"sandbox-exec: %s denied read+write (rta's own state), %d denied read (%s), "+
-			"%s pinned in place so a rename cannot move either out of its rule; "+
+		"sandbox-exec: %s denied read+write (rta's own state and what your AI clients sign in with), "+
+			"%d denied read (%s), %s pinned in place so a rename cannot move either out of its rule; "+
 			"everything else is readable, and so is an installed plugin's own directory "+
 			"under the store — reads only, the one place inside rta's state that is, "+
 			"because a process that cannot read its own directory cannot verify a "+
 			"certificate",
-		format.Count(len(deny.NoAccess), "path", "paths"),
+		format.Count(noAccess, "path", "paths"),
 		noRead, format.Plural(noRead, "a credential location", "credential locations"),
 		format.Count(len(deny.NoMove), "directory", "directories"))
 }

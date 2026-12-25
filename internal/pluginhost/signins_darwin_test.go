@@ -170,7 +170,7 @@ func TestADatabaseMadeWhileAPluginRunsIsKeptFromIt(t *testing.T) {
 	}
 	home := signedInHome(t)
 	data := filepath.Join(home, ".local", "share", "opencode")
-	t.Setenv("OPENCODE_DB", "own/mine (1)[a]+*.db")
+	t.Setenv("OPENCODE_DB", "own/m\u00eene (1)[a]+*.db")
 	beside := []string{writeFile(t, "ordinary", data, "opencode.json"), writeFile(t, "ordinary", data, "opencode-notes_db"),
 		writeFile(t, "ordinary", home, "opencode-next.db")}
 	d, err := Resolve()
@@ -183,7 +183,7 @@ func TestADatabaseMadeWhileAPluginRunsIsKeptFromIt(t *testing.T) {
 		return string(out)
 	}
 	for _, name := range []string{"opencode-next.db", "opencode-next.db-wal", "opencode-my.branch_2.db", "opencode.db",
-		"own/mine (1)[a]+*.db", "own/mine (1)[a]+*.db-wal"} {
+		"own/m\u00eene (1)[a]+*.db", "own/m\u00eene (1)[a]+*.db-wal"} {
 		file := writeFile(t, "hunter2", data, name)
 		for _, at := range []string{file, filepath.Join(data, strings.ToUpper(name)), filepath.Join(dataVolume, file)} {
 			if _, err := os.Stat(at); err != nil {

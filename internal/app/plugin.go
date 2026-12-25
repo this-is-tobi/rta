@@ -1525,7 +1525,7 @@ func confinementLine(allowed ...plugin.Need) string {
 // deny set this run resolved.
 func sandboxedLine(d pluginhost.DenySet) string {
 	return fmt.Sprintf("sandboxed: %s denied read+write, %d denied read (`rta doctor` lists them)",
-		format.Count(len(d.NoAccess), "path", "paths"), len(d.NoRead)+len(d.NoReadLike))
+		format.Count(len(d.NoAccess)+len(d.NoSignIn), "path", "paths"), len(d.NoRead))
 }
 
 // addPaths is `access add <name> --path` with no location: the paths named for
