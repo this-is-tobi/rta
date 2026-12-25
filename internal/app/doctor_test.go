@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -678,6 +680,24 @@ func TestTheDoctorSaysAConfineThatIsNotStrictIsNotRead(t *testing.T) {
 		}
 	}
 	t.Errorf("doctor = %q, want an error naming the confine: it does not read", rows)
+}
+
+// On Linux no plugin starts over a config that does not read, and the row that says so
+// repeated what is wrong with it, under the row that is about it. Anything else that
+// keeps plugins from starting is said by this row alone.
+func TestTheConfinementRowLeavesTheConfigFaultToItsOwnRow(t *testing.T) {
+	brokenHome(t, false)
+	_, fault := config.Load()
+	if fault == nil {
+		t.Fatal("the config reads, so there is no fault to repeat")
+	}
+	got := confinementRefusal(fmt.Errorf("the configuration does not load, and none starts: %w", fault))
+	if want := "the configuration does not load, and none starts — the config row says why"; got != want {
+		t.Errorf("over a config that does not parse the row says %q, want %q", got, want)
+	}
+	if got := confinementRefusal(errors.New("no Landlock here")); got != "no Landlock here" {
+		t.Errorf("another reason is said as %q", got)
+	}
 }
 
 func TestTheDoctorNamesAFileOfRtasOwnThePluginSandboxLeavesOut(t *testing.T) {

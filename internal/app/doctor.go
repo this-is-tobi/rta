@@ -1550,7 +1550,7 @@ func doctorConfinement(add func(check, status, detail string), detail bool) {
 	}
 	switch {
 	case denyErr != nil:
-		add("plugin confinement", "error", denyErr.Error())
+		add("plugin confinement", "error", confinementRefusal(denyErr))
 	case !pluginhost.Confined() && strict:
 		add("plugin confinement", "ok", fmt.Sprintf("strict, with Landlock ABI %d — a plugin reaches the system, "+
 			"a temporary directory of its own, its own binary, the tools on its PATH outside the home directory "+
@@ -1587,6 +1587,16 @@ func doctorConfinement(add func(check, status, detail string), detail bool) {
 				"move it to a path without one (the MCP path gate refuses it either way)")
 		}
 	}
+}
+
+// confinementRefusal is why no plugin starts. A config that does not load is one
+// reason on Linux, and what is wrong with it has a row of its own.
+func confinementRefusal(err error) string {
+	_, unread := config.Load()
+	if stopped, ok := besidesTheFault(err, unread); ok {
+		return stopped + " — the config row says why"
+	}
+	return err.Error()
 }
 
 // said is a row's one-line summary and, under --detail, the rest of it. The
