@@ -26,8 +26,8 @@ import (
 // code are the letters of its flags whose value is code, in the word after one or in the
 // rest of its own, module the one that names a module to run, and joined the others whose
 // value may be the rest of the word, which is then no code. apart are the flags whose
-// value is the word after, which is not the file it runs. script is a word that comes
-// before that file, and starts nothing by itself, and evals one that comes before code,
+// value is the word after, which is not the file it runs. script are the words that come
+// before that file, and start nothing by themselves, and evals one that comes before code,
 // each "" where there is none; and prompts whether with no file at all it reads its
 // standard input.
 type language struct {
@@ -40,10 +40,11 @@ type language struct {
 // languageOf is a function, not a table built at start, as programRules is.
 func languageOf(program string) (language, bool) {
 	if strings.HasPrefix(program, "python") || strings.HasPrefix(program, "pypy") {
-		return language{code: "c", module: "m", joined: "WXQ", apart: []string{"-W", "-X", "--check-hash-based-pycs"}, prompts: true}, true
+		return language{code: "c", module: "m", joined: "WXQ", apart: []string{"-W", "-X", "--check-hash-based-pycs"},
+			script: "pdb cProfile profile trace runpy", evals: "timeit", prompts: true}, true
 	}
 	switch program {
-	case "node", "tsx", "ts-node":
+	case "node", "nodejs", "tsx", "ts-node":
 		return language{code: "ep", joined: "Cr", apart: []string{"-r", "--require", "--import", "--loader", "-C", "--conditions", "--env-file"}, prompts: true}, true
 	case "deno":
 		return language{code: "ep", script: "run", evals: "eval", apart: []string{"-c", "--config", "--import-map", "-L", "--log-level"}, prompts: true}, true
@@ -59,6 +60,30 @@ func languageOf(program string) (language, bool) {
 		return language{code: "e", joined: "l", apart: []string{"-l"}, prompts: true}, true
 	case "osascript":
 		return language{code: "e", joined: "ls", apart: []string{"-l", "-s"}, prompts: true}, true
+	case "r":
+		return language{code: "e", joined: "dfgl", apart: []string{"-d", "-f", "-g", "-l"}, prompts: true}, true
+	case "octave":
+		return language{joined: "p", apart: []string{"-p", "--path", "--image-path", "--info-file"}, prompts: true}, true
+	case "elixir":
+		return language{code: "e", joined: "Srp", apart: []string{"-S", "-r", "-pr", "-pa", "-pz", "--name", "--sname", "--cookie", "--erl"}, prompts: true}, true
+	case "erl":
+		return language{apart: []string{"-s", "-run", "-pa", "-pz", "-name", "-sname", "-setcookie", "-config", "-boot"}, prompts: true}, true
+	case "scala":
+		return language{code: "e", joined: "DJSXi", apart: []string{"-cp", "-classpath", "-i", "-S", "--dep"}, script: "run", prompts: true}, true
+	case "clojure", "clj", "bb", "babashka":
+		return language{code: "e", joined: "AJMPSTXfim", apart: []string{"-Sdeps", "-cp", "--classpath", "-m", "--main", "-i", "--init"}, prompts: true}, true
+	case "racket":
+		return language{code: "e", joined: "CGIKSWXflpqrtu", apart: []string{"-l", "-p", "-I", "-S", "-X", "-W"}, prompts: true}, true
+	case "sbcl":
+		return language{apart: []string{"--core", "--dynamic-space-size", "--control-stack-size", "--sysinit", "--userinit"}, prompts: true}, true
+	case "ocaml":
+		return language{code: "e", joined: "Iiow", apart: []string{"-I", "-init", "-open", "-ppx", "-w"}, prompts: true}, true
+	case "jshell":
+		return language{joined: "CR", apart: []string{"--startup", "--feedback", "--class-path", "--module-path", "--add-modules"}, prompts: true}, true
+	case "runghc", "runhaskell":
+		return language{joined: "Xfi", apart: []string{"-f", "-X"}, prompts: true}, true
+	case "dotnet":
+		return language{script: "fsi", prompts: true}, true
 	case "rscript":
 		return language{code: "e"}, true
 	case "julia":
@@ -83,7 +108,7 @@ func interprets(name string) bool {
 // runs first, and what that is given.
 func (in language) operands(args []string) []string {
 	pos := positionals(args, in.apart...)
-	if in.script != "" && len(pos) > 0 && pos[0] == in.script {
+	if len(pos) > 0 && oneOf(pos[0], in.script) {
 		return pos[1:]
 	}
 	return pos
@@ -118,16 +143,17 @@ func (in language) codeGiven(args []string) bool {
 
 // codeIn is which of words, an interpreter's, are code: what follows the flag that
 // takes it, alone or the last of a group (python -c, perl -ne, node --eval, php -r), up
-// to the file it runs, whose own flags are its own; and any argument of many lines.
+// to the file it runs, whose own flags are its own; a list, which a babashka runs with no
+// flag and no file has the name of; and any argument of many lines.
 func codeIn(words []string) (at []int) {
 	in, _ := languageOf(programName(words[0]))
 	own := true
 	for i := 1; i < len(words); i++ {
 		w, before := words[i], words[i-1]
 		switch {
-		case strings.Contains(w, "\n"), own && (in.takesCode(before) || in.evals != "" && before == in.evals):
+		case strings.Contains(w, "\n"), own && (in.takesCode(before) || in.evals != "" && before == in.evals || strings.HasPrefix(w, "(")):
 			at = append(at, i)
-		case len(w) > 1 && w[0] == '-', takesNext(before, in.apart), w == in.script, w == in.evals:
+		case len(w) > 1 && w[0] == '-', takesNext(before, in.apart), oneOf(w, in.script), w == in.evals:
 		default:
 			own = false
 		}
@@ -137,7 +163,7 @@ func codeIn(words []string) (at []int) {
 
 // takesCode is whether the word after flag is code.
 func (in language) takesCode(flag string) bool {
-	if flag == "--eval" || flag == "--print" {
+	if flag == "--eval" || flag == "-eval" || flag == "--print" {
 		return true
 	}
 	return len(flag) > 1 && flag[0] == '-' && flag[1] != '-' && strings.IndexByte(in.code, flag[len(flag)-1]) >= 0
@@ -161,8 +187,20 @@ func (c shellCommand) codeStrings(f func(text, name string)) {
 	}
 }
 
+// marked are the languages whose # begins no comment but something of the code, a function
+// or a map, and quoting those whose single quote and backquote do not go around a text: the
+// one before a name in a list would have the next hide what is between them.
+const (
+	marked  = "node nodejs tsx ts-node deno bun lua luajit erl " + quoting
+	quoting = "scala clojure clj bb babashka racket sbcl ocaml jshell runghc runhaskell"
+)
+
 func stringsIn(code, language string, f func(text, name string)) {
-	slashes, hash := oneOf(language, "node tsx ts-node deno bun php"), !oneOf(language, "node tsx ts-node deno bun lua luajit")
+	slashes, hash := oneOf(language, "node nodejs tsx ts-node deno bun php scala jshell"), !oneOf(language, marked)
+	quotes := "'\"`"
+	if oneOf(language, quoting) {
+		quotes = `"`
+	}
 	for i := 0; i < len(code); {
 		begins := i == 0 || strings.IndexByte(" \t\n;", code[i-1]) >= 0
 		switch c := code[i]; {
@@ -180,7 +218,7 @@ func stringsIn(code, language string, f func(text, name string)) {
 			i += end + len("/**/")
 		case c == '\\':
 			i += 2
-		case c == '\'' || c == '"' || c == '`':
+		case strings.IndexByte(quotes, c) >= 0:
 			text, next, ok := stringAt(code, i, strings.HasPrefix(language, "python"))
 			if ok && !strings.Contains(text, "\n") {
 				f(text, nameBefore(code[:i]))

@@ -28,9 +28,12 @@ type running struct {
 	sub, valued, scripts, past string
 	// lone are flags with no value that one of those begins as, which would otherwise be
 	// taken for it cut short.
-	lone  string
-	skip  int
-	words wordsAre
+	lone string
+	// pairs are flags that take the two words after them, and named those whose value is the
+	// program that the command's words are for, which are its arguments alone.
+	pairs, named string
+	skip         int
+	words        wordsAre
 	// asked are flags without which the program is not told this, and unless the ones
 	// with which it is told something else.
 	asked, unless string
@@ -47,6 +50,11 @@ type running struct {
 	// connects is a program whose script is how it reaches another machine, and which
 	// says itself whether that sends.
 	connects bool
+	// leads is a program whose skip words are its first or are not there at all, and
+	// letters one whose first word may be its flags with no dash before them: each that
+	// takes a value has one of the words after, in turn. packaged is one that is given a
+	// package by where it is from, a # and its name, and runs the program of that name.
+	leads, letters, packaged bool
 }
 
 // wordsAre is what a program makes of its words past its flags.
@@ -98,8 +106,8 @@ func runnings(program string) []running {
 		return []running{{valued: "-c -n -p"}}
 	case "command":
 		return []running{{unless: "-v -V"}}
-	case "builtin", "nohup", "setsid", "unbuffer", "chronic", "noglob", "nocorrect", "busybox", "toybox", "eatmydata",
-		"fakeroot", "firejail", "tini", "dumb-init", "valgrind", "torsocks", "torify", "cross-env", "linux32", "linux64":
+	case "builtin", "nohup", "setsid", "unbuffer", "chronic", "-", "noglob", "nocorrect", "busybox", "toybox", "eatmydata",
+		"fakeroot", "firejail", "tini", "dumb-init", "valgrind", "torsocks", "torify", "cross-env", "linux32", "linux64", "wine":
 		return []running{{}}
 	case "flock":
 		return []running{{valued: "-w --wait --timeout -E --conflict-exit-code", skip: 1, scripts: "-c --command"}}
@@ -108,18 +116,45 @@ func runnings(program string) []running {
 			skip: 1, scripts: "-c --command", shell: true}}
 	case "chroot":
 		return []running{{valued: "-g -G -u --userspec --groups", skip: 1, shell: true}}
-	case "gosu", "su-exec":
+	case "gosu", "su-exec", "s6-setuidgid":
 		return []running{{skip: 1}}
 	case "arch":
 		return []running{{valued: "-arch"}}
 	case "setarch":
-		return []running{{skip: 1, shell: true}}
+		return []running{{skip: 1, leads: true, shell: true}}
 	case "taskset":
 		return []running{{skip: 1, unless: "-p --pid"}}
 	case "chrt":
 		return []running{{valued: "-T -P -D", skip: 1, unless: "-p --pid"}}
 	case "numactl":
 		return []running{{valued: "-i -m -N -C -p -P --interleave --membind --cpunodebind --physcpubind --preferred"}}
+	case "prlimit":
+		return []running{{valued: "-p --pid -o --output", unless: "-p --pid"}}
+	case "cgexec":
+		return []running{{valued: "-g"}}
+	case "chpst":
+		return []running{{valued: "-u -U -b -e -/ -C -n -l -L -m -d -s -a -o -p -f -c -r -t"}}
+	case "softlimit":
+		return []running{{valued: "-m -d -s -l -a -o -p -f -c -r -t"}}
+	case "daemonize":
+		return []running{{valued: "-c -e -o -p -l -u -E"}}
+	case "start-stop-daemon":
+		return []running{{named: "-x --exec -a --startas", lone: "--start", valued: "-p --pidfile -n --name -u --user -g --group -c --chuid -s --signal -R --retry " +
+			"-r --chroot -d --chdir -N --nicelevel -P --procsched -I --iosched -k --umask -O --output --ppid", stays: true}}
+	case "bwrap":
+		return []running{{
+			valued: "--args --chdir --unsetenv --lock-file --sync-fd --remount-ro --proc --dev --tmpfs --mqueue --dir --seccomp " +
+				"--add-seccomp-fd --exec-label --file-label --hostname --uid --gid --userns --userns2 --pidns --block-fd --userns-block-fd " +
+				"--info-fd --json-status-fd --cap-add --cap-drop --perms --size --argv0 --overlay-src --tmp-overlay --ro-overlay",
+			pairs: "--setenv --bind --bind-try --dev-bind --dev-bind-try --ro-bind --ro-bind-try --bind-fd --ro-bind-fd --file --bind-data " +
+				"--ro-bind-data --symlink --chmod",
+		}}
+	case "proot":
+		return []running{{valued: "-r --rootfs -b --bind -m --mount -q --qemu -w --pwd --cwd -v --verbose -k --kernel-release -i --change-id " +
+			"-R -S -p --port", shell: true}}
+	case "lldb":
+		return []running{{valued: "-a --arch -c --core -f --file -k --one-line-on-crash -K --source-on-crash -n --attach-name " +
+			"-o --one-line -O --one-line-before-file -p --attach-pid -s --source -S --source-before-file"}}
 	case "strace":
 		return []running{{valued: "-e -o -s -E -u -a -b -I -O -P -S -U -X"}}
 	case "ltrace":
@@ -147,6 +182,13 @@ func runnings(program string) []running {
 		return []running{{valued: "-p", skip: 1}}
 	case "rlwrap":
 		return []running{{valued: "-b -C -D -f -g -H -l -m -M -O -p -P -q -S -s -t -w -z"}}
+	case "srun":
+		return []running{{valued: "-A --account -b --begin -c --cpus-per-task -C --constraint -d --dependency -D --chdir -e --error -E --preserve-env " +
+			"-G --gpus -i --input -J --job-name -L --licenses -m --distribution -M --clusters -n --ntasks -N --nodes -o --output -p --partition " +
+			"-q --qos -r --relative -S --core-spec -t --time -T --threads -w --nodelist -W --wait -x --exclude --jobid --mem --gres"}}
+	case "mpirun", "mpiexec":
+		return []running{{valued: "-n -np --np -c -N -H -host --host -hosts -f -hostfile --hostfile -machinefile --machinefile -x -wdir --wdir -wd " +
+			"-path --path -bind-to --bind-to -map-by --map-by -rank-by --rank-by -ppn -envlist", pairs: "-mca --mca -gmca --gmca -env -genv"}}
 	case "sandbox-exec":
 		return []running{{valued: "-f -n -p -D"}}
 	case "xcrun":
@@ -214,9 +256,16 @@ func runnings(program string) []running {
 	case "devbox":
 		return []running{{sub: "run", past: "--"}}
 	case "nix":
-		return []running{{sub: "develop|shell", past: "-c --command"}}
+		return []running{
+			{sub: "develop|shell", past: "-c --command"},
+			{sub: "run", valued: "-f --file -I --include --expr --inputs-from --reference-lock-file --output-lock-file --update-input --profile " +
+				"-j --max-jobs --cores --store --eval-store --log-format --extra-experimental-features --experimental-features",
+				pairs: "--option --override-input --override-flake --arg --argstr", packaged: true, stays: true},
+		}
 	case "nix-shell":
 		return []running{{valued: "-p --packages -I -A --attr --arg --argstr -i", scripts: "--run --command", words: noCommand, shell: true}}
+	case "flatpak":
+		return []running{{sub: "run", named: "--command", valued: "--branch --arch --runtime --runtime-version", skip: 1, stays: true}}
 
 	// What runs a command over again: when a file changes, to time it, beside others.
 	case "entr":
@@ -254,7 +303,8 @@ func runnings(program string) []running {
 			scripts: "-c -Command -command -CommandWithArgs", words: noCommand}}
 	case "tar", "bsdtar":
 		return []running{{valued: "-b -C -f -g -H -K -L -N -T -V -X --file --directory --files-from --exclude-from", lone: "--checkpoint",
-			scripts: "-I --use-compress-program --to-command --checkpoint-action=exec= --info-script --new-volume-script -F --rsh-command", words: noCommand}}
+			scripts: "-I --use-compress-program --to-command --checkpoint-action=exec= --info-script --new-volume-script -F --rsh-command",
+			words:   noCommand, letters: true}}
 	case "rsync":
 		return []running{{valued: "-f --filter --exclude --include --exclude-from --include-from --files-from -T -B -M -@ --port --log-file --password-file",
 			scripts: "-e --rsh", words: noCommand, connects: true}}
@@ -279,12 +329,23 @@ func runnings(program string) []running {
 		return []running{{valued: strings.Join(sshValued, " "), scripts: sshCommands, words: noCommand, connects: true}}
 	case "autossh":
 		return []running{{valued: "-M " + strings.Join(sshValued, " "), skip: 1, words: allScript, away: true, shell: true}}
+	case "tsh":
+		return []running{{sub: "ssh", valued: "-l --login -p --port -i --identity -J --jumphost -L --forward -D --dynamic-forward -R --remote-forward " +
+			"-o --option --proxy --user --cluster --ttl --auth --mfa-mode --request-reason --log-dir", skip: 1, words: allScript, away: true, shell: true}}
+	case "gh":
+		return []running{{sub: "codespace ssh|cs ssh", valued: "-c --codespace -R --repo --repo-owner --profile --server-port --debug-file",
+			words: allScript, away: true, shell: true}}
+	case "oc":
+		return []running{{sub: "rsh", valued: "-c --container -f --filename --shell --timeout --pod-running-timeout " + strings.Join(kubeValued, " "),
+			skip: 1, away: true, shell: true}}
 	case "mosh":
 		return []running{{valued: "-p --port --ssh --predict --family --server", skip: 1, away: true}}
 	case "multipass", "lxc", "incus":
 		return []running{{sub: "exec", valued: "-d --working-directory --cwd --env --user --group --mode -T", skip: 1, away: true}}
 	case "limactl":
 		return []running{{sub: "shell", valued: "--workdir --shell", skip: 1, away: true, shell: true}}
+	case "lima":
+		return []running{{away: true, shell: true}}
 	case "colima":
 		return []running{{sub: "ssh", valued: "-p --profile", away: true, shell: true}}
 	case "devcontainer":
@@ -354,9 +415,11 @@ const (
 
 // toRun is what the words of a program say it runs: where its command begins among them,
 // 0 for none, and the scripts that it hands a shell. file is where the code is that it
-// runs itself, in place of a command, 0 for none.
+// runs itself, in place of a command, 0 for none, and before the program that the
+// command's words are for, where it is named elsewhere.
 type toRun struct {
 	command, file int
+	before        []string
 	scripts       []script
 }
 
@@ -404,14 +467,31 @@ func (r running) in(words []string) (found toRun, ok bool) {
 		end = from + i
 	}
 	valued, scripts := strings.Fields(r.valued), strings.Fields(r.scripts)
-	flags := slices.Clone(valued)
+	flags := slices.Concat(valued, strings.Fields(r.pairs), strings.Fields(r.named))
 	for _, s := range scripts {
 		flag, _, _ := strings.Cut(s, "=")
 		flags = append(flags, flag)
 	}
 	i, plain, skip := from, false, r.skip
-	if r.past != "" || r.words == noCommand {
+	switch {
+	case r.past != "" || r.words == noCommand:
 		skip = len(words)
+	case r.leads && strings.HasPrefix(wordAt(words, from), "-"):
+		skip = 0
+	}
+	hands := func(flag, value string, at int) {
+		if text, ok := scriptIn(flag, value, scripts); ok {
+			found.scripts = append(found.scripts, script{text: text, at: span{at, at + 1}, away: r.away, connects: r.connects})
+		}
+	}
+	if r.letters && from < end && !strings.HasPrefix(words[from], "-") {
+		for _, letter := range words[from] {
+			if flag := "-" + string(letter); slices.Contains(flags, flag) && i+1 < end {
+				i++
+				hands(flag, words[i], i)
+			}
+		}
+		i++
 	}
 walk:
 	for i < end {
@@ -426,13 +506,20 @@ walk:
 					break walk
 				}
 				value = words[i]
+				if oneOf(flag, r.pairs) {
+					i = min(i+1, end-1)
+				}
 			}
-			if text, ok := scriptIn(flag, value, scripts); ok {
-				found.scripts = append(found.scripts, script{text: text, at: span{i, i + 1}, away: r.away, connects: r.connects})
+			if oneOf(flag, r.named) {
+				found.before = []string{value}
 			}
+			hands(flag, value, i)
 		case oneOf(w, r.lone) && !plain:
 		case skip > 0:
-			skip--
+			if skip--; skip == 0 && r.named != "" {
+				i++
+				break walk // the rest are the arguments, a flag among them too
+			}
 		case r.words == eachScript:
 			found.scripts = append(found.scripts, script{text: w, at: span{i, i + 1}, away: r.away})
 		default:
@@ -446,6 +533,19 @@ walk:
 	}
 	if r.past != "" {
 		i = end + 1
+	}
+	if r.packaged && i < len(words) {
+		_, name, _ := strings.Cut(words[i], "#")
+		found.before = []string{name[strings.LastIndexByte(name, '.')+1:]}
+		if i++; wordAt(words, i) == "--" {
+			i++
+		}
+	}
+	if r.named != "" || r.packaged {
+		if len(found.before) > 0 {
+			found.command = min(i, len(words))
+		}
+		return found, true
 	}
 	if i >= len(words) {
 		return found, true

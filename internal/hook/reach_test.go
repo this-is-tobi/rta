@@ -759,6 +759,7 @@ func FuzzReachOf(f *testing.F) {
 		"fish --command", "fish -C a -c 'b", "npx -c", "npm x --call=a -- b", "pnpm exec -c", "git rebase -x", "git submodule foreach", "git bisect run", "git config alias.a '!b", "git clone -c a.b=c",
 		"flock a -c 'b' c", "flock -w", "script -c a -c b", "mise x a -- -- b", "nix develop -c", "hyperfine a -p b 'c d'", "tmux new a b", "tmux send a b", "tar -I a --checkpoint-action=exec=b",
 		"ssh -o proxycommand='a' b", "rsync -e", "ansible -a", "uv run - <<E\na\nE", "uv run -m a", "gcloud compute ssh --command", "a | xargs -Ib npx -c b", "genv -S 'gcat a'", "screen -r a", "adb shell <<E\na\nE",
+		"tar cIf", "tar cbI a b c", "bwrap --a --bind b", "bwrap --bind a b c", "start-stop-daemon -x a -- b", "nix run a#b.c -- d", "flatpak run --command=a b c", "setarch -R", "python3 -mpoetry run a", "clj -e \"(a 'b `c)\"",
 	} {
 		f.Add(seed)
 	}

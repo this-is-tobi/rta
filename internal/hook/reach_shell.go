@@ -1460,7 +1460,7 @@ func readerOf(words []string) (r reader) {
 			}
 			return reader{}
 		}
-		if name == "at" && !told(words[1:], "flcdrV", "qt") || name == "batch" || name == "parallel" && len(skipFlags(words[1:], parallelValued...)) == 0 {
+		if name == "at" && !told(words[1:], "flcdrV", "qt") || name == "batch" || oneOf(name, "parallel sem") && len(skipFlags(words[1:], parallelValued...)) == 0 {
 			// Each line of it is a command, for later or for all at once.
 			r.input = inputScript
 			return r
@@ -1507,7 +1507,7 @@ var sshValued = []string{"-B", "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "
 	"-p", "-Q", "-R", "-S", "-W", "-w"}
 
 func isShell(name string) bool {
-	return oneOf(name, "sh bash zsh dash ksh ash mksh yash fish csh tcsh rbash ksh93 oksh osh ysh nu elvish xonsh")
+	return oneOf(name, "sh bash zsh dash ksh ash mksh yash fish csh tcsh rbash ksh93 oksh osh oil ysh nu elvish xonsh")
 }
 
 // startsShell is whether words run a program that starts the shell of a user, where
@@ -1633,7 +1633,7 @@ func scriptsOf(words []string) (scripts []script) {
 		}
 	case name == "eval":
 		from, to = len(words)-len(pastDashes(args)), len(words)
-	case name == "parallel":
+	case oneOf(name, "parallel sem"):
 		from, to = len(words)-len(skipFlags(args, parallelValued...)), len(words)
 		// Past a ::: are what it runs the command for, each in turn.
 		if i := slices.IndexFunc(words, func(w string) bool { return strings.HasPrefix(w, ":::") }); i >= 0 {

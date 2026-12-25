@@ -682,7 +682,7 @@ func programName(word string) string {
 
 // gnuPrograms are the programs of GNU's that Homebrew installs with a g before their
 // name.
-const gnuPrograms = "base32 base64 cat chmod chown cp csplit cut dd echo env find fold grep egrep fgrep head install join ln make mv nice nl nohup od " +
+const gnuPrograms = "base32 base64 cat chmod chown chroot cp csplit cut dd echo env find fold grep egrep fgrep head install join ln make mv nice nl nohup od " +
 	"paste pr printf readlink realpath rm sed shred shuf sort split stdbuf tac tail tar tee test time timeout touch truncate uniq xargs"
 
 // standsFor is the program that word is where a variable names it: a shell, for the one
