@@ -48,47 +48,6 @@ func buildGrant(sf plugin.Surface, catalog func() []plugin.Capability, artifact 
 	return build(sf, catalog, artifact, refused, spec, from, nil)
 }
 
-// BuildAnswered is buildGrant for the third way a grant is asked for: the
-// answer to a parked call (`agent approve --ttl`), which issues the grant the
-// call was missing. It returns the grant unsigned, and the note a capped
-// window earns, in grant allow's words.
-//
-// The same function and not a copy of it. The answer built its grants by
-// hand from the request file, which nothing seals, and drifted: it skipped
-// the plugin build once (see boundArtifact), parsed --ttl under a code and a
-// hint of its own, and never asked whether the agent's name is one a server
-// can run as, so a request naming a lookalike issued a grant `grant list`
-// shows as the real agent's and that authorized nothing. Three things
-// differ, and only these, because only these are the call's to say rather
-// than the config's:
-//
-//   - the target is the one capability the call named, by its ID exactly
-//     (answeredTarget), where grant allow takes a plugin's name too.
-//   - pin is the connection the call was made through, carried in the
-//     request, rather than whatever the profile resolves to now: the answer
-//     is consent about the place the agent asked about, and a profile edited
-//     since makes this grant cover nothing rather than follow the name.
-//   - an empty agent is the server launched with no name, which asked, and
-//     not a name nobody typed: it is still held to CheckAgent like any other.
-func BuildAnswered(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy,
-	spec operatorid.IssueSpec, from, pin string) (core.Grant, string, *view.Error) {
-	if verr := refusedTarget(refused, spec.Target); verr != nil {
-		return core.Grant{}, "", verr
-	}
-	if verr := answeredTarget(sf, catalog, spec.Target); verr != nil {
-		return core.Grant{}, "", verr
-	}
-	g, notes, verr := build(sf, catalog, artifact, refused, spec, from, &answered{pin: pin})
-	if verr != nil {
-		return core.Grant{}, "", verr
-	}
-	return g, cappedNote(notes), nil
-}
-
-// answered is what an answer to a parked call brings that a typed grant
-// reads for itself; see BuildAnswered.
-type answered struct{ pin string }
-
 // refusedTarget is the refusal of a grant on a capability its plugin declares and
 // this rta will not run, nil for every other target. Asked before whether the name
 // is one rta has: it is, and "did you mean" would offer the grant of another
@@ -106,30 +65,6 @@ func refusedTarget(refused RefusedBy, target string) *view.Error {
 		}
 	}
 	return nil
-}
-
-// answeredTarget refuses an answer's grant on anything but a capability ID in
-// the catalog, compared as given and never normalized.
-//
-// A call parks naming the one capability it is, always, so a target that is
-// a plugin's name, or one build turns into a plugin's name by trimming its
-// ".*", came from a request file something other than rta wrote: nothing
-// seals it, and its digest is unkeyed. build takes a plugin's name, because a
-// person typing grant allow may mean the whole plugin; from an answer it was a
-// grant on every capability the plugin has, destructive ones included, and
-// signed if the guard is on, to an operator who was shown one call.
-func answeredTarget(sf plugin.Surface, catalog func() []plugin.Capability, target string) *view.Error {
-	for _, c := range catalog() {
-		if c.ID == target {
-			return nil
-		}
-	}
-	return view.Errorf("grant.answer.target",
-		"%q is not the ID of a capability rta has, and a grant answering a call is on the one capability it named",
-		target).
-		WithHint("a call parks naming one capability by its ID, so this request was written by something other " +
-			"than rta, or for a plugin since removed; a grant on more than one capability is `" +
-			sf.Call("grant.allow") + "`'s to issue, on purpose")
 }
 
 func build(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy,
@@ -221,7 +156,7 @@ func build(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(
 	// server that filled the name in would be choosing who an operator's
 	// signature authorizes — and checkPrepared would refuse the draft for
 	// exactly that reason. An answer names whoever asked, which may be the
-	// server launched with no name (BuildAnswered).
+	// server launched with no name (buildAnswered).
 	agent := strings.TrimSpace(spec.Agent)
 	if agent == "" && answer == nil {
 		return core.Grant{}, notes, view.Errorf("grant.noagent",

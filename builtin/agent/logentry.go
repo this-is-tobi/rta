@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/this-is-tobi/rta/builtin/internal/agentcall"
 	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/builtin/internal/timefmt"
 	"github.com/this-is-tobi/rta/internal/agentlog"
@@ -128,7 +129,7 @@ func suggestCalls(context.Context, plugin.Request) []string {
 	out := make([]string, 0, len(entries))
 	for i := len(entries) - 1; i >= 0; i-- {
 		e := entries[i]
-		out = append(out, strconv.FormatInt(e.Seq, 10)+"\t"+callNamed(e.Cap, e.Records)+" · "+resultPhrase(e)+", "+format.Ago(e.At))
+		out = append(out, strconv.FormatInt(e.Seq, 10)+"\t"+agentcall.Named(e.Cap, e.Records)+" · "+resultPhrase(e)+", "+format.Ago(e.At))
 	}
 	return out
 }

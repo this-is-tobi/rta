@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/agentcall"
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/grant"
 )
@@ -36,7 +37,7 @@ func unanswered(refused, entries []agentlog.Entry, grants []grant.Grant, now tim
 // not refused for want of a grant.
 func retriedPastTheGate(r agentlog.Entry, entries []agentlog.Entry) bool {
 	for _, e := range entries {
-		if e.Seq > r.Seq && sameCall(e, r) && kindOf(codeOf(e)) != refusedNeedsGrant {
+		if e.Seq > r.Seq && sameCall(e, r) && kindOf(agentcall.Code(e)) != refusedNeedsGrant {
 			return true
 		}
 	}

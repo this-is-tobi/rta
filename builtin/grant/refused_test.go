@@ -37,7 +37,7 @@ func TestAGrantOnARefusedCapabilitySaysWhyItIsRefused(t *testing.T) {
 	_, typed := runApprove(context.Background(), issueReq(map[string]any{
 		"target": "db.wipe", "agent": "test", "ttl": "1h"}, false, false), envCatalog, builtIn, dbRefused)
 	_, drafted := PrepareRemote("test", envCatalog, builtIn, dbRefused)(spec, "alice")
-	_, _, answered := BuildAnswered(plugin.SurfaceCLI, envCatalog, builtIn, dbRefused, spec, core.FromTerminal, "")
+	_, _, answered := buildAnswered(plugin.SurfaceCLI, envCatalog, builtIn, dbRefused, spec, core.FromTerminal, "")
 	for who, err := range map[string]error{"typed": typed, "an operator's draft": drafted, "an answer": answered} {
 		var verr *view.Error
 		if !asError(err, &verr) || verr.Code != registry.CodeRefused {
