@@ -2,6 +2,7 @@ package grant
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -133,6 +134,46 @@ func TestAWindowStartsWhenThePersonSaysYes(t *testing.T) {
 	}
 	if got := gs[0].Expires.Sub(gs[0].Issued); got != core.DefaultTTL {
 		t.Errorf("the window is %s wide, want %s", got, core.DefaultTTL)
+	}
+}
+
+// **What stands behind the question is read again after the yes.** It is open for as long as
+// the person takes, and the team's policy and the connection are files: a grant that was
+// issued on the reading the question was made of was given a time no grant is left standing
+// for, or was bound to a connection that is no longer there, under a receipt that said
+// neither.
+func TestWhatChangesUnderTheQuestionOnAWholePluginIssuesNothing(t *testing.T) {
+	configDir, repo := envSetup(t)
+	path := filepath.Join(configDir, "config.yaml")
+	for name, tc := range map[string]struct {
+		under func()
+		want  string
+	}{
+		"nothing":                {func() {}, ""},
+		"the team caps the time": {func() { teamPolicy(t, repo, "max-ttl: 5m\n") }, "grant.changed"},
+		"the team forbids it":    {func() { teamPolicy(t, repo, "never: [vault]\n") }, "grant.policy.refused"},
+		"the profile is edited": {func() {
+			writeFile(t, path, strings.Replace(envConfig, "{dsn: store}", "{dsn: elsewhere}", 1))
+		}, "grant.changed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("RTA_DATA_DIR", t.TempDir())
+			writeFile(t, path, envConfig)
+			teamPolicy(t, repo, "{}\n")
+			questions := 0
+			_, err := runApprove(context.Background(), asked(map[string]any{"target": "vault", "profile": "staging", "agent": "claude"},
+				func(string) bool { questions++; tc.under(); return true }), envCatalog, builtIn, noneRefused)
+			code := ""
+			if verr := (*view.Error)(nil); asError(err, &verr) {
+				code = verr.Code
+			}
+			if questions != 1 || code != tc.want {
+				t.Errorf("asked %d times and answered %v, want %q", questions, err, tc.want)
+			}
+			if issued := len(standing(t)); (issued == 1) != (tc.want == "") {
+				t.Errorf("%d grants were issued", issued)
+			}
+		})
 	}
 }
 
