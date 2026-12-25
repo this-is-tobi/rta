@@ -80,6 +80,9 @@ type Problem struct {
 	Key    string
 	Reason string
 	Hint   string
+	// Replaced marks a value the calls run without: each takes its own nearest bound
+	// instead and none refuses, so nothing but this says that the file is not followed.
+	Replaced bool
 }
 
 func (p Problem) String() string {
@@ -501,7 +504,7 @@ func (r *Resolver) Check(reg *registry.Registry) []Problem {
 			// says anywhere. Not echoed, like the type problem above.
 			if bounds := f.Bounds(); bounds != "" {
 				if _, ok := f.Range(v); !ok {
-					problems = append(problems, Problem{Section: ns, Key: key,
+					problems = append(problems, Problem{Section: ns, Key: key, Replaced: true,
 						Reason: key + " is outside what every capability reading it takes, " +
 							"so each runs with its own nearest bound instead",
 						Hint: "write a value " + bounds})

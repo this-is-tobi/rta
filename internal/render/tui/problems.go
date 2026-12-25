@@ -23,7 +23,7 @@ func (m Model) problemTiles() []int {
 		tiles = append(tiles, i)
 	}
 	for _, it := range m.stripItems() {
-		if !slices.Contains(tiles, it.tile) {
+		if it.tile != noTile && !slices.Contains(tiles, it.tile) {
 			tiles = append(tiles, it.tile)
 		}
 	}
@@ -65,6 +65,8 @@ func (m Model) toNextProblem() Model {
 		m.seek(next, 0)
 	case len(m.waiting) > 0 && m.callsTile() == 0:
 		m.bringToCalls()
+	case m.saysOfConfig():
+		m.sayConfig()
 	case next > 0:
 		m.seek(next, 0)
 		m.guide("nothing else needs attention — enter opens this tile")
@@ -95,6 +97,10 @@ func (m Model) attentionCommands() []command {
 	items := m.stripItems()
 	out := make([]command, 0, len(items))
 	for _, it := range items {
+		if it.tile == noTile {
+			out = append(out, configEntry(it))
+			continue
+		}
 		t := m.tiles[it.tile]
 		key, name := rawKey(t), strings.TrimSpace(t.cap.ID+" "+t.profile)
 		detail := "go to " + name
