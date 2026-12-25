@@ -198,7 +198,7 @@ func TestHOnAnExpandedPanelOfAStatedEntryIsHonoured(t *testing.T) {
 	if got := strings.Join(tileKeys(m.tiles), " "); got != "db.status@prod db.status@prod/analytics" {
 		t.Fatalf("tiles = %q", got)
 	}
-	m.selected = 2
+	m.selected, m.width = 2, noteRoom
 	if note := m.hideSelected(); !strings.Contains(note, "unhide db.status --profile prod/analytics") {
 		t.Errorf("note = %q, want the way back", note)
 	}
@@ -217,7 +217,7 @@ func TestHOnAnExpandedPanelOfAStatedEntryIsHonoured(t *testing.T) {
 // siblings stay, the entry stays, and the note says the way back.
 func TestHOnAnExpandedPanelHidesItsKeyAndKeepsItsSiblings(t *testing.T) {
 	m := pinnedModel(t, twoInstanceConfig(), config.Dashboard{Add: []config.Tile{{ID: "db.status", Profile: "prod"}}})
-	m.selected = 3 // db.status@prod/analytics
+	m.selected, m.width = 3, noteRoom // db.status@prod/analytics
 	if m.tiles[m.selected].key() != "db.status@prod/analytics" {
 		t.Fatalf("tiles = %v", tileKeys(m.tiles))
 	}

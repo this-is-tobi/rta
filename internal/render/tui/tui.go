@@ -171,6 +171,9 @@ type Model struct {
 	// beside the cleaned copy the tile itself holds — see asReturned.
 	tileRaw map[string]returned
 	dash    config.Dashboard // the arrangement, edited in place and saved
+	// changes are what the keys of this session did to the arrangement of each
+	// screen, the last last, for ctrl+z to take back (undo.go).
+	changes []change
 	// view is the dashboard view dash is: "" for the dashboard: block, else
 	// one of its views. Every write of the arrangement goes to it, so what a
 	// person hides, moves or adds is what they are looking at.

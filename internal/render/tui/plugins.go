@@ -438,6 +438,11 @@ func (m *Model) toggleShown(idx int) string {
 		// wrong for every plugin that simply declines to run unasked.
 		return m.refused(row.plugin.Name + " has no dashboard tile: " + NoTileReason(row.plugin))
 	}
+	was := m.aboutTile(slices.IndexFunc(m.tiles, func(t tile) bool { return !t.search && t.key() == row.tile }))
+	was.offer, was.done = "put back "+row.tile, "put back "+row.tile
+	if !row.shown {
+		was.offer, was.done = "hide "+row.tile+" again", "hid "+row.tile+" again"
+	}
 	row.shown = !row.shown
 
 	if row.shown {
@@ -458,7 +463,7 @@ func (m *Model) toggleShown(idx int) string {
 		verb = "showing"
 	}
 	note := verb + " " + row.tile
-	if err := m.save(); err != nil {
+	if err := m.save(was); err != nil {
 		return m.refused("not saved: " + note + " (this session only: " + err.Error() + ")")
 	}
 	return note

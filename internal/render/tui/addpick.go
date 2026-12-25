@@ -131,6 +131,8 @@ func (m Model) addTile(c plugin.Capability, ref string) (tea.Model, tea.Cmd) {
 	key := entry.Key()
 	ns := plugin.Namespace(c.ID)
 	changed := true
+	was := m.aboutTile(0)
+	was.offer, was.done = "take "+key+" off again", "took "+key+" off again"
 	onDashboard := func(t config.Tile) bool { return t.Key() == key }
 	switch {
 	// A stated list counts too: an entry over a `tiles:` key would take
@@ -143,6 +145,7 @@ func (m Model) addTile(c plugin.Capability, ref string) (tea.Model, tea.Cmd) {
 		if slices.Contains(m.dash.Hidden, c.ID) {
 			m.dash.Hidden = withoutID(m.dash.Hidden, c.ID)
 			m.flash = "showing " + c.ID + " again"
+			was.offer, was.done = "hide "+c.ID+" again", "hid "+c.ID+" again"
 		} else {
 			m.refuse(c.ID + " is already on the automatic dashboard")
 			changed = false
@@ -162,7 +165,7 @@ func (m Model) addTile(c plugin.Capability, ref string) (tea.Model, tea.Cmd) {
 		}
 	}
 	if changed {
-		if err := m.save(); err != nil {
+		if err := m.save(was); err != nil {
 			m.refuse("not saved: " + m.flash + " (this session only: " + err.Error() + ")")
 		}
 		m.rebuildTiles()

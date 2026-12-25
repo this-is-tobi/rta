@@ -874,6 +874,11 @@ func (m Model) dashOwnItems() []hintItem {
 	if m.selected > 0 {
 		items = append(items, item(bindHide))
 	}
+	if i := m.lastChange(); i >= 0 {
+		undo := item(bindUndo)
+		undo.detail = m.changes[i].offer
+		items = append(items, undo)
+	}
 	items = append(items, item(bindView))
 	items = append(items, item(bindAdd))
 	items = append(items, m.unlockItem())
