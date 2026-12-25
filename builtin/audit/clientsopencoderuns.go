@@ -47,7 +47,7 @@ func (c openCodeConfig) sayProject(r *agentReport) {
 		return
 	}
 	r.Add(grpAgentTools, "project", findings.Info,
-		"OpenCode goes by "+firstFew(files)+" of this project as soon as it is opened here — nothing in its source asks first, "+
+		"OpenCode goes by "+firstFew(eachOnce(files))+" of this project as soon as it is opened here — nothing in its source asks first, "+
 			"so read what is there before you open a project you do not know", findings.Reference{})
 }
 
@@ -249,7 +249,7 @@ func (c openCodeConfig) programsIn(f openCodeFile) []string {
 			if starts, has := startsWhenCalled(m.key, template+"\n"+openCodePut.ReplaceAllString(template, "")); has {
 				out = append(out, starts)
 			} else if unread != "" {
-				out = append(out, "whatever "+shownPuts([]string{unread})+" has for the command "+textclean.Name(format.Clip(m.key, 40))+", which rta could not read")
+				out = append(out, "whatever "+shownPuts([]string{unread})+" has for the command "+textclean.Name(format.Clip(m.key, 40))+", which rta has not read")
 			}
 		}
 	}

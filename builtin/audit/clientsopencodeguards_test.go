@@ -168,7 +168,7 @@ func TestAToolIsCalledWhatOpenCodeCallsItNow(t *testing.T) {
 	top := members([]byte(`{"tools": {"bash": true, "write": true, "patch": true, "apply_patch": true, "task": true,
 	  "experimental_image_generate": true, "experimental_video_generate": true, "webfetch": true}}`))
 	var called []string
-	for _, rule := range openCodeFileOf(agentFile{}, top).rules {
+	for _, rule := range openCodeFileOf(agentFile{}, openCodeText{said: top}).rules {
 		called = append(called, rule.action)
 	}
 	want := []string{"shell", "edit", "edit", "edit", "subagent", "generate_image", "generate_video", "webfetch"}

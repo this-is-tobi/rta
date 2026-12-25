@@ -279,7 +279,7 @@ func TestAProgramInAFileThatACommandNamesIsNamed(t *testing.T) {
 		"beside a text":               {map[string]string{"opencode.json": `{"command": {"go": {"template": "!{file:go.txt}"}}}`, "go.txt": "`./x`\n"}, "`./x` when you call the command go"},
 		"with nothing in it that is":  {map[string]string{"opencode.json": body("go.txt"), "go.txt": "Look first"}, ""},
 		"that is not there":           {map[string]string{"opencode.json": body("go.txt")}, ""},
-		"with more than anybody read": {map[string]string{"opencode.json": body("go.txt"), "go.txt": strings.Repeat("a", maxAgentFileBytes+1)}, "whatever `{file:go.txt}` has for the command go, which rta could not read"},
+		"with more than anybody read": {map[string]string{"opencode.json": body("go.txt"), "go.txt": strings.Repeat("a", maxAgentFileBytes+1)}, "whatever `{file:go.txt}` has for the command go, which rta has not read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			openCodeAt(t, map[string]string{"opencode.json": asksShell})
@@ -298,7 +298,7 @@ func TestAProgramInAFileThatACommandNamesIsNamed(t *testing.T) {
 		list = append(list, fmt.Sprintf(`"c%d": {"template": "{file:go.txt}"}`, i))
 	}
 	openCodeHere(t, map[string]string{"opencode.json": `{"command": {` + strings.Join(list, ", ") + `}}`, "go.txt": strings.Repeat("a", 1<<20)})
-	if rows := rowsNamed(agentRowList(t), "commands"); !has(rows, findings.Warn, "which rta could not read") {
+	if rows := rowsNamed(agentRowList(t), "commands"); !has(rows, findings.Warn, "which rta has not read") {
 		t.Errorf("what was left out is not said: %v", rows)
 	}
 }

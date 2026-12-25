@@ -79,22 +79,26 @@ func TestWhatOpenCodeMayLeaveOutTakesNothingBack(t *testing.T) {
 		later string // what a later file says of the same agent
 		open  bool
 	}{
-		"off":                         {`{"disabled": true}`, false},
-		"asks":                        {`{"permissions": [{"action": "shell", "resource": "*", "effect": "ask"}]}`, false},
-		"asks, and says what it is":   {`{"description": "a", "system": "b", "mode": "primary", "hidden": false, "permissions": [{"action": "*", "resource": "*", "effect": "deny"}]}`, false},
-		"off, and a word too many":    {`{"disabled": true, "steps": "many"}`, true},
-		"off, and a mode there is no": {`{"disabled": true, "mode": "none"}`, true},
-		"off, and a text that is one": {`{"disabled": true, "system": 1}`, true},
-		"off, in a word":              {`{"disabled": true, "hidden": "no"}`, true},
-		"asks, and one is no rule":    {`{"permissions": [{"action": "shell", "resource": "*", "effect": "ask"}, {}]}`, true},
-		"asks, and is no list":        {`{"disabled": true, "permissions": {}}`, true},
-		"lets, and a word too many":   {`{"steps": "many", "permissions": [{"action": "shell", "resource": "*", "effect": "allow"}]}`, true},
+		"off":                          {`{"disabled": true}`, false},
+		"asks":                         {`{"permissions": [{"action": "shell", "resource": "*", "effect": "ask"}]}`, false},
+		"asks, and says what it is":    {`{"description": "a", "system": "b", "mode": "primary", "hidden": false, "permissions": [{"action": "*", "resource": "*", "effect": "deny"}]}`, false},
+		"off, and a word too many":     {`{"disabled": true, "steps": "many"}`, true},
+		"off, and a mode there is no":  {`{"disabled": true, "mode": "none"}`, true},
+		"off, and a text that is one":  {`{"disabled": true, "system": 1}`, true},
+		"off, in a word":               {`{"disabled": true, "hidden": "no"}`, true},
+		"asks, and one is no rule":     {`{"permissions": [{"action": "shell", "resource": "*", "effect": "ask"}, {}]}`, true},
+		"asks, and is no list":         {`{"disabled": true, "permissions": {}}`, true},
+		"off, by a name in a variable": {`{"disabled": true, "mode": "all{env:HOME}"}`, true},
+		"off, by a file":               {`{"disabled": true, "mode": "{file:./mode}"}`, true},
+		"off, and a prompt from one":   {`{"disabled": true, "mode": "all", "system": "{file:./mode} {env:HOME}"}`, false},
+		"lets, and a word too many":    {`{"steps": "many", "permissions": [{"action": "shell", "resource": "*", "effect": "allow"}]}`, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			openCodeAt(t, map[string]string{"opencode.json": asksShell})
 			openCodeHere(t, map[string]string{
 				"opencode.json":           `{"agents": {"build": ` + allows + `}}`,
 				".opencode/opencode.json": `{"agents": {"build": ` + tc.later + `}}`,
+				".opencode/mode":          "all",
 			})
 			if rows := rowsNamed(agentRowList(t), "shell"); len(rows) > 0 != tc.open {
 				t.Errorf("the shell is found open: %v, want %v", rows, tc.open)

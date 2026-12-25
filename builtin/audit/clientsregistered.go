@@ -358,7 +358,7 @@ func serversIn(f agentFile) ([]serverDecl, bool) {
 	if err != nil {
 		return nil, os.IsNotExist(err)
 	}
-	doc, ok := configTree(f.path, data)
+	doc, ok := configTree(f, data)
 	if !ok {
 		return nil, false
 	}
@@ -391,14 +391,21 @@ func registrationsIn(f agentFile) ([]Registration, bool) {
 //
 // An editor may put a byte order mark before the first character, which neither parser
 // takes. An empty file declares nothing.
-func configTree(path string, data []byte) (any, bool) {
+//
+// OpenCode puts the values of variables and of files into the text before it reads that as
+// JSON, so what a file of its own declares is told from what it is then.
+func configTree(f agentFile, data []byte) (any, bool) {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	if len(bytes.TrimSpace(data)) == 0 {
 		return map[string]any{}, true
 	}
-	if strings.EqualFold(filepath.Ext(path), ".toml") {
+	if strings.EqualFold(filepath.Ext(f.path), ".toml") {
 		doc, err := tomlTree(string(data))
 		return doc, err == nil
+	}
+	if f.client.Name == "opencode" && openCodePut.Match(data) {
+		read, _ := f.putIn(data, newPutFiles())
+		return jsonTree(read.written)
 	}
 	if doc, ok := jsonTree(data); ok {
 		return doc, true
