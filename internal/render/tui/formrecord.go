@@ -58,8 +58,9 @@ func (s formSubject) in(room int) string {
 // the form is for.
 //
 // Empty where base answers nothing, as for a key that acts on no record: unless its list is
-// another machine's, whose name is then all there is to say. Empty on the form of a lock or
-// a grant too, whose titles follow their boxes (aboutLock, aboutGrant).
+// another machine's, whose name is then all there is to say. Empty on the form of a lock
+// too, whose title follows its boxes (aboutLock), and on that of a grant, whose title is
+// the call it answers (allowTitle).
 func aboutRecord(a capAction, c plugin.Capability, base map[string]any) formSubject {
 	if c.ID == lockCapability || c.ID == allowCapability {
 		return formSubject{}

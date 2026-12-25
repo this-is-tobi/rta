@@ -832,6 +832,9 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if a.allowsCall() {
+		return m.allowCall(a, base, missing, at)
+	}
 	a, outside := m.putBeneath(a, base)
 	if outside != "" {
 		m.refuse(outside)
@@ -1646,12 +1649,12 @@ func rowKey(f plugin.Field, raw string) (any, error) {
 // unless reading it is what spends it.
 //
 // A failed one is still retried, a destructive one on the yes given for the
-// first run, as any failure is.
+// first run, as any failure is. The number of a refused call is not (byNumber).
 //
 // Nor is a form that could not open, which sent nothing: `r` made the call
 // there, a write among them, on inputs nobody had confirmed.
 func (m Model) canRerun() bool {
-	if m.current.Run == nil || m.result.unsent || (m.result.view == nil && m.result.err == nil) {
+	if m.current.Run == nil || m.result.unsent || (m.result.view == nil && m.result.err == nil) || m.byNumber() {
 		return false
 	}
 	reads := m.current.Safety == plugin.Read ||
@@ -1675,6 +1678,9 @@ func (m Model) askAgain() (tea.Model, tea.Cmd, bool) {
 	}
 	// The result stays held under the form, and esc comes back to it.
 	opened.form.fromResult = true
+	if shown, cmd, ok := opened.showsFirst(m.lastValues); ok {
+		return shown, cmd, true
+	}
 	// And a refusal that names one of the boxes opens it there, as the form that
 	// sent the call would have been (reopenOn): a run of a tile, a quick run and
 	// `r` reach this page with no form behind them.
@@ -1840,7 +1846,12 @@ func (m Model) resultFooterItems() []hintItem {
 	// Outside the branch: `e` answers at any scroll position, and a pane that
 	// only advertises it halfway down is advertising it where nobody is.
 	if m.editable(m.current) {
-		keys = append(keys, item(bindEdit))
+		// On a page that says why a form never opened, the form is the way on.
+		edit := item(bindEdit)
+		if m.result.unsent {
+			edit = leads(edit)
+		}
+		keys = append(keys, edit)
 	}
 	if _, text := m.textShown(); text {
 		keys = append(keys, leads(labelled(bindCopy, "copy text")))
@@ -1865,9 +1876,10 @@ func (m Model) resultFooterItems() []hintItem {
 
 // offeredActions are the view's declared actions that a key runs where the
 // cursor is, as hints: the ones its place answers (actionsHere), less a row's
-// where there is no row, and less one that would run on this machine from a view
-// aimed at another (follows), each followed by the capitals that answer beside it
-// (answerHints).
+// where there is no row, less the one that issues what a refused call lacked where
+// the call lacked nothing (lacksGrant), and less one that would run on this machine
+// from a view aimed at another (follows), each followed by the capitals that answer
+// beside it (answerHints).
 //
 // One list, for everything on the screen that says what can be done with a row.
 // A second one would be free to offer a key the first leaves off, and the one
@@ -1885,8 +1897,9 @@ func (m Model) offeredActions() []hintItem {
 	ofPage := func(a capAction) bool { return a.section == "" }
 	here = append(slices.DeleteFunc(slices.Clone(here), ofPage), slices.DeleteFunc(here, func(a capAction) bool { return !ofPage(a) })...)
 	var offered []hintItem
+	at, _ := m.cursorIn(m.result.raw)
 	for _, a := range here {
-		if a.src.picks() && !m.onRow() {
+		if a.src.picks() && !m.onRow() || a.allowsCall() && !m.lacksGrant(a, at) {
 			continue
 		}
 		if _, ok := m.follows(a); !ok {

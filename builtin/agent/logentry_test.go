@@ -373,3 +373,17 @@ func TestThePageOfARefusalNamesTheGrantItLacked(t *testing.T) {
 		t.Errorf("a call that is granted by now is offered %q", page[line])
 	}
 }
+
+// The letter that approves a parked call with its grant and answers a row of the
+// overview issues the grant of a refused call from the log, read before it is issued,
+// and by the call's number: a row's cells are masked and cut to be read.
+func TestARefusedCallAnswersTheLetterThatAllows(t *testing.T) {
+	actions := capability(t, "agent.log").Actions
+	at := slices.IndexFunc(actions, func(a plugin.Action) bool { return a.Key == "a" })
+	if at < 0 {
+		t.Fatal("no a on the log")
+	}
+	if a := actions[at]; a.Target != "grant.allow" || a.Label != "allow" || a.Bare || a.Source != plugin.ActionRow || len(a.Seed) != 1 || a.Seed["from"] != "seq" {
+		t.Errorf("a on the log is %+v, want grant.allow's form for the call's number", a)
+	}
+}

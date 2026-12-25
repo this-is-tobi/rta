@@ -256,6 +256,13 @@ type capForm struct {
 	// every other form. Handed on with the screen (inherit), since a second
 	// stage rebuilt on another environment is still the second stage.
 	firstStage *firstStage
+	// shown is what the form says over its boxes, a line each: all that sending it lets
+	// through, for the grant a refused call lacked (allowfrom.go).
+	shown []string
+	// pressed is the last key the form was given, and opener the one that was given to the
+	// form before it and put this one up, with when it last came (stillDown).
+	pressed string
+	opener  keyPress
 	// refusals is what the form says is wrong with a box that the box's own rule
 	// does not (refuse), by field name.
 	refusals map[string]refusal
@@ -847,7 +854,7 @@ func (cf *capForm) stepTouched() bool { return cf.stepEdited || !maps.Equal(cf.s
 func (cf *capForm) inherit(from *capForm) {
 	cf.fromResult = from.fromResult
 	cf.byName = from.byName
-	cf.about = from.about
+	cf.about, cf.shown = from.about, from.shown
 	cf.nameByKind = from.nameByKind
 	cf.edited = from.touched()
 	cf.stepEdited = from.stepTouched()

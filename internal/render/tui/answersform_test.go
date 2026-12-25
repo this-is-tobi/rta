@@ -3,6 +3,7 @@ package tui
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,16 @@ func formFields(m Model) map[string]bool {
 		}
 	}
 	return out
+}
+
+// textOf is what the form holds for the text input name: what its box says now, or
+// what the form was given in place of asking.
+func (cf *capForm) textOf(name string) string {
+	if bound, ok := cf.bindings[name]; ok {
+		return strings.TrimSpace(*bound)
+	}
+	given, _ := cf.base[name].(string)
+	return given
 }
 
 // A standing grant or a whole role is the other answer, and it is one key

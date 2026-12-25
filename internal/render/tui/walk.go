@@ -225,6 +225,7 @@ func (m Model) actionsHere() []capAction {
 	cur, on := m.cursorIn(m.result.raw)
 	out := make([]capAction, 0, len(all))
 	for _, a := range all {
+		a = m.onPageOf(a)
 		if !a.src.picks() || m.answersAt(a, all, cur, on) {
 			out = append(out, a)
 		}
