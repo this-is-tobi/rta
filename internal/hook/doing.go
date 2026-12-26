@@ -198,7 +198,9 @@ func Program(line string) string {
 			continue
 		}
 		name, level = program, c.level
-		if len(words) > 1 && subcommand(words[1]) {
+		// A value that a variable stands for behind a program is any of its words.
+		at := len(c.words) - len(words)
+		if len(words) > 1 && subcommand(words[1]) && (slices.Contains(c.stood, at) || !slices.Contains(c.stood, at+1)) {
 			name += " " + words[1]
 		}
 	}

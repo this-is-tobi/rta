@@ -227,7 +227,7 @@ func envSplits(args []string) (text string, next int, ok bool) {
 // was not read whole. What the words do is not read here.
 func wordsOf(s string) (words []string, all bool) {
 	r := &reading{left: shellBytes, ahead: shellAhead, guesses: shellGuesses, flat: true}
-	(&lexer{r: r, t: &text{s: s}}).read(0)
+	(&lexer{r: r, t: &text{s: s}, vars: &variables{}}).read(0)
 	for _, c := range r.commands {
 		if c.level == 0 {
 			words = append(words, c.words...)

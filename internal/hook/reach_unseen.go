@@ -1,7 +1,7 @@
 package hook
 
 // This file tells a script that nobody read: one that the line makes while it
-// runs, out of a file, a page or a variable, and hands to a shell.
+// runs, out of a file, a page or a variable that it gives no value, and hands to a shell.
 //
 // **A program with a name is not one.** `bash build.sh`, `make` and `$EDITOR notes`
 // run what the line does not hold either, and a call that says which program it
