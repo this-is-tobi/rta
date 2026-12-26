@@ -118,6 +118,10 @@ func runnings(program string) []running {
 		"fakeroot", "firejail", "tini", "dumb-init", "valgrind", "torsocks", "torify", "cross-env", "linux32", "linux64",
 		"uname26", "i386", "x86_64", "wine":
 		return []running{{}}
+	case "rtk":
+		// Shortens what the command behind it prints. Its own words for a program (read, json)
+		// are judged by the files they name, as any that has no rule is.
+		return []running{{sub: "bypass|proxy|run|err|test|summary", valued: "--shell", scripts: "-c --command", words: aLine}, {}}
 	case "flock":
 		return []running{{valued: "-w --wait --timeout -E --conflict-exit-code", skip: 1, scripts: "-c --command"}}
 	case "script":

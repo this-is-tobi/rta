@@ -215,6 +215,16 @@ nvm exec 20 {}
 rustup run stable {}
 foreman,honcho run {}
 devbox run -- {}
+rtk {}
+rtk -vv --skip-env {}
+rtk bypass {}
+rtk proxy --skip-env {}
+rtk run {}
+rtk run -c '{}'
+rtk err {}
+rtk err --shell bash '{}'
+rtk test '{}'
+rtk summary '{}'
 mise,rtx exec x@20 -- {}
 mise,rtx x x@20 -- {}
 nix run nixpkgs#{program} -- {words}

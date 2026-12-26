@@ -1727,7 +1727,7 @@ func programOf(words []string) ([]string, Reach) {
 			return nil, r
 		}
 		name := programName(words[0])
-		if how, found, ok := runningOf(words); ok && how.words == aCommand && !how.stays && !how.away {
+		if how, found, ok := runningOf(words); ok && (how.words == aCommand || how.words == aLine) && !how.stays && !how.away {
 			if name == "env" {
 				if _, _, split := envSplits(words[1:]); split {
 					return words, r
