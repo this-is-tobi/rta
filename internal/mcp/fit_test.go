@@ -258,7 +258,11 @@ func fieldsPage(n, length int) view.KeyValue {
 // little over the budget had room for nearly all of them and arrived with none.
 func TestAPageALittleOverTheBudgetKeepsTheValuesThereIsRoomFor(t *testing.T) {
 	for _, length := range []int{30, 100, 130} {
-		n := 1
+		field := (size(fieldsPage(200, length)) - size(fieldsPage(100, length))) / 100
+		n := maxResultBytes / (field + 5)
+		if size(fieldsPage(n, length)) > maxResultBytes {
+			t.Fatalf("%d fields of %d bytes are over the budget already", n, length)
+		}
 		for size(fieldsPage(n, length)) <= maxResultBytes {
 			n += 5
 		}
