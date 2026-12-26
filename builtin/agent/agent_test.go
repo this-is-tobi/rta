@@ -926,6 +926,43 @@ func TestAListArgumentShowsEachRecordAsTheGateComparesIt(t *testing.T) {
 	}
 }
 
+// An id past 2^53 was shown as the one beside it, and a million as 1e+06, to the person who
+// is asked about the call and in the record of it.
+func TestANumberIsShownAsTheCallHasIt(t *testing.T) {
+	isolate(t)
+	args := map[string]any{"id": int64(9007199254740993), "limit": int64(1000000)}
+	p, err := consent.Ask(consent.Call{Cap: "github.run.cancel", Safety: "write", Scopes: []string{"a/b"},
+		Args: args, Why: "no active grant"}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	sv, err := run(t, "agent.show", map[string]any{"id": p.Request.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := map[string]string{}
+	for _, s := range sv.(view.Sections).Items {
+		if s.ID == "arguments" {
+			shown["id"], shown["limit"] = pairValue(s.View, "id"), pairValue(s.View, "limit")
+		}
+	}
+	if shown["id"] != "9007199254740993" || shown["limit"] != "1000000" {
+		t.Errorf("the request's page shows %v, want the numbers as they are", shown)
+	}
+	if err := agentlog.Append(agentlog.Entry{Cap: "github.run.cancel", Tool: "github_run_cancel",
+		Outcome: agentlog.Ran, Auth: agentlog.Live, Args: args}); err != nil {
+		t.Fatal(err)
+	}
+	lv, err := run(t, "agent.log", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cell(t, lv.(view.Table), 0, "arguments"); got != "id=9007199254740993 limit=1000000" {
+		t.Errorf("the ledger shows %q, want the numbers as they are", got)
+	}
+}
+
 // rewrite doctors a parked request the way something with a write into rta's
 // data directory would: the display becomes harmless, the digest that binds
 // the real call is left exactly where it was found.

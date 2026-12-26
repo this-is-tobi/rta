@@ -453,3 +453,53 @@ func TestTheProseAroundTheCallIsStillFreeToChange(t *testing.T) {
 		})
 	}
 }
+
+// The digest is of what the arguments are written as, so a request has to come back with
+// every number written as it was. As a float64 a record's id past 2^53 came back as the one
+// beside it, and `1.0` in a list as `1`: the question was taken for a rewritten one, kept off
+// the queue, and the call waited for an answer that nobody could give.
+func TestACallWithANumberIsReadBackAsItWasAsked(t *testing.T) {
+	for name, args := range map[string]map[string]any{
+		"past what a float64 holds": {"id": int64(9007199254740993)},
+		"past an int64":             {"id": json.Number("123456789012345678901234567890")},
+		"of many digits in a list":  {"ids": []any{json.Number("9007199254740993"), json.Number("1.0"), json.Number("1E5")}},
+		"deep in an object":         {"filter": map[string]any{"must": []any{map[string]any{"id": json.Number("-9007199254740993")}}}},
+		"a fraction":                {"ratio": 0.1, "large": 1e21, "small": 1e-7},
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolate(t)
+			call := aCall()
+			call.Args = args
+			parked, err := Ask(call, 5*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer parked.Close()
+			queue, err := Scan()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(queue.Waiting) != 1 || len(queue.Tampered) != 0 {
+				t.Fatalf("%d waiting and %v taken for rewritten, want the call on the queue", len(queue.Waiting), queue.Tampered)
+			}
+			// What an operator on another machine is sent, and answers by a digest of.
+			sent, err := json.Marshal(queue.Waiting)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var there []Request
+			if err := json.Unmarshal(sent, &there); err != nil {
+				t.Fatal(err)
+			}
+			if got := there[0].Call().Digest(); got != call.Digest() {
+				t.Errorf("the operator's machine derives another digest of %v", there[0].Args)
+			}
+			if err := Decide(parked.Request.ID, true, "cli"); err != nil {
+				t.Fatal(err)
+			}
+			if answer := parked.Wait(t.Context()); !answer.Allowed {
+				t.Errorf("approved, and answered %+v", answer)
+			}
+		})
+	}
+}
