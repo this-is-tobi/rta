@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -321,6 +322,53 @@ func TestWhatIsBesideASignInIsWritten(t *testing.T) {
 	}
 }
 
+// Where a client keeps a file for each account in a folder, one of them can be a link, as a
+// dotfiles manager makes it, and what it leads to is signed in with as the others are. One that
+// leads to a directory, the home or another, takes nothing of it from a plugin.
+func TestNoPluginReachesAnAccountBehindALinkInItsFolder(t *testing.T) {
+	if err := available(); err != nil {
+		t.Skipf("no sandbox-exec: %v", err)
+	}
+	for _, name := range []string{
+		".config/anthropic/credentials/default.json", ".copilot/mcp-secrets/a.json", ".copilot/mcp-oauth-config/a.json",
+	} {
+		home := signedInHome(t)
+		file := writeFile(t, "mine", home, "dot", "theirs.json")
+		at := filepath.Join(home, filepath.FromSlash(name))
+		link(t, file, at)
+		link(t, home, filepath.Join(filepath.Dir(at), "all"))
+		link(t, filepath.Join(home, "dot"), filepath.Join(filepath.Dir(at), "folder"))
+		for _, script := range []string{`cat "$HOME/dot/theirs.json"`, `echo other > "$HOME/dot/theirs.json"`} {
+			if out, err := confinedScript(t, script); err == nil || strings.Contains(string(out), "mine") {
+				t.Errorf("%s: a confined plugin was let run %s: %s", name, script, out)
+			}
+		}
+		if held, _ := os.ReadFile(at); string(held) != "mine" {
+			t.Errorf("a confined plugin had %q read at ~/%s", held, name)
+		}
+		if out, err := confinedScript(t, `echo more > "$HOME/dot/beside" && cat "$HOME/dot/beside"`); string(out) != "more\n" {
+			t.Errorf("%s: what is beside the file was refused: %v (%s)", name, err, out)
+		}
+	}
+}
+
+// Each link of such a folder is rules of a profile, which is an argument of the command that a
+// plugin is started with, and an argument has a longest.
+func TestAFolderFullOfLinksStopsNoPlugin(t *testing.T) {
+	if err := available(); err != nil {
+		t.Skipf("no sandbox-exec: %v", err)
+	}
+	home := signedInHome(t)
+	folder := filepath.Join(home, ".copilot", "mcp-secrets")
+	for i := range 4000 {
+		name := strconv.Itoa(i)
+		link(t, filepath.Join(home, "nowhere", name), filepath.Join(folder, name))
+	}
+	if out, err := confinedScript(t, "echo started"); string(out) != "started\n" {
+		t.Errorf("a plugin does not start: %v (%.200s)", err, out)
+	}
+}
+
 // The system takes a `..` after a link for the directory above where the link leads. A file
 // that a variable names is opened as it is written, so that is where it is denied, and the link
 // is on the way to it.
@@ -358,28 +406,6 @@ func TestAPathThatGoesBackUpIsKeptWhereItIsOpened(t *testing.T) {
 	}
 }
 
-// The path that a plugin is given is the one that is left out of what it is denied, also with a
-// second slash in it, and behind a link in a folder that is denied.
-func TestAGivenKubeconfigIsReadHoweverItIsWritten(t *testing.T) {
-	if err := available(); err != nil {
-		t.Skipf("no sandbox-exec: %v", err)
-	}
-	for _, between := range []string{"/", "//", "/./"} {
-		home := signedInHome(t)
-		writeFile(t, "clusters", home, "elsewhere", "kube.yaml")
-		link(t, filepath.Join(home, "elsewhere"), filepath.Join(home, ".aws"))
-		t.Setenv("KUBECONFIG", home+between+".aws/kube.yaml")
-		d, err := ResolveAllowing([]plugin.Need{plugin.NeedKubeconfig}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		name, argv := wrap(d, "/bin/cat", []string{d.Kubeconfig})
-		if out, err := exec.Command(name, argv...).CombinedOutput(); string(out) != "clusters" {
-			t.Errorf("the plugin that was given %s reads %s: %v", d.Kubeconfig, out, err)
-		}
-	}
-}
-
 // The files of a directory that a variable names are opened by a path that is made from it,
 // and one that is made has no `..` left in it: they are in the directory of the cleaned name,
 // which can be a link, or have a link in it, as any other.
@@ -408,6 +434,28 @@ func TestADirectoryThatGoesBackUpIsKeptWhereItsFilesAre(t *testing.T) {
 				t.Errorf("%s, with %s a link: rta reads %q", variable, linked, held)
 			}
 			t.Setenv(variable, "")
+		}
+	}
+}
+
+// The path that a plugin is given is the one that is left out of what it is denied, also with a
+// second slash in it, and behind a link in a folder that is denied.
+func TestAGivenKubeconfigIsReadHoweverItIsWritten(t *testing.T) {
+	if err := available(); err != nil {
+		t.Skipf("no sandbox-exec: %v", err)
+	}
+	for _, between := range []string{"/", "//", "/./"} {
+		home := signedInHome(t)
+		writeFile(t, "clusters", home, "elsewhere", "kube.yaml")
+		link(t, filepath.Join(home, "elsewhere"), filepath.Join(home, ".aws"))
+		t.Setenv("KUBECONFIG", home+between+".aws/kube.yaml")
+		d, err := ResolveAllowing([]plugin.Need{plugin.NeedKubeconfig}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name, argv := wrap(d, "/bin/cat", []string{d.Kubeconfig})
+		if out, err := exec.Command(name, argv...).CombinedOutput(); string(out) != "clusters" {
+			t.Errorf("the plugin that was given %s reads %s: %v", d.Kubeconfig, out, err)
 		}
 	}
 }
