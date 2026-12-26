@@ -126,22 +126,42 @@ func groupSections(tiles []tile) []tile {
 // environment that is not the one switched on by looking at what is drawn now:
 // the entry is right the day that environment is, and wrong only when no
 // environment could ever make it a name.
+//
+// On any machine as well: one file is read where the plugins differ, so an entry
+// counts whether or not this rta can draw it, and the automatic dashboard counts
+// the tile of each plugin that a profile holds and this machine does not.
 func SectionNames(reg *registry.Registry, dash config.Dashboard, cfg config.Config) map[string]bool {
+	names := map[string]bool{}
+	in := func(ns, section, ref string) {
+		if section != "" {
+			names[section] = true
+			return
+		}
+		if config.RefInstance(ref) != "" {
+			return
+		}
+		for name, p := range cfg.Profiles {
+			if (ref == "" || config.RefName(ref) == name) && p.Trusted() && len(p.Instances(ns)) >= 2 {
+				names[config.AutoSectionName(ns, name)] = true
+			}
+		}
+	}
 	shown := dash
 	shown.Hidden = nil
-	names := map[string]bool{}
 	for _, t := range buildTilesWith(reg, shown, nil)[1:] {
-		if t.section != "" {
-			names[t.section] = true
-			continue
-		}
-		if config.RefInstance(t.profile) != "" {
-			continue
-		}
-		ns := plugin.Namespace(t.cap.ID)
-		for name, p := range cfg.Profiles {
-			if (t.profile == "" || config.RefName(t.profile) == name) && p.Trusted() && len(p.Instances(ns)) >= 2 {
-				names[config.AutoSectionName(ns, name)] = true
+		in(plugin.Namespace(t.cap.ID), t.section, t.profile)
+	}
+	for _, t := range slices.Concat(dash.Tiles, dash.Add) {
+		in(plugin.Namespace(t.ID), strings.TrimSpace(t.Section), t.Profile)
+	}
+	if len(dash.Tiles) > 0 {
+		return names
+	}
+	for _, p := range cfg.Profiles {
+		for _, key := range p.PluginKeys() {
+			ns := config.PluginNamespace(key)
+			if _, here := reg.Origin(ns); !here {
+				in(ns, "", "")
 			}
 		}
 	}
