@@ -109,7 +109,7 @@ func TestAPathIsACredentialsByWhereItIsKept(t *testing.T) {
 		"/etc/shadow": true, "/proc/1234/environ": true, "/proc/self/environ": true, ".htpasswd": true, ".git-credentials": true,
 
 		"~/.ssh/id_ed25519.pub": false, "~/.ssh/known_hosts": false, "~/.ssh/known_hosts.old": false,
-		".env.example": false, ".env.sample": false, "deploy/.env.template": false, ".env.dist": false, ".env.defaults": false,
+		".env.example": false, "versions.env": false, "deploy/version.env": false, "conversions.env": true, ".env.sample": false, "deploy/.env.template": false, ".env.dist": false, ".env.defaults": false,
 		"example.env": false, "sample.env": false, "env.go": false, "environment.md": false, "README.md": false,
 		"~/.config/rta/config.yaml": false, "~/.sshrc": false, "~/.awsome/notes": false, "keys/id_rsa.pub": false,
 		"/proc/1234/status": false, "/etc/passwd": false, "credentials.go": false, "secret_test.go": false, "": false,
