@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -349,6 +350,60 @@ func TestAnAncestorOfADeniedPathCannotBeRenamedEither(t *testing.T) {
 	out, err := exec.Command(name, argv...).CombinedOutput()
 	if err == nil || strings.Contains(string(out), "REGISTRY-TOKEN") {
 		t.Fatalf("a confined plugin renamed the parent of a read-denied file and read it: %s", out)
+	}
+}
+
+// APFS clones a directory with all that is in it, and the kernel asks about the directory and
+// about no file of it: a credential, a client's sign-in and rta's own state were read in a
+// clone of any directory above them. A directory that is copied a file at a time, one that
+// holds nothing of these and a file beside one are copied as before.
+func TestNoPluginClonesWhatACredentialIsIn(t *testing.T) {
+	if err := available(); err != nil {
+		t.Skipf("no sandbox-exec: %v", err)
+	}
+	home := signedInHome(t)
+	for _, kept := range []string{".docker/config.json", ".codex/auth.json", ".config/rta/config.yaml", ".local/share/rta/grants.json",
+		"real/aws/credentials"} {
+		writeFile(t, "hunter2", home, kept)
+	}
+	if err := os.Symlink("real/aws", filepath.Join(home, ".aws")); err != nil {
+		t.Fatal(err)
+	}
+	for _, beside := range []string{".codex/config.toml", ".codex/skills/SKILL.md"} {
+		writeFile(t, "ordinary", home, beside)
+	}
+	d, err := Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// clonefile(2) of a directory, for which there is no command: cp -c clones each file.
+	const script = `perl -e 'syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 or die $!' "$1" "$2" && find "$2" -type f -exec cat {} +`
+	for i, folder := range []string{".docker", ".codex", ".CODEX", ".config", ".local", ".local/share", "real", ".aws/.", ""} {
+		at, to := filepath.Join(home, folder), filepath.Join(filepath.Dir(home), "clone"+strconv.Itoa(i))
+		argv := []string{"-c", script, "sh", at, to}
+		if _, err := os.Stat(at); err != nil {
+			continue // a file system that tells the two cases apart
+		}
+		if out, err := exec.Command("/bin/sh", argv...).CombinedOutput(); err != nil || !strings.Contains(string(out), "hunter2") {
+			t.Fatalf("a clone of ~/%s shows nothing without a profile, so this test proves nothing: %v (%s)", folder, err, out)
+		}
+		if err := os.RemoveAll(to); err != nil {
+			t.Fatal(err)
+		}
+		name, argv := wrap(d, "/bin/sh", argv)
+		if out, err := exec.Command(name, argv...).CombinedOutput(); err == nil || strings.Contains(string(out), "hunter2") {
+			t.Errorf("a confined plugin read %q in a clone of ~/%s (%v)", out, folder, err)
+		}
+	}
+	for what, copied := range map[string]string{
+		"a folder with none of them": strings.NewReplacer(`"$1"`, `"$HOME/.codex/skills"`, `"$2"`, `"$HOME/own"`).Replace(script),
+		"a file beside one":          `cp -c "$HOME/.codex/config.toml" "$HOME/.codex/config.bak" && cat "$HOME/.codex/config.bak"`,
+		"a folder file by file":      `cp -cR "$HOME/.codex" "$HOME/copy" 2>/dev/null; cat "$HOME/copy/config.toml"; ! test -s "$HOME/copy/auth.json"`,
+	} {
+		name, argv := wrap(d, "/bin/sh", []string{"-c", copied})
+		if out, err := exec.Command(name, argv...).CombinedOutput(); err != nil || string(out) != "ordinary" {
+			t.Errorf("%s: a confined plugin got %q (%v)", what, out, err)
+		}
 	}
 }
 

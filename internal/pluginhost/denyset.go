@@ -323,8 +323,8 @@ type DenySet struct {
 	NoMake []string
 	// NoMove is every name on the way to any of the sets above, which has to
 	// stay what it is for them to go on meaning anything. Denied for renaming,
-	// removal and replacement, and for nothing else — the entry itself, never
-	// its contents.
+	// removal, replacement and cloning, and for nothing else — the entry itself,
+	// never its contents.
 	//
 	// **A rule that names a path stops applying when the path stops having
 	// that name.** Proven against /usr/bin/sandbox-exec, not reasoned about:
@@ -344,6 +344,11 @@ type DenySet struct {
 	// ancestor subpath would deny writing to `~/.config` and `~` — which is
 	// most of what a plugin legitimately does — so what is denied is the
 	// literal directory entry, leaving everything inside it alone.
+	//
+	// **A directory is cloned whole on APFS, and no rule is asked about a file
+	// in it.** clonefile(2) of `~/.docker` to `~/x` put a config.json there that
+	// no rule names and every plugin reads, `~` and all its credentials alike.
+	// What copies a directory a file at a time is asked about each.
 	NoMove []string
 	// Own is the launched artifact's own directory, readable again under the
 	// denial that covers it. Empty for a plugin run from anywhere but a store
