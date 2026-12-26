@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
+	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 )
 
@@ -231,5 +233,41 @@ func TestStartupNoticeIsPrintedThroughTheRootHook(t *testing.T) {
 	_, errOut, _ = runConfigAt(t, configRegistry(t), path, "gen", "overview", "-o", "json")
 	if strings.Contains(errOut, "does not read") {
 		t.Errorf("a script's stderr got the notice:\n%s", errOut)
+	}
+}
+
+// What is wrong with a profile is at its own line, as a tile's fault and a role's are: at the
+// entry when it is one entry's, at the profile when it is the profile's, and at the first of
+// those it is about when they are several, which it names.
+func TestConfigCheckPutsAProfilesProblemAtItsLine(t *testing.T) {
+	run := session(t, setRegistry(t))
+	if err := os.WriteFile(config.Path(), []byte(`profiles:
+  prod:
+    plugins:
+      db: {set: {hsot: a}}
+  staging:
+    color: purpleish
+    plugins:
+      db: {set: {port: 99999}}
+  west:
+    plugins:
+      ghost: {}
+  east:
+    plugins:
+      ghost: {}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{
+		{"4", "profiles.prod.plugins.db", `nothing in db reads "hsot"`},
+		{"5", "profiles.staging", "has color purpleish, which is not a colour"},
+		{"8", "profiles.staging.plugins.db", "`set: port` is outside"},
+		{"14", "profiles.east.plugins.ghost", `2 entries in 2 profiles (east: ghost; west: ghost): profile names "ghost"`},
+	}
+	got := checkRows(t, run)
+	if !slices.EqualFunc(got, want, func(g, w []string) bool {
+		return g[0] == w[0] && g[1] == w[1] && strings.HasPrefix(g[2], w[2])
+	}) {
+		t.Errorf("the check lists\n%s\nwant\n%s", rowLines(got), rowLines(want))
 	}
 }
