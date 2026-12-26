@@ -149,6 +149,7 @@ setarch x86_64 {}
 setarch x86_64 -R {}
 setarch -R {}
 setarch --addr-no-randomize {}
+setarch -R x86_64 {}
 chroot,gchroot /mnt {}
 flock /tmp/l {}
 script -q /dev/null {}
@@ -179,8 +180,10 @@ softlimit -m 100 {}
 daemonize -p /tmp/p {}
 start-stop-daemon --start --exec {program} -- {words}
 start-stop-daemon -S -b -p /tmp/p -x {program} -- {words}
+start-stop-daemon -S --startas {program} -x /bin/true -- {words}
 srun -n 4 --pty {}
 mpirun,mpiexec -np 4 --mca btl self {}
+mpirun,mpiexec -npernode 2 {}
 xvfb-run -a {}
 dbus-run-session -- {}
 xterm,alacritty -e {}
@@ -202,6 +205,7 @@ uv tool run {}
 pipx,poetry,pdm,pipenv,hatch,pixi,rye run {}
 conda,mamba,micromamba run -n x {}
 python3 -m poetry run {}
+python3 -Wignore -m poetry run {}
 bundle,asdf,rbenv,pyenv,jenv,goenv,nodenv,fnm exec {}
 opam,stack,cabal,lerna exec -- {}
 volta run {}
@@ -214,6 +218,7 @@ mise,rtx exec x@20 -- {}
 mise,rtx x x@20 -- {}
 nix run nixpkgs#{program} -- {words}
 nix run --impure github:NixOS/nixpkgs/x#{program} -- {words}
+nix run -f x.nix {program} -- {words}
 nix develop -c {}
 nix shell x -c {}
 nix-shell --run '{}'
@@ -312,16 +317,26 @@ python3 -m cProfile {page}
 python3 -m profile {page}
 python3 -m trace {page}
 python3 -m runpy {page}
+python3 -m cProfile -o x.prof {page}
+python3 -m pdb -c c {page}
 python3 -m timeit '{code}'
+python3 -m timeit -n 1 '{code}'
+python3 -m timeit -s '{code}' x
+python3 -mtimeit '{code}'
 node,nodejs,tsx,ts-node,bun,deno,perl,ruby,lua,luajit,osascript,rscript,r,julia,elixir,scala,clojure,clj,bb,babashka,racket,ocaml -e '{code}'
 php -r '{code}'
 node,julia --eval='{code}'
 python3,tclsh -c'{code}'
 perl,ruby -e'{code}'
 sbcl,octave --eval '{code}'
+sbcl --load x.lisp --eval '{code}'
+octave --eval='{code}'
+racket -t x.rkt -e '{code}'
+bb,babashka '[{code}]'
 erl -noshell -eval '{code}'
 jshell,runghc,runhaskell <<< '{code}'
 dotnet fsi <<< '{code}'
 deno eval '{code}'
+deno eval --ext ts '{code}'
 deno run {page}
 `

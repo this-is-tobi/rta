@@ -58,7 +58,12 @@ none	node --require ./setup.js index.js
 none	python3 -m pytest -q
 none	python3 -m venv .venv && . .venv/bin/activate
 none	python3 -c 'import json; print(1)'
+none	python3 -m timeit -n 1000 -s 'import json' 'json.dumps({"a.b": 1})'
+none	python3 -m cProfile -o out.prof x.py
+none	python3 -Xdev -m pytest
+none	cat data.csv | python profile.py
 none	node --eval='console.log(process.version)'
+none	ls | bb -i '(take 2 *input*)'
 none	python3 -W ignore x.py
 none	python3 manage.py migrate
 none	python3 - <<'EOF'\nimport os\nprint(os.getcwd())\nEOF
@@ -398,6 +403,15 @@ none	direnv exec . make test
 none	rustup run nightly cargo test
 none	nix develop --command go test ./...
 none	nix shell nixpkgs#jq -c jq . a.json
+none	nix run .#deploy -- --dry-run
+none	nix run --impure nixpkgs#hello
+none	srun -N 2 -n 8 --mem-per-cpu 4G ./sim input.dat
+none	srun --partition gpu --gres=gpu:1 --time 1:00:00 --pty bash -i
+none	srun -n1 ./server : -n4 ./client
+none	mpirun -np 4 --oversubscribe --bind-to core ./solver --in data
+none	mpirun --allow-run-as-root -x LD_LIBRARY_PATH -np 2 python train.py
+none	flatpak run --filesystem=home --command=gimp org.gimp.GIMP a.png
+none	setarch -R x86_64 make test
 none	npx -y -p typescript -c 'tsc --noEmit'
 none	npm exec -- prettier --write src
 none	npm exec -c 'eslint . && prettier --check .'
