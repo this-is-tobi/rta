@@ -54,6 +54,11 @@ type configProblem struct {
 	// which is no line to put right. The rest rta passes over, and nothing but a check of
 	// the file says so.
 	Refused bool
+	// Away is the plugin a tile or a line of a role is for that this machine does not have.
+	// That is a note under the table and no problem, since the file may be right on another
+	// machine. A misspelled name reads the same, though, and a check that passed it without
+	// a word would be taken for one that had looked.
+	Away string
 }
 
 var parseSpot = regexp.MustCompile(`^\[(\d+):\d+\] `)
@@ -200,9 +205,7 @@ func configProblems(reg *registry.Registry, path string, data []byte) []configPr
 		out = append(out, configProblem{Key: p.key, Line: lines[p.key], Text: p.text})
 	}
 	for _, p := range entryProblems(reg, cfg) {
-		if !p.missing {
-			out = append(out, configProblem{Key: p.key, Line: lines[p.key], Text: p.text})
-		}
+		out = append(out, configProblem{Key: p.key, Line: lines[p.key], Text: p.text, Away: p.away, Refused: p.away != ""})
 	}
 	for _, p := range refusedTiles(reg, cfg, whole, path) {
 		if !p.profiles {
@@ -210,7 +213,7 @@ func configProblems(reg *registry.Registry, path string, data []byte) []configPr
 		}
 	}
 	for _, p := range roleProblems(reg, cfg, whole, path) {
-		out = append(out, configProblem{Key: p.key, Line: lines[p.key], Text: p.text})
+		out = append(out, configProblem{Key: p.key, Line: lines[p.key], Text: p.text, Away: p.away, Refused: p.away != ""})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i].Line, out[j].Line
@@ -268,7 +271,9 @@ func statesAScreen(cfg config.Config) bool {
 	return false
 }
 
-func problemsTable(problems []configProblem, empty string) view.Table {
+// problemsTable is the problems as rows, and under them each plugin that is not here once
+// (configProblem.Away), at the first line that names it.
+func problemsTable(reg *registry.Registry, problems []configProblem, empty string) view.Table {
 	// Whole, as doctor's detail is: a problem is a sentence that ends on what to do
 	// about it, or on the name the key was meant to be.
 	t := view.Table{Columns: []view.Column{{Name: "Line", Kind: view.KindNumber}, {Name: "Key", Kind: view.KindName},
@@ -283,7 +288,20 @@ func problemsTable(problems []configProblem, empty string) view.Table {
 	if named {
 		t.Columns = append([]view.Column{{Name: "File"}}, t.Columns...)
 	}
+	said := map[string]bool{}
 	for _, p := range problems {
+		if p.Away != "" {
+			if !said[p.Away] {
+				note, at := unknownPlugin(reg, p.Away), fmt.Sprintf("line %d, %s", p.Line, oneLine(p.Key))
+				if p.File != "" {
+					at = configFileName(p.File) + " " + at
+				}
+				note.Message += ", so what names it is not checked (" + at + ")"
+				t.Warnings = append(t.Warnings, *note)
+			}
+			said[p.Away] = true
+			continue
+		}
 		line := view.Plain("")
 		if p.Line > 0 {
 			line = view.Count(p.Line)
@@ -363,6 +381,8 @@ func configCheckCommand(reg *registry.Registry, render renderFn) *cobra.Command 
 			"a profile line that no call reads, a tile that would draw an error, a role that\n" +
 			"`rta grant issue` would refuse.\n" +
 			"Exits 1 when it finds anything, so it can gate a dotfiles repository or a CI step.\n" +
+			"A plugin that a tile or a role names and this machine does not have is a note under the\n" +
+			"list and no failure, since the file may be right on another machine.\n" +
 			"`rta doctor` says the same of the config among everything else about this machine.",
 		Args:              cobra.NoArgs,
 		ValidArgsFunction: cobra.NoFileCompletions,
@@ -377,11 +397,12 @@ func configCheckCommand(reg *registry.Registry, render renderFn) *cobra.Command 
 					" and " + config.DropInDir() + ")"
 			}
 			if len(files) == 0 {
-				return render(cmd, problemsTable(nil, "No config file at "+config.Path()+
+				return render(cmd, problemsTable(reg, nil, "No config file at "+config.Path()+
 					", so there is nothing to check: every key is at its default."), nil)
 			}
-			if len(problems) == 0 {
-				return render(cmd, problemsTable(nil, where+" has nothing rta ignores."), nil)
+			table := problemsTable(reg, problems, where+" has nothing rta ignores.")
+			if len(table.Rows) == 0 {
+				return render(cmd, table, nil)
 			}
 			// The table names what the config did not load with, on its line.
 			fault := faultOf(cmd)
@@ -390,11 +411,11 @@ func configCheckCommand(reg *registry.Registry, render renderFn) *cobra.Command 
 			}) {
 				fault.told()
 			}
-			if err := render(cmd, problemsTable(problems, ""), nil); err != nil {
+			if err := render(cmd, table, nil); err != nil {
 				return err
 			}
 			return render(cmd, nil, view.Errorf("core.config.check", "%s in %s",
-				format.Count(len(problems), "problem", "problems"), where).
+				format.Count(len(table.Rows), "problem", "problems"), where).
 				WithHint("`rta config edit` opens the file and checks it again on save"))
 		},
 	}

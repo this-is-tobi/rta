@@ -1176,6 +1176,15 @@ func doctorRoles(reg *registry.Registry, add func(check, status, detail string))
 		} else {
 			add("roles", "ok", fmt.Sprintf("%d: %s (`rta grant roles`)", len(roles), strings.Join(names, ", ")))
 		}
+		said := map[string]bool{}
+		for _, r := range roles {
+			for _, p := range awayFromRole(reg, r) {
+				if verr := unknownPlugin(reg, p.away); !said[p.away] {
+					add("roles", "warn", p.key+": "+verr.Message+" — "+verr.Hint)
+				}
+				said[p.away] = true
+			}
+		}
 	}
 }
 

@@ -179,14 +179,15 @@ func runConfigEdit(reg *registry.Registry, dryRun bool, name string) (view.View,
 		}
 		writeSchemaFile(reg, filepath.Dir(config.Path()), edited)
 		saved := view.Pair{Key: "wrote", Value: "saved " + target}
-		if len(problems) == 0 {
-			return view.KeyValue{Pairs: []view.Pair{saved}}, nil
+		table := problemsTable(reg, problems, "")
+		if len(table.Rows) == 0 {
+			return view.KeyValue{Pairs: []view.Pair{saved}, Warnings: table.Warnings}, nil
 		}
-		check := view.Pair{Key: "check", Value: format.Count(len(problems), "problem", "problems") +
+		check := view.Pair{Key: "check", Value: format.Count(len(table.Rows), "problem", "problems") +
 			" — saved as written, so what does not apply is named below, and `rta config edit` opens the file again"}
 		return view.Sections{Items: []view.Section{
 			{ID: "receipt", Title: "Saved", View: view.KeyValue{Pairs: []view.Pair{saved, check}}},
-			{ID: "problems", Title: "Does not apply", View: problemsTable(problems, "")},
+			{ID: "problems", Title: "Does not apply", View: table},
 		}}, nil
 	}
 }

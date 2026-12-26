@@ -80,7 +80,7 @@ func TestConfigCheckNamesARoleThatCannotBeIssued(t *testing.T) {
 		t.Errorf("the check lists\n%s\nwant\n%s", rowLines(got), rowLines(want))
 	}
 	for _, p := range configProblems(setRegistry(t), config.Path(), []byte(brokenRoles)) {
-		if p.Refused {
+		if p.Refused && p.Away == "" {
 			t.Errorf("%s is counted as met where it is used, and a role is met by whoever issues it", p.Key)
 		}
 	}
@@ -137,13 +137,17 @@ func TestDoctorNamesARoleThatCannotBeIssued(t *testing.T) {
 	session(t, reg)
 	t.Setenv("RTA_POLICY", "")
 	t.Chdir(t.TempDir())
-	if err := os.WriteFile(config.Path(), []byte("roles:\n  dev:\n    grants: [db.staus --profile prod, away.thing]\n"), 0o600); err != nil {
+	if err := os.WriteFile(config.Path(), []byte("roles:\n  dev:\n    grants: [db.staus --profile prod, dbb.thing, dbb]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var said []string
 	doctorRoles(reg, func(_, status, detail string) { said = append(said, status+" "+detail) })
-	if len(said) != 1 || said[0] != `error role "dev", line "db.staus --profile prod": "db.staus" does not name a registered capability or plugin` {
-		t.Errorf("doctor says %q", said)
+	want := []string{
+		`error role "dev", line "db.staus --profile prod": "db.staus" does not name a registered capability or plugin`,
+		"warn roles.dev.grants[1]: no plugin named \"dbb\" is registered — did you mean `db`?",
+	}
+	if !slices.Equal(said, want) {
+		t.Errorf("doctor says %q\nwant %q", said, want)
 	}
 }
 

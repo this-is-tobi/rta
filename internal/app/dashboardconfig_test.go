@@ -34,6 +34,7 @@ func TestTheDashboardCountsWhatTheConfigStatesInVain(t *testing.T) {
 		"a value that no call takes":      {"plugins:\n  db:\n    sslmode: perhaps\n    port: many\n", tui.ConfigProblems{}},
 		"a plugin that is not here":       {"plugins:\n  redis:\n    host: a\nprofiles:\n  prod:\n    plugins:\n      redis:\n        set:\n          host: a\n", tui.ConfigProblems{}},
 		"a tile of one":                   {"dashboard:\n  add:\n  - id: redis.overview\n", tui.ConfigProblems{}},
+		"a role's line of one":            {"roles:\n  dev:\n    grants: [redis.overview]\n", tui.ConfigProblems{}},
 		"what does not parse":             {"dashboard: [unclosed\n", tui.ConfigProblems{Unreadable: true}},
 	} {
 		if err := os.WriteFile(config.Path(), []byte(tc.text), 0o600); err != nil {
