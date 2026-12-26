@@ -23,6 +23,7 @@ var decidesNothing = map[string]string{
 	"rta hook install":        "puts in the hooks that record and tell; what they answer is hooks.rules, told of when set",
 	"rta init":                "connects agent clients, which start with the reads that aim nowhere they choose, and shell completion",
 	"rta mcp install":         "connects an agent client, which starts with the reads that aim nowhere it chooses",
+	"rta mcp ring":            "one notification on the person's own desktop",
 	"rta plugin dev":          "builds a plugin and runs it for one command; nothing is installed or trusted",
 	"rta plugin new":          "writes a new plugin's source; nothing runs or is trusted",
 	"rta plugin prune":        "removes builds nothing is pinned to; what runs is unchanged",

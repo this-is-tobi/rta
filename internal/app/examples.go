@@ -126,6 +126,9 @@ var examples = map[string][]string{
 		"rta mcp add codex jobs --url https://jobs.dev/mcp --header 'X-Key: {jobs}'",
 		"rta mcp add cursor jobs --secret jobs-token --show -- ./jobs-mcp",
 	},
+	"rta mcp ring": {
+		"rta mcp ring",
+	},
 	"rta mcp serve": {
 		"rta mcp serve --as claude",
 		"rta mcp serve --as claude --consent        # park a call that needs a grant",
