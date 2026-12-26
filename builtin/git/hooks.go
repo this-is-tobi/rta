@@ -129,11 +129,18 @@ func runHooks(ctx context.Context, req plugin.Request) (view.View, error) {
 	// leave each value beside another hook's row.
 	sort.SliceStable(rows, func(i, j int) bool { return hookRank(rows[i].status) < hookRank(rows[j].status) })
 	for _, r := range rows {
-		t.Add(view.Plain(r.name), view.Plain(r.status), view.Plain(r.path))
+		status := view.Plain(r.status)
+		if r.status == sampleHook {
+			status = view.Status(r.status, view.GradeInfo)
+		}
+		t.Add(view.Plain(r.name), status, view.Plain(r.path))
 	}
 	t.Total = len(t.Rows)
 	return t, nil
 }
+
+// sampleHook is the status of a script git ships as an example and never runs.
+const sampleHook = "sample"
 
 // hookRank orders the statuses hookStatus reports by how much they matter:
 // a hook git fails on, one it runs, one it passes over, and a sample.
@@ -183,7 +190,7 @@ func hookRank(status string) int {
 func hookStatus(name string, mode os.FileMode, unfollowed, executable bool) string {
 	switch {
 	case strings.HasSuffix(name, ".sample"):
-		return "sample"
+		return sampleHook
 	case unfollowed:
 		return "active"
 	case !executable:
