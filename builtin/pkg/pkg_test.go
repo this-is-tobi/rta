@@ -873,8 +873,11 @@ func TestManagersListsPresentAndAbsentWithVersions(t *testing.T) {
 		t.Fatalf("rows = %d, want one per known manager", len(tbl.Rows))
 	}
 	got := map[string][]string{}
-	for _, r := range tbl.Rows {
+	for i, r := range tbl.Rows {
 		got[r[0]] = r
+		if want := map[string]view.Grade{"ok": view.GradeOK, "absent": view.GradeInfo}[r[5]]; tbl.Grade(i, 5) != want {
+			t.Errorf("%s is %q graded %q, want %q", r[0], r[5], tbl.Grade(i, 5), want)
+		}
 	}
 	for name, want := range map[string][]string{
 		"brew":   {"brew", "/usr/local/bin/brew", "4.3.10", "-", "ok"},

@@ -108,8 +108,8 @@ func TestWatchKeepsAnUnknownProductAsARowRatherThanFailingTheCall(t *testing.T) 
 	if len(tbl.Rows) != 2 {
 		t.Fatalf("got %d rows, want 2:\n%v", len(tbl.Rows), tbl.Rows)
 	}
-	if tbl.Rows[0][0] != "nosuchthing" || tbl.Rows[0][7] != "not found" {
-		t.Errorf("unknown product row = %v, want Status \"not found\"", tbl.Rows[0])
+	if tbl.Rows[0][0] != "nosuchthing" || tbl.Rows[0][7] != "not found" || tbl.Grade(0, 7) != view.GradeWarn {
+		t.Errorf("unknown product row = %v graded %q, want Status \"not found\" and a warning", tbl.Rows[0], tbl.Grade(0, 7))
 	}
 	if tbl.Rows[1][0] != "postgresql" {
 		t.Errorf("the entry after the typo was not graded: %v", tbl.Rows[1])
@@ -120,8 +120,8 @@ func TestWatchReportsACycleTheProductDoesNotHave(t *testing.T) {
 	srv := newCatalogueServer(t)
 	tbl := watchTable(t, srv.URL, map[string]any{"products": []any{"postgresql@9.6"}})
 
-	if len(tbl.Rows) != 1 || tbl.Rows[0][1] != "9.6" || tbl.Rows[0][7] != "no such cycle" {
-		t.Errorf("rows = %v, want one row for cycle 9.6 with Status \"no such cycle\"", tbl.Rows)
+	if len(tbl.Rows) != 1 || tbl.Rows[0][1] != "9.6" || tbl.Rows[0][7] != "no such cycle" || tbl.Grade(0, 7) != view.GradeWarn {
+		t.Errorf("rows = %v graded %q, want one row for cycle 9.6 with Status \"no such cycle\" and a warning", tbl.Rows, tbl.Grade(0, 7))
 	}
 }
 

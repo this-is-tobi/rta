@@ -809,50 +809,50 @@ func hookRetention(load func() (config.Config, error)) activity.Retention {
 // statusOf is one CLI's row of `rta hook status`: the hook's state, the
 // command that fixes it, and, when a command is not the whole story, the
 // sentence that is.
-func (h hookCondition) statusOf(env hook.Env, dataDir string) (state, next string, warning *view.Error) {
+func (h hookCondition) statusOf(env hook.Env, dataDir string) (state view.Cell, next string, warning *view.Error) {
 	name := h.CLI.Name
 	yours := h.Yours(env)
 	switch h.Health() {
 	case hook.NotHere:
-		return "not on this machine", "", nil
+		return view.Status("not on this machine", view.GradeInfo), "", nil
 	case hook.NotInstalled:
-		return "not installed", "rta hook install " + name, nil
+		return view.Status("not installed", view.GradeInfo), "rta hook install " + name, nil
 	case hook.Elsewhere:
 		if yours != "" {
 			// An uninstall from that directory never edits the person's file:
 			// the install from here says what to put in place of the entries.
-			return "records elsewhere", "rta hook install " + name,
+			return view.Status("records elsewhere", view.GradeWarn), "rta hook install " + name,
 				&view.Error{Code: "core.hook.elsewhere", Advisory: true,
 					Message: fmt.Sprintf("%s's entries in %s record to %s, which this rta does not read (it reads %s)",
 						h.CLI.Label, yours, env.Shown(h.RecordsTo), env.Shown(dataDir)),
 					Hint: "`rta hook install " + name + "` says what to put in their place"}
 		}
-		return "records elsewhere", "RTA_DATA_DIR=" + h.RecordsTo + " rta hook uninstall " + name,
+		return view.Status("records elsewhere", view.GradeWarn), "RTA_DATA_DIR=" + h.RecordsTo + " rta hook uninstall " + name,
 			&view.Error{Code: "core.hook.elsewhere", Advisory: true,
 				Message: fmt.Sprintf("%s's hooks record to %s, which this rta does not read (it reads %s)",
 					h.CLI.Label, env.Shown(h.RecordsTo), env.Shown(dataDir)),
 				Hint: "`RTA_DATA_DIR=" + h.RecordsTo + " rta hook uninstall " + name + "`, then `rta hook install " + name +
 					"`, moves them here"}
 	case hook.Edited:
-		return "edited", "delete it, then rta hook install " + name,
+		return view.Status("edited", view.GradeWarn), "delete it, then rta hook install " + name,
 			&view.Error{Code: "core.hook.edited", Advisory: true,
 				Message: fmt.Sprintf("%s was edited since rta wrote it, so rta leaves it as it is", format.And(h.Edited(env))),
 				Hint:    "delete it, then `rta hook install " + name + "` writes rta's again"}
 	case hook.Outdated:
-		return "outdated", "rta hook install " + name, nil
+		return view.Status("outdated", view.GradeWarn), "rta hook install " + name, nil
 	}
 	if h.Unheard(h.used, h.heard.Last) {
 		u := h.CLI.Install.Unheard
-		return "not reporting", u.Next, &view.Error{Code: "core.hook.unheard", Advisory: true,
+		return view.Status("not reporting", view.GradeWarn), u.Next, &view.Error{Code: "core.hook.unheard", Advisory: true,
 			Message: h.UnheardLine(h.used, h.heard.Last), Hint: u.Hint}
 	}
 	if h.RulesUnread {
-		return "rules not read", "rta config check", nil
+		return view.Status("rules not read", view.GradeWarn), "rta config check", nil
 	}
 	if yours != "" {
-		return "installed (in your hooks file)", "", nil
+		return view.Status("installed (in your hooks file)", view.GradeOK), "", nil
 	}
-	return "installed (" + h.CLI.Install.Kind + ")", "", nil
+	return view.Status("installed ("+h.CLI.Install.Kind+")", view.GradeOK), "", nil
 }
 
 // statusTable is status's rows. A terminal too narrow for them gives up the
@@ -895,8 +895,8 @@ func statusTable(env hook.Env, conds []hookCondition, p hook.Params) view.Table 
 		if next == "" {
 			next = "—"
 		}
-		line := view.Plain(statusLineCell(env, h.CLI, health != hook.NotHere, p))
-		t.Add(view.Plain(h.CLI.Label), view.Plain(state), used, last, today, line, view.Plain(next))
+		line := statusLineCell(env, h.CLI, health != hook.NotHere, p)
+		t.Add(view.Plain(h.CLI.Label), state, used, last, today, line, view.Plain(next))
 	}
 	// Once for them all, and without what is wrong in the file or a hint: the
 	// warning the command goes on under says both (configFault).

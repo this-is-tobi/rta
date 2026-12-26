@@ -50,14 +50,14 @@ func managersTable(ctx context.Context) view.Table {
 		}
 		path, err := lookPath(m.bin)
 		if err != nil {
-			t.Add(view.Plain(m.name), view.Plain(m.bin), view.Plain("-"), view.Plain("-"), view.Plain(root), view.Plain("absent"))
+			t.Add(view.Plain(m.name), view.Plain(m.bin), view.Plain("-"), view.Plain("-"), view.Plain(root), view.Status("absent", view.GradeInfo))
 			continue
 		}
-		status := "ok"
+		status := view.Status("ok", view.GradeOK)
 		if why := m.osOwned(path); why != "" {
-			status = "skipped — " + why
+			status = view.Status("skipped — "+why, view.GradeInfo)
 		}
-		t.Add(view.Plain(m.name), view.Plain(m.bin), view.Plain(path), view.Plain(managerVersion(ctx, m)), view.Plain(root), view.Plain(status))
+		t.Add(view.Plain(m.name), view.Plain(m.bin), view.Plain(path), view.Plain(managerVersion(ctx, m)), view.Plain(root), status)
 	}
 	t.Total = len(t.Rows)
 	return t

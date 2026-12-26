@@ -1475,8 +1475,9 @@ profiles:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rows := profileTable(loaded, setRegistry(t)).Rows; len(rows) != 1 || rows[0][2] != "on" ||
+	tbl := profileTable(loaded, setRegistry(t))
+	if rows := tbl.Rows; len(rows) != 1 || rows[0][2] != "on" || tbl.Grade(0, 2) != view.GradeWarn ||
 		!strings.Contains(rows[0][5], "outside what every capability") {
-		t.Errorf("switched on: %v", rows)
+		t.Errorf("switched on: %v graded %q, want on, in the colour of a warning", rows, tbl.Grade(0, 2))
 	}
 }

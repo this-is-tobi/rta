@@ -172,11 +172,12 @@ func runWatchAt(ctx context.Context, req plugin.Request, base string) (view.View
 
 // missingRow keeps a product on the table when the API cannot grade it, in
 // the Status column where the eye already goes. The cycle cell carries what
-// was asked for, so "no such cycle" says which one.
+// was asked for, so "no such cycle" says which one. A warning, whichever it is: the
+// entry is there to be told when its support ends, and nobody will be.
 func missingRow(product, cycle, status string) []view.Cell {
 	if cycle == "" {
 		cycle = "-"
 	}
 	dash := view.Plain("-")
-	return []view.Cell{view.Plain(product), view.Plain(cycle), dash, dash, dash, dash, dash, view.Plain(status)}
+	return []view.Cell{view.Plain(product), view.Plain(cycle), dash, dash, dash, dash, dash, view.Status(status, view.GradeWarn)}
 }
