@@ -9,8 +9,8 @@
 # Everything below is a call into the shared workflow catalogue rather than a
 # script kept here. The gates are the ones `make ci` runs, expressed as that
 # catalogue's inputs or, for the race pass, as the make targets it is made of,
-# and the test jobs say what they add to it. One thing stays local: the cross
-# build, which nothing general covers.
+# and the test jobs say what they add to it. One thing stays local: the size of
+# the binary, which nothing general covers.
 name: CI
 
 on:
@@ -345,8 +345,14 @@ jobs:
 
   # Every target a release ships, built the way a release builds it. This runs
   # GoReleaser's own configuration, so it fails on a change that breaks
-  # packaging and not only on one that breaks compiling — which the plain cross
-  # build below cannot see.
+  # packaging and not only on one that breaks compiling.
+  #
+  # **A laptop can check the second half and nobody did** (`make cross`).
+  # Platform files come in pairs here, a `_linux.go` beside a `_darwin.go`, and
+  # each compiles on the machine it was written on and says nothing about its
+  # twin: a symbol only one of them defines, or a syscall type whose fields
+  # differ between the two kernels, is a package that does not build on the other
+  # platform at all. Without this a break like that surfaces on release day.
   build:
     name: Build
     needs: changes
@@ -387,7 +393,7 @@ jobs:
 
   # Catches what a successful build cannot: a binary that built but does not
   # actually start in the image it was built into — the same class of gap
-  # `cross` exists for below, one layer further out.
+  # `build` exists for above, one layer further out.
   test-docker:
     name: Test Docker image (amd64)
     needs: [build-docker]
@@ -462,23 +468,16 @@ jobs:
       IMAGE_ARTIFACT: ${{ needs.build-docker-full.outputs.artifact-prefix }}-amd64
       COMMAND: --version
 
-  # **A laptop can check this and nobody did.** Platform files come in pairs
-  # here, a `_linux.go` beside a `_darwin.go`, and each compiles on the machine
-  # it was written on and says nothing about its twin: a symbol only one of
-  # them defines, or a syscall type whose fields differ between the two
-  # kernels, is a package that does not build on the other platform at all.
-  # Nothing else builds for a platform other than the one the author is
-  # sitting on, so without this a break like that surfaces on release day.
-  #
-  # Kept local rather than folded into `build` above: GoReleaser builds what a
-  # release ships, and this proves every target compiles at all — a narrower
-  # question with a much faster answer. Cross compilation is host-independent,
-  # so once is enough.
-  cross:
-    name: Cross-compile every target
+  # Binary size is a stated constraint (AGENTS.md), and this is the gate that
+  # makes it one: the linux/amd64 release binary, stripped the way a release
+  # strips it, against the ceiling the Makefile states.
+  size:
+    name: Check the binary size
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: cache.yml fills this image's cache with the builds, and
+    # the other's with the tests.
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -491,16 +490,10 @@ jobs:
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: go.mod
-        cache: true
+        # The file the shared workflows name their caches after. setup-go's own
+        # choice is go.mod, which would be another cache.
+        cache-dependency-path: go.sum
 
-    - name: Cross-compile
-      run: make cross
-
-    # Binary size is a stated constraint (AGENTS.md), and this is the gate
-    # that makes it one: the linux/amd64 release binary, stripped the way a
-    # release strips it, against the ceiling the Makefile states. Here rather
-    # than in its own job because it is one more build on a runner that just
-    # built every target.
     - name: Check the binary size
       run: make size-check
 
@@ -571,6 +564,8 @@ jobs:
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: go.mod
+        # As in `size` above: the cache the shared workflows read.
+        cache-dependency-path: go.sum
 
     - name: Check the embedded config schema
       run: make chart-schema-check
@@ -664,7 +659,7 @@ jobs:
     - test-docker-arm64
     - build-docker-full
     - test-docker-full
-    - cross
+    - size
     - lint-chart
     - lint-chart-schema
     - chart-schema-drift
