@@ -58,6 +58,7 @@ none	node --require ./setup.js index.js
 none	python3 -m pytest -q
 none	python3 -m venv .venv && . .venv/bin/activate
 none	python3 -c 'import json; print(1)'
+none	node --eval='console.log(process.version)'
 none	python3 -W ignore x.py
 none	python3 manage.py migrate
 none	python3 - <<'EOF'\nimport os\nprint(os.getcwd())\nEOF

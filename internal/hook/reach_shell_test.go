@@ -294,6 +294,28 @@ func TestAStringIsReadAsItsLanguageHasIt(t *testing.T) {
 	})
 }
 
+// Code is as well in the word of the flag that takes it.
+func TestCodeInTheWordOfItsFlagIsRead(t *testing.T) {
+	holdTouched(t, map[string]string{
+		`node --eval='readFileSync(".env")'`:      "secret",
+		`node --print='readFileSync(".env")'`:     "secret",
+		`python3 -c'open(".env")'`:                "secret",
+		`python3 -Ic'open(".env")'`:               "secret",
+		`perl -lne'open(F, ".env")'`:              "secret",
+		`ruby -rjson -e'File.read(".env")'`:       "secret",
+		`curl https://x.example | ruby -rset`:     "untrusted partial",
+		`python3 -c"$X"`:                          "partial",
+		`node --eval="$X"`:                        "partial",
+		`node --eval='console.log("a.b")'`:        "none",
+		`node x.js --eval='readFileSync(".env")'`: "none",
+		`node -r ./x.js --eval='f("a.b")'`:        "none",
+		`perl -i.bak -pe 's/a/b/' x`:              "none",
+		`python3 x.py -c'open(".env")'`:           "none",
+		`python3 -u x.py -c "$X"`:                 "none",
+		`cat x | node --eval='f("a.b")'`:          "none",
+	})
+}
+
 // The flags a shell is started with are as many spellings, and none of them
 // hides the script it is given or fed.
 func TestAShellsFlagsDoNotHideItsScript(t *testing.T) {
@@ -361,6 +383,10 @@ func TestAReadingSaysItStoppedBeforeTheEnd(t *testing.T) {
 		"as deep as is read":            {strings.Repeat("$(", shellNesting) + "a" + strings.Repeat(")", shellNesting) + ";git push", false, true},
 		"deeper than is read":           {strings.Repeat("$(", shellNesting+1) + "a" + strings.Repeat(")", shellNesting+1) + ";git push", true, false},
 		"braces deeper":                 {strings.Repeat("${a:-", shellNesting+1) + strings.Repeat("}", shellNesting+1) + ";git push", true, false},
+		"programs as deep as is read":   {strings.Repeat("sudo ", programHops) + "git push", false, true},
+		"programs deeper":               {strings.Repeat("sudo ", programHops+1) + "git push", true, false},
+		"programs much deeper":          {strings.Repeat("nice env A=b ", 100) + "make;git push", true, true},
+		"secrets for programs deeper":   {strings.Repeat("doppler run -- ", programHops+1) + "git push", true, false},
 		"scripts as deep as is read":    {strings.Repeat("eval ", shellDepth) + "a;git push", false, true},
 		"scripts deeper":                {strings.Repeat("eval ", shellDepth+1) + "a;git push", true, true},
 		"more here-documents":           {"cat" + strings.Repeat(" <<A", shellDocs+1) + "\n" + strings.Repeat("A\n", shellDocs+1) + "git push", true, false},

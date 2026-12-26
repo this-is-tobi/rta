@@ -1106,7 +1106,7 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 	before := len(c.words) - len(words)
 	c.goes = append(slices.Clip(c.goes), sentTo(c.words[:before])...)
 	named, loads := namedBy(c.words[:before], words)
-	if loads || l.unseen(c, words, before, reader, notes) {
+	if loads || deeper(words, before) || l.unseen(c, words, before, reader, notes) {
 		l.r.partial = true
 	}
 	// Text of many lines given to a program that only says it: a commit's
@@ -1182,10 +1182,11 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 // but that, or came from outside.
 func (c *shellCommand) takeCode(words []string, input inputKind, notes []notedWord) (made bool) {
 	before, taken := len(c.words)-len(words), map[int]bool{}
-	for _, i := range codeIn(words) {
+	at, code := codeIn(words)
+	for n, i := range at {
 		taken[before+i] = true
-		made = made || wholly(strings.TrimSpace(words[i])) && filledIn(notes, false, before+i, before+i+1) || fetchedIn(notes, false, before+i, before+i+1)
-		c.code = append(c.code, words[i])
+		made = made || wholly(strings.TrimSpace(code[n])) && filledIn(notes, false, before+i, before+i+1) || fetchedIn(notes, false, before+i, before+i+1)
+		c.code = append(c.code, code[n])
 		c.words[before+i] = ""
 	}
 	if input == inputProgram {
@@ -1730,8 +1731,19 @@ func programOf(words []string) ([]string, Reach) {
 }
 
 // programHops is how many programs that only run another are looked past:
-// each looks through the words after it, and nobody chains more.
+// each looks through the words after it, and nobody chains more. A command behind
+// more is said not to have been read (deeper).
 const programHops = 32
+
+// deeper is whether words, a command's from its program on with before others in front
+// of them, begin with one more program that only runs another, which was not looked past.
+func deeper(words []string, before int) bool {
+	if before < programHops {
+		return false
+	}
+	rest, _ := programOf(words)
+	return len(rest) < len(words)
+}
 
 // assignment is a word that sets a variable, or an element of an array, for the
 // command after it.

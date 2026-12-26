@@ -195,7 +195,8 @@ type ranFile struct {
 func filesRun(words []string) (files []ranFile) {
 	args, name := words[1:], programName(words[0])
 	first := func(file string) {
-		if i := slices.Index(args, file); i >= 0 && !slices.Contains(codeIn(words), i+1) {
+		code, _ := codeIn(words)
+		if i := slices.Index(args, file); i >= 0 && !slices.Contains(code, i+1) {
 			files = append(files, ranFile{i + 1, file})
 		}
 	}
