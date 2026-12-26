@@ -200,6 +200,46 @@ func TestADatabaseMadeWhileAPluginRunsIsKeptFromIt(t *testing.T) {
 	}
 }
 
+// The person's files are on a volume that macOS shows at the root as well, and the kernel has
+// one name for each, the one at the root. A home directory, or a link in it, that is written by
+// the volume is as any other: what is there is not read, and nothing on the way is replaced.
+func TestAPathWrittenByTheVolumeItIsOnIsKeptAsAnyOther(t *testing.T) {
+	if err := available(); err != nil {
+		t.Skipf("no sandbox-exec: %v", err)
+	}
+	t.Run("as it is called", func(t *testing.T) { writtenByTheVolume(t, dataVolume) })
+	t.Run("in small letters", func(t *testing.T) { writtenByTheVolume(t, strings.ToLower(dataVolume)) })
+}
+
+func writtenByTheVolume(t *testing.T, dataVolume string) {
+	home := signedInHome(t)
+	if _, err := os.Stat(filepath.Join(dataVolume, home)); err != nil {
+		t.Skip("the temporary directory is not on the volume of the person's files")
+	}
+	auth := writeFile(t, "hunter2", home, "real", "codex", "auth.json")
+	key := writeFile(t, "hunter2", home, "keys", "rta.txt")
+	link(t, filepath.Join(dataVolume, home, "dot", "codex"), filepath.Join(home, ".codex"))
+	link(t, "../real/codex", filepath.Join(home, "dot", "codex"))
+	t.Setenv("RTA_KV_IDENTITY", filepath.Join(dataVolume, key))
+	d, err := Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, script := range []string{`cat "` + auth + `"`, `cat "$HOME/.codex/auth.json"`, `cat "` + key + `"`, `rm "$HOME/dot/codex"`,
+		`mv "$HOME/dot" "$HOME/away"`, `mv "$HOME/keys" "$HOME/away" && cat "$HOME/away/rta.txt"`} {
+		name, argv := wrap(d, "/bin/sh", []string{"-c", script})
+		if out, err := exec.Command(name, argv...).CombinedOutput(); err == nil || !strings.Contains(string(out), "not permitted") {
+			t.Errorf("a confined plugin was let run %s: %s", script, out)
+		}
+	}
+	// What the root does not show, and where it has another directory of that name.
+	for _, only := range []string{filepath.Join(dataVolume, "nothing", "there"), filepath.Join(dataVolume, "usr", "nothing")} {
+		if at, _ := (looked{}).follow(only); at != only {
+			t.Errorf("%s, which only the volume has, is said to be at %s", only, at)
+		}
+	}
+}
+
 // macOS finds a file by more names than its own, and what is refused under that is refused
 // under each: in another case, and on the volume the person's files are on.
 func TestAPathIsRefusedUnderEveryNameThatTheSystemFindsItBy(t *testing.T) {
