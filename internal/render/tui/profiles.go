@@ -659,16 +659,11 @@ type withUntrusted struct {
 }
 
 // MissingHint is what a plugin that is not registered needs, said as the
-// command line says it (plugindist.WordHint): the install for a first-party
-// plugin that is not here, and for one that is here and not running where the
-// reason is. Without it the check's own reason carried only the generic pointer
-// at `rta plugin list`, where `rta profile set` names the command.
+// command line says it (plugindist.MissingHint). Without it the check's own
+// reason carried only the generic pointer at `rta plugin list`, where
+// `rta profile set` names the command.
 func (w withUntrusted) MissingHint(namespace string) string {
-	hint, _ := plugindist.WordHint(namespace, func(name string) bool {
-		_, ok := w.Origin(name)
-		return ok
-	}, w.untrusted, w.failed)
-	return hint
+	return plugindist.MissingHint(namespace, w.Plugins(), w.untrusted, w.failed)
 }
 
 // Untrusted reports whether discovery found an artifact by this name and did

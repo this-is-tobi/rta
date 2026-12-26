@@ -33,6 +33,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/match"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
 	"github.com/this-is-tobi/rta/internal/passkey"
+	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/recent"
@@ -993,7 +994,7 @@ func notACommandHint(cmd *cobra.Command, arg string, near []string) string {
 	})) {
 		return ""
 	}
-	hint, _ := indexedPluginHint(arg)
+	hint, _ := plugindist.IndexedHint(arg)
 	return hint
 }
 
