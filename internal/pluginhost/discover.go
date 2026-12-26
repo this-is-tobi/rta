@@ -362,7 +362,7 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 		// declaration: the operator named them, and only where strict allows
 		// rather than denies do they open anything.
 		granted, named := declaredOnly(trusted.Allowed(id.Digest), c.Declared.Needs), trusted.Paths(id.Digest)
-		if len(granted) > 0 || (c.deny.Strict && len(named) > 0) {
+		if len(granted) > 0 || (c.policy().Strict && len(named) > 0) {
 			c.Close()
 			h.forget(c)
 			relaxed, err := ResolveAllowing(granted, named)
@@ -374,6 +374,9 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 				continue
 			}
 		}
+		c.mu.Lock()
+		c.recorded = true
+		c.mu.Unlock()
 		if registered[c] {
 			// Same artifact under a second name. Not a collision between two
 			// plugins, and nothing to close: the process is serving the

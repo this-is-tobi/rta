@@ -240,7 +240,7 @@ func Strict() (on bool, abi int, err error) {
 }
 
 // strictReady has nothing to fill in on macOS (Strict).
-func strictReady(*DenySet) error { return nil }
+func strictReady(*DenySet, bool) error { return nil }
 
 // strictAllows has no policy to judge by on macOS, where no launch is strict
 // (Strict).

@@ -4,11 +4,16 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/this-is-tobi/rta/internal/plugintrust"
+	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // linkedHome is signedInHome with each link of links made in it, a name to what it leads to,
@@ -177,7 +182,7 @@ func TestANameOnTheWayThatTheProfileCannotSpell(t *testing.T) {
 // them that closes a form early opens all the others.
 func TestAPathThatCouldCloseAPolicyFormIsRefusedInEverySet(t *testing.T) {
 	// What no rule of the profile is written from, or what readForms and Launching hold to it.
-	apart := []string{"Own", "Unnamed", "SignIns", "Readable", "Named"}
+	apart := []string{"Own", "Unnamed", "SignIns", "Readable", "Named", "pathsNamed", "kubeconfigs"}
 	sets := reflect.TypeFor[DenySet]()
 	for i := range sets.NumField() {
 		field := sets.Field(i)
@@ -188,6 +193,188 @@ func TestAPathThatCouldCloseAPolicyFormIsRefusedInEverySet(t *testing.T) {
 		reflect.ValueOf(&d).Elem().Field(i).Set(reflect.ValueOf([]string{"/fine", `/x")(allow default)("`}))
 		if d.spellable() == nil {
 			t.Errorf("a path in %s closes the form it is in", field.Name)
+		}
+	}
+}
+
+// A process is started on the first call to a plugin whose declaration was cached, which can be
+// days into a server, and again after one has died. It is held to what is on the disk by then,
+// with what its operator gave it and nothing more.
+func TestAProcessIsHeldToWhatIsThereWhenItStarts(t *testing.T) {
+	bin := hello(t)
+	home := signedInHome(t)
+	ssh := filepath.Join(home, ".ssh")
+	makeFolder(t, ssh)
+	needs := []plugin.Need{plugin.NeedSSH}
+	asked, err := ResolveAllowing(needs, []string{writeFile(t, "{}", home, "work", "named.yaml")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := asked.again(bin, asked.granted, asked.pathsNamed); err != nil || !reflect.DeepEqual(again, asked) || len(again.Named) == 0 {
+		t.Errorf("made again with nothing changed it is %+v (%v), want %+v", again, err, asked)
+	}
+	first := New()
+	t.Cleanup(first.CloseAll)
+	if _, err := first.OpenAllowing(t.Context(), bin, needs); err != nil {
+		t.Fatal(err)
+	}
+	h := New()
+	t.Cleanup(h.CloseAll)
+	c, err := h.OpenAllowing(t.Context(), bin, needs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.client != nil {
+		t.Fatal("the declaration was not cached, so this process was started with its set")
+	}
+	for _, when := range []string{"on its first call", "after it died"} {
+		file := writeFile(t, "{}", home, "dot", when+".yaml")
+		link(t, file, filepath.Join(home, ".config", "rta", when+".yaml"))
+		t.Setenv("RTA_KV_IDENTITY", filepath.Join(home, ".config", "rta", when+".yaml"))
+		if _, err := c.live(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if d := c.policy(); !slices.Contains(d.NoAccess, file) || slices.Contains(d.NoRead, ssh) {
+			t.Errorf("started %s it is denied %v and %v, want %s among the first and not %s", when, d.NoAccess, d.NoRead, file, ssh)
+		}
+		reap(c.cmd)
+		for end := time.Now().Add(10 * time.Second); !c.client.Exited() && time.Now().Before(end); {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+}
+
+// `rta plugin access rm` says that the next process does not have what was taken back, and one
+// that is given a path is given it by the next process as well.
+func TestAProcessIsGivenWhatTheRecordSaysWhenItStarts(t *testing.T) {
+	bin := hello(t)
+	home := signedInHome(t)
+	ssh := filepath.Join(home, ".ssh")
+	makeFolder(t, ssh)
+	dir := t.TempDir()
+	link(t, bin, filepath.Join(dir, BinaryName("hello")))
+	t.Setenv("PATH", dir)
+	id, err := Identify(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusted := func(verr *view.Error) {
+		t.Helper()
+		if verr != nil {
+			t.Fatal(verr)
+		}
+	}
+	before, after := writeFile(t, "{}", home, "work", "before.yaml"), writeFile(t, "{}", home, "work", "after.yaml")
+	trusted(plugintrust.Add(id.Digest, "hello", id.Path))
+	trusted(plugintrust.AllowPaths(id.Digest, []string{before}))
+	first := New()
+	t.Cleanup(first.CloseAll)
+	if _, err := first.Open(t.Context(), bin); err != nil {
+		t.Fatal(err)
+	}
+	h := New()
+	t.Cleanup(h.CloseAll)
+	if problems := h.LoadInto(t.Context(), registry.New()); len(problems) != 0 {
+		t.Fatal(problems)
+	}
+	c := h.Loaded()[0]
+	if c.client != nil {
+		t.Fatal("the declaration was not cached, so this process was started as it was loaded")
+	}
+	c.Declared.Needs = []plugin.Need{plugin.NeedSSH}
+	for _, now := range []struct {
+		needs []string
+		paths []string
+		reads bool
+	}{
+		{[]string{string(plugin.NeedSSH)}, []string{before}, true},
+		{nil, []string{before, after}, false},
+		// What the artifact does not declare it is not given, whatever the record has.
+		{[]string{string(plugin.NeedAWS)}, nil, false},
+		{[]string{string(plugin.NeedSSH)}, []string{after}, true},
+	} {
+		trusted(plugintrust.Allow(id.Digest, now.needs))
+		trusted(plugintrust.AllowPaths(id.Digest, now.paths))
+		d, err := c.again(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(d.NoRead, ssh) == now.reads || !slices.Equal(d.pathsNamed, now.paths) && len(d.pathsNamed)+len(now.paths) > 0 {
+			t.Errorf("given %v and %v, it is denied %v and named %v", now.needs, now.paths, d.NoRead, d.pathsNamed)
+		}
+		if len(now.needs) > 0 && !now.reads && len(d.granted) != 0 {
+			t.Errorf("it is given %v, which it does not declare", d.granted)
+		}
+	}
+	if _, err := c.live(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if d := c.policy(); slices.Contains(d.NoRead, ssh) || !slices.Equal(d.pathsNamed, []string{after}) {
+		t.Errorf("the process that was started then is denied %v and named %v", d.NoRead, d.pathsNamed)
+	}
+	whole, err := os.ReadFile(plugintrust.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, string(whole[:len(whole)/2]), plugintrust.Path())
+	if d, err := c.again(id); err == nil {
+		t.Errorf("over a record that does not read one is started that is given %v", d.granted)
+	}
+	writeFile(t, string(whole), plugintrust.Path())
+	if _, err := c.again(id); err != nil {
+		t.Errorf("with the record whole again none is started: %v", err)
+	}
+	if _, verr := plugintrust.Remove(id.Digest); verr != nil {
+		t.Fatal(verr)
+	}
+	if _, err := c.again(id); err == nil {
+		t.Error("one is started that is not trusted any more")
+	}
+}
+
+// The configuration says which file is a kubeconfig, and one that is being saved says nothing for
+// a moment. The process that was started in it read the file that the first was denied, and ran on.
+func TestALaterProcessIsDeniedWhatWasAKubeconfig(t *testing.T) {
+	bin := hello(t)
+	home := signedInHome(t)
+	kube, other := writeFile(t, "{}", home, "work", "clusters.yaml"), writeFile(t, "{}", home, "work", "other.yaml")
+	odd := writeFile(t, "{}", home, "work", `quoted".yaml`)
+	for how, spoil := range map[string]func(string) error{
+		"cut short":   func(f string) error { return os.Truncate(f, 0) },
+		"taken away":  os.Remove,
+		"broken":      func(f string) error { return os.WriteFile(f, []byte("kubeconfig: ["), 0o600) },
+		"another one": func(f string) error { return os.WriteFile(f, []byte("kubeconfig: ["+other+"]\n"), 0o600) },
+	} {
+		folder := filepath.Dir(kube) + "/."
+		config := writeFile(t, "kubeconfig: ["+kube+", '"+odd+"', "+folder+"]\n", home, ".config", "rta", "config.yaml")
+		d, err := Resolve()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := spoil(config); err != nil {
+			t.Fatal(err)
+		}
+		for _, when := range []string{"next", "one after that"} {
+			d, err = d.again(bin, nil, nil)
+			if how == "broken" && err != nil && runtime.GOOS == "linux" {
+				break // Whether it asks for strict is not known there, and none starts.
+			}
+			if err != nil {
+				t.Fatalf("%s: the %s does not start: %v", how, when, err)
+			}
+			if slices.Contains(d.NoRead, filepath.Dir(kube)) {
+				t.Errorf("%s: a folder that was named by mistake is still denied to the %s", how, when)
+			}
+			if !slices.Contains(d.NoRead, kube) || !slices.Contains(d.Unnamed, odd) || slices.Contains(d.NoRead, other) != (how == "another one") {
+				t.Errorf("%s: the %s is denied %v, and not %v", how, when, d.NoRead, d.Unnamed)
+			}
+		}
+		given, err := d.again(bin, []plugin.Need{plugin.NeedKubeconfig}, nil)
+		if err != nil && how != "broken" {
+			t.Fatal(err)
+		}
+		if slices.Contains(given.NoRead, kube) || slices.Contains(given.Readable, kube) || strings.Contains(given.Kubeconfig, kube) {
+			t.Errorf("%s: one that is given the kubeconfig has the old one in %+v", how, given)
 		}
 	}
 }

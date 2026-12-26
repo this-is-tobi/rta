@@ -32,6 +32,7 @@ import (
 	"github.com/hashicorp/go-hclog"
 	goplugin "github.com/hashicorp/go-plugin"
 
+	"github.com/this-is-tobi/rta/internal/plugintrust"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -200,11 +201,40 @@ type Client struct {
 	host *Host
 	deny DenySet
 	args []string
+	// recorded is that what it is given is what the trust record says of it, and
+	// not what its caller did (OpenAllowing, a declaration read under the full set).
+	recorded bool
 }
 
 // Crowded is what this plugin is not kept from under strict (DenySet.Crowded): a path that was
 // named for it can hold a location that the system's directories do not.
-func (c *Client) Crowded() []Crowded { return c.deny.Crowded }
+func (c *Client) Crowded() []Crowded { return c.policy().Crowded }
+
+// policy is the deny set of the process there is, or of the last one.
+func (c *Client) policy() DenySet {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.deny
+}
+
+// again is the deny set to start this plugin with now, c.mu held.
+//
+// What the operator gave it is read from the record once more. A process has what it
+// was started with for as long as it runs, and one that starts after `rta plugin access
+// rm` was started with what had been taken back. None is started that the record no longer
+// trusts, nor over a record that does not read, which would start it with nothing it was
+// given and keep it so once the record reads again.
+func (c *Client) again(id Identity) (DenySet, error) {
+	granted, named := c.deny.granted, c.deny.pathsNamed
+	if c.recorded {
+		trusted := plugintrust.Load()
+		if !trusted.Trusts(id.Digest) {
+			return DenySet{}, fmt.Errorf("it is not trusted any more, or the record of what is, %s, does not read", plugintrust.Path())
+		}
+		granted, named = declaredOnly(trusted.Allowed(id.Digest), c.Declared.Needs), trusted.Paths(id.Digest)
+	}
+	return c.deny.again(id.execPath(), granted, named)
+}
 
 // live returns the stub to call, restarting the process first if it has died.
 //
@@ -270,7 +300,11 @@ func (c *Client) live(ctx context.Context) (rtav1.PluginServiceClient, error) {
 			c.Identity.Path, c.Identity.Short(), id.Short())
 	}
 
-	fresh, err := c.host.launch(ctx, id, c.deny, c.args)
+	deny, err := c.again(id)
+	if err != nil {
+		return nil, fmt.Errorf("restarting plugin %s: %w", c.Identity.Path, err)
+	}
+	fresh, err := c.host.launch(ctx, id, deny, c.args)
 	if err != nil {
 		return nil, fmt.Errorf("restarting plugin %s: %w", c.Identity.Path, err)
 	}
@@ -282,7 +316,7 @@ func (c *Client) live(ctx context.Context) (rtav1.PluginServiceClient, error) {
 	}
 	old, oldCmd, oldSock = c.client, c.cmd, c.sockDir
 	c.client, c.stub, c.cmd, c.words = fresh.client, fresh.stub, fresh.cmd, fresh.words
-	c.sockDir = fresh.sockDir
+	c.sockDir, c.deny = fresh.sockDir, deny
 	return c.stub, nil
 }
 
@@ -468,7 +502,7 @@ func (h *Host) OpenAllowing(ctx context.Context, name string, allowed []plugin.N
 
 func (h *Host) openIdentified(ctx context.Context, id Identity, deny DenySet, args []string) (*Client, error) {
 	// Here and not in buildCmd, so the cache key, the launch and the restart
-	// (which relaunches under c.deny) all see the same policy.
+	// (Client.again) all see the same policy.
 	deny, err := deny.Launching(id.execPath())
 	if err != nil {
 		return nil, err
@@ -1018,14 +1052,14 @@ func (c *Client) Later() map[string]map[string][]string {
 func (c *Client) attach(dst *plugin.Capability, raw *rtav1.Capability) {
 	id, declared := dst.ID, dst.Inputs
 	dst.Run = func(ctx context.Context, req plugin.Request) (view.View, error) {
-		if verr := c.deny.namedFile(id, declared, req); verr != nil {
+		if verr := c.policy().namedFile(id, declared, req); verr != nil {
 			return nil, verr
 		}
 		if verr := notText(declared, req); verr != nil {
 			return nil, verr
 		}
 		v, err := c.trusting(ctx, id, declared, req)
-		return v, c.deny.deniedOpen(id, c.Identity.execPath(), req, err)
+		return v, c.policy().deniedOpen(id, c.Identity.execPath(), req, err)
 	}
 	if raw.GetHasPrefill() {
 		dst.Prefill = func(ctx context.Context, req plugin.Request) (map[string]any, error) {
