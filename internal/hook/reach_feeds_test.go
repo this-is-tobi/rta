@@ -160,7 +160,7 @@ func TestAShellInAScriptReadsWhatTheScriptIsFed(t *testing.T) {
 func TestWhatFeedsAScriptThatRunsNoneOfItIsText(t *testing.T) {
 	for _, shell := range []string{
 		"bash -c 'cat > a; bash'", "bash -c 'bash run.sh'", "bash -c 'while read -r l; do echo $l; done'", "docker exec -i c sh -c 'psql -U x'",
-		"ssh host 'cat > f && bash f'", "bash -c 'cat' && bash -c 'ls'", "bash -c 'x=$(bash run.sh); cat'", "trap 'bash' EXIT; cat", "bash -c 'bash < f.sh'",
+		"ssh host 'cat > f && bash g'", "bash -c 'cat' && bash -c 'ls'", "bash -c 'x=$(bash run.sh); cat'", "trap 'bash' EXIT; cat", "bash -c 'bash < f.sh'",
 		"bash -c 'date'", "bash -c 'bash <<< ls'", "bash -c 'ls | xargs bash'", "find . -exec sh -c 'cat {}' \\;", "echo ls | bash; bash -c 'bash' < f.sh; cat",
 	} {
 		if line := shell + " <<'E'\n" + sendsFile + "\nE"; touches(line) != "none" && touches(line) != "outbound" {
