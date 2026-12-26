@@ -84,6 +84,26 @@ func profile(d DenySet) string {
 		}
 		b.WriteString(")\n")
 	}
+	if len(d.NoWrite) > 0 {
+		b.WriteString("(deny file-write*\n")
+		for _, p := range d.NoWrite {
+			b.WriteString("  (subpath " + spelled(p) + ")\n")
+		}
+		b.WriteString(")\n")
+	}
+	// The kernel asks this of a name that is made, a directory moved to it and a
+	// link among them, and never of the directory that something is made in, so
+	// what is there already goes on being written in.
+	if len(d.NoMake) > 0 {
+		b.WriteString("(deny file-write-create\n")
+		for _, p := range d.NoMake {
+			b.WriteString("  (literal " + spelled(p) + ")\n")
+		}
+		b.WriteString(")\n")
+	}
+	// A disk image is a directory with what is in it, put over another without a
+	// change to either, and there is no name to deny that by.
+	b.WriteString("(deny file-mount)\n")
 	var unread strings.Builder
 	for _, p := range d.NoRead {
 		unread.WriteString("  (subpath " + spelled(p) + ")\n")
@@ -96,12 +116,12 @@ func profile(d DenySet) string {
 	// mentions. The whole read-denied tier was worth nothing.
 	//
 	// Two kinds of filter, deliberately. `subpath` over the read-denied set,
-	// so nothing inside it can be moved out either. `literal` over the
-	// ancestors, because those directories must stay put while everything
+	// so nothing inside it can be moved out either. `literal` over the names on
+	// the way, because those directories must stay put while everything
 	// inside them stays ordinary — `~` is on that list, and denying writes
 	// under a subpath rooted there would deny most of what a plugin does.
 	//
-	// NoAccess and NoSignIn need neither: file-write* already contains
+	// NoAccess, NoSignIn and NoWrite need neither: file-write* already contains
 	// file-write-unlink.
 	if unread.Len() > 0 || len(d.NoMove) > 0 {
 		b.WriteString("(deny file-write-unlink\n" + unread.String())

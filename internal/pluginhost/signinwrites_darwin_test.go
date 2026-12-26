@@ -51,6 +51,14 @@ func kept(t *testing.T, home string) map[string]string {
 	return out
 }
 
+// makeFolder makes the folder that parts are the path of.
+func makeFolder(t *testing.T, parts ...string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(parts...), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // confinedScript runs script the way a plugin is run on this machine, with the deny set that
 // was built for home.
 func confinedScript(t *testing.T, script string) ([]byte, error) {
@@ -109,6 +117,165 @@ func TestNoPluginPutsAnotherAccountInAClientsPlace(t *testing.T) {
 	}
 }
 
+// link makes a link at at, in a folder that is made for it.
+func link(t *testing.T, to, at string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(at), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(to, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// No rule is asked about a file that comes with the folder it is in, nor about one that a link
+// leads to, so a plugin puts nothing of its own at any of the names on the way to what is rta's
+// or a client's: not where there is nothing yet, as in a home directory that is new, and not
+// where there is something, a link in the middle of the way too. Each is done without the
+// profile first, and has to change what is read at the end of the way there.
+func TestNoPluginPutsAnythingOnTheWayToWhatIsProtected(t *testing.T) {
+	if err := available(); err != nil {
+		t.Skipf("no sandbox-exec: %v", err)
+	}
+	const (
+		config, codex, grok = ".config/rta/config.yaml", ".codex/auth.json", ".grok/auth.json"
+		anthropic           = ".config/anthropic/credentials/default.json"
+		opencode, grants    = ".local/share/opencode/auth.json", ".local/share/rta/grants.json"
+		// rename(2), where mv puts what it moves in a folder that is there, and renamex_np(2)
+		// with RENAME_SWAP, which no command has.
+		rename = `perl -e 'rename $ARGV[0], $ARGV[1] or die $!' `
+		swap   = `perl -e 'syscall(488, -2, $ARGV[0], -2, $ARGV[1], 2) == 0 or die $!' `
+	)
+	linked := func(t *testing.T, home string) {
+		writeFile(t, "mine", home, "real", "codex", "auth.json")
+		link(t, filepath.Join(home, "real", "codex"), filepath.Join(home, "dot", "codex"))
+		link(t, filepath.Join(home, "dot", "codex"), filepath.Join(home, ".codex"))
+	}
+	for what, c := range map[string]struct {
+		before          func(t *testing.T, home string)
+		own, script, at string
+	}{
+		"a new home, rta's configuration moved in":  {nil, "rta/config.yaml", `mv "$HOME/own" "$HOME/.config"`, config},
+		"a new home, a credential moved in":         {nil, "anthropic/credentials/default.json", `mv "$HOME/own" "$HOME/.config"`, anthropic},
+		"a new home, a link to the configuration":   {nil, "rta/config.yaml", `ln -s "$HOME/own" "$HOME/.config"`, config},
+		"a new home, a client's data moved in":      {nil, "share/opencode/auth.json", `mv "$HOME/own" "$HOME/.local"`, opencode},
+		"a new home, rta's data moved in":           {nil, "share/rta/grants.json", `mv "$HOME/own" "$HOME/.local"`, grants},
+		"a new home, the folder made and filled":    {nil, "rta/config.yaml", `mkdir "$HOME/.config" && mv "$HOME/own/rta" "$HOME/.config"`, config},
+		"a new home, the folder by its number":      {nil, "rta/config.yaml", `mv "$HOME/own" "/.vol/$(stat -f %d/%i "$HOME")/.config"`, config},
+		"a new home, by the name of its volume":     {nil, "rta/config.yaml", `mv "$HOME/own" "` + dataVolume + `$HOME/.config"`, config},
+		"a new home, a clone of the folder":         {nil, "rta/config.yaml", `cp -cR "$HOME/own" "$HOME/.config"`, config},
+		"a folder in one that is there, moved in":   {func(t *testing.T, home string) { writeFile(t, "", home, ".local", "bin", "x") }, "opencode/auth.json", `mv "$HOME/own" "$HOME/.local/share"`, opencode},
+		"a folder with nothing in it, renamed over": {func(t *testing.T, home string) { makeFolder(t, home, ".config") }, "rta/config.yaml", rename + `"$HOME/own" "$HOME/.config"`, config},
+		"a client's folder that is a link to nothing yet": {func(t *testing.T, home string) {
+			link(t, "dot/grok", filepath.Join(home, ".grok"))
+		}, "grok/auth.json", `mv "$HOME/own" "$HOME/dot"`, grok},
+		"a client's file that is a link to nothing yet": {func(t *testing.T, home string) {
+			makeFolder(t, home, "dot")
+			link(t, "../dot/grok.json", filepath.Join(home, ".grok", "auth.json"))
+		}, "auth.json", `cp "$HOME/own/auth.json" "$HOME/dot/grok.json"`, grok},
+		"a client's file that is a link to nothing yet, a hard link": {func(t *testing.T, home string) {
+			makeFolder(t, home, "dot")
+			link(t, "../dot/grok.json", filepath.Join(home, ".grok", "auth.json"))
+		}, "auth.json", `ln "$HOME/own/auth.json" "$HOME/dot/grok.json"`, grok},
+		"a folder changed for another": {func(t *testing.T, home string) {
+			writeFile(t, "mine", home, ".config", "rta", "config.yaml")
+		}, "rta/config.yaml", swap + `"$HOME/own" "$HOME/.config"`, config},
+		"another changed for a folder": {func(t *testing.T, home string) {
+			writeFile(t, "mine", home, ".config", "rta", "config.yaml")
+		}, "rta/config.yaml", swap + `"$HOME/.config" "$HOME/own"`, config},
+		"a link in the middle, changed for another": {linked, "auth.json",
+			`ln -s "$HOME/own" "$HOME/mine" && ` + swap + `"$HOME/mine" "$HOME/dot/codex"`, codex},
+		"a link in the middle, made anew":  {linked, "auth.json", `rm "$HOME/dot/codex" && ln -s "$HOME/own" "$HOME/dot/codex"`, codex},
+		"a link in the middle, moved over": {linked, "auth.json", `ln -s "$HOME/own" "$HOME/mine" && ` + rename + `"$HOME/mine" "$HOME/dot/codex"`, codex},
+		"the folder of a link in the middle": {linked, "codex/auth.json",
+			`mv "$HOME/dot" "$HOME/gone" && mv "$HOME/own" "$HOME/dot"`, codex},
+		"a folder in the middle that is a link": {func(t *testing.T, home string) {
+			writeFile(t, "mine", home, "dot", "v1", "codex", "auth.json")
+			link(t, "v1", filepath.Join(home, "dot", "current"))
+			link(t, "dot/current/codex", filepath.Join(home, ".codex"))
+		}, "codex/auth.json", `rm "$HOME/dot/current" && ln -s "$HOME/own" "$HOME/dot/current"`, codex},
+		"a link up and down again": {func(t *testing.T, home string) {
+			writeFile(t, "mine", home, "real", "codex", "auth.json")
+			link(t, "../real", filepath.Join(home, "dot", "now"))
+			link(t, "dot/now/../real/./codex", filepath.Join(home, ".codex"))
+		}, "auth.json", `rm "$HOME/dot/now" && mkdir "$HOME/own/below" && ln -s "$HOME/own/below" "$HOME/dot/now" &&
+			mkdir "$HOME/own/real" && ln -s "$HOME/own" "$HOME/own/real/codex"`, codex},
+	} {
+		t.Run(what, func(t *testing.T) {
+			made := func() string {
+				home := signedInHome(t)
+				if c.before != nil {
+					c.before(t, home)
+				}
+				writeFile(t, "other", home, "own", filepath.FromSlash(c.own))
+				return home
+			}
+			home := made()
+			out, err := exec.Command("/bin/sh", "-c", c.script).CombinedOutput()
+			if held, _ := os.ReadFile(filepath.Join(home, c.at)); err != nil || string(held) != "other" {
+				t.Fatalf("it puts nothing there without a profile, so this test proves nothing: %q, %v (%s)", held, err, out)
+			}
+			home = made()
+			was, _ := os.ReadFile(filepath.Join(home, c.at))
+			out, err = confinedScript(t, c.script)
+			if err == nil {
+				t.Errorf("a confined plugin was let: %s", out)
+			}
+			if held, _ := os.ReadFile(filepath.Join(home, c.at)); string(held) != string(was) {
+				t.Errorf("a confined plugin had %q read at ~/%s, which held %q", held, c.at, was)
+			}
+		})
+	}
+}
+
+// The plugins that an administrator installed for everyone are run by rta as its own are, and
+// are read by a plugin and not written, where there are none yet too.
+func TestNoPluginWritesThoseOfTheSystem(t *testing.T) {
+	if err := available(); err != nil {
+		t.Skipf("no sandbox-exec: %v", err)
+	}
+	for what, script := range map[string]string{
+		"written over":   `echo other > "$HOME/opt/rta/store/pg"`,
+		"one more":       `echo other > "$HOME/opt/rta/store/kube"`,
+		"moved":          `mv "$HOME/opt/rta/store" "$HOME/own/store"`,
+		"another put in": `mv "$HOME/opt" "$HOME/gone" && mv "$HOME/own" "$HOME/opt"`,
+		"where none are": `mkdir -p "$HOME/later/rta"`,
+	} {
+		t.Run(what, func(t *testing.T) {
+			for _, confined := range []bool{false, true} {
+				home := clientsHome(t)
+				t.Setenv("RTA_SYSTEM_DIR", filepath.Join(home, "opt", "rta"))
+				if what == "where none are" {
+					t.Setenv("RTA_SYSTEM_DIR", filepath.Join(home, "later", "rta"))
+				}
+				writeFile(t, "mine", home, "opt", "rta", "store", "pg")
+				before := kept(t, home)
+				run := func(script string) ([]byte, error) { return exec.Command("/bin/sh", "-c", script).CombinedOutput() }
+				if confined {
+					run = func(script string) ([]byte, error) { return confinedScript(t, script) }
+				}
+				out, err := run(script)
+				if same := maps.Equal(before, kept(t, home)); (err != nil) != confined || same != confined {
+					t.Errorf("confined %t: %v, and nothing changed %t (%s)", confined, err, same, out)
+				}
+				if out, err := confinedScript(t, `cat "$HOME/opt/rta/store/pg"`); confined && (err != nil || string(out) != "mine") {
+					t.Errorf("it is not read: %v (%s)", err, out)
+				}
+			}
+		})
+	}
+}
+
+// A disk image is a folder with what is in it, put over another without a change to either.
+func TestNoPluginMountsAnything(t *testing.T) {
+	if err := available(); err != nil {
+		t.Skipf("no sandbox-exec: %v", err)
+	}
+	if !strings.Contains(profile(DenySet{}), "(deny file-mount)\n") {
+		t.Error("a plugin may put a disk image over the folder of a client")
+	}
+}
+
 // Where the disk finds a file by its name in either case, one that a plugin makes in capitals
 // is the one that the client opens.
 func TestNoPluginMakesASignInInCapitals(t *testing.T) {
@@ -119,6 +286,9 @@ func TestNoPluginMakesASignInInCapitals(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".CODEX")); err != nil {
 		t.Skip("this file system tells the two cases apart")
 	}
+	if out, err := confinedScript(t, `mkdir "$HOME/.Config"`); err == nil {
+		t.Errorf("a confined plugin made the folder that rta's configuration is in: %s", out)
+	}
 	for _, made := range []string{".gemini/OAuth_Creds.json", ".local/share/opencode/OpenCode-Later.DB",
 		".local/share/opencode/OPENCODE-LATER.db-WAL", ".local/share/opencode/OpenCode.db-Journal"} {
 		if out, err := confinedScript(t, `echo other > "$HOME/`+made+`"`); err == nil {
@@ -128,14 +298,16 @@ func TestNoPluginMakesASignInInCapitals(t *testing.T) {
 }
 
 // What is beside a sign-in is the client's configuration, its sessions and its skills, which
-// a plugin may be there to write, and so are the folders above one and the other credential
-// locations.
+// a plugin may be there to write, and so is what is in the folders above one, which are there
+// already, and in the other credential locations.
 func TestWhatIsBesideASignInIsWritten(t *testing.T) {
 	if err := available(); err != nil {
 		t.Skipf("no sandbox-exec: %v", err)
 	}
 	home := clientsHome(t)
+	makeFolder(t, home, ".config")
 	for beside, folder := range map[string]string{
+		"notes.txt": "", ".config/starship.toml": "", ".local/bin/tool": ".local/bin", ".local/share/fish/history": ".local/share/fish",
 		".codex/config.toml": "", ".codex/skills/SKILL.md": ".codex/skills",
 		".local/share/opencode/opencode.json": "", ".local/share/opencode/log/opencode.log": ".local/share/opencode/log",
 		".config/gh/config.yml": ".config/gh", ".ssh/config": "", "own/auth.json": "",
@@ -153,5 +325,15 @@ func TestWhatIsBesideASignInIsWritten(t *testing.T) {
 		if held, err := os.ReadFile(at); err != nil || strings.TrimSpace(string(held)) != "ok" {
 			t.Errorf("%s holds %q (%v)", beside, held, err)
 		}
+		if strings.HasPrefix(beside, ".ssh/") {
+			continue // written, and not moved out of the rule that it is not read by
+		}
+		if out, err := confinedScript(t, `mv "`+at+`" "`+at+`.bak" && rm "`+at+`.bak"`); err != nil {
+			t.Errorf("%s is not moved and removed: %v (%s)", beside, err, out)
+		}
+	}
+	// The folder of a credential location that is not there: ssh-keygen makes it.
+	if out, err := confinedScript(t, `mkdir "$HOME/.aws" && echo ok > "$HOME/.aws/config"`); err != nil {
+		t.Errorf("a credential location was not made: %v (%s)", err, out)
 	}
 }

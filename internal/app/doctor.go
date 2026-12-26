@@ -1659,23 +1659,27 @@ func said(detail bool, summary, rest string) string {
 // --detail adds.
 func sandboxDetail(deny pluginhost.DenySet, detail bool) string {
 	noAccess, noRead := len(deny.NoAccess)+len(deny.NoSignIn), len(deny.NoRead)
+	way := format.Count(len(deny.NoMove), "name", "names") + " on the way pinned"
+	// Only where an administrator installed plugins for everyone.
+	noWrite, whose := "", ""
+	if n := len(deny.NoWrite); n > 0 {
+		noWrite, whose = fmt.Sprintf(", %d denied write", n), " (the plugins installed for everyone)"
+	}
 	if !detail {
 		return fmt.Sprintf(
-			"sandbox-exec: %s denied read+write, %d denied read, %s pinned; everything else is "+
+			"sandbox-exec: %s denied read+write%s, %d denied read, %s; everything else is "+
 				"readable — one exception, which --detail names",
-			format.Count(noAccess, "path", "paths"), noRead,
-			format.Count(len(deny.NoMove), "directory", "directories"))
+			format.Count(noAccess, "path", "paths"), noWrite, noRead, way)
 	}
 	return fmt.Sprintf(
-		"sandbox-exec: %s denied read+write (rta's own state and what your AI clients sign in with), "+
-			"%d denied read (%s), %s pinned in place so a rename cannot move either out of its rule; "+
-			"everything else is readable, and so is an installed plugin's own directory "+
+		"sandbox-exec: %s denied read+write (rta's own state and what your AI clients sign in with)%s, "+
+			"%d denied read (%s), %s in place, so that a plugin moves none of them away, and makes none that is "+
+			"missing on the way to what it does not write; everything else is readable, and so is an installed plugin's own directory "+
 			"under the store — reads only, the one place inside rta's state that is, "+
 			"because a process that cannot read its own directory cannot verify a "+
 			"certificate",
-		format.Count(noAccess, "path", "paths"),
-		noRead, format.Plural(noRead, "a credential location", "credential locations"),
-		format.Count(len(deny.NoMove), "directory", "directories"))
+		format.Count(noAccess, "path", "paths"), noWrite+whose,
+		noRead, format.Plural(noRead, "a credential location", "credential locations"), way)
 }
 
 // declaresUnread is a variable so a test can have a plugin that says more than

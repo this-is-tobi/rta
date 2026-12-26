@@ -30,10 +30,10 @@ func TestDoctorNamesTheOneReadablePlaceInsideItsOwnState(t *testing.T) {
 // without its exception: every number stays, "everything else is readable"
 // stays, and what it leaves out is said to be left out and where it is.
 func TestTheConfinementSummaryKeepsTheBoundAndPointsAtTheException(t *testing.T) {
-	deny := pluginhost.DenySet{NoAccess: []string{"/a", "/b"}, NoRead: []string{"/c"}, NoMove: []string{"/", "/e"}}
+	deny := pluginhost.DenySet{NoAccess: []string{"/a", "/b"}, NoRead: []string{"/c"}, NoMove: []string{"/e", "/f"}}
 	got := sandboxDetail(deny, false)
 	for _, want := range []string{
-		"2 paths denied read+write", "1 denied read", "2 directories pinned",
+		"2 paths denied read+write", "1 denied read", "2 names on the way pinned",
 		"everything else is readable", "one exception", "--detail",
 	} {
 		if !strings.Contains(got, want) {
@@ -43,6 +43,16 @@ func TestTheConfinementSummaryKeepsTheBoundAndPointsAtTheException(t *testing.T)
 	deny.NoSignIn = []string{"/d", "/d-*"}
 	if got := sandboxDetail(deny, false); !strings.Contains(got, "4 paths denied read+write, 1 denied read") {
 		t.Errorf("the summary does not count what a client signs in with: %s", got)
+	}
+	if strings.Contains(got, "denied write") {
+		t.Errorf("the summary has plugins installed for everyone where there are none: %s", got)
+	}
+	deny.NoWrite = []string{"/s"}
+	if got := sandboxDetail(deny, false); !strings.Contains(got, "4 paths denied read+write, 1 denied write, 1 denied read") {
+		t.Errorf("the summary does not count the plugins installed for everyone: %s", got)
+	}
+	if got := sandboxDetail(deny, true); !strings.Contains(got, "sign in with), 1 denied write (the plugins installed for everyone), 1 denied read") {
+		t.Errorf("the row does not say whose what is not written is: %s", got)
 	}
 	if strings.Contains(got, "certificate") {
 		t.Errorf("the summary carries the reason for the exception, which is --detail's: %s", got)
@@ -74,10 +84,10 @@ func TestDoctorNamesWhatStrictDoesNotKeepBack(t *testing.T) {
 // Each of the row's counts agrees with its noun, one included: a deny set is
 // the machine's, and one with a single entry of a kind said 1 paths.
 func TestTheConfinementRowCountsInTheRightNumber(t *testing.T) {
-	one := pluginhost.DenySet{NoAccess: []string{"/a"}, NoRead: []string{"/b"}, NoMove: []string{"/"}}
+	one := pluginhost.DenySet{NoAccess: []string{"/a"}, NoRead: []string{"/b"}, NoMove: []string{"/e"}}
 	got := sandboxDetail(one, true)
 	for _, want := range []string{
-		"1 path denied read+write", "1 denied read (a credential location)", "1 directory pinned",
+		"1 path denied read+write", "1 denied read (a credential location)", "1 name on the way pinned",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the row does not say %q: %s", want, got)
@@ -86,11 +96,11 @@ func TestTheConfinementRowCountsInTheRightNumber(t *testing.T) {
 	// What a client signs in with is denied as rta's own state is, one that is there by a
 	// part of its name among them, and counted with it.
 	two := pluginhost.DenySet{NoAccess: []string{"/a"}, NoRead: []string{"/b", "/c"}, NoSignIn: []string{"/d", "/d-*"},
-		NoMove: []string{"/", "/e"}}
+		NoMove: []string{"/e", "/f"}}
 	got = sandboxDetail(two, true)
 	for _, want := range []string{
 		"3 paths denied read+write (rta's own state and what your AI clients sign in with)",
-		"2 denied read (credential locations)", "2 directories pinned",
+		"2 denied read (credential locations)", "2 names on the way pinned",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the row does not say %q: %s", want, got)

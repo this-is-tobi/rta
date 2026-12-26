@@ -304,7 +304,7 @@ func TestAReadDeniedDirectoryCannotBeRenamedOutOfItsRule(t *testing.T) {
 	// path under /var, which is a symlink to /private/var, and a rule naming
 	// the unresolved spelling matches nothing the kernel sees.
 	denied := withTarget(secrets)
-	d := DenySet{NoRead: denied, NoMove: ancestors(denied)}
+	d := DenySet{NoRead: denied, NoMove: looked{}.onTheWay(denied)}
 
 	// The direct read is refused — otherwise the rest proves nothing.
 	name, argv := wrap(d, "/bin/cat", []string{key})
@@ -341,7 +341,7 @@ func TestAnAncestorOfADeniedPathCannotBeRenamedEither(t *testing.T) {
 		t.Fatal(err)
 	}
 	denied := withTarget(target)
-	d := DenySet{NoRead: denied, NoMove: ancestors(denied)}
+	d := DenySet{NoRead: denied, NoMove: looked{}.onTheWay(denied)}
 
 	moved := filepath.Join(home, "dockerx")
 	name, argv := wrap(d, "/bin/sh", []string{"-c",
@@ -367,7 +367,7 @@ func TestAncestorsStayWritableInside(t *testing.T) {
 		t.Fatal(err)
 	}
 	noRead := withTarget(denied)
-	d := DenySet{NoRead: noRead, NoMove: ancestors(noRead)}
+	d := DenySet{NoRead: noRead, NoMove: looked{}.onTheWay(noRead)}
 
 	// Create, read back, rename and remove an ordinary file in an ancestor.
 	other := filepath.Join(dir, "settings.json")
@@ -435,7 +435,7 @@ func TestADenyPathBelowASymlinkDeniesTheRealFile(t *testing.T) {
 
 	// And what Resolve builds now.
 	denied := withTarget(entry)
-	d := DenySet{NoRead: denied, NoMove: ancestors(denied)}
+	d := DenySet{NoRead: denied, NoMove: looked{}.onTheWay(denied)}
 	name, argv = wrap(d, "/bin/cat", []string{credentials})
 	out, err = exec.Command(name, argv...).CombinedOutput()
 	if err == nil || strings.Contains(string(out), "GCLOUD-REFRESH-TOKEN") {
@@ -482,7 +482,7 @@ func TestParenthesesInAPathAreCharactersOfIt(t *testing.T) {
 	if err := validate(noAccess); err != nil {
 		t.Fatalf("the fixture's paths were refused: %v", err)
 	}
-	d := DenySet{NoAccess: noAccess, NoMove: ancestors(noAccess)}
+	d := DenySet{NoAccess: noAccess, NoMove: looked{}.onTheWay(noAccess)}
 
 	for _, denied := range []string{key, secret, injected} {
 		name, argv := wrap(d, "/bin/cat", []string{denied})

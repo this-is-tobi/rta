@@ -53,7 +53,10 @@ func writeFile(t *testing.T, text string, parts ...string) string {
 // plugin was given, and as what no plugin can be given and not as a location or rta's own.
 func TestNoPluginReadsWhatAnAIClientSignedInWith(t *testing.T) {
 	home := signedInHome(t)
-	moved := t.TempDir()
+	moved, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("CODEX_HOME", filepath.Join(moved, "codex"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(moved, "data"))
 	files := aicli.SignIns(aicli.HostEnv())
@@ -163,6 +166,14 @@ func TestTheSpecHashTracksASignIn(t *testing.T) {
 	with.NoSignIn = []string{"/work/opencode-*.db"}
 	if specHash(d) == specHash(with) {
 		t.Error("a sign-in that the profile denies left the process's hash as it was")
+	}
+	seen := map[string]string{}
+	for what, one := range map[string]DenySet{"nothing": {}, "what is not written": {NoWrite: []string{"/work"}},
+		"what is not made": {NoMake: []string{"/work"}}, "what is not moved": {NoMove: []string{"/work"}}} {
+		if other, there := seen[specHash(one)]; there {
+			t.Errorf("a set with %s has the hash of one with %s", what, other)
+		}
+		seen[specHash(one)] = what
 	}
 }
 
