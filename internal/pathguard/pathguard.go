@@ -35,6 +35,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -202,7 +204,7 @@ func (g *Guard) check(field, raw string, derived bool) (string, *view.Error) {
 		}
 	}
 	for _, d := range g.denied {
-		if inside(d, abs) {
+		if inside(d, abs) || unmade(d, abs) {
 			return "", protected(field, named)
 		}
 	}
@@ -510,6 +512,45 @@ func under(root, p string) (string, bool) {
 		}
 		cur = parent
 	}
+}
+
+// unmade reports whether p is, or is under, a denied path that is not there
+// yet, however its missing names are spelled.
+//
+// inside asks the filesystem whether two spellings are one file, and here there
+// is no file to ask about: on a volume that takes capitals for small letters,
+// the POLICY.YAML a call makes beside a config file is the policy.yaml rta
+// reads next. The volume cannot say what it takes for what without a file being
+// made on it, so the names are compared as loosely as any volume compares them
+// (loose). A p that is there already is another file, since the volume has just
+// said that denied is not.
+func unmade(denied, p string) bool {
+	at, missing := denied, ""
+	for at != string(filepath.Separator) {
+		if _, err := os.Lstat(at); err == nil {
+			break
+		}
+		at, missing = filepath.Dir(at), filepath.Join(filepath.Base(at), missing)
+	}
+	rel, ok := under(at, p)
+	if missing == "" || !ok {
+		return false
+	}
+	first, _, _ := strings.Cut(rel, string(filepath.Separator))
+	if _, err := os.Lstat(filepath.Join(at, first)); err == nil {
+		return false
+	}
+	return within(loose(missing), loose(rel))
+}
+
+// loose is name with what a volume may not tell apart made one: an accent that
+// is a letter of its own or part of the one it is on, a ligature and its
+// letters, capitals and small letters. To upper case and back, because one
+// capital can have two small letters, as a sigma has; the sharp s is two
+// letters to APFS and has no capital in Go.
+func loose(name string) string {
+	folded := strings.ToLower(strings.ToUpper(norm.NFKD.String(name)))
+	return strings.ReplaceAll(folded, "\u00df", "ss")
 }
 
 // within reports whether p is root or lives under it, by name alone.
