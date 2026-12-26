@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"os"
 	"reflect"
@@ -475,29 +474,20 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 		Why:        rec.kept(verr.Message),
 		Preview:    propose(ctx, c, opts, values, profileName),
 	}, opts.ConsentWait)
-	switch {
-	case errors.Is(err, consent.ErrTooMany):
-		// The queue is full, so this call gets the refusal it would have got
-		// with no consent at all. Said out loud, because a flood of
-		// questions is itself worth noticing: it is either an agent in a
-		// retry loop or one waiting for the answer that comes when nobody is
-		// reading any more.
-		fmt.Fprintf(os.Stderr,
-			"rta: %d requests are already waiting, so %s was refused without asking — "+
-				"`rta agent pending` shows the queue\n", consent.MaxParked, c.ID)
-		return false, nil
-	case errors.Is(err, consent.ErrTooBig):
-		// A call whose arguments do not fit on a screen is not one anybody can
-		// consent to by reading it, so it gets the refusal it would have got
-		// with no consent at all rather than a prompt showing a fraction of
-		// what is being approved.
-		fmt.Fprintf(os.Stderr,
-			"rta: %s was refused without asking — %v\n", c.ID, err)
-		return false, nil
-	case err != nil:
-		// A request that cannot be written is not a denial: fall back to
-		// the refusal that would have happened without consent at all.
-		fmt.Fprintln(os.Stderr, "rta: could not ask for consent:", err)
+	if err != nil {
+		// Not a denial, so the call gets the refusal it would have got with no
+		// consent at all: a queue with no place left for it, which is an agent in a
+		// retry loop or one that waits for the answer that comes when nobody reads
+		// any more; arguments that do not fit on a screen, which nobody can consent
+		// to by reading a fraction of them; or a request that cannot be written.
+		//
+		// **In the record as well as on stderr**, which under a client is a log
+		// nobody opens. A person who runs the server to be asked, and finds a call
+		// refused that they never saw, reads the row, and the gate's own words in it
+		// are those of a server that asks nobody. On the row only: how many calls
+		// wait is the operator's to know, other agents' among them.
+		fmt.Fprintf(os.Stderr, "rta: %s was refused without asking — %v\n", c.ID, err)
+		noted(rec, "nobody was asked: "+rec.kept(err.Error()))
 		return false, nil
 	}
 	defer parked.Close()

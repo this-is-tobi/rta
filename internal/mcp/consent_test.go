@@ -276,7 +276,7 @@ func TestAFullQueueRefusesAtOnceInsteadOfAskingAgain(t *testing.T) {
 	// and takes no slot, which is the other half of consent fatigue.
 	for i := 0; i < consent.MaxParked; i++ {
 		p, err := consent.Ask(consent.Call{Cap: "demo.item.reveal", Safety: "write",
-			Scopes: []string{fmt.Sprintf("record-%d", i)}}, time.Minute)
+			Agent: fmt.Sprintf("agent-%d", i%2), Scopes: []string{fmt.Sprintf("record-%d", i)}}, time.Minute)
 		if err != nil {
 			t.Fatalf("filling the queue: %v", err)
 		}
@@ -298,8 +298,13 @@ func TestAFullQueueRefusesAtOnceInsteadOfAskingAgain(t *testing.T) {
 	if waited := time.Since(start); waited > 5*time.Second {
 		t.Fatalf("the call waited %s rather than being refused", waited)
 	}
-	if text := res.Content[0].(*sdk.TextContent).Text; !strings.Contains(text, "core.grant.required") {
+	text := res.Content[0].(*sdk.TextContent).Text
+	if !strings.Contains(text, "core.grant.required") {
 		t.Fatalf("the refusal changed shape when the queue was full: %s", text)
+	}
+	// Which is not the agent's to know: the calls that wait are other agents'.
+	if strings.Contains(text, "nobody was asked") || strings.Contains(text, "waiting") {
+		t.Fatalf("the agent was told of the queue: %s", text)
 	}
 	if pending, _ := consent.Pending(); len(pending) != consent.MaxParked {
 		t.Fatalf("the queue holds %d requests, want the %d it was filled with",
@@ -312,6 +317,10 @@ func TestAFullQueueRefusesAtOnceInsteadOfAskingAgain(t *testing.T) {
 	}
 	if entries[0].Auth != agentlog.Blocked || entries[0].Code != "core.grant.required" {
 		t.Fatalf("the ledger misrecords a refusal nobody was asked about: %+v", entries[0])
+	}
+	// Whoever started the server to be asked finds out here that this once they were not.
+	if want := "nobody was asked: 8 calls are already waiting for an answer, which is as many as may"; entries[0].Note != want {
+		t.Fatalf("the record says %q of a call nobody was asked about, want %q", entries[0].Note, want)
 	}
 }
 
