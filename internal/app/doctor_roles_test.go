@@ -20,7 +20,7 @@ func TestDoctorSaysTheWindowARoleWillReallyGet(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, ".rta-policy.yaml"), []byte("max-ttl: 1h\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte("roles:\n  dev:\n    ttl: 8h\n    grants: [kv.get]\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte("roles:\n  dev:\n    ttl: 8h\n    grants: [demo.item.rm]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	check(t, report(t), "roles", "ok", "dev (8h, capped to 1h by ")
@@ -51,7 +51,7 @@ func TestDoctorNamesRolesDefinedTwiceInTheSameOrderEveryTime(t *testing.T) {
 	for range 20 {
 		var said string
 		doctorRoles(registry.New(), func(check, status, detail string) {
-			if check == "roles" {
+			if check == "roles" && status == "error" {
 				said = status + ": " + detail
 			}
 		})

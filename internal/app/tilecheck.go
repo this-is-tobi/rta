@@ -51,9 +51,10 @@ func screenBlocks(own config.Config) []screenBlock {
 // entryProblem is an entry of a screen that names no tile, under its dotted path.
 type entryProblem struct {
 	key, text string
-	// missing says no plugin of the name is on this machine. That is the doctor's to
-	// say and not the check's, which holds the file: it is right wherever the plugin is.
-	missing bool
+	// away is the plugin of the ID when it is not on this machine. That is a problem to
+	// the doctor and none to the check, which holds the file: it is right wherever the
+	// plugin is (configProblem.Away).
+	away string
 }
 
 // entryProblems is every ID in the screens own states that names no tile.
@@ -64,8 +65,8 @@ type entryProblem struct {
 func entryProblems(reg *registry.Registry, own config.Config) []entryProblem {
 	var out []entryProblem
 	for _, b := range screenBlocks(own) {
-		say := func(key, entry, does string, verr *view.Error, missing bool) {
-			out = append(out, entryProblem{key: b.prefix + "." + key, missing: missing,
+		say := func(key, entry, does string, verr *view.Error, away string) {
+			out = append(out, entryProblem{key: b.prefix + "." + key, away: away,
 				text: entry + inView(b.view) + " " + does + " nothing: " + verr.Message + " — " + verr.Hint})
 		}
 		for _, list := range []struct {
@@ -74,7 +75,11 @@ func entryProblems(reg *registry.Registry, own config.Config) []entryProblem {
 		}{{"tiles", b.d.Tiles}, {"add", b.d.Add}} {
 			for i, t := range list.tiles {
 				if verr := noTile(reg, t.ID); verr != nil {
-					say(fmt.Sprintf("%s[%d].id", list.key, i), "tile "+t.ID, "draws", verr, pluginMissing(reg, t.ID))
+					away := ""
+					if pluginMissing(reg, t.ID) {
+						away = plugin.Namespace(t.ID)
+					}
+					say(fmt.Sprintf("%s[%d].id", list.key, i), "tile "+t.ID, "draws", verr, away)
 				}
 			}
 		}
@@ -85,7 +90,7 @@ func entryProblems(reg *registry.Registry, own config.Config) []entryProblem {
 			for i, entry := range list.entries {
 				id, _, _ := strings.Cut(entry, "@")
 				if !isCapability(reg, id) && !pluginMissing(reg, id) {
-					say(fmt.Sprintf("%s[%d]", list.key, i), list.key+" "+entry, list.does, capabilityNotFound(reg, id), false)
+					say(fmt.Sprintf("%s[%d]", list.key, i), list.key+" "+entry, list.does, capabilityNotFound(reg, id), "")
 				}
 			}
 		}
