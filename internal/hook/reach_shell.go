@@ -154,6 +154,14 @@ type reading struct {
 	// flat is a reading of the words alone, for a text that is no script, and once one of a
 	// command that was read before, whose own commands are not read in several ways again.
 	flat, once bool
+	// files are what the line wrote to files, by the last part of their paths, and ran the
+	// files that it ran (reach_files.go).
+	files map[string][]fileText
+	// runs are those in their order, ran and again the same by name, all of them and those
+	// that may run once more, and jobs how many of runs were read for one that goes on.
+	runs       []*fileRun
+	ran, again map[string][]*fileRun
+	jobs       int
 }
 
 // text is a piece of shell being read, and how far into it the reading has
@@ -474,7 +482,9 @@ func (l *lexer) step(s string, i int) int {
 			return i + 2
 		}
 		l.vars.endList()
-		l.vars.ends(c == '&')
+		if l.vars.ends(c == '&'); c == '&' {
+			l.r.runOn()
+		}
 		return i + 1
 	case c == '(':
 		if at(s, i+1) == '(' && !l.inWord && i >= l.sums {
@@ -1174,6 +1184,10 @@ func (l *lexer) endCommand() {
 			}
 		}
 	}
+	l.keeps(runs[0], runs[0].words[min(before, len(runs[0].words)):], notes, docs)
+	for _, o := range instead {
+		l.keeps(o.runs[0], o.runs[0].words[o.before:], o.notes, docs)
+	}
 	if r.input == inputData && !all {
 		l.input = l.fedTo(runs[0], notes, docs)
 	}
@@ -1201,6 +1215,7 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 	if loads || deeper(words, before) || l.unseen(c, words, before, reader, notes) {
 		l.r.partial = true
 	}
+	l.runsKept(c, words, reader)
 	// Text of many lines given to a program that only says it: a commit's
 	// message, a page echoed into a file. Only what the shell expands in it is
 	// the command's.
@@ -1363,6 +1378,10 @@ type hereDoc struct {
 	reader            reader
 	level             int
 	at                span
+	// files are those that its body is written to, by the last part of their paths, and
+	// since how many had run by then.
+	files []string
+	since int
 }
 
 // bodies reads the here-documents opened on the line that ended before i, and
@@ -1379,6 +1398,9 @@ func (l *lexer) bodies(i int) int {
 		t := &text{s: body, counted: min(max(l.t.counted-i, 0), len(body)), in: &d.at}
 		switch d.reader.input {
 		case inputScript:
+			if !d.literal {
+				t.s = pouredOut(body)
+			}
 			l.script(&lexer{t: t, level: d.level + 1, away: l.away || d.reader.away, composed: !d.literal, poured: !d.literal, pouredAway: l.away})
 		case inputProgram:
 			s := l.r.within(t)
@@ -1392,9 +1414,9 @@ func (l *lexer) bodies(i int) int {
 		default:
 			l.r.partial = l.r.partial || !ends
 		}
-		if !d.literal && d.reader.input != inputScript && l.expansions(t, d.level) && d.reader.input == inputProgram {
-			l.r.partial = true
-		}
+		made := !d.literal && d.reader.input != inputScript && l.expansions(t, d.level)
+		l.r.partial = l.r.partial || made && d.reader.input == inputProgram
+		l.bodyOf(d, fileText{text: body, known: ends, poured: !d.literal, made: made})
 		l.t.counted = max(l.t.counted, next)
 		i = next
 	}

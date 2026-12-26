@@ -166,6 +166,17 @@ func (v *variables) changes(name string, held holding, later bool) bool {
 	return false
 }
 
+// runsLater is whether what is read now runs when it is called, or again, and what the line
+// does further on may come before it.
+func (v *variables) runsLater() bool {
+	for ; v != nil; v = v.around {
+		if v.later || v.always || v.loose > 0 || slices.ContainsFunc(v.parts, func(p scriptPart) bool { return p.again || p.body }) {
+			return true
+		}
+	}
+	return false
+}
+
 // byCall is what the functions there are give the variable called name.
 func (v *variables) byCall(name string) (holding, bool) {
 	for ; v != nil; v = v.around {
