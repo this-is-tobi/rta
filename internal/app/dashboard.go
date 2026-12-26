@@ -400,51 +400,29 @@ func runDashboardAdd(cmd *cobra.Command, id string, reg *registry.Registry, dryR
 		return nil, verr
 	}
 	ref := strings.TrimSpace(mustString(cmd, "profile"))
-	var expandsTo []string
-	if ref != "" {
-		if !plugin.Profilable(c) {
-			return nil, view.Errorf("core.dashboard.noprofile",
-				"%s takes no connection a profile could fill", id).
-				WithHint("leave --profile off — `rta explain " + id + "` lists what it does take")
-		}
-		// Lookup's own refusals, in its own words: an unknown profile, one
-		// from a file nobody named, one that says nothing about this
-		// plugin, an instance it does not hold. Each is the exact thing
-		// the tile would otherwise say on every refresh. The one refusal
-		// a tile does not share is a bare name over several connections —
-		// "your call", which the CLI is right to say of a single run and
-		// the dashboard answers by showing every one (tui.expandTiles) —
-		// so a profile that expands is checked connection by connection.
-		refs := tileRefs(cfg, ref, id)
-		for _, r := range refs {
-			if _, verr := profile.Lookup(cfg, c, r, withTrust{installed}); verr != nil {
-				return nil, verr
-			}
-		}
-		expandsTo = refs
-	}
 	pairs, _ := cmd.Flags().GetStringArray("with")
 	with, verr := parseTileInputs(pairs, c)
 	if verr != nil {
 		return nil, verr
 	}
-	// The host holds every run to what the inputs declare, so a --with
-	// outside an input's options or range would be written, then refused on
-	// every refresh with nobody watching. Refused here instead, by the same
-	// check, while the person who typed it is still looking.
-	resolved := plugin.Resolve(c, plugin.Inputs{Caller: with})
-	if verr := plugin.CheckInputs(c, plugin.NewRequest(resolved, false, false)); verr != nil {
-		return nil, verr
+	// What the tile would show on every refresh with nobody watching, refused
+	// while the person who typed it is still looking.
+	held := newTileCheck(reg, cfg, config.Path())
+	held.typed = true
+	if faults := held.faults(c, config.Tile{ID: id, With: with, Profile: ref}); len(faults) > 0 {
+		return nil, faults[0].verr
+	}
+	var expandsTo []string
+	if ref != "" {
+		expandsTo = tileRefs(cfg, ref, id)
 	}
 	// Written the way every run reads it, as profile set writes a value: an
 	// option typed in another case is spelled as declared. The run rewrote
 	// `--with proto=TCP` to tcp anyway, while the file and `dashboard list`
 	// kept a spelling the declaration does not have.
+	resolved := plugin.Resolve(c, plugin.Inputs{Caller: with})
 	for k := range with {
 		with[k] = resolved[k]
-	}
-	if verr := tileCanRunUnasked(c, with, ref != ""); verr != nil {
-		return nil, verr
 	}
 	width, _ := cmd.Flags().GetInt("width")
 	if width != 0 && (width < 1 || width > config.GridTracks) {
@@ -740,21 +718,8 @@ func parseTileInputs(pairs []string, c plugin.Capability) (map[string]any, *view
 				"%s has no input named %q", c.ID, k).
 				WithHint("`rta explain " + c.ID + "` lists the inputs it declares")
 		}
-		if f.Type == plugin.Secret || f.Type == plugin.SecretSlice {
-			verr := view.Errorf("core.dashboard.with.secret",
-				"%q is a credential, and a tile's inputs are written into %s in plaintext",
-				k, config.Path())
-			// A profile's `secrets:` reaches only an input a profile may
-			// fill. Offered for any other credential — codec.jwt's token —
-			// the hint was a `profile set` refused in turn ("maps a secret
-			// onto "token", which codec does not offer"), one refusal
-			// leading to the next.
-			if !plugin.ProfileFillable(c, f) {
-				return nil, verr.WithHint("no profile fills " + k + " either, so a tile cannot be given it — run `" +
-					strings.Join(append([]string{"rta"}, c.Words()...), " ") + "` when you have one")
-			}
-			return nil, verr.WithHint("give the tile a profile whose `secrets:` references it instead: " +
-				"`rta profile set <name> --plugin " + plugin.Namespace(c.ID) + " --secret " + k + "=kv:<entry>`")
+		if f.Type.Sensitive() {
+			return nil, credentialInTile(c, f, config.Path())
 		}
 		if v == "" {
 			return nil, view.Errorf("core.dashboard.with.empty", "`--with %s=` states no value", k).
@@ -791,20 +756,50 @@ func parseTileInputs(pairs []string, c plugin.Capability) (map[string]any, *view
 	return with, nil
 }
 
+// codeTileCredential is the one thing wrong with a tile that it does not show: it
+// runs with the credential, which is in the file for whoever reads that.
+const codeTileCredential = "core.dashboard.with.secret"
+
+// credentialInTile is the refusal of a credential among a tile's inputs, which file holds.
+func credentialInTile(c plugin.Capability, f plugin.Field, file string) *view.Error {
+	verr := view.Errorf(codeTileCredential,
+		"%q is a credential, and a tile's inputs are written into %s in plaintext", f.Name, file)
+	// A profile's `secrets:` reaches only an input a profile may fill. Offered
+	// for any other credential — codec.jwt's token — the hint was a `profile
+	// set` refused in turn ("maps a secret onto "token", which codec does not
+	// offer"), one refusal leading to the next.
+	if !plugin.ProfileFillable(c, f) {
+		return verr.WithHint("no profile fills " + f.Name + " either, so a tile cannot be given it — run `" +
+			strings.Join(append([]string{"rta"}, c.Words()...), " ") + "` when you have one")
+	}
+	return verr.WithHint("give the tile a profile whose `secrets:` references it instead: " +
+		"`rta profile set <name> --plugin " + plugin.Namespace(c.ID) + " --secret " + f.Name + "=kv:<entry>`")
+}
+
 // tileCanRunUnasked refuses a tile that would draw the same "missing input"
 // error on every refresh: a required input with no default, no config key
-// a file could fill, nothing under --with, and — when the tile is pinned —
-// nothing a profile could fill either.
-func tileCanRunUnasked(c plugin.Capability, with map[string]any, pinned bool) *view.Error {
-	missing := tui.MissingInputs(c, with, pinned)
+// a file could fill, nothing under --with, and — when a profile fills what it
+// can — nothing a profile could fill either. typed says the tile is on a command
+// line, whose flag the hint names, and not in a file already.
+func tileCanRunUnasked(c plugin.Capability, with map[string]any, profiled, typed bool) *view.Error {
+	missing := tui.MissingInputs(c, with, profiled)
 	if len(missing) == 0 {
 		return nil
 	}
 	verr := view.Errorf("core.dashboard.needs",
 		"%s needs %s, and a tile has no form to ask with", c.ID, strings.Join(missing, ", "))
+	credential := tui.Untileable(c)
+	if !typed {
+		verr = verr.WithInput(missing[0])
+		if len(credential) > 0 {
+			return verr.WithHint(credential[0] + " is a credential, which a tile cannot be given — run `" +
+				strings.Join(append([]string{"rta"}, c.Words()...), " ") + "` when you have one")
+		}
+		return verr.WithHint("`with: {" + missing[0] + ": <value>}` in its dashboard entry states it for every run")
+	}
 	// `--with token=…` is itself refused for a credential, so pointing at it
 	// sent the reader from one refusal to the next.
-	if credential := tui.Untileable(c); len(credential) > 0 {
+	if len(credential) > 0 {
 		return verr.WithHint(credential[0] + " is a credential, which a tile cannot be given — " +
 			"`--with` would write it into the config in plaintext, and no profile fills it; " +
 			"run `" + strings.Join(append([]string{"rta"}, c.Words()...), " ") + "` when you have one")

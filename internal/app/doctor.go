@@ -576,7 +576,7 @@ func doctorConfigKeys(add func(check, status, detail string)) {
 // longer installed, or a typo. The dashboard draws such a tile as nothing at all,
 // so the config row's "1 dashboard tile" was true and the screen still missed it.
 // And one for each refusal a tile draws instead of its numbers: of its capability,
-// by this rta, or of the profile it is pinned to.
+// by this rta, of the profile it is pinned to, or of what it gives (refusedTiles).
 func doctorDashboardTiles(reg *registry.Registry, add func(check, status, detail string)) {
 	cfg, err := config.LoadFile()
 	if err != nil {
@@ -590,47 +590,15 @@ func doctorDashboardTiles(reg *registry.Registry, add func(check, status, detail
 		blocks[name] = blockOf(cfg, name)
 	}
 	for _, name := range append([]string{""}, cfg.ViewNames()...) {
-		stated := len(blocks[name].Tiles)
-		for i, t := range append(slices.Clone(blocks[name].Tiles), blocks[name].Add...) {
+		for _, t := range slices.Concat(blocks[name].Tiles, blocks[name].Add) {
 			if f, refused := reg.RefusedCapability(t.ID); refused {
 				verr := f.Refusal()
 				add("dashboard", "warn", "tile "+t.ID+inView(name)+" draws an error: "+verr.Message+" — "+verr.Hint)
-				continue
-			}
-			if noTile(reg, t.ID) != nil {
-				continue
-			}
-			c, _ := reg.Capability(t.ID)
-			// The refusal the tile draws in place of a run, worded once.
-			if verr := pluginconf.TileWith(c, pluginconf.RenamedIn(reg.Plugins(), plugin.Namespace(c.ID)), t.With); verr != nil {
-				add("dashboard", "warn", "tile "+t.Key()+inView(name)+" draws an error: "+verr.Message+" — "+verr.Hint)
-			}
-			// A tile pinned to a profile is drawn through it on every
-			// refresh, and one the profile no longer covers — removed,
-			// renamed, its instance gone — draws that refusal for good. Asked
-			// the way the dashboard draws it: a bare name over several
-			// connections is a panel each, which Lookup of the bare name
-			// refuses as a call that must say which, so a working tile was
-			// warned of, and `doctor --strict` failed a correct config. One
-			// row per distinct refusal, since a profile-wide one is the same
-			// for every panel.
-			if t.Profile == "" {
-				continue
-			}
-			said := map[string]bool{}
-			for _, ref := range tileRefs(cfg, t.Profile, t.ID) {
-				_, verr := profile.Lookup(cfg, c, ref, withTrust{reg})
-				if verr == nil || said[verr.Message] {
-					continue
-				}
-				said[verr.Message] = true
-				remedy := verr.Hint
-				if tileProfileGone(verr) {
-					remedy = tileTakeDown(t, name, i < stated)
-				}
-				add("dashboard", "warn", "tile "+t.Key()+inView(name)+" draws an error: "+verr.Message+" — "+remedy)
 			}
 		}
+	}
+	for _, p := range refusedTiles(reg, cfg, cfg, config.Path()) {
+		add("dashboard", "warn", p.text)
 	}
 	for _, p := range danglingViews(cfg, cfg) {
 		add("dashboard", "warn", p.text)

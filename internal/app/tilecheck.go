@@ -3,21 +3,27 @@ package app
 import (
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/pluginconf"
+	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/render/tui"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// The IDs a screen states that name no tile: the one place `rta config check` and
-// `rta doctor` ask.
+// What a screen states that is no tile, or a tile that would show a refusal in place of
+// what it is for: the one place `rta config check` and `rta doctor` ask.
 //
-// The dashboard leaves such an entry out without a word, since one file is read on
-// machines that differ in what they have installed. So the screen lacks what the file
-// states, and nothing on it says so.
+// An entry that names no tile is left out of the dashboard without a word, since one file
+// is read on machines that differ in what they have installed. So the screen lacks what
+// the file states, and nothing on it says so (entryProblems). A tile that is there and
+// cannot run says so where it is drawn, which is the day somebody looks at that screen
+// (refusedTiles).
 
 // screenBlock is one screen a configuration states: the dotted path it is written
 // under, the name the commands know it by ("" for the `dashboard:` block), and what it
@@ -114,4 +120,182 @@ func isCapability(reg *registry.Registry, id string) bool {
 func pluginMissing(reg *registry.Registry, id string) bool {
 	_, here := reg.Origin(plugin.Namespace(id))
 	return !here && strings.Contains(id, ".")
+}
+
+// refusedTile is one thing wrong with a tile that names a capability this rta runs, under
+// its dotted path.
+type refusedTile struct {
+	key, text string
+	// drawn says that the tile shows it, in these words, in place of its answer.
+	drawn bool
+	// profiles says that what is wrong is the profile's own, whatever names it: a stale
+	// pin, a key nothing reads. The check has it once under `profiles:`, and once more for
+	// each tile of that profile would be nine lines for one to change.
+	profiles bool
+}
+
+// refusedTiles is every thing wrong with the tiles of the screens own states, which file
+// holds. A profile is looked for in whole, every file taken together: a tile is as likely
+// to be in another one as the profile it names.
+func refusedTiles(reg *registry.Registry, own, whole config.Config, file string) []refusedTile {
+	var out []refusedTile
+	held := newTileCheck(reg, whole, file)
+	for _, b := range screenBlocks(own) {
+		for _, list := range []struct {
+			key   string
+			tiles []config.Tile
+		}{{"tiles", b.d.Tiles}, {"add", b.d.Add}} {
+			for i, t := range list.tiles {
+				c, ok := reg.Capability(t.ID)
+				if !ok || c.Safety != plugin.Read {
+					continue
+				}
+				for _, f := range held.faults(c, t) {
+					p := refusedTile{key: fmt.Sprintf("%s.%s[%d].%s", b.prefix, list.key, i, f.key),
+						drawn: f.verr.Code != codeTileCredential, profiles: f.key == "profile" && !aboutTheReference(f.verr)}
+					does, remedy := " draws an error: ", f.verr.Hint
+					if !p.drawn {
+						does = ": "
+					}
+					if tileProfileGone(f.verr) {
+						remedy += "; " + tileTakeDown(t, b.view, list.key == "tiles")
+					}
+					p.text = "tile " + t.Key() + inView(b.view) + does + f.verr.Message + " — " + remedy
+					out = append(out, p)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// tileCheck is what a tile is held to: the configuration it is drawn from, and the plugins
+// there are.
+type tileCheck struct {
+	reg  *registry.Registry
+	cfg  config.Config
+	conf *pluginconf.Resolver
+	// file is what holds the entry, or will.
+	file string
+	// typed says the entry is on a command line and not in a file. The words then name the
+	// flags that state it. And an input the environment or the profile switched on may fill
+	// counts as missing: nothing says that one will be, while an entry that is there may
+	// have been written for one that is.
+	typed bool
+}
+
+func newTileCheck(reg *registry.Registry, cfg config.Config, file string) tileCheck {
+	conf, _ := pluginconf.Resolve(cfg, reg)
+	return tileCheck{reg: reg, cfg: cfg, conf: conf, file: file}
+}
+
+// tileFault is one reason a tile would not show what it is for: the key of its entry the
+// reason is about, and the refusal, in the words the tile draws it in.
+type tileFault struct {
+	key  string
+	verr *view.Error
+}
+
+// faults is what is wrong with a tile of c stated as t: with the profile it names, then the
+// first thing wrong with what it gives c, which is the one it would draw.
+//
+// Every one of them is refused on each refresh with nobody watching, so `rta dashboard add`
+// refuses them before it writes the entry, and the check and the doctor name them in one
+// that was written by hand. One function, so an entry that one writes the others pass.
+func (h tileCheck) faults(c plugin.Capability, t config.Tile) []tileFault {
+	var out []tileFault
+	through := map[string]config.Connection{}
+	refs := tileRefs(h.cfg, t.Profile, t.ID)
+	switch {
+	case t.Profile == "":
+		refs = nil
+	case !plugin.Profilable(c):
+		refs = nil
+		leave := "leave `profile:` out"
+		if h.typed {
+			leave = "leave --profile off"
+		}
+		out = append(out, tileFault{"profile", view.Errorf("core.dashboard.noprofile",
+			"%s takes no connection a profile could fill", c.ID).
+			WithHint(leave + " — `rta explain " + c.ID + "` lists what it does take")})
+	}
+	// Lookup's own refusals, in its own words: an unknown profile, one from a file nobody
+	// named, one that says nothing about this plugin, an instance it does not hold. The one
+	// refusal a tile does not share is a bare name over several connections — "your call",
+	// which the CLI is right to say of a single run and the dashboard answers by showing
+	// every one (tui.expandTiles) — so a profile that expands is checked connection by
+	// connection. Once for each distinct refusal, since a profile-wide one is the same for
+	// every panel.
+	said := map[string]bool{}
+	for _, ref := range refs {
+		conn, verr := profile.Lookup(h.cfg, c, ref, withTrust{h.reg})
+		if verr == nil {
+			through[ref] = conn
+		} else if !said[verr.Message] {
+			said[verr.Message] = true
+			out = append(out, tileFault{"profile", verr})
+		}
+	}
+	verr := h.inputsRefused(c, t)
+	for _, ref := range refs {
+		if conn, ok := through[ref]; ok && verr == nil {
+			verr = h.outsideFence(c, t, ref, conn)
+		}
+	}
+	if verr != nil {
+		out = append(out, tileFault{keyOfInputs(t, verr), verr})
+	}
+	return out
+}
+
+// inputsRefused is why a run of c would refuse what t gives it, whatever connection it is
+// drawn through, or nil.
+func (h tileCheck) inputsRefused(c plugin.Capability, t config.Tile) *view.Error {
+	ns := plugin.Namespace(c.ID)
+	if verr := pluginconf.TileWith(c, pluginconf.RenamedIn(h.reg.Plugins(), ns), t.With); verr != nil {
+		return verr
+	}
+	for _, f := range c.Inputs {
+		if v := t.With[f.Name]; f.Type.Sensitive() && v != nil && v != "" {
+			return credentialInTile(c, f, h.file).WithInput(f.Name)
+		}
+	}
+	// The host holds every run to what the inputs declare, by this check.
+	req := plugin.NewRequest(plugin.Resolve(c, plugin.Inputs{Caller: t.With}), false, false).WithSurface(plugin.SurfaceTUI)
+	if verr := plugin.CheckInputs(c, req); verr != nil {
+		return tui.TileWorded(verr, c, t.With, t.Profile, h.conf.Section(ns))
+	}
+	// An input stated with nothing in it is one the host finds missing.
+	given := maps.Clone(t.With)
+	for _, f := range plugin.Missing(c, t.With, plugin.SurfaceTUI) {
+		delete(given, f.Name)
+	}
+	return tileCanRunUnasked(c, given, t.Profile != "" || !h.typed, h.typed)
+}
+
+// outsideFence is why conn, which ref names, refuses what t gives c: its `only:` does not
+// reach there. Asked with the operator's own settings under the entry's, as the tile runs.
+func (h tileCheck) outsideFence(c plugin.Capability, t config.Tile, ref string, conn config.Connection) *view.Error {
+	ns := plugin.Namespace(c.ID)
+	verr := profile.Fenced(ref, conn, c, plugin.Inputs{Caller: t.With, Config: h.conf.For(ns),
+		ConfigSection: h.conf.Section(ns), HoldAmbient: h.conf.Displaced(ns)}, os.LookupEnv, plugin.SurfaceTUI)
+	return tui.TileWorded(verr, c, t.With, ref, h.conf.Section(ns))
+}
+
+// keyOfInputs is the key of t's entry that a refusal of its inputs is about: the input it
+// names where the entry states that one, or the nearest that is written.
+func keyOfInputs(t config.Tile, verr *view.Error) string {
+	if _, stated := t.With[verr.Input]; stated {
+		return "with." + verr.Input
+	}
+	if len(t.With) > 0 {
+		return "with"
+	}
+	return "id"
+}
+
+// aboutTheReference is whether what is wrong with a tile's profile is the name the tile
+// gives, and not the profile it finds under that name.
+func aboutTheReference(verr *view.Error) bool {
+	return tileProfileGone(verr) || verr.Code == "core.profile.invalid" || verr.Code == "core.dashboard.noprofile"
 }

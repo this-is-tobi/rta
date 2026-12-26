@@ -74,7 +74,7 @@ func TestATilesRefusalNamesWhereEachSettingIsStated(t *testing.T) {
 			"the search box is elsewhere",
 			"the search box is elsewhere"},
 	} {
-		got := tileWorded(refusal(tc.hint), c, tc.with, tc.profile, tc.section)
+		got := TileWorded(refusal(tc.hint), c, tc.with, tc.profile, tc.section)
 		if got.Hint != tc.want {
 			t.Errorf("%s:\n got %q\nwant %q", tc.name, got.Hint, tc.want)
 		}
