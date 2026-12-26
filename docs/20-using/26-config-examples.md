@@ -1,6 +1,6 @@
 # Config examples
 
-Pieces of a real environment, one need at a time, to copy into a file of your own and change. Each block is a drop-in for `config.d/` (see [your config file](./22-your-config-file.md)): put the ones you want into `~/.config/rta/config.d/shop.yaml`, then run `rta config check`, which names every line that is wrong and what to write instead. The blocks are parts of one file: each states `profiles:` or `roles:` or `dashboard:` on its own, so merge the entries under one heading, since a profile is stated in exactly one file.
+Pieces of a real environment, one need at a time, to copy into a file of your own and change. For one whole file to cut down instead, see [A full config file](./27-a-full-config-file.md). Each block is a drop-in for `config.d/` (see [your config file](./22-your-config-file.md)): put the ones you want into `~/.config/rta/config.d/shop.yaml`, then run `rta config check`, which names every line that is wrong and what to write instead. The blocks are parts of one file: each states `profiles:` or `roles:` or `dashboard:` on its own, so merge the entries under one heading, since a profile is stated in exactly one file.
 
 A few things hold for all of them:
 
@@ -17,7 +17,6 @@ Kubernetes, CloudNativePG clusters and the Postgres databases in them, for an en
 profiles:
   shop:
     note: shop, production
-    dashboard: [shop, shop-apps, shop-remote]   # the screens of this environment: shop first, V walks these three and v walks them back (see the last section)
     # ttl: 8h         # `rta use shop` would lapse on its own after eight hours
     plugins:
       kube:
@@ -99,7 +98,122 @@ profiles:
         secrets: {secret-key: "kv:shop-s3-secret-key"}
 ```
 
-Keycloak signs in as the service account of a confidential client, `rta` unless `client-id` says otherwise, which needs the realm-management roles view-users, view-clients, view-realm, view-events and view-authorization. Give the S3 key only what it will be used for: an `s3` connection offers every S3 capability to a grant, deletes included, so a read-only key is the safer one.
+Keycloak signs in as the service account of a confidential client, `rta` unless `client-id` says otherwise, which needs the realm-management roles view-users, view-clients, view-realm, view-events and view-authorization, and since Keycloak 26.8.2 the client scope `kc-admin-api`, added to the client as a default one. Give the S3 key only what it will be used for: an `s3` connection offers every S3 capability to a grant, deletes included, so a read-only key is the safer one.
+
+## Code hosts, containers and data stores
+
+The other kinds of plugin, with the keys worth setting and no others. A plugin's own README lists every key it takes, and `rta explain github.overview` prints the ones a capability reads.
+
+A code host is an address, a repository and a token. Each has a tile, `github.overview` or `gitlab.overview`, that says whether the default branch is red and what waits on you.
+
+```yaml
+profiles:
+  shop:
+    plugins:
+      github:
+        set:
+          overview.incident-label: outage   # the label your open incidents carry, which turn the tile amber; `incident` when left out
+          # url: https://github.example.com/api/v3   # a GitHub Enterprise Server; github.com when left out
+        only: {repo: [shop/storefront]}             # what a call that names no repository reads, and a call that names another is refused
+        secrets: {token: "kv:shop-github-token"}    # a fine-grained token: read-only, on this repository
+      gitlab:
+        set:
+          url: https://gitlab.example.com/api/v4    # the REST API of your own instance; gitlab.com when left out
+          group: shop                               # whose projects `rta gitlab project list` lists; the ones you are a member of when left out
+        only: {project: [shop/platform/deploy]}     # the full path, every group in it
+        secrets: {token: "kv:shop-gitlab-token"}    # the scope read_api is enough for every read
+```
+
+The fence holds the inputs it names and nothing else. `github.repo.list` takes no `repo`, and the lines of `github.overview` about you (the reviews you owe, your own pull requests) cover every repository the token sees. What bounds those is the token, so give it the repositories and the rights it needs and no more.
+
+Docker needs no entry where docker's own `default` context is the daemon you use: the plugin runs the `docker` command. An entry is for any other.
+
+```yaml
+profiles:
+  shop:
+    plugins:
+      docker/build:
+        set:
+          context: build-box   # a context `docker context ls` shows
+          all: true            # `rta docker container list` shows the stopped containers too
+      docker/laptop:
+        set:
+          context: desktop-linux   # named, though it is the current one: see below
+```
+
+Name the context even when it is the one `docker context use` chose. Docker keeps that choice in `~/.docker/config.json`, beside its registry logins, and on macOS the sandbox keeps that file from every plugin that does not ask for it, so a call that names no context goes to docker's own `default`.
+
+The data stores each take an address and a login, and differ in how [TLS](../95-reference/10-glossary.md#acronyms) is asked for: redis and etcd have a switch that a certificate setting also turns on, mysql and mariadb have five modes, and for qdrant it is the `https://` of its URL.
+
+```yaml
+profiles:
+  shop:
+    plugins:
+      redis/cache:
+        set:
+          address: cache.example.com:6379   # port 6379 when it names none
+          tls: true                         # off when left out
+          # ca-file: ~/.config/shop/redis-ca.crt   # your own CA, which turns TLS on by itself
+          username: rta                     # the ACL user; the default user when left out
+          db: 0                             # the logical database
+        only: {db: [0]}                     # a call that names another database is refused
+        secrets: {password: "kv:shop-redis-password"}
+      # The same through a `kubectl port-forward`. `tls:` is not for a forward: a name to check the
+      # certificate for, or a ca-file, is what asks for TLS there.
+      redis/sessions:
+        kube: my-cluster/shop-web/svc/sessions-redis:6379
+        set: {tls-server-name: sessions-redis.shop-web.svc}
+        secrets: {password: "kube:sessions-redis/password"}
+      etcd:
+        set:
+          address: https://etcd.example.com:2379       # https:// is TLS, as in etcdctl
+          ca-file: ~/.config/shop/etcd-ca.crt
+          cert-file: ~/.config/shop/etcd-client.crt    # a client certificate, for a cluster that asks for one
+          key-file: ~/.config/shop/etcd-client.key     # its key, unencrypted: a path, and never the key itself
+      mysql:                                           # mariadb takes the same keys, under its own name
+        set:
+          host: mysql.example.com                      # port 3306 when none is stated
+          user: rta_read
+          database: catalogue
+          tls: verify-full                             # the chain and the name are checked; the default, prefer, checks neither
+        only: {database: [catalogue]}
+        secrets: {password: "kv:shop-mysql-password"}
+      qdrant:
+        set: {url: "https://qdrant.example.com:6333"}  # the REST port; 6334 is gRPC and does not answer
+        only: {collection: [products, reviews]}        # the overview reads these two and no others
+        secrets: {api-key: "kv:shop-qdrant-key"}       # the read-only key is enough for every read
+```
+
+Keep the certificate files outside `~/.config/rta`, which no plugin can read. Give the login only what it is for: `mysql.query` and `redis.key.get` hand over whatever the account can read, each behind [a grant](../30-boundary/35-roles-consent-and-the-guard.md) for an agent.
+
+OpenStack is a Keystone address and an application credential.
+
+```yaml
+profiles:
+  shop:
+    plugins:
+      openstack:
+        set:
+          url: https://keystone.example.com:5000/v3   # what a cloud's openrc calls OS_AUTH_URL
+          region: region-one                          # the catalogue's first when left out
+          application-credential-id: 1f0c5e2ab7d94c36  # an identifier, not a secret
+        secrets: {application-credential-secret: "kv:shop-openstack-secret"}
+```
+
+An application credential belongs to one project, so the project is not stated. Create it with the `reader` role and rta can read that project and change nothing in it.
+
+Terraform is no connection: it reads a directory of this machine, which a profile may not choose, so its settings go under `plugins:` and a second directory is named by the tile or the call.
+
+```yaml
+plugins:
+  terraform:
+    dir: ~/src/shop-infra/network   # where `init` was run; the directory you are in when left out
+    binary: tofu                    # terraform when left out
+dashboard:
+  add:
+    - {id: terraform.overview}      # four runs of the tool, every five minutes: it says nothing of drift, which takes a plan
+    - {id: terraform.overview, with: {dir: ~/src/shop-infra/cluster}}
+```
 
 ## Versions to watch and tools to keep current
 
@@ -188,7 +302,7 @@ roles:
 
 ## A dashboard by service type and by application
 
-A screen is a whole arrangement of tiles, and while it is drawn it replaces your base `dashboard:` block, so whatever you still want from the base is restated. The profile lists the three screens below, so `V` in the TUI walks those three and no others while it is on, and `v` walks them the other way round. [Dashboard and theme](./25-dashboard-and-theme.md#views-a-screen-per-environment) has the keys of a tile.
+A screen is a whole arrangement of tiles, and while it is drawn it replaces your base `dashboard:` block, so whatever you still want from the base is restated. Put `dashboard: [shop, shop-apps, shop-remote]` in the profile, beside its `note:`, and switching it on draws the first of the three screens below; `V` in the TUI walks those three and no others while it is on, and `v` walks them the other way round. [Dashboard and theme](./25-dashboard-and-theme.md#views-a-screen-per-environment) has the keys of a tile.
 
 ```yaml
 dashboard:
@@ -237,4 +351,4 @@ What a tile costs decides how many to draw:
 
 ## Next
 
-[Seeing the shape of things](./30-trees.md) — mapping a directory, a bucket, a Vault mount or an etcd keyspace in one call.
+[A full config file](./27-a-full-config-file.md) — one file with all of it, to cut down, then dashboards for a job and palettes to paste.
