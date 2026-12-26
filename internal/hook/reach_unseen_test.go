@@ -319,7 +319,10 @@ func TestAProgramFromOutsideIsReadInPart(t *testing.T) {
 		"tsx <<E\nreadFileSync('.env')\nE":              "secret",
 		"lua -e 'k = item.key'":                         "none",
 		"bun -e 'k = item.key'":                         "none",
-		"make -f - <<E\na:\n\tcat x\nE":                 "none",
+		// The rules of a make are commands, which are not read.
+		"make -f - <<E\na:\n\tcat x\nE":         "partial",
+		"printf 'a:\\n\\tgit push' | make -f -": "partial",
+		"make -f x.mk <<E\na\nE":                "none",
 	})
 	// What is fetched is no script where nothing runs it.
 	for _, line := range []string{

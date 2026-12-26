@@ -1063,6 +1063,9 @@ func (l *lexer) endCommand() {
 	case xargs:
 		r, all = reader{}, true
 	}
+	if r.input == inputProgram && programName(r.program) == "make" {
+		l.r.partial = true // its rules are commands, in a language of their own
+	}
 	docs := span{len(l.docs), len(l.docs)}
 	for docs.from > 0 && !l.docs[docs.from-1].placed {
 		docs.from--
