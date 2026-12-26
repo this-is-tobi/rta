@@ -355,41 +355,68 @@ func TestACallThatIdenticalOnesLeftNoUseForIsNoFault(t *testing.T) {
 	}
 }
 
-// What the receipt says of the calls that went is by the uses there were, whichever took them, and
-// a call whose use is spent is looked for once more, since it is off the queue a moment later.
-func TestTheLastLookFindsTheCallThatSpentTheUse(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		setup(t)
-		g := core.Grant{Target: "kv.get", Agent: "claude", MaxUses: 2, Issued: time.Now(), Expires: time.Now().Add(time.Hour)}
-		var calls []*consent.Parked
-		for _, record := range []string{"same", "same", "same", "other"} {
-			p, err := consent.Ask(waitingFor("claude", "kv.get", record), time.Minute)
-			if err != nil {
-				t.Fatal(err)
-			}
-			calls = append(calls, p)
-			if len(calls) == 3 {
-				ctx, stop := context.WithTimeout(t.Context(), 2*consent.PollEvery)
-				p.Wait(ctx)
-				stop()
-			}
-		}
-		goesOn := registryView{catalog, builtIn, noneRefused}.goOn("", g)
-		g.Uses = g.MaxUses
-		if verr := core.Save([]core.Grant{g}); verr != nil {
-			t.Fatal(verr)
-		}
-		go func() {
-			time.Sleep(lookEvery / 2)
-			for _, p := range calls {
-				p.Close()
-			}
-		}()
-		after, warned := goesOn.After(t.Context())
-		if got, _, _ := strings.Cut(after.Said(), "\n"); got != "4 calls that this covers no longer wait; there was room for 2 of them:" || len(warned) != 0 {
-			t.Errorf("it says %q and warns %+v, of %q", got, warned, goesOn.Said())
-		}
-	})
+// What the receipt says of the calls that went is by the uses there were, whichever took them. A
+// call whose use is spent is looked for until the uses are accounted for, since it is off the
+// queue only once it had the lock of it, and for no longer than a server takes to ask its gate.
+func TestTheLastLooksFindTheCallsThatSpentTheUses(t *testing.T) {
+	for name, c := range map[string]struct {
+		same, other time.Duration // when each leaves the queue, zero for not at all
+		says        string
+		took        time.Duration
+	}{
+		"both between two looks": {lookEvery / 2, lookEvery / 2,
+			"4 calls that this covers no longer wait; there was room for 2 of them:", lookEvery},
+		"one of them some looks later": {5 * lookEvery / 2, lookEvery / 2,
+			"4 calls that this covers no longer wait; there was room for 2 of them:", 3 * lookEvery},
+		"one that took both": {lookEvery / 2, 0,
+			"3 of 4 calls that this covers no longer wait; there was room for 2 of them:", lookEvery},
+		"one of them not at all": {0, lookEvery / 2,
+			"1 of 4 calls that this covers no longer waits:", consent.PollEvery},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				setup(t)
+				g := core.Grant{Target: "kv.get", Agent: "claude", MaxUses: 2, Issued: time.Now(), Expires: time.Now().Add(time.Hour)}
+				calls := map[string][]*consent.Parked{}
+				for _, record := range []string{"same", "same", "same", "other"} {
+					p, err := consent.Ask(waitingFor("claude", "kv.get", record), time.Minute)
+					if err != nil {
+						t.Fatal(err)
+					}
+					calls[record] = append(calls[record], p)
+					if len(calls["same"]) == 3 && record == "same" {
+						ctx, stop := context.WithTimeout(t.Context(), 2*consent.PollEvery)
+						p.Wait(ctx)
+						stop()
+					}
+				}
+				goesOn := registryView{catalog, builtIn, noneRefused}.goOn("", g)
+				g.Uses = g.MaxUses
+				if verr := core.Save([]core.Grant{g}); verr != nil {
+					t.Fatal(verr)
+				}
+				for record, at := range map[string]time.Duration{"same": c.same, "other": c.other} {
+					if at == 0 {
+						continue
+					}
+					go func() {
+						time.Sleep(at)
+						for _, p := range calls[record] {
+							p.Close()
+						}
+					}()
+				}
+				began := time.Now()
+				after, warned := goesOn.After(t.Context())
+				if got, _, _ := strings.Cut(after.Said(), "\n"); got != c.says || len(warned) != 0 {
+					t.Errorf("it says %q and warns %+v, of %q", got, warned, goesOn.Said())
+				}
+				if took := time.Since(began); took != c.took {
+					t.Errorf("it looked for %s, want %s", took, c.took)
+				}
+			})
+		})
+	}
 }
 
 // Whoever stopped reading is not waited for.
