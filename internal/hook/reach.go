@@ -196,11 +196,49 @@ func (p Place) commandsReach(cs []shellCommand) Reach {
 // credentialIn is whether a credential is written in one of commands, and whether
 // all of them were looked at for it.
 //
-// The password of a database that somebody made up for a test, on this machine, is none.
-// The record masks it all the same.
+// The password of a database that somebody made up for a test, on this machine, is none, nor
+// is what a name that only sounds like a credential's holds. The record masks them all the same.
 func credentialIn(cs []shellCommand) (written, all bool) {
 	text, all := writtenIn(cs)
-	return masked(textclean.Secrets(withoutMadeUp(text))), all
+	return masked(textclean.Secrets(withoutMadeUp(withoutSounding(text)))), all
+}
+
+// valued is a name and what gives it a value, up to where that begins.
+var valued = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_-]*)["']?[ \t]*[:=][ \t]*["']?`)
+})
+
+// withoutSounding is text without the names that hold a word for a credential and are no
+// name of one. What they hold is left, and is looked at for what it is itself.
+func withoutSounding(text string) string {
+	var b strings.Builder
+	last := 0
+	for _, m := range valued().FindAllStringSubmatchIndex(text, -1) {
+		if sounding(text[m[2]:m[3]], text[m[1]:]) {
+			b.WriteString(text[last:m[2]])
+			last = m[1]
+		}
+	}
+	return b.String() + text[last:]
+}
+
+// sounding is whether name, whose value rest begins with, says how many tokens there are, which
+// variable has a key, or who needs no password.
+func sounding(name, rest string) bool {
+	lower := strings.ToLower(name)
+	value := rest[:len(rest)-len(strings.TrimLeft(rest, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"))]
+	switch {
+	case lower == "nopasswd":
+		return true
+	case lower == "id-token":
+		return oneOf(value, "write read")
+	case lower == "persist-credentials":
+		return oneOf(value, "true false")
+	case strings.HasSuffix(lower, "env"):
+		return value != "" && strings.Trim(value, "ABCDEFGHIJKLMNOPQRSTUVWXYZ_") == ""
+	}
+	return credname.Counted(name) && slices.ContainsFunc([]string{"max", "context", "input", "output", "prompt", "reply", "total", "count", "limit", "budget"},
+		func(what string) bool { return strings.Contains(lower, what) })
 }
 
 // atHome is an address on this machine that somebody signs in to, up to where its host
