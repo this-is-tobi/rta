@@ -341,6 +341,29 @@ plain-app: ## `test-plain` over the command tree's package (SHARD=i/n for a slic
 plain-rest: ## `test-plain` over every other package (PART=internal or others for half)
 	$(call test_rest,$(PLAIN_FLAGS))
 
+# What CI's Go jobs compile, compiled and nothing run, for cache.yml to save on
+# main: a pull request restores what main saved, and nothing another pull
+# request did. One target for each set of flags, because go keeps a build for
+# each: a job whose flags none of these has finds the cache and compiles
+# everything all the same.
+#
+# -exec=true builds each test binary and hands it to `true`: no test runs, and go
+# records no result that a later run could take for a pass.
+cache-race: ## Compile what the race pass compiles, and run nothing
+	go test $(HARD_FLAGS) -exec=true ./...
+
+cache-plain: ## Compile what the plain passes compile, and run nothing
+	go test $(PLAIN_FLAGS) -exec=true ./...
+
+# The flags of a release (.goreleaser.yaml), which the size check has too, and
+# vet for the linter.
+cache-builds: vet ## Compile what the linter and the release builds compile
+	@for t in $(CROSS_TARGETS); do \
+		os=$${t%/*}; arch=$${t#*/}; \
+		echo "==> $$t"; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GOBUILD_CORE) -o /dev/null ./cmd/rta || exit 1; \
+	done
+
 vet: ## go vet the root module
 	go vet ./...
 
@@ -601,7 +624,7 @@ clean: ## Remove build output and coverage artifacts
 # answer with the last run's schema.
 .PHONY: help setup download tidy fmt build install \
 	cross snapshot size size-check bump-index test hard hard-tui hard-app hard-rest \
-	test-plain plain-tui plain-app plain-rest vet lint check \
+	test-plain plain-tui plain-app plain-rest cache-race cache-plain cache-builds vet lint check \
 	fmt-check coverage coverage-html ci proto proto-lint proto-check \
 	chart-schema chart-schema-check chart-lint chart-docs \
 	$(CONFIG_SCHEMA) \

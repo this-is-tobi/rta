@@ -50,6 +50,11 @@ jobs:
       contents: read
       security-events: write
       pull-requests: write
+    with:
+      # The cache a job saves on main is the one every pull request restores,
+      # and it is never replaced. This job saved it first, with almost nothing
+      # the linter or the builds need: cache.yml is what fills it.
+      CACHE: false
 
   scan-secrets:
     name: Scan secrets
@@ -80,7 +85,8 @@ jobs:
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: go.mod
-        cache: true
+        # As for scan-deps above: on main, the cache is cache.yml's to fill.
+        cache: false
 
     - name: Fuzz
       run: make fuzz FUZZTIME=90s
