@@ -3,14 +3,23 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/consent"
+	"github.com/this-is-tobi/rta/internal/filelock"
 	"github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/policy"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -118,22 +127,31 @@ func (onAnyGrant) Open() (func(), bool) {
 // its Wait comes to.
 func servedAs(t *testing.T, agent, capID string, records ...string) (string, <-chan consent.Answer) {
 	t.Helper()
+	return servedTimes(t, 1, agent, capID, records...)
+}
+
+// servedTimes is servedAs for n identical calls, which wait on one request.
+func servedTimes(t *testing.T, n int, agent, capID string, records ...string) (request string, _ <-chan consent.Answer) {
+	t.Helper()
 	args := map[string]any{"value": strconv.FormatInt(time.Now().UnixNano(), 10)}
-	p, err := consent.Ask(consent.Call{Cap: capID, Safety: "write", Scopes: records, Agent: agent, Args: args, Why: "no active grant"}, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.Gate = onAnyGrant{}
 	ctx, stop := context.WithCancel(context.Background())
-	answered := make(chan consent.Answer, 1)
-	go func() { answered <- p.Wait(ctx) }()
-	t.Cleanup(func() {
-		stop()
-		p.Close()
-	})
+	var calls sync.WaitGroup
+	t.Cleanup(func() { stop(); calls.Wait() })
+	answered := make(chan consent.Answer, n)
+	for range n {
+		p, err := consent.Ask(consent.Call{Cap: capID, Safety: "write", Scopes: records, Agent: agent, Args: args, Why: "no active grant"}, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Gate, request = onAnyGrant{}, p.Request.ID
+		calls.Go(func() {
+			defer p.Close()
+			answered <- p.Wait(ctx)
+		})
+	}
 	// The next one is asked later, and is another call.
 	time.Sleep(time.Second)
-	return p.Request.ID, answered
+	return request, answered
 }
 
 func TestACallApprovedWithAGrantGoesOnByTheApproval(t *testing.T) {
@@ -197,34 +215,266 @@ func TestAnApprovalWarnsOfACallThatStays(t *testing.T) {
 }
 
 // The grant that was written before an answer that could not be is an answer too, so the call
-// runs a moment later: told that it was not released, a person has it asked again.
+// runs a moment later: told that it was not released, a person has it asked again. Nor is it
+// the only one that the grant is an answer to, and each of the others runs as well.
 func TestAnAnswerThatCouldNotBeWrittenSaysWhatBecameOfTheCall(t *testing.T) {
-	for name, c := range map[string]struct {
+	const line = "\n  claude's kv.get db-password (request "
+	for path, c := range map[string]struct {
 		answer map[string]any
 		stands string
 	}{
-		"a grant": {map[string]any{"ttl": "15m"}, "the grant on kv.get db-password was issued and stands, and lets on what it covers"},
-		"a role":  {map[string]any{"role": "dev"}, "role dev was issued to claude and stands, and lets on what it covers"},
+		"a grant": {map[string]any{"ttl": "15m"}, "the grant on kv.get db-password was issued and stands"},
+		"a role":  {map[string]any{"role": "dev"}, "role dev was issued to claude and stands"},
+	} {
+		for name, waits := range map[string]struct {
+			// stays says that no server waits with the call, and stay with the others beside it.
+			// times is how many are identical to it, itself among them, and uses how many the
+			// role lets on.
+			stays, stay         bool
+			others, times, uses int
+			want                func(id string, others []string) string
+		}{
+			"alone": {false, false, 0, 1, 0, func(string, []string) string { return "" }},
+			"another beside it": {false, false, 1, 1, 0, func(id string, others []string) string {
+				return "\n2 calls that this covers no longer wait:" + line + id + ")" + line + others[0] + ")"
+			}},
+			"identical ones": {false, false, 0, 3, 0, func(id string, _ []string) string {
+				return "\n3 calls that this covers no longer wait:" + line + id + ", 3 identical calls)"
+			}},
+			"identical ones, and a use for one": {false, false, 0, 3, 1, func(id string, _ []string) string {
+				return "\n3 calls that this covers no longer wait; there was room for 1 of them:" + line + id + ", 3 identical calls)"
+			}},
+			"it stays": {true, false, 0, 1, 0, func(string, []string) string { return "" }},
+			"it stays, and another goes": {true, false, 1, 1, 0, func(_ string, others []string) string {
+				return "\n1 of 2 calls that this covers no longer waits:" + line + others[0] + ")"
+			}},
+			"it goes, and another stays": {false, true, 1, 1, 0, func(string, []string) string { return "" }},
+			"as many as one agent has": {false, false, consent.MaxEach - 1, 1, 0, func(id string, others []string) string {
+				return fmt.Sprintf("\n%d calls that this covers no longer wait:", consent.MaxEach) + line + id + ")" + line + others[0] + ")" + line + others[1] +
+					fmt.Sprintf(")\n  and %d more", consent.MaxEach-3)
+			}},
+		} {
+			if waits.uses > 0 && c.answer["role"] == nil {
+				continue
+			}
+			t.Run(path+"/"+name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					entry := "kv.get"
+					if waits.uses > 0 {
+						entry += " --max-uses " + strconv.Itoa(waits.uses)
+					}
+					ownRole(t, roleSetup(t), "  dev:\n    grants:\n      - "+entry+"\n")
+					var id string
+					if waits.stays {
+						id = parkFor(t, "claude").ID
+						time.Sleep(time.Second)
+					} else {
+						id, _ = servedTimes(t, waits.times, "claude", "kv.get", "db-password")
+					}
+					var others []string
+					for range waits.others {
+						if waits.stay {
+							parkFor(t, "claude")
+							continue
+						}
+						other, _ := servedAs(t, "claude", "kv.get", "db-password")
+						others = append(others, other)
+					}
+					decided := decide
+					t.Cleanup(func() { decide = decided })
+					decide = func(*consent.Held, string, bool, string) error { return errors.New("no space left on device") }
+					answer := maps.Clone(c.answer)
+					answer["id"] = id
+					_, err := run(t, "agent.approve", answer)
+					code, want := "agent.approve.unwritten", "kv.get db-password no longer waits, though the answer to it could not be written: no space left on device; "+c.stands+", and lets on what it covers"
+					if waits.stays {
+						code, want = "agent.approve.unreleased", "kv.get db-password was not released and still waits: no space left on device; "+c.stands
+					}
+					want += waits.want(id, others)
+					if ve := view.AsError(err, ""); ve.Code != code || ve.Message != want || !strings.Contains(ve.Hint, "rta grant revoke") {
+						t.Errorf("it says %s: %s\nwant %s: %s\nwith the hint %s", ve.Code, ve.Message, code, want, ve.Hint)
+					}
+				})
+			})
+		}
+	}
+}
+
+// laterGate is onAnyGrant of a server that is held up until from.
+type laterGate struct{ from time.Time }
+
+func (laterGate) Moved() bool { return true }
+
+func (g laterGate) Open() (func(), bool) {
+	if time.Now().Before(g.from) {
+		return nil, false
+	}
+	return onAnyGrant{}.Open()
+}
+
+// The refusal says of the call what is so as it is written, and nobody reads that a call was
+// not released which runs: not of one that went on late, and of one that still waits that it
+// does, since what was issued may let it on yet.
+func TestAnAnswerThatCouldNotBeWrittenSaysWhereTheCallIsByThen(t *testing.T) {
+	for name, tc := range map[string]struct {
+		late time.Duration
+		want string
+	}{
+		"it goes on late":          {8 * consent.PollEvery, "kv.get db-password no longer waits, though the answer to it could not be written: "},
+		"later than anybody looks": {30 * consent.PollEvery, "kv.get db-password was not released and still waits: "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ownRole(t, roleSetup(t), "  dev:\n    grants:\n      - kv.get\n")
-				id, answered := servedAs(t, "claude", "kv.get", "db-password")
+				p, err := consent.Ask(consent.Call{Cap: "kv.get", Safety: "write", Scopes: []string{"db-password"}, Agent: "claude", Why: "no active grant"}, time.Minute)
+				if err != nil {
+					t.Fatal(err)
+				}
+				began := time.Now()
+				p.Gate = laterGate{began.Add(tc.late)}
+				var calls sync.WaitGroup
+				defer calls.Wait()
+				ctx, stop := context.WithCancel(t.Context())
+				defer stop()
+				calls.Go(func() { defer p.Close(); p.Wait(ctx) })
 				decided := decide
 				t.Cleanup(func() { decide = decided })
 				decide = func(*consent.Held, string, bool, string) error { return errors.New("no space left on device") }
-				c.answer["id"] = id
-				_, err := run(t, "agent.approve", c.answer)
-				if got := <-answered; !got.Allowed || !got.Granted {
-					t.Fatalf("the call came to %+v, want it let on by the grant", got)
+				_, err = run(t, "agent.approve", map[string]any{"id": p.Request.ID, "ttl": "15m"})
+				if ve := view.AsError(err, ""); !strings.HasPrefix(ve.Message, tc.want) {
+					t.Errorf("it says %s\nwant %s…", ve.Message, tc.want)
 				}
-				want := "kv.get db-password no longer waits, though the answer to it could not be written: no space left on device; " + c.stands
-				if ve := view.AsError(err, ""); ve.Code != "agent.approve.unwritten" || ve.Message != want || !strings.Contains(ve.Hint, "rta grant revoke") {
-					t.Errorf("it says %+v\nwant %s", ve, want)
+				if took := time.Since(began); took > 12*consent.PollEvery {
+					t.Errorf("a refusal took %s", took)
 				}
 			})
 		})
 	}
+}
+
+// The answer whose grants were not all issued is a receipt with a warning, and says of the calls
+// that wait what the one with all of them says.
+func TestAnAnswerWithSomeOfItsGrantsSaysWhatTheyLetOn(t *testing.T) {
+	for name, waits := range map[string]struct {
+		times int
+		want  string
+	}{
+		"nothing waits":  {0, ""},
+		"one":            {1, "1 other call that this covers no longer waits:\n  claude's kv.rename a (request %s)"},
+		"identical ones": {3, "3 other calls that this covers no longer wait:\n  claude's kv.rename a (request %s, 3 identical calls)"},
+	} {
+		for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceTUI} {
+			t.Run(name+"/"+string(sf), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					isolate(t)
+					id, _ := servedAs(t, "claude", "kv.rename", "a", "b")
+					want := waits.want
+					if waits.times > 0 {
+						other, _ := servedTimes(t, waits.times, "claude", "kv.rename", "a")
+						want = fmt.Sprintf(waits.want, other)
+					}
+					issue := issueGrant
+					t.Cleanup(func() { issueGrant = issue })
+					issueGrant = func(g grant.Grant, write bool) *view.Error {
+						if g.Scope != "a" {
+							return view.Errorf("core.grant.lock", "the grants are in use")
+						}
+						return issue(g, write)
+					}
+					c := capability(t, "agent.approve")
+					v, err := c.Run(t.Context(), plugin.NewRequest(plugin.Resolve(c, plugin.Inputs{Caller: map[string]any{"id": id, "ttl": "15m"}}), false, false).WithSurface(sf))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if warned := view.WarningsOf(v); len(warned) != 1 || warned[0].Message != "not every grant was issued: the grants are in use" {
+						t.Errorf("it warns %+v", warned)
+					}
+					if got := goesOnLine(v); got != want {
+						t.Errorf("it says\n%s\nwant\n%s", got, want)
+					}
+				})
+			})
+		}
+	}
+}
+
+// A role that is issued in part beside an answer leaves the call unanswered, and waiting like any
+// other for what stands of it: whoever is told that the role failed is told which calls ran.
+func TestARoleIssuedInPartSaysWhatItLetOn(t *testing.T) {
+	const line = "\n  claude's kv.get db-password (request "
+	for name, waits := range map[string]struct {
+		stays         bool
+		others, times int
+		want          func(id string, others []string) string
+	}{
+		"nothing goes on": {true, 0, 1, func(string, []string) string { return "" }},
+		"the call itself": {false, 0, 1, func(id string, _ []string) string {
+			return "\n1 call that this covers no longer waits:" + line + id + ")"
+		}},
+		"identical ones": {false, 0, 3, func(id string, _ []string) string {
+			return "\n3 calls that this covers no longer wait:" + line + id + ", 3 identical calls)"
+		}},
+		"another, and it stays": {true, 1, 1, func(_ string, others []string) string {
+			return "\n1 of 2 calls that this covers no longer waits:" + line + others[0] + ")"
+		}},
+	} {
+		for sf, back := range map[plugin.Surface]string{
+			plugin.SurfaceCLI: "`rta grant revoke --role dev --agent claude`",
+			plugin.SurfaceTUI: "`grant.revoke role=dev agent=claude`",
+		} {
+			t.Run(name+"/"+string(sf), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					ownRole(t, roleSetup(t), "  dev:\n    grants:\n      - kv.get\n      - kv.set\n")
+					var id string
+					if waits.stays {
+						id = parkFor(t, "claude").ID
+						time.Sleep(time.Second)
+					} else {
+						id, _ = servedTimes(t, waits.times, "claude", "kv.get", "db-password")
+					}
+					var others []string
+					for range waits.others {
+						other, _ := servedAs(t, "claude", "kv.get", "db-password")
+						others = append(others, other)
+					}
+					lacks, err := consent.Ask(consent.Call{Cap: "kv.set", Safety: "write", Agent: "claude", Why: "no active grant"}, time.Minute)
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(lacks.Close)
+					forbiddenMeanwhile(t, "kv.set")
+					c := capability(t, "agent.approve")
+					_, err = c.Run(t.Context(), plugin.NewRequest(plugin.Resolve(c, plugin.Inputs{Caller: map[string]any{"id": id, "role": "dev"}}), false, false).WithSurface(sf))
+					ve := view.AsError(err, "")
+					said, went, _ := strings.Cut(ve.Message, "\n")
+					if ve.Code != "grant.policy.refused" || !strings.HasPrefix(said, `1 of 2 grants issued, then "kv.set" failed: "kv.set" is not grantable here`) || ve.Hint != back+" takes the issued ones back" {
+						t.Errorf("it says %+v", ve)
+					}
+					if want := waits.want(id, others); went != strings.TrimPrefix(want, "\n") {
+						t.Errorf("of the calls that wait it says\n%s\nwant%s", went, want)
+					}
+				})
+			})
+		}
+	}
+}
+
+// forbiddenMeanwhile has the team's policy, which is pulled in another terminal, forbid target
+// while the first grant of an issuance is written: that one waits for the file, which is let go
+// once the policy is there, and the grant on target is refused after it.
+func forbiddenMeanwhile(t *testing.T, target string) {
+	t.Helper()
+	release, err := filelock.Acquire(filepath.Join(paths.Data(), "grants.json.lock"), filelock.DefaultStale, filelock.DefaultRetry, filelock.DefaultTimeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(time.Millisecond)
+		if err := os.WriteFile(policy.RepoFile, []byte("never: ["+target+"]\n"), 0o600); err != nil {
+			t.Error(err)
+		}
+		release()
+	}()
 }
 
 func goesOnLine(v view.View) string {

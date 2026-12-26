@@ -164,9 +164,10 @@ func RolesInForce() (string, *view.Error) {
 //
 // answered is the request of that call, and hold is run once nothing is left to ask or to
 // refuse, as the first grant is about to be written, and stops the issuance by what it
-// refuses.
+// refuses. release undoes it, and is run where a later grant fails: the call is not answered
+// then, and none goes on by the grants that stand for as long as the queue is held.
 func IssueRole(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy,
-	answered string, hold func() *view.Error,
+	answered string, hold func() (release func(), _ *view.Error),
 ) (view.View, error) {
 	return issueBeside(ctx, req, catalog, artifact, refused, answered, hold)
 }
@@ -182,12 +183,15 @@ func EffectiveWindow(r role.Source) string { return windowWords(r) }
 // with the one key it returns — the point of issuing a list at all.
 var unlockPrompted = guard.UnlockPrompted
 
+// issueGrant is how a grant is written, a var so that a test can refuse one after another stood.
+var issueGrant = core.IssueReplacing
+
 func runIssue(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy) (view.View, error) {
-	return issueBeside(ctx, req, catalog, artifact, refused, "", func() *view.Error { return nil })
+	return issueBeside(ctx, req, catalog, artifact, refused, "", func() (func(), *view.Error) { return func() {}, nil })
 }
 
 func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy,
-	answered string, hold func() *view.Error,
+	answered string, hold func() (release func(), _ *view.Error),
 ) (view.View, error) {
 	iss, verr := planIssue(req, catalog)
 	if verr != nil {
@@ -241,23 +245,19 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 			WithHint("`" + sf.Call("grant.roles", roleArg(src.Name)) + "` shows the lines; run again with " +
 				"--yes once read, or `" + sf.Call("grant.guard.on") + "` to be asked every time")
 	}
-	if verr := hold(); verr != nil {
+	release, verr := hold()
+	if verr != nil {
 		return nil, verr
 	}
-	// Beside the answer to a call the queue is held until that is written, so nothing goes on
-	// before this returns: whoever answers looks, once it let the queue go.
-	var goesOn GoingOn
-	if answered == "" {
-		goesOn = reg.goOn("", prepared...)
-	}
-	issued := 0
+	goesOn, issued := reg.goOn(answered, prepared...), 0
 	var replaced []core.Grant
 	for _, g := range prepared {
-		old, verr := core.IssueReplacing(g, true)
+		old, verr := issueGrant(g, true)
 		if verr != nil {
 			if issued > 0 {
-				return nil, view.Errorf(verr.Code, "%d of %d grants issued, then %q failed: %s",
-					issued, len(prepared), g.Target, verr.Message).
+				release()
+				return nil, view.Errorf(verr.Code, "%d of %d grants issued, then %q failed: %s%s",
+					issued, len(prepared), g.Target, verr.Message, goesOn.ofIssued(ctx, prepared[:issued])).
 					WithHint("`" + iss.takeBack(sf) + "` takes the issued ones back")
 			}
 			return nil, verr
@@ -266,6 +266,11 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 		if old != nil {
 			replaced = append(replaced, *old)
 		}
+	}
+	// Beside the answer to a call the queue is held until that is written, so nothing goes on
+	// before this returns: whoever answers looks, once it let the queue go.
+	if answered != "" {
+		goesOn = GoingOn{}
 	}
 	goesOn, warnings := goesOn.After(ctx)
 	var until time.Time

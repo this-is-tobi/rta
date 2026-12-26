@@ -2024,11 +2024,11 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		if _, ok := consent.Find(id); !ok {
 			return nil, unknownRequest(req.Surface(), id)
 		}
-		v, err := rtagrant.IssueRole(ctx, roleFor(req, r), catalog, artifact, refused, id, func() (verr *view.Error) {
+		v, err := rtagrant.IssueRole(ctx, roleFor(req, r), catalog, artifact, refused, id, func() (release func(), verr *view.Error) {
 			if held, verr = holdFor(req.Surface(), id); verr == nil {
 				goesOn = letsOn(req, r, catalog, artifact, refused)
 			}
-			return verr
+			return held.Release, verr
 		})
 		if err != nil {
 			return nil, err
@@ -2100,10 +2100,19 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 			return nil, view.Errorf("agent.approve.failed", "%v", err)
 		}
 		// What was issued stands and is an answer of its own: a call that still waited for
-		// this one goes on by that, and "was not released" of one that ran is not so.
-		gone := waits && !rtagrant.StillWaits(ctx, id)
+		// this one goes on by that, and "was not released" of one that ran is not so. The same
+		// lets the others on, and there is no receipt to say it. Whether it is gone is looked
+		// for after them, who are given the time to go: seen to wait before, it was said to in
+		// one refusal with the calls that had gone meanwhile, itself among them.
+		went, fate := goesOn.Unanswered(ctx), notReleased
+		if waits {
+			fate = goneAnyway
+			if _, still := consent.Find(id); still {
+				fate = stillWaits
+			}
+		}
 		if len(standing) > 0 {
-			return nil, unreleased(req.Surface(), r, err, gone, standing)
+			return nil, unreleased(req.Surface(), r, err, fate, standing, went)
 		}
 		// The role was issued a moment ago and stands, whatever became of
 		// the call: issuing it can take a passphrase and as long as typing
@@ -2118,7 +2127,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		// the agent, which for a call made by the unnamed server is not the
 		// request's empty one.
 		agent, back := receiptPair(issued, "agent"), receiptPair(issued, "take back")
-		verr := answerLost(r, err, gone, "role "+roleName+" was issued to "+agent+" and stands")
+		verr := answerLost(r, err, fate, "role "+roleName+" was issued to "+agent+" and stands", went)
 		if back != "" {
 			verr = verr.WithHint("`" + back + "` takes the role back")
 		}
@@ -2169,22 +2178,33 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	return view.KeyValue{Pairs: pairs, Warnings: warnings}, nil
 }
 
+// What became of a call whose answer could not be written, as the refusal says it: that it had
+// left the queue before the answer, that it waits as before, or that it is gone from there once
+// what was issued beside the answer stood.
+//
+// The last was not approved, which its record says, and a person who is told that it was not
+// released asks the agent to run it a second time. One that still waits may go on yet, by what
+// stands.
+const (
+	notReleased = "was not released"
+	stillWaits  = "was not released and still waits"
+	goneAnyway  = "no longer waits, though the answer to it could not be written"
+)
+
 // answerLost is the refusal of an answer to r that could not be written after what was issued
-// beside it, which stands. gone says that the call waits no longer all the same: it was not
-// approved, which its record says, and a person who is told that it was not released asks the
-// agent to run it a second time.
-func answerLost(r consent.Request, err error, gone bool, issued string) *view.Error {
-	named := agentcall.Named(r.Cap, r.Scopes)
-	if gone {
-		return view.Errorf("agent.approve.unwritten", "%s no longer waits, though the answer to it could not be written: %v; %s, and lets on what it covers",
-			named, err, issued)
+// beside it, which stands. fate is what became of the call, and went the lines about the calls
+// that went on meanwhile (rtagrant.GoingOn.Unanswered).
+func answerLost(r consent.Request, err error, fate, issued, went string) *view.Error {
+	code := "agent.approve.unreleased"
+	if fate == goneAnyway {
+		code, issued = "agent.approve.unwritten", issued+", and lets on what it covers"
 	}
-	return view.Errorf("agent.approve.unreleased", "%s was not released: %v; %s", named, err, issued)
+	return view.Errorf(code, "%s %s: %v; %s%s", agentcall.Named(r.Cap, r.Scopes), fate, err, issued, went)
 }
 
 // unreleased is answerLost for the grants of --ttl, naming them and the calls that take them
 // back: the counterpart of what a role issued for such a call says.
-func unreleased(sf plugin.Surface, r consent.Request, err error, gone bool, standing []grant.Grant) *view.Error {
+func unreleased(sf plugin.Surface, r consent.Request, err error, fate string, standing []grant.Grant, went string) *view.Error {
 	names, back := make([]string, len(standing)), make([]string, len(standing))
 	for i, g := range standing {
 		names[i], back[i] = grantNamed(g), "`"+rtagrant.TakeBack(sf, g)+"`"
@@ -2193,7 +2213,7 @@ func unreleased(sf plugin.Surface, r consent.Request, err error, gone bool, stan
 	if len(names) > 1 {
 		grants, them = "the grants on "+format.And(names)+" were issued and stand", "take them back"
 	}
-	return answerLost(r, err, gone, grants).WithHint(format.And(back) + " " + them)
+	return answerLost(r, err, fate, grants, went).WithHint(format.And(back) + " " + them)
 }
 
 // checkCeiling holds a parked call to the team's ceiling as a grant for it

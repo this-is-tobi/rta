@@ -98,7 +98,7 @@ would let claude call note.add for 15m
   claude's note.add (request d0e17006) with title "second"
 ```
 
-The receipt says which of them no longer wait. It looks at the queue for two seconds at most, and a call that should have gone on and is still there then is a warning: its server goes by the plugins and the guard it started with, so reconnect the client that asked.
+The receipt says which of them no longer wait, and so does the refusal where only some of the grants could be written, or where the answer they came with could not. It looks at the queue for two seconds at most, and a call that should have gone on and is still there then is a warning: its server goes by the plugins and the guard it started with, so reconnect the client that asked.
 
 The decision is the one the gate makes of any call, whole: a grant for another record, agent, profile or plugin build lets nothing through, nor does one that expired before the server looked, one the guard's passphrase never signed, or any grant at all while the agent is [locked](./45-stop-an-agent-now.md). It spends one use, so a grant with one use lets one of the waiting calls go on and the others wait. With a `--rate` they go on one after the other, as fast as it allows and for as long as they wait. What runs is the call that was parked, with the arguments and on the connection you were shown. Where you answer at the same moment, one of the two lets the call through and never both: your answer counts first, a denial included, and the grant keeps its use. `rta agent log` says `grant` of such a call and names the grant and the request, and `approved` only of one that you answered.
 

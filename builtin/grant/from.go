@@ -714,15 +714,15 @@ func lasts(g core.Grant) time.Duration { return g.Expires.Sub(g.Issued) }
 // issue stores the grants, one at a time as every command that issues several does, and
 // answers with their receipt, goesOn being what waits for them (GoingOn.After). Should
 // one fail after another stood, the refusal names those that stand and the calls that take
-// them back.
+// them back, and says which of the calls that waited they let on.
 func (m Missed) issue(ctx context.Context, sf plugin.Surface, grants []core.Grant, capped, asked string, goesOn GoingOn) (view.View, error) {
 	var lines, back []string
-	for _, g := range grants {
-		if verr := core.Issue(g, true); verr != nil {
+	for i, g := range grants {
+		if _, verr := issueGrant(g, true); verr != nil {
 			if len(lines) == 0 {
 				return nil, verr
 			}
-			return nil, view.Errorf("grant.from.partial", "not every grant was issued: %s; these stand: %s", verr.Message, strings.Join(lines, "; ")).
+			return nil, view.Errorf("grant.from.partial", "not every grant was issued: %s; these stand: %s%s", verr.Message, strings.Join(lines, "; "), goesOn.ofIssued(ctx, grants[:i])).
 				WithHint(format.And(back) + " " + format.Plural(len(back), "takes it back", "take them back"))
 		}
 		lines = append(lines, nowMay(g, lasts(g)))
