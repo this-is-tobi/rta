@@ -399,6 +399,9 @@ type profileRow struct {
 	p    config.Profile
 	// problem is the first reason this environment cannot be used, or "".
 	problem string
+	// fix is what mends a problem of the environment itself. One of a plugin in it
+	// says its own in the inner pane (connRow.fix), one key away.
+	fix string
 	// note is the first thing worth saying about an environment that works,
 	// and not as written — profile.Notes — or "". Never a reason to refuse
 	// it, which is what keeps it apart from problem: valid() does not read it.
@@ -429,6 +432,8 @@ type connRow struct {
 	key     string
 	conn    config.Connection
 	problem string
+	// fix is what mends problem, as `rta profile show` says it after the reason.
+	fix string
 	// declared is all that the entry's plugin declares, which says what of conn a
 	// screen may hold (profile.Shown). Nothing for a plugin that is not registered.
 	declared []plugin.Capability
@@ -550,20 +555,20 @@ func (m Model) profileRows() []profileRow {
 	if err != nil {
 		return nil
 	}
-	whole := map[string]string{}
-	perPlugin := map[string]map[string]string{}
+	whole := map[string]profile.Problem{}
+	perPlugin := map[string]map[string]profile.Problem{}
 	for _, p := range profile.Check(cfg, m.installed()) {
 		if p.Plugin == "" {
 			if _, already := whole[p.Name]; !already {
-				whole[p.Name] = p.Reason
+				whole[p.Name] = p
 			}
 			continue
 		}
 		if perPlugin[p.Name] == nil {
-			perPlugin[p.Name] = map[string]string{}
+			perPlugin[p.Name] = map[string]profile.Problem{}
 		}
 		if _, already := perPlugin[p.Name][p.Plugin]; !already {
-			perPlugin[p.Name][p.Plugin] = p.Reason
+			perPlugin[p.Name][p.Plugin] = p
 		}
 	}
 	// What `rta profile list`, `rta profile show` and `rta doctor` say beside
@@ -577,6 +582,9 @@ func (m Model) profileRows() []profileRow {
 		if n.Plugin == "" {
 			if _, already := wholeNote[n.Name]; !already {
 				wholeNote[n.Name] = n.Reason
+				if n.Hint != "" {
+					wholeNote[n.Name] += " — " + n.Hint
+				}
 			}
 			continue
 		}
@@ -606,20 +614,21 @@ func (m Model) profileRows() []profileRow {
 	rows := make([]profileRow, 0, len(cfg.Profiles))
 	for _, name := range cfg.ProfileNames() {
 		p := cfg.Profiles[name]
-		problem := whole[name]
+		problem, fix := whole[name].Reason, whole[name].Hint
 		conns := make([]connRow, 0, len(p.Plugins))
 		for _, key := range p.PluginKeys() {
 			conn := p.Plugins[key]
 			conns = append(conns, connRow{
-				key: key, conn: conn, problem: perPlugin[name][key], note: pluginNote[name][key],
+				key: key, conn: conn, note: pluginNote[name][key],
+				problem: perPlugin[name][key].Reason, fix: perPlugin[name][key].Hint,
 				declared:    m.reg.DeclaredBy(config.PluginNamespace(key)),
 				credentials: m.credentialRows(name, key, conn),
 			})
-			if problem == "" && perPlugin[name][key] != "" {
-				problem = key + ": " + perPlugin[name][key]
+			if problem == "" && perPlugin[name][key].Reason != "" {
+				problem = key + ": " + perPlugin[name][key].Reason
 			}
 		}
-		row := profileRow{name: name, p: p, problem: problem, note: wholeNote[name],
+		row := profileRow{name: name, p: p, problem: problem, fix: fix, note: wholeNote[name],
 			active: name == active, conns: conns, themed: len(profile.ThemeStanding(cfg, name))}
 		// An environment that resolves and cannot be used is graded as `rta
 		// profile list` grades it, from the same question and in its sentence: a
@@ -966,12 +975,20 @@ func (m Model) profilesView() string {
 func profileBands(rows []profileRow) []band {
 	bands := make([]band, 0, len(rows))
 	for _, row := range rows {
-		bands = append(bands, band{
-			name:   row.name,
-			right:  []string{profileState(row), profileStatus(row)},
-			detail: []string{profileCovers(row), profileDetail(row)},
-			note:   warnNote(row),
-		})
+		b := band{
+			name:    row.name,
+			right:   []string{profileState(row), profileStatus(row)},
+			detail:  []string{profileCovers(row)},
+			problem: row.problem,
+			note:    row.fix,
+		}
+		// The problem wins when there is one. An environment that cannot resolve has
+		// nothing useful to say about its credentials, and showing both invites
+		// somebody to fix the wrong thing.
+		if row.valid() {
+			b.detail, b.note = append(b.detail, profileDetail(row)), row.note
+		}
+		bands = append(bands, b)
 	}
 	return bands
 }
@@ -1087,20 +1104,9 @@ func profileScreen(d config.ProfileDashboard) string {
 	return ""
 }
 
-// profileDetail is the third line: why this environment does not work, or how
-// much of it is ready.
-//
-// The problem wins when there is one. An environment that cannot resolve has
-// nothing useful to say about its credentials, and showing both invites
-// somebody to fix the wrong thing.
-//
-// Cleaned before it is styled, like every line under a band (profileCovers
-// says why the renderer cannot): a problem quotes what the file holds — a
-// ttl that is not a duration, an entry key that does not parse.
+// profileDetail is the third line of an environment that works: how much of it is
+// ready.
 func profileDetail(row profileRow) string {
-	if !row.valid() {
-		return theme.BadText.Render(textclean.Terminal(row.problem))
-	}
 	needed, unset := row.missing()
 	storeless := row.storeless()
 	// **Mapped, never resolved.** This pane is offline by design — a reference is
@@ -1164,24 +1170,24 @@ func (m Model) connsView() string {
 }
 
 // connBands is the inner pane's list: one band per plugin the environment
-// configures, with the whole of the note under the one that has it.
+// configures, with the whole of the note, or of the problem and what mends it, under
+// the one that has it.
 func connBands(row profileRow) []band {
 	bands := make([]band, 0, len(row.conns))
 	for _, c := range row.conns {
 		status := theme.Grade(view.GradeOK).Render("ok")
-		note := ""
+		b := band{name: c.key, detail: []string{connSummary(c)}, problem: c.problem, note: c.note}
 		switch {
 		case !c.valid():
-			status = theme.Grade(view.GradeFail).Render("invalid")
+			status, b.note = theme.Grade(view.GradeFail).Render("invalid"), c.fix
 		case c.note != "":
-			status, note = theme.Grade(view.GradeWarn).Render("warn"), c.note
+			status = theme.Grade(view.GradeWarn).Render("warn")
 		}
-		bands = append(bands, band{
-			name:   c.key,
-			right:  []string{status},
-			detail: []string{connSummary(c), connDetail(c)},
-			note:   note,
-		})
+		if c.valid() {
+			b.detail = append(b.detail, connDetail(c))
+		}
+		b.right = []string{status}
+		bands = append(bands, b)
 	}
 	return bands
 }
@@ -1232,9 +1238,9 @@ func fenceText(list any) string {
 	return strings.Join(parts, "|")
 }
 
-// connDetail is the credential line under one plugin, or why the entry does
-// not work. Cleaned before it is styled, for profileDetail's reason; a
-// credential's source is a `secrets:` reference exactly as the file has it.
+// connDetail is the credential line under one plugin whose entry works. Cleaned
+// before it is styled, for profileCovers's reason; a credential's source is a
+// `secrets:` reference exactly as the file has it.
 //
 // A note is not here: it used to take this line as a problem does, so that the
 // value to write instead was what the pane showed, and the credentials it covered
@@ -1242,9 +1248,6 @@ func fenceText(list any) string {
 // and the line says where each credential comes from for an entry that works
 // otherwise than written as for any other.
 func connDetail(c connRow) string {
-	if !c.valid() {
-		return theme.BadText.Render(textclean.Terminal(c.problem))
-	}
 	if len(c.credentials) == 0 {
 		return theme.Subtle.Render("no credential needed")
 	}
