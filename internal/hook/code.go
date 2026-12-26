@@ -294,40 +294,104 @@ const (
 )
 
 func stringsIn(code, language string, f func(text, name string)) {
-	slashes, hash := oneOf(language, "node nodejs tsx ts-node deno bun php scala jshell"), !oneOf(language, marked)
-	quotes, letters := "'\"`", oneOf(language, lettered)
-	if oneOf(language, quoting) {
-		quotes = `"`
-	}
+	read := readsOf(language)
 	for i := 0; i < len(code); {
-		begins := i == 0 || strings.IndexByte(" \t\n;", code[i-1]) >= 0
-		switch c := code[i]; {
-		case begins && (hash && c == '#' || slashes && strings.HasPrefix(code[i:], "//")):
-			end := strings.IndexByte(code[i:], '\n')
-			if end < 0 {
-				return
-			}
-			i += end
-		case slashes && strings.HasPrefix(code[i:], "/*"):
-			end := strings.Index(code[i+2:], "*/")
-			if end < 0 {
-				return
-			}
-			i += end + len("/**/")
+		text, next, what := read.at(code, i)
+		if what == codeString && !strings.Contains(text, "\n") {
+			f(text, nameBefore(code[:i]))
+		}
+		i = next
+	}
+}
+
+// reads is how a language is told from the strings and the comments in it.
+type reads struct {
+	slashes, hash, letters, python bool
+	// patterns is whether a / begins one where no value is before it.
+	patterns bool
+	quotes   string
+}
+
+func readsOf(language string) reads {
+	r := reads{slashes: oneOf(language, "node nodejs tsx ts-node deno bun php scala jshell"), hash: !oneOf(language, marked),
+		letters: oneOf(language, lettered), python: strings.HasPrefix(language, "python"), quotes: "'\"`",
+		patterns: oneOf(language, "node nodejs tsx ts-node deno bun ruby perl")}
+	if oneOf(language, quoting) {
+		r.quotes = `"`
+	}
+	return r
+}
+
+// codePart is what a piece of some code is.
+type codePart uint8
+
+const (
+	codeItself codePart = iota
+	codeString
+	codeComment // or a letter that is escaped, or a quote that opens nothing
+)
+
+// at is what begins at i, the text of it where that is a string, and where what follows starts.
+func (r reads) at(code string, i int) (text string, next int, what codePart) {
+	begins := i == 0 || strings.IndexByte(" \t\n;", code[i-1]) >= 0
+	switch c := code[i]; {
+	case begins && (r.hash && c == '#' || r.slashes && strings.HasPrefix(code[i:], "//")):
+		end := strings.IndexByte(code[i:], '\n')
+		if end < 0 {
+			return "", len(code), codeComment
+		}
+		return "", i + end, codeComment
+	case r.slashes && strings.HasPrefix(code[i:], "/*"):
+		end := strings.Index(code[i+2:], "*/")
+		if end < 0 {
+			return "", len(code), codeComment
+		}
+		return "", i + end + len("/**/"), codeComment
+	case c == '/' && r.patterns && patternBegins(code[:i]):
+		return "", patternEnd(code, i), codeComment
+	case c == '\\':
+		return "", min(i+2, len(code)), codeComment
+	case c == '\'' && r.letters && strings.HasPrefix(code[i:], `'"'`):
+		return "", i + len(`'"'`), codeComment
+	case strings.IndexByte(r.quotes, c) >= 0:
+		text, next, ok := stringAt(code, i, r.python)
+		if !ok {
+			return "", next, codeComment
+		}
+		return text, next, codeString
+	}
+	return "", i + 1, codeItself
+}
+
+// patternBegins is whether a / behind code begins a pattern, and divides nothing: there is no
+// value before it. A < before it is a tag's.
+func patternBegins(code string) bool {
+	code = strings.TrimRight(code, " \t")
+	return code == "" || strings.IndexByte("(,=:[!&|?{};+-*%~^\n", code[len(code)-1]) >= 0 || strings.HasSuffix(code, "return")
+}
+
+// patternBytes is how long a pattern may be, for its end to be looked for.
+const patternBytes = 1 << 10
+
+// patternEnd is where the pattern that begins at i ends: at the / behind it that is in no
+// brackets, or at the first one where they are not closed, or at once where its line has none.
+func patternEnd(code string, i int) int {
+	first, class := i+1, false
+	for j := i + 1; j < min(len(code), i+patternBytes) && code[j] != '\n'; j++ {
+		switch c := code[j]; {
 		case c == '\\':
-			i += 2
-		case c == '\'' && letters && strings.HasPrefix(code[i:], `'"'`):
-			i += len(`'"'`)
-		case strings.IndexByte(quotes, c) >= 0:
-			text, next, ok := stringAt(code, i, strings.HasPrefix(language, "python"))
-			if ok && !strings.Contains(text, "\n") {
-				f(text, nameBefore(code[:i]))
-			}
-			i = next
-		default:
-			i++
+			j++
+		case c == '[':
+			class = true
+		case c == ']':
+			class = false
+		case c == '/' && !class:
+			return j + 1
+		case c == '/' && first == i+1:
+			first = j + 1
 		}
 	}
+	return first
 }
 
 // stringAt is the string whose quote is at i, where what follows it starts, and
