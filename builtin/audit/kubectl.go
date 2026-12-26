@@ -11,7 +11,6 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/kubeerr"
 	"github.com/this-is-tobi/rta/internal/procgroup"
-	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -97,9 +96,8 @@ func kubeVersionJSON(ctx context.Context, kubeContext string, out any) *view.Err
 func kubectlJSON(ctx context.Context, kubeContext string, args []string, what string, out any) *view.Error {
 	ctx, cancel := context.WithTimeout(ctx, kubectlTimeout)
 	defer cancel()
-	if unread := kubeerr.UnreadProxy(ctx, kubectlBin, kubeContext); unread != nil {
-		return view.Errorf("audit.kube.proxy.invalid", "%v, so the cluster was not asked", unread).
-			WithHint(proxyenv.Form)
+	if verr := plugin.KubectlProxyRefusal(ctx, "audit.kube.proxy.invalid", kubectlBin, kubeContext); verr != nil {
+		return verr
 	}
 	if kubeContext != "" {
 		args = append(args, "--context="+kubeContext)
