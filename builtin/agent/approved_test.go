@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -37,7 +38,7 @@ func answeredOn(t *testing.T, sf plugin.Surface, values map[string]any) (string,
 // parkedAs parks a call of agent's, and never the same one twice.
 func parkedAs(t *testing.T, agent, credential, capID string, records ...string) string {
 	t.Helper()
-	args := map[string]any{"value": time.Now().UnixNano()}
+	args := map[string]any{"value": strconv.FormatInt(time.Now().UnixNano(), 10)}
 	if len(records) > 0 {
 		args["key"] = records[0]
 	}
