@@ -315,14 +315,10 @@ func tileProblem(reg *registry.Registry, cmd *cobra.Command) *view.Error {
 	if verr != nil {
 		return verr
 	}
-	resolved := plugin.Resolve(c, plugin.Inputs{Caller: with})
-	if verr := plugin.CheckInputs(c, plugin.NewRequest(resolved, false, false)); verr != nil {
-		return verr
-	}
-	for k := range with {
-		with[k] = resolved[k]
-	}
-	return tileCanRunUnasked(c, with, cmd.Flags().Changed("profile"))
+	profileName, _ := cmd.Flags().GetString("profile")
+	held := newTileCheck(reg, config.Config{}, config.Path())
+	held.typed = true
+	return held.inputsRefused(c, config.Tile{ID: id, With: with, Profile: profileName})
 }
 
 // connectionProblem is what `rta profile set ... --plugin <name> --set k=v ...`

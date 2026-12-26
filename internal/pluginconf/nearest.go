@@ -120,7 +120,7 @@ func TileWith(c plugin.Capability, renamed map[string]string, with map[string]an
 			continue
 		}
 		verr := view.Errorf("core.dashboard.input.unknown",
-			"the tile's `with:` gives %s %s, an input it does not take", c.ID, Quoted(name))
+			"the tile's `with:` gives %s %s, an input it does not take", c.ID, Quoted(name)).WithInput(name)
 		switch to := byKey[renamed[name]]; {
 		case to != "":
 			return verr.WithHint(plugin.Namespace(c.ID) + " takes " + Quoted(to) + " in its place")

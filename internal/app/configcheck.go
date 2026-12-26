@@ -48,10 +48,11 @@ type configProblem struct {
 	// state — which every one of them is part of and none of them alone has.
 	Together bool
 	// Refused marks what is met without being looked for, since the calls it is for are
-	// refused over it in the same words: a section its plugin cannot use, and an entry of
-	// `profiles:` that does not resolve, whose row of the profiles pane says so too. And
-	// what is for a plugin this machine does not have, which is no line to put right. The
-	// rest rta passes over, and nothing but a check of the file says so.
+	// refused over it in the same words: a section its plugin cannot use, an entry of
+	// `profiles:` that does not resolve, whose row of the profiles pane says so too, and a
+	// tile that draws its refusal. And what is for a plugin this machine does not have,
+	// which is no line to put right. The rest rta passes over, and nothing but a check of
+	// the file says so.
 	Refused bool
 }
 
@@ -204,6 +205,11 @@ func configProblems(reg *registry.Registry, path string, data []byte) []configPr
 			out = append(out, configProblem{Key: p.key, Line: lines[p.key], Text: p.text})
 		}
 	}
+	for _, p := range refusedTiles(reg, cfg, whole, path) {
+		if !p.profiles {
+			out = append(out, configProblem{Key: p.key, Line: lines[p.key], Text: p.text, Refused: p.drawn})
+		}
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i].Line, out[j].Line
 		return (a != 0 && b == 0) || (a != 0 && b != 0 && a < b)
@@ -331,7 +337,7 @@ func configCheckCommand(reg *registry.Registry, render renderFn) *cobra.Command 
 			"and lists what does not apply: a key\n" +
 			"rta has no use for, with the line it is on and the one it was probably meant to be,\n" +
 			"a value no call would take, a colour that is not one, a section that reaches no plugin,\n" +
-			"a profile line that the calls it is for never read.\n" +
+			"a profile line that no call reads, a tile that would draw an error.\n" +
 			"Exits 1 when it finds anything, so it can gate a dotfiles repository or a CI step.\n" +
 			"`rta doctor` says the same of the config among everything else about this machine.",
 		Args:              cobra.NoArgs,

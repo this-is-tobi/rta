@@ -14,10 +14,6 @@ import (
 	"github.com/goccy/go-yaml"
 
 	"github.com/this-is-tobi/rta/internal/config"
-	"github.com/this-is-tobi/rta/internal/profile"
-	"github.com/this-is-tobi/rta/internal/registry"
-	"github.com/this-is-tobi/rta/pkg/plugin"
-	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // The two pages of examples are copied into a file and not read, so an example
@@ -114,11 +110,28 @@ func writeConfigFile(t *testing.T, text string) string {
 // say is valid once the `#` and its space are taken off.
 var commentedOption = regexp.MustCompile(`(?m)^( *)# ([a-z][A-Za-z0-9_.-]*: .*)$`)
 
+// Each block is checked as the file of its own that a reader makes of it, beside the
+// profiles the rest of its page states: the page says that its blocks are parts of one
+// file, and a screen or a role of one names the environment of another.
 func TestEveryExampleOfTheConfigPagesPassesConfigCheck(t *testing.T) {
 	isolate(t)
 	reg := documentedRegistry(t)
-	check := func(at, text string) {
-		stdout, stderr, err := runConfigAt(t, reg, writeConfigFile(t, text), "config", "check", "--output", "json")
+	check := func(at, text string, elsewhere map[string]config.Profile) {
+		path := writeConfigFile(t, text)
+		if len(elsewhere) > 0 {
+			rest, err := yaml.Marshal(config.Config{Profiles: elsewhere})
+			if err != nil {
+				t.Fatal(err)
+			}
+			beside := filepath.Join(filepath.Dir(path), "config.d")
+			if err := os.Mkdir(beside, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(beside, "page.yaml"), rest, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stdout, stderr, err := runConfigAt(t, reg, path, "config", "check", "--output", "json")
 		rows := jsonRows(t, stdout)
 		for _, row := range rows {
 			t.Errorf("%s: `rta config check` names %s", at, squash(strings.Join(row, " ")))
@@ -129,12 +142,19 @@ func TestEveryExampleOfTheConfigPagesPassesConfigCheck(t *testing.T) {
 	}
 	options := 0
 	for _, page := range configExamplePages {
-		for _, ex := range configExamples(t, page) {
-			check(ex.at, ex.text)
+		examples := configExamples(t, page)
+		environments := connectionsOf(t, examples)
+		for _, ex := range examples {
+			elsewhere := maps.Clone(environments)
+			maps.DeleteFunc(elsewhere, func(name string, _ config.Profile) bool {
+				_, here := ex.cfg.Profiles[name]
+				return here
+			})
+			check(ex.at, ex.text, elsewhere)
 			for _, m := range commentedOption.FindAllStringSubmatchIndex(ex.text, -1) {
 				options++
 				check(ex.at+" with `"+ex.text[m[4]:m[5]]+"` taken out of its comment",
-					ex.text[:m[3]]+ex.text[m[4]:])
+					ex.text[:m[3]]+ex.text[m[4]:], elsewhere)
 			}
 		}
 	}
@@ -158,10 +178,6 @@ func TestEveryTileOfTheConfigPagesIsOneTheDashboardTakes(t *testing.T) {
 					_, stderr, err := runConfigAt(t, reg, path, addTileArgs(tile)...)
 					if err != nil {
 						t.Errorf("%s: `rta dashboard add` refuses the tile: %v\n%s", at, err, stderr)
-						continue
-					}
-					if verr := outsideItsFence(t, reg, tile); verr != nil {
-						t.Errorf("%s: the tile draws a refusal: %s — %s", at, verr.Message, verr.Hint)
 					}
 				}
 			}
@@ -200,31 +216,6 @@ func addTileArgs(tile config.Tile) []string {
 		}
 	}
 	return args
-}
-
-// outsideItsFence is what a tile pinned to a profile draws in place of its
-// answer when its inputs leave what the profile's `only:` reaches, which
-// `rta dashboard add` does not ask.
-func outsideItsFence(t *testing.T, reg *registry.Registry, tile config.Tile) *view.Error {
-	t.Helper()
-	if tile.Profile == "" {
-		return nil
-	}
-	cfg, err := config.LoadFile()
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, _ := reg.Capability(tile.ID)
-	for _, ref := range tileRefs(cfg, tile.Profile, tile.ID) {
-		conn, verr := profile.Lookup(cfg, c, ref, withTrust{reg})
-		if verr != nil {
-			return verr
-		}
-		if verr := profile.Fenced(ref, conn, c, plugin.Inputs{Caller: tile.With}, os.LookupEnv, plugin.SurfaceTUI); verr != nil {
-			return verr
-		}
-	}
-	return nil
 }
 
 func TestEveryRoleOfTheConfigPagesIsOneThatIssues(t *testing.T) {

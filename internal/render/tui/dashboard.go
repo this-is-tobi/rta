@@ -601,7 +601,7 @@ func tileNeeds(verr *view.Error, c plugin.Capability, values map[string]any) *vi
 	return &out
 }
 
-// tileWorded names, in a refusal a tile shows, each of c's inputs where the
+// TileWorded names, in a refusal a tile shows, each of c's inputs where the
 // tile's value for it is stated, where the refusal named it as a form's box.
 //
 // **A tile has no box, and the refusal was worded for one.** A tile runs on
@@ -622,7 +622,10 @@ func tileNeeds(verr *view.Error, c plugin.Capability, values map[string]any) *vi
 // own way out of a stated value, "or fill in the host box to override it for one
 // run" (plugin.CheckInputs), is dropped: a tile has no run of one to override,
 // and the sentence before it already names where the value is set.
-func tileWorded(verr *view.Error, c plugin.Capability, with map[string]any, profileName, section string) *view.Error {
+//
+// Exported for `rta dashboard add`, `rta config check` and `rta doctor`, which say
+// what a tile would show before one does.
+func TileWorded(verr *view.Error, c plugin.Capability, with map[string]any, profileName, section string) *view.Error {
 	if verr == nil || len(c.Inputs) == 0 {
 		return verr
 	}
@@ -1252,7 +1255,7 @@ func tileCmd(t tile, cfg statedConfig, profileName string,
 		// a visible error in its panel rather than a quiet read of somewhere
 		// the profile says it does not reach.
 		worded := func(verr *view.Error) *view.Error {
-			return tileWorded(verr, t.cap, t.values, profileName, cfg.section)
+			return TileWorded(verr, t.cap, t.values, profileName, cfg.section)
 		}
 		if verr := profile.Fenced(profileName, conn, t.cap, cfg.inputs(plugin.Inputs{
 			Caller: t.values,
