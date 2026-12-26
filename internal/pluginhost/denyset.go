@@ -427,6 +427,13 @@ type DenySet struct {
 	// are on NoRead for those, so the name would only point at what they may
 	// not open.
 	Kubeconfig string
+
+	// granted and pathsNamed are what ResolveAllowing was asked for, and
+	// kubeconfigs the files that were a kubeconfig then, for a later launch
+	// (Client.again, again).
+	granted     []plugin.Need
+	pathsNamed  []string
+	kubeconfigs []string
 }
 
 // Crowded is a location that lies among more entries than strict can name.
@@ -460,11 +467,18 @@ func Resolve() (DenySet, error) { return ResolveAllowing(nil, nil) }
 // can only ever narrow is one whose worst case is bounded by what it started
 // from.
 func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
+	return DenySet{}.resolve(granted, named)
+}
+
+// resolve is ResolveAllowing for a launch that comes after one that had d, less than
+// which it does not deny (again).
+func (before DenySet) resolve(granted []plugin.Need, named []string) (DenySet, error) {
 	allowed := map[plugin.Need]bool{}
 	for _, n := range granted {
 		allowed[n] = true
 	}
 	var d DenySet
+	d.granted, d.pathsNamed = granted, named
 	look := looked{}
 	// What of the paths below goes back up, as it is written (climbing).
 	var climb, climbRead []string
@@ -510,6 +524,17 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 	// Caught by TestTheSameBinaryIsNotLaunchedTwice, which is why it is a
 	// test and not a comment.
 	locations := tier2()
+	if all := locations[plugin.NeedKubeconfig]; len(all) > 0 { // ~/.kube, and the files
+		// Less a directory, which is none: a mistake that would outlive its correction.
+		before.kubeconfigs = slices.DeleteFunc(slices.Clone(before.kubeconfigs), func(p string) bool {
+			info, err := os.Stat(p)
+			return err == nil && info.IsDir()
+		})
+		d.kubeconfigs = dedupe(slices.Concat(all[1:], before.kubeconfigs))
+		if !allowed[plugin.NeedKubeconfig] {
+			locations[plugin.NeedKubeconfig] = dedupe(slices.Concat(all, before.kubeconfigs))
+		}
+	}
 	//
 	// A kubeconfig is where KUBECONFIG or the configuration says, so one that the
 	// profile cannot spell is left out and reported, for the reason a file of
@@ -521,7 +546,7 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 		}
 		notGiven = append(notGiven, locations[need]...)
 		for _, p := range locations[need] {
-			if names := look.spellings(p); look.spellable(slices.Concat(names, climbing(p))) || !slices.Contains(KubeconfigFiles(), p) {
+			if names := look.spellings(p); look.spellable(slices.Concat(names, climbing(p))) || !slices.Contains(d.kubeconfigs, p) {
 				d.NoRead = append(d.NoRead, names...)
 				climbRead = append(climbRead, climbing(p)...)
 			} else {
@@ -584,10 +609,28 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 	if err := d.spellable(); err != nil {
 		return DenySet{}, err
 	}
-	if err := strictReady(&d); err != nil {
+	if err := strictReady(&d, before.Strict); err != nil {
 		return DenySet{}, err
 	}
 	return d, nil
+}
+
+// again is d for a launch that comes later, for an artifact that is given granted and
+// the paths named: what the file system, the environment and the configuration say by
+// then. A process is started long after its set was made, on the first call to a plugin
+// whose declaration was cached, and again when one has died, and a server lives for days.
+//
+// **Never looser for what the configuration says by then.** It says which file is a
+// kubeconfig and whether a plugin is confined strictly, and one that is being saved, or
+// does not load, says neither: the process started in that moment read the kubeconfig
+// that the first was denied, for as long as it ran. So a file that was a kubeconfig
+// stays one, and strict stays strict, until rta is started again.
+func (d DenySet) again(exe string, granted []plugin.Need, named []string) (DenySet, error) {
+	now, err := d.resolve(granted, named)
+	if err != nil {
+		return DenySet{}, err
+	}
+	return now.Launching(exe)
 }
 
 // spellable is why no profile can be written for d, where a path of any set

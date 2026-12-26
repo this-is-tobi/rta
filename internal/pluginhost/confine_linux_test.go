@@ -124,6 +124,17 @@ func TestStrictInTheConfigurationIsWhatTheLaunchGets(t *testing.T) {
 		}
 	case err != nil || !d.Strict || d.Shim == "":
 		t.Errorf("strict with Landlock = strict %v, shim %q, %v", d.Strict, d.Shim, err)
+	default:
+		// Cut short, as while it is saved, it asks for nothing, and a process that starts
+		// after a strict one is strict all the same.
+		if err := os.Truncate(filepath.Join(dir, "config.yaml"), 0); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if d, err = d.again("/usr/bin/true", nil, nil); err != nil || !d.Strict || d.Shim == "" {
+				t.Errorf("after a strict one = strict %v, shim %q, %v", d.Strict, d.Shim, err)
+			}
+		}
 	}
 	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("confine: [strict\n"), 0o600); err != nil {
 		t.Fatal(err)

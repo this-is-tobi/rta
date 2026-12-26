@@ -230,6 +230,10 @@ func newPluginAccessAddCommand(opts *globalOpts) *cobra.Command {
 	return cmd
 }
 
+// accessRemovedNext is what both forms of a removal say comes after it.
+const accessRemovedNext = "it applies on your next `rta` command; a plugin that runs in another session keeps what it was " +
+	"started with — restart `rta mcp serve` or the TUI to be rid of that"
+
 // newPluginAccessRmCommand takes it back.
 //
 // Its own command rather than `add` with no locations, because taking access
@@ -248,7 +252,10 @@ func newPluginAccessRmCommand(opts *globalOpts) *cobra.Command {
 		Long: "The plugin keeps running — this takes back only what `rta plugin access add`\n" +
 			"gave it, so the next call that wanted the file fails and says so. With no\n" +
 			"location, everything it was given, the paths named for it included; with\n" +
-			"some, those. --path takes back a path named for it, and only that.",
+			"some, those. --path takes back a path named for it, and only that.\n\n" +
+			"What a plugin may read is fixed when its process starts, so one that runs\n" +
+			"in another session keeps it — restart `rta mcp serve` or the TUI to be\n" +
+			"rid of that.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			format, err := opts.format()
@@ -289,7 +296,7 @@ func newPluginAccessRmCommand(opts *globalOpts) *cobra.Command {
 					}
 				}
 			}
-			label, next := "access removed", "it applies on your next `rta` command"
+			label, next := "access removed", accessRemovedNext
 			if opts.dryRun {
 				label, next = "would remove access", "run without --dry-run to actually remove it"
 			} else if verr := plugintrust.Allow(c.Identity.Digest, kept); verr != nil {
@@ -676,9 +683,9 @@ func newPluginUntrustCommand(opts *globalOpts) *cobra.Command {
 		Long: "Removes every approval recorded under a name, or the one matching a\n" +
 			"digest prefix. The binary is left exactly where it is, because deleting\n" +
 			"somebody's file is not what \"I no longer trust this\" asked for.\n\n" +
-			"Trust is checked once per process, before anything is launched, so a\n" +
-			"session already running keeps the plugin it loaded — restart `rta mcp\n" +
-			"serve` or the TUI to be rid of it.\n\n" +
+			"Trust is checked before a plugin's process is started, so one that runs\n" +
+			"already goes on in its session — restart `rta mcp serve` or the TUI to\n" +
+			"be rid of it.\n\n" +
 			"`--all` withdraws every approval you have recorded. Anything trusted by\n" +
 			"the system root is left alone: rta reads that file and never writes it.",
 		Args: cobra.MaximumNArgs(1),
@@ -1623,7 +1630,7 @@ func removePaths(cmd *cobra.Command, opts *globalOpts, format cli.Format, c *plu
 			}
 		}
 	}
-	label, next := "access removed", "it applies on your next `rta` command"
+	label, next := "access removed", accessRemovedNext
 	if opts.dryRun {
 		label, next = "would remove access", "run without --dry-run to actually remove it"
 	} else if verr := plugintrust.AllowPaths(c.Identity.Digest, kept); verr != nil {

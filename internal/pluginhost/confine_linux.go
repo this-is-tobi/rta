@@ -102,10 +102,12 @@ func strictAsked() (bool, error) {
 }
 
 // strictReady fills in what a strict launch needs, or says why there is none:
-// the kernel's Landlock, and rta's own executable to start the plugin through.
-func strictReady(d *DenySet) error {
+// the kernel's Landlock, and rta's own executable to start the plugin through. A
+// launch is strict that the configuration asks it of, or that comes after a strict
+// one (DenySet.again).
+func strictReady(d *DenySet, before bool) error {
 	on, err := strictAsked()
-	if err != nil || !on {
+	if err != nil || !on && !before {
 		return err
 	}
 	if landlockABI() < 1 {
