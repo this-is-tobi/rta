@@ -1561,6 +1561,9 @@ func heldRoster(sf plugin.Surface, opts rosterOpts, artifact func(string) (strin
 	if w := olderServerWarning(); w != nil {
 		t.Warnings = append(t.Warnings, *w)
 	}
+	if w := otherPluginWarning(grants, states); w != nil {
+		t.Warnings = append(t.Warnings, *w)
+	}
 	// The remedy, beside the rows it is about, for the reason the one for a
 	// changed connection is here: the refusal an agent gets says only what
 	// an ungranted call is told.

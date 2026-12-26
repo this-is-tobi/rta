@@ -1052,11 +1052,7 @@ func olderServersNamed() (string, int) {
 	others := session.OtherBuilds(session.Self())
 	named := make([]string, 0, len(others))
 	for _, s := range others {
-		who := s.Agent
-		if who == "" {
-			who = "unnamed"
-		}
-		named = append(named, fmt.Sprintf("%s (pid %d)", who, s.PID))
+		named = append(named, s.Named())
 	}
 	return strings.Join(named, ", "), len(others)
 }
@@ -1158,6 +1154,74 @@ func inactiveProfileNote(g core.Grant) string {
 	return ""
 }
 
+// otherPluginServers names every open server that has another build of a plugin
+// than one of grants is bound to, with the plugins it is so of.
+//
+// The same disagreement as olderServersNamed is about, one level down: a server
+// answers with the plugins it started with, `rta plugin upgrade` leaves it the
+// old one, and a grant is for one build (core.Grant.Digest). Unlike the build of
+// rta, what a server has of a plugin and what a grant asks for are both written
+// down, so it is said only of the servers the grant cannot work on: under the
+// name it is for, and offering another build than its own.
+//
+// A server whose record says nothing of its plugins is on an older rta, and
+// named for that.
+func otherPluginServers(grants ...core.Grant) []string {
+	open, err := session.List()
+	if err != nil {
+		return nil
+	}
+	var named []string
+	for _, s := range open {
+		var other []string
+		for _, g := range grants {
+			ns := core.Namespace(g.Target)
+			has := s.Plugins[ns]
+			if s.Agent == g.Agent && has != "" && has != g.Digest && !slices.Contains(other, ns) {
+				other = append(other, ns)
+			}
+		}
+		if len(other) > 0 {
+			named = append(named, s.Named(other...))
+		}
+	}
+	return named
+}
+
+// otherPluginNote says it of what was just issued, for olderServerNote's reason.
+func otherPluginNote(grants ...core.Grant) string {
+	named := otherPluginServers(grants...)
+	if len(named) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("note: %s open with another build of the plugin than this grant is for, and it covers "+
+		"nothing there — reconnect the client: %s",
+		format.Count(len(named), "server is", "servers are"), strings.Join(named, ", "))
+}
+
+// otherPluginWarning says it of the roster, for olderServerWarning's reason: of
+// the grants listed as good. One marked replaced is not for the build here
+// either, and has the warning about that.
+func otherPluginWarning(grants []core.Grant, states []core.ArtifactState) *view.Error {
+	var good []core.Grant
+	for i, state := range states {
+		if state == core.ArtifactCurrent {
+			good = append(good, grants[i])
+		}
+	}
+	named := otherPluginServers(good...)
+	if len(named) == 0 {
+		return nil
+	}
+	return &view.Error{
+		Code: "core.grant.older.plugin",
+		Message: fmt.Sprintf("%s open with another build of a plugin than a grant listed here is for, and it "+
+			"covers nothing there", format.Count(len(named), "server is", "servers are")),
+		Hint:     "reconnect the client: " + strings.Join(named, ", "),
+		Advisory: true,
+	}
+}
+
 // registryView is the registry as profile.Lookup reads it, rebuilt from the
 // three accessors this plugin is handed: the catalogue, the artifact behind a
 // namespace, and what the plugin declares that this rta refuses to run. Lookup
@@ -1197,7 +1261,7 @@ func (r registryView) notesOn(seen []string, grants ...core.Grant) []string {
 		add(credentialNote(r.catalog, g), inactiveProfileNote(g), unusableProfileNote(r.catalog, r.artifact, r.refused, g),
 			profilelessNote(r.catalog, g), unknownAgentNote(seen, g.Agent), lockedNote(g.Agent))
 	}
-	add(olderServerNote())
+	add(olderServerNote(), otherPluginNote(grants...))
 	return notes
 }
 
