@@ -311,7 +311,7 @@ func tileProblem(reg *registry.Registry, cmd *cobra.Command) *view.Error {
 		return view.Errorf("core.dashboard.notread", "%s is not a read, and a tile re-runs on a timer", id)
 	}
 	pairs, _ := cmd.Flags().GetStringArray("with")
-	with, verr := parseTileInputs(pairs, c)
+	with, verr := parseTileInputs(reg, pairs, c)
 	if verr != nil {
 		return verr
 	}
