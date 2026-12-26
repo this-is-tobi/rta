@@ -116,6 +116,13 @@ const (
 	// RuleVerbs: the last ID segment is a word the catalogue already uses.
 	// Warning only: see checkVerbs for why an error would be wrong here.
 	RuleVerbs Rule = "verbs"
+	// RuleGrades: a status a capability returns, in a view.KindStatus column, has a
+	// grade: its producer declared one (view.Status), or it leads with a word rta
+	// knows (view.GradeOf). One with neither is drawn plain on every surface, however
+	// bad the state it names is, and nothing there says so. A state that grades nothing
+	// is declared as that, view.GradePlain. Skipped by capability ID, for a column of
+	// words that somebody else chooses.
+	RuleGrades Rule = "grades"
 	// RuleRedaction: a view that declares a redacted field names one that
 	// exists and says where the value can be read (a pair keyed
 	// view.RevealKey) unless Skip states why the mask is permanent, a
@@ -308,6 +315,7 @@ func checkAll(t reporter, p plugin.Plugin, cfg config, dir string, inputs map[st
 
 	seen := drive(t, p, cfg, dir, inputs)
 	checkViews(t, seen, cfg)
+	checkGrades(t, seen, cfg)
 	checkRedaction(t, seen, cfg)
 	checkActions(t, seen, cfg)
 }
@@ -373,7 +381,7 @@ func takes(c plugin.Capability, name string) bool {
 // waivable is every rule a Skip can waive. RuleCodes is not one: what it
 // notes is a literal in the source, which belongs to no capability.
 var waivable = []Rule{RuleDeclaration, RuleViews, RuleDryRun, RuleDryRunOffline, RuleVerbs,
-	RuleRedaction, RuleActions, RuleSpelling, RuleWording, RuleService}
+	RuleGrades, RuleRedaction, RuleActions, RuleSpelling, RuleWording, RuleService}
 
 // byPlugin is the rules a Skip waives by p's own name as well as by a
 // capability's ID: for its summary, and for the one connection its capabilities

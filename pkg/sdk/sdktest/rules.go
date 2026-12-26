@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/this-is-tobi/rta/internal/grading"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/picture"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -165,6 +166,45 @@ func checkValues(t reporter, c plugin.Capability, tbl view.Table) {
 // gradeNames is the grades as an author writes them, for a finding about one that is not.
 func gradeNames() string {
 	return "view.GradeOK, GradeWarn, GradeFail, GradeInfo, GradeRunning and GradePlain"
+}
+
+// checkGrades holds each status a capability returned to having a grade (RuleGrades).
+//
+// A finding for each word and not for each row: a list of forty is in one of three states.
+// A cell that leads with no word, "—" or "3/3" or a name, is none of these: there is no
+// state in it for anybody to have graded.
+func checkGrades(t reporter, seen []observed, cfg config) {
+	t.Helper()
+	for _, o := range seen {
+		if o.page || cfg.skipped(RuleGrades, o.cap.ID) {
+			continue
+		}
+		told := map[string]bool{}
+		walkViews(o.view, func(v view.View) {
+			tbl, ok := v.(view.Table)
+			if !ok {
+				return
+			}
+			for j, col := range tbl.Columns {
+				if col.Kind != view.KindStatus || tbl.IsRedacted(col.Name) {
+					continue
+				}
+				for i, row := range tbl.Rows {
+					if j >= len(row) || tbl.Declared(i, j) != "" || tbl.Grade(i, j) != view.GradePlain {
+						continue
+					}
+					word := grading.Lead(row[j])
+					if word == "" || told[word] {
+						continue
+					}
+					told[word] = true
+					t.Errorf("sdktest: %s: %s says %q in the status column %q, a word rta has no grade for, so it is drawn plain "+
+						"however bad it is; say how it stands with view.Status(%q, view.GradeWarn), or view.GradePlain where it grades nothing",
+						RuleGrades, o.cap.ID, row[j], col.Name, row[j])
+				}
+			}
+		})
+	}
 }
 
 func checkOneView(t reporter, c plugin.Capability, v view.View) {
