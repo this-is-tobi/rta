@@ -259,9 +259,7 @@ func opened(name string, args []string) []string {
 	unread, rest := excluded(name, args), args
 	switch name {
 	case "git":
-		rest = skipFlags(args, gitValued...)
-		name += " " + wordAt(rest, 0)
-		rest = rest[min(1, len(rest)):]
+		name, rest = gitCommand(name, args)
 	case "yq":
 		if oneOf(wordAt(args, 0), "e eval ea eval-all") {
 			rest = args[1:]
@@ -291,6 +289,16 @@ func opened(name string, args []string) []string {
 		}
 	}
 	return args
+}
+
+// gitCommand is name and args, or for a git what it is told to do, as "git grep", and the
+// words after that.
+func gitCommand(name string, args []string) (string, []string) {
+	if name != "git" {
+		return name, args
+	}
+	rest := skipFlags(args, gitValued...)
+	return name + " " + wordAt(rest, 0), rest[min(1, len(rest)):]
 }
 
 // inRevision is the file of a HEAD~2:web/.env, which git reads out of a commit, and

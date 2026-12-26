@@ -23,6 +23,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -194,9 +195,48 @@ func (p Place) commandsReach(cs []shellCommand) Reach {
 
 // credentialIn is whether a credential is written in one of commands, and whether
 // all of them were looked at for it.
+//
+// The password of a database that somebody made up for a test, on this machine, is none.
+// The record masks it all the same.
 func credentialIn(cs []shellCommand) (written, all bool) {
 	text, all := writtenIn(cs)
-	return masked(textclean.Secrets(text)), all
+	return masked(textclean.Secrets(withoutMadeUp(text))), all
+}
+
+// atHome is an address on this machine that somebody signs in to, up to where its host
+// ends: past a port, and with no @ behind that, which would make all of it a password.
+var atHome = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`://([^\s:/@'"]+):([^\s:/@'"]+)@(?:localhost|127\.0\.0\.1|\[::1\]|host\.docker\.internal)(?::[^\s/@?#'"]*)?(?:[\s/?#'"]|$)`)
+})
+
+// withoutMadeUp is text without who signs in to what is on this machine, where the password
+// says itself that it is none.
+func withoutMadeUp(text string) string {
+	if !strings.Contains(text, "@localhost") && !strings.Contains(text, "@127.") && !strings.Contains(text, "@[::1]") && !strings.Contains(text, "@host.docker") {
+		return text
+	}
+	var b strings.Builder
+	last := 0
+	for _, m := range atHome().FindAllStringSubmatchIndex(text, -1) {
+		if user, password := text[m[2]:m[3]], text[m[4]:m[5]]; user == password || madeUp(password) {
+			b.WriteString(text[last:m[2]])
+			last = m[5] + 1
+		}
+	}
+	return b.String() + text[last:]
+}
+
+// madeUp is whether password is one that anybody would guess, or words that say what it is
+// for: local-dev, made-up-test. One with a digit in it may have been drawn.
+func madeUp(password string) bool {
+	password = strings.ToLower(password)
+	if strings.Trim(password, "abcdefghijklmnopqrstuvwxyz-_") != "" {
+		return false
+	}
+	return oneOf(password, "password postgres root admin secret changeme guest") ||
+		slices.ContainsFunc(strings.FieldsFunc(password, func(r rune) bool { return r == '-' || r == '_' }), func(w string) bool {
+			return oneOf(w, "test tests testing dev development local localhost example dummy fake sample placeholder")
+		})
 }
 
 // writtenBytes is how much of what commands hold a credential is looked for in:
@@ -215,6 +255,9 @@ const writtenBytes = 2 * shellBytes
 //
 // Of the code an interpreter is given it is the strings: `sorted(a, key=b)`
 // assigns nothing.
+//
+// What a search looks for is not written there but asked for, and names what a file calls a
+// credential more often than one: it is left out unless something in it may be one itself.
 func writtenIn(cs []shellCommand) (text string, all bool) {
 	var b strings.Builder
 	write := func(w string) {
@@ -234,7 +277,12 @@ func writtenIn(cs []shellCommand) (text string, all bool) {
 			b.WriteString(credentialText(text, name))
 			b.WriteByte('\n')
 		})
+		searched := searchedFor(c.words)
 		for i, w := range c.words {
+			if slices.Contains(searched, i) && !mayHoldOne(w) {
+				b.WriteString("'' ")
+				continue
+			}
 			if slices.ContainsFunc(c.scripts, func(s span) bool { return s.from == i }) {
 				// What stands before it is not the flag of what stands after.
 				b.WriteString("'' ")
@@ -252,6 +300,31 @@ func writtenIn(cs []shellCommand) (text string, all bool) {
 	}
 	text = b.String()
 	return text[:min(len(text), writtenBytes)], len(text) <= writtenBytes
+}
+
+// searchedFor is which of words, those of a command, a grep is told to look for.
+func searchedFor(words []string) (at []int) {
+	run, _ := programOf(words)
+	if len(run) == 0 {
+		return nil
+	}
+	name, args := gitCommand(programName(run[0]), run[1:])
+	if !oneOf(name, "grep egrep fgrep zgrep ag ack rg") && name != "git grep" {
+		return nil
+	}
+	for _, i := range wordings()[name].texts(args) {
+		at = append(at, len(words)-len(args)+i)
+	}
+	return at
+}
+
+// mayHoldOne is whether text may hold a credential itself, beside a word for one: a token,
+// an address, or letters and digits that make no word.
+func mayHoldOne(text string) bool {
+	return textclean.HasToken(text) || strings.Contains(text, "://") ||
+		slices.ContainsFunc(strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(" \t\r\n'\"`:=,;[](){}*+?|\\^$", r) }), func(w string) bool {
+			return len(w) >= 8 && strings.ContainsAny(w, "0123456789") && strings.ContainsAny(strings.ToLower(w), "abcdefghijklmnopqrstuvwxyz")
+		})
 }
 
 // optionOf is the option that w, a word of a command, begins with where its value is in
