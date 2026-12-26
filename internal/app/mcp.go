@@ -729,6 +729,11 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 					_ = agentsession.Touch(sessionID)
 				}
 			}()
+			// What this server is held to from its start, for its presence record,
+			// filled below as the server is made: a client connects when it likes,
+			// over HTTP days later, and by then the guard may be another one.
+			var plugins map[string]string
+			var startedUnder string
 			opts := mcp.Options{
 				Agent:   agentName,
 				Session: sessionID,
@@ -739,6 +744,7 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 							ID: sessionID, Agent: agentName, Client: client, Since: time.Now(),
 							PID: os.Getpid(), Dir: wd, Ledger: agentlog.Path(),
 							Version: version, Consent: consentOn, Roots: guard.Roots(),
+							Plugins: plugins, Guard: startedUnder,
 						}); err != nil {
 							fmt.Fprintln(cmd.ErrOrStderr(), "rta: could not record this session:", err)
 						}
@@ -791,6 +797,7 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 			if _, verr := grant.Ceiling(); verr != nil {
 				return verr
 			}
+			plugins, startedUnder = pluginsOffered(reg, opts.Offered(reg)), grantguard.Standing()
 			server := mcp.NewServer(reg, version, opts)
 			// Logs must go to stderr: stdout is the protocol channel over
 			// stdio, and a banner on the wire over HTTP would be a client
@@ -968,6 +975,23 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 		})
 	completeFlag(cmd, "area", completeAreas(reg))
 	return cmd
+}
+
+// pluginsOffered is the external plugins behind the capabilities a server
+// offers, by namespace, each with the digest of its build.
+//
+// The offered ones, because an --area that leaves a plugin out leaves no tool a
+// later build of it could change. A build of `rta plugin dev` is left out too:
+// that run is for it, and it is not the installed one's build gone stale.
+func pluginsOffered(reg *registry.Registry, offered []plugin.Capability) map[string]string {
+	out := map[string]string{}
+	for _, c := range offered {
+		ns := grant.Namespace(c.ID)
+		if origin, _ := reg.Origin(ns); origin.External() && !origin.Dev {
+			out[ns] = origin.Digest
+		}
+	}
+	return out
 }
 
 // ceilingLine describes the team ceiling in one line for the startup banner.

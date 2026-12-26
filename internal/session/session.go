@@ -37,6 +37,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -45,6 +46,8 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/pkg/format"
 )
 
 // Record is one open server.
@@ -85,6 +88,27 @@ type Record struct {
 	// the answer it would have given: that server is running something older
 	// than the build that would have recorded it.
 	Version string `json:"version,omitempty"`
+	// Plugins is the external plugins this server offers a tool of, by
+	// namespace, each with the digest of the build it started with, and Guard is
+	// the grant guard it started under (guard.Standing).
+	//
+	// **Both are fixed at the start for the reason Version is, and go stale the
+	// same silent way.** A plugin upgraded since is another artifact, and a grant
+	// issued now is bound to that one: listed healthy, and refused by a server
+	// that still answers with the old one under the words an ungranted call gets.
+	// A guard turned off since has such a server refuse every call that needs a
+	// grant, whatever is issued (guard.Pin).
+	//
+	// The digest is whole, because what it is compared with is the one in a
+	// grant. The guard is the fingerprint its status shows and not the digest a
+	// Pin compares: that one is wide so that nobody finds a second key for it,
+	// and nothing is decided here. Anything that runs as the operator can write
+	// this file, so it chooses words on a screen and no more.
+	//
+	// Guard is empty on a record from before the field existed. What that server
+	// started with is not known, and nothing is said of it but its build.
+	Plugins map[string]string `json:"plugins,omitempty"`
+	Guard   string            `json:"guard,omitempty"`
 	// Ledger is the record this server writes to, so a mismatch with the
 	// one the TUI reads is visible from the TUI's side.
 	Ledger string `json:"ledger,omitempty"`
@@ -96,6 +120,42 @@ type Record struct {
 	Consent bool     `json:"consent,omitempty"`
 	Roots   []string `json:"roots,omitempty"`
 }
+
+// namesShown and longestName bound what Named takes from a record: enough to
+// act on, on a line of a page. A name rta takes for an agent is at most as long
+// as that (grant.MaxAgentName), so only a record rta did not write is cut.
+const (
+	namesShown  = 3
+	longestName = 64
+)
+
+// Named is a server as a line about it names it: "claude (pid 17188)", and with
+// what else the line is about inside the parentheses, the first few of them and
+// how many more there are.
+//
+// Every surface that points at a server names it with this, so that the pid an
+// operator reads in one is found in the other. Each name is shown as one read
+// off a disk is (textclean.Name): a record is a file any program can write, and
+// a line break in it would start a line of the page that reads as rta's own.
+func (r Record) Named(about ...string) string {
+	who := "unnamed"
+	if r.Agent != "" {
+		who = shown(r.Agent)
+	}
+	parts := make([]string, 0, namesShown+1)
+	for _, name := range about[:min(len(about), namesShown)] {
+		parts = append(parts, shown(name))
+	}
+	if more := len(about) - namesShown; more > 0 {
+		parts = append(parts, fmt.Sprintf("%d more", more))
+	}
+	if len(parts) == 0 {
+		return fmt.Sprintf("%s (pid %d)", who, r.PID)
+	}
+	return fmt.Sprintf("%s (pid %d, %s)", who, r.PID, format.And(parts))
+}
+
+func shown(name string) string { return textclean.Name(format.Clip(name, longestName)) }
 
 func Dir() string { return filepath.Join(paths.Data(), "sessions") }
 
@@ -211,6 +271,12 @@ func End(id string) error {
 	return nil
 }
 
+// maxRecord is larger than any record rta writes, which is a kilobyte or two
+// and under a hundred bytes more for each plugin installed. Several screens read
+// every record, some of them every few seconds, so one that something else wrote
+// is not to cost what it likes.
+const maxRecord = 256 << 10
+
 // List is every server open right now, oldest first. A record nobody has
 // touched within stale is removed on the way, so a crash never leaves a
 // ghost agent on the dashboard.
@@ -237,7 +303,7 @@ func List() ([]Record, error) {
 			_ = os.Remove(p)
 			continue
 		}
-		body, err := atomicfile.ReadFile(p)
+		body, err := atomicfile.ReadCapped(p, maxRecord)
 		if err != nil {
 			continue
 		}

@@ -193,3 +193,35 @@ func TestAPinTakenWithNoGuardNeverRefuses(t *testing.T) {
 		t.Fatalf("enabling mid-session tripped the pin: %v", verr)
 	}
 }
+
+// What a server writes down of the guard it started under changes whenever its Pin would
+// refuse, and is one word: off, the fingerprint the status shows, or that the state does
+// not read, which the fingerprint alone says as it says off.
+func TestStandingSaysTheGuardInOneWord(t *testing.T) {
+	isolate(t)
+	if got := Standing(); got != Off {
+		t.Errorf("with no guard, Standing = %q", got)
+	}
+	if _, verr := Enable("correct horse"); verr != nil {
+		t.Fatal(verr)
+	}
+	first := Standing()
+	if first != Fingerprint() || len(first) != 8 {
+		t.Errorf("with the guard on, Standing = %q, want its fingerprint %q", first, Fingerprint())
+	}
+	if verr := Disable("correct horse"); verr != nil {
+		t.Fatal(verr)
+	}
+	if _, verr := Enable("another horse"); verr != nil {
+		t.Fatal(verr)
+	}
+	if got := Standing(); got == first || got == Off {
+		t.Errorf("under another key, Standing = %q, as under the first", got)
+	}
+	if err := os.WriteFile(Path(), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := Standing(); got != Unreadable {
+		t.Errorf("with a state that does not read, Standing = %q", got)
+	}
+}

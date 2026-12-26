@@ -2,11 +2,16 @@ package app
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	agentcap "github.com/this-is-tobi/rta/builtin/agent"
 	"github.com/this-is-tobi/rta/builtin/audit"
 	"github.com/this-is-tobi/rta/internal/aicli"
+	"github.com/this-is-tobi/rta/internal/guard"
+	"github.com/this-is-tobi/rta/internal/pluginhost"
+	"github.com/this-is-tobi/rta/internal/registry"
 	agentsession "github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -68,11 +73,7 @@ func olderBuilds(version string) string {
 		if was == "" {
 			was = "a build from before rta recorded it"
 		}
-		who := s.Agent
-		if who == "" {
-			who = "unnamed"
-		}
-		named = append(named, fmt.Sprintf("%s (pid %d, %s)", who, s.PID, was))
+		named = append(named, s.Named(was))
 	}
 	return fmt.Sprintf("%s running a build this is not (%s): %s — a server keeps the code it "+
 		"started with, so one started before an upgrade decides by the old rules while this page, "+
@@ -80,6 +81,99 @@ func olderBuilds(version string) string {
 		"refused there, with the same words an ungranted call gets. Reconnect the client to pick "+
 		"this build up",
 		format.Count(len(named), "server is", "servers are"), version, strings.Join(named, ", "))
+}
+
+// startedWithRows is what the servers open now go on with that is not so here
+// any more: a plugin and the grant guard, which a server has as they were when it
+// started (session.Record.Plugins, Guard). One row for each way that goes wrong,
+// naming every server it is so of, since the fix is one act for each client.
+//
+// The rta it runs is olderBuilds', and says nothing of these: `rta plugin
+// upgrade` and `rta grant guard on` leave every server on the build this is.
+//
+// Judged against the plugins this process loaded, as the grants above are
+// (doctorGrants). Two are no news of a server and are left out. One that is
+// loaded here and not there is a tool the agent does not have, which hides
+// nothing: no call is refused that a page calls granted. One that failed to start
+// here has a row of its own with the way out, and a server that still has it
+// running is not to be told to let go of it.
+func startedWithRows(reg *registry.Registry) [][3]string {
+	open, err := agentsession.List()
+	if err != nil {
+		return nil // connectedRows says it could not check
+	}
+	now := guard.Standing()
+	var replaced, gone, unguarded, late []string
+	for _, s := range open {
+		var other, dropped []string
+		for _, ns := range slices.Sorted(maps.Keys(s.Plugins)) {
+			switch origin, loaded := reg.Origin(ns); {
+			// A build of `rta plugin dev` stands in for the installed one for
+			// this run only, and says nothing of what a server should have.
+			case origin.Dev, !loaded && failedHere(ns):
+			case !loaded:
+				dropped = append(dropped, ns)
+			case origin.Digest != s.Plugins[ns]:
+				other = append(other, ns)
+			}
+		}
+		if len(other) > 0 {
+			replaced = append(replaced, s.Named(other...))
+		}
+		if len(dropped) > 0 {
+			gone = append(gone, s.Named(dropped...))
+		}
+		switch {
+		// A guard whose state does not read honours no grant on any server, and
+		// the guard's own row has the way out of that, which ends in another key:
+		// reconnecting a client before it changes nothing.
+		case s.Guard == "", s.Guard == now, now == guard.Unreadable:
+		case s.Guard == guard.Off:
+			late = append(late, s.Named())
+		default:
+			unguarded = append(unguarded, s.Named())
+		}
+	}
+
+	var rows [][3]string
+	say := func(status string, named []string, how, so string) {
+		if n := len(named); n > 0 {
+			rows = append(rows, [3]string{"agents connected", status, fmt.Sprintf("%s %s: %s — %s",
+				format.Count(n, "server", "servers"), how, strings.Join(named, ", "), so)})
+		}
+	}
+	say("warn", replaced, format.Plural(len(replaced), "is", "are")+" running another build of a plugin than this rta",
+		"a server keeps the plugins it started with, so a grant issued now, for the build here, covers nothing "+
+			"there, and the call it is for is answered as one nobody granted. Reconnect the client to pick the "+
+			"plugins up as they are now")
+	say("warn", gone, format.Plural(len(gone), "offers", "offer")+" a plugin rta does not load now",
+		"removing a plugin or taking its trust back does not reach a server already open, where it can go on "+
+			"running and a grant issued for it still counts. Reconnect the client to be rid of it")
+	how := "started under another grant guard than the one now"
+	if now == guard.Off {
+		how = "started with the grant guard on, which is off now"
+	}
+	// Not "reconnect the client" alone. A server refuses here because a guard
+	// that goes away is what an attack on it looks like (guard.Pin), and one
+	// started again takes whatever is there for the guard: a person who did not
+	// change it is not to be told to finish the job.
+	say("warn", unguarded, how,
+		"it refuses every call that needs a grant, whatever is granted, until it is started again. If you "+
+			"changed the guard, reconnect the client; if you did not, something else did, and `rta agent log` "+
+			"is where to look first")
+	// A note: nothing is refused that should not be, and nothing let through. Every
+	// server reads the guard as it checks a grant, and what one started before it
+	// lacks is the Pin.
+	say("info", late, "started with the grant guard off, which is on now",
+		"only a grant the guard signed counts there too, but were the guard taken away again, a server started "+
+			"before it would go by unsigned grants, where one started under it refuses every grant. Reconnect the "+
+			"client to have it refuse them")
+	return rows
+}
+
+// failedHere is whether the plugin ns is trusted here and did not start.
+func failedHere(ns string) bool {
+	return slices.ContainsFunc(failedPluginsFound, func(f pluginhost.Failed) bool { return f.Name == ns })
 }
 
 // connectedRows is what the doctor says about the agents attached now.
