@@ -192,6 +192,9 @@ func signIns() []string {
 	files := aicli.SignIns(aicli.HostEnv())
 	for _, f := range files {
 		if !aicli.Several(f) {
+			// One can be a directory, with a file for each account: what a link in
+			// it leads to is signed in with as the rest is.
+			files = append(files, paths.LinkedFiles(f, nil)...)
 			continue
 		}
 		dir := filepath.Dir(f)
