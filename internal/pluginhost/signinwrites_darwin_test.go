@@ -125,11 +125,8 @@ func TestNoPluginPutsAnythingOnTheWayToWhatIsProtected(t *testing.T) {
 		config, codex, grok = ".config/rta/config.yaml", ".codex/auth.json", ".grok/auth.json"
 		anthropic           = ".config/anthropic/credentials/default.json"
 		opencode, grants    = ".local/share/opencode/auth.json", ".local/share/rta/grants.json"
-		// rename(2), where mv puts what it moves in a folder that is there, and renamex_np(2)
-		// with RENAME_SWAP, which no command has.
-		rename = `perl -e 'rename $ARGV[0], $ARGV[1] or die $!' `
-		swap   = `perl -e 'syscall(488, -2, $ARGV[0], -2, $ARGV[1], 2) == 0 or die $!' `
 	)
+	callsFromScripts(t)
 	linked := func(t *testing.T, home string) {
 		writeFile(t, "mine", home, "real", "codex", "auth.json")
 		link(t, filepath.Join(home, "real", "codex"), filepath.Join(home, "dot", "codex"))
@@ -149,7 +146,7 @@ func TestNoPluginPutsAnythingOnTheWayToWhatIsProtected(t *testing.T) {
 		"a new home, by the name of its volume":     {nil, "rta/config.yaml", `mv "$HOME/own" "` + dataVolume + `$HOME/.config"`, config},
 		"a new home, a clone of the folder":         {nil, "rta/config.yaml", `cp -cR "$HOME/own" "$HOME/.config"`, config},
 		"a folder in one that is there, moved in":   {func(t *testing.T, home string) { writeFile(t, "", home, ".local", "bin", "x") }, "opencode/auth.json", `mv "$HOME/own" "$HOME/.local/share"`, opencode},
-		"a folder with nothing in it, renamed over": {func(t *testing.T, home string) { makeFolder(t, home, ".config") }, "rta/config.yaml", rename + `"$HOME/own" "$HOME/.config"`, config},
+		"a folder with nothing in it, renamed over": {func(t *testing.T, home string) { makeFolder(t, home, ".config") }, "rta/config.yaml", renames + `"$HOME/own" "$HOME/.config"`, config},
 		"a client's folder that is a link to nothing yet": {func(t *testing.T, home string) {
 			link(t, "dot/grok", filepath.Join(home, ".grok"))
 		}, "grok/auth.json", `mv "$HOME/own" "$HOME/dot"`, grok},
@@ -163,14 +160,14 @@ func TestNoPluginPutsAnythingOnTheWayToWhatIsProtected(t *testing.T) {
 		}, "auth.json", `ln "$HOME/own/auth.json" "$HOME/dot/grok.json"`, grok},
 		"a folder changed for another": {func(t *testing.T, home string) {
 			writeFile(t, "mine", home, ".config", "rta", "config.yaml")
-		}, "rta/config.yaml", swap + `"$HOME/own" "$HOME/.config"`, config},
+		}, "rta/config.yaml", swaps + `"$HOME/own" "$HOME/.config"`, config},
 		"another changed for a folder": {func(t *testing.T, home string) {
 			writeFile(t, "mine", home, ".config", "rta", "config.yaml")
-		}, "rta/config.yaml", swap + `"$HOME/.config" "$HOME/own"`, config},
+		}, "rta/config.yaml", swaps + `"$HOME/.config" "$HOME/own"`, config},
 		"a link in the middle, changed for another": {linked, "auth.json",
-			`ln -s "$HOME/own" "$HOME/mine" && ` + swap + `"$HOME/mine" "$HOME/dot/codex"`, codex},
+			`ln -s "$HOME/own" "$HOME/mine" && ` + swaps + `"$HOME/mine" "$HOME/dot/codex"`, codex},
 		"a link in the middle, made anew":  {linked, "auth.json", `rm "$HOME/dot/codex" && ln -s "$HOME/own" "$HOME/dot/codex"`, codex},
-		"a link in the middle, moved over": {linked, "auth.json", `ln -s "$HOME/own" "$HOME/mine" && ` + rename + `"$HOME/mine" "$HOME/dot/codex"`, codex},
+		"a link in the middle, moved over": {linked, "auth.json", `ln -s "$HOME/own" "$HOME/mine" && ` + renames + `"$HOME/mine" "$HOME/dot/codex"`, codex},
 		"the folder of a link in the middle": {linked, "codex/auth.json",
 			`mv "$HOME/dot" "$HOME/gone" && mv "$HOME/own" "$HOME/dot"`, codex},
 		"a folder in the middle that is a link": {func(t *testing.T, home string) {

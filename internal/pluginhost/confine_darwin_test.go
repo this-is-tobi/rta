@@ -376,8 +376,8 @@ func TestNoPluginClonesWhatACredentialIsIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// clonefile(2) of a directory, for which there is no command: cp -c clones each file.
-	const script = `perl -e 'syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 or die $!' "$1" "$2" && find "$2" -type f -exec cat {} +`
+	const script = clones + `"$1" "$2" && find "$2" -type f -exec cat {} +`
+	callsFromScripts(t)
 	for i, folder := range []string{".docker", ".codex", ".CODEX", ".config", ".local", ".local/share", "real", ".aws/.", ""} {
 		at, to := filepath.Join(home, folder), filepath.Join(filepath.Dir(home), "clone"+strconv.Itoa(i))
 		argv := []string{"-c", script, "sh", at, to}
