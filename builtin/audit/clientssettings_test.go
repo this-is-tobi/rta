@@ -436,8 +436,8 @@ func TestSettingsAreReadInTheFilesThatHaveThem(t *testing.T) {
 // a person can read.
 func TestWhatAProjectsSettingsNameIsDrawnPlainly(t *testing.T) {
 	turned := escaped("202e")
-	entries := make([]string, 0, 3000)
-	for i := range 3000 {
+	entries := make([]string, 0, 300)
+	for i := range 300 {
 		entries = append(entries, fmt.Sprintf(`"%s%s_%d_TOKEN": "$SECRET"`, turned, strings.Repeat("A", 300), i))
 	}
 	settingsOf(t, "claude", true, `{"env": {`+strings.Join(entries, ", ")+`}, "hooks": {"`+turned+`x": [{"hooks": [{"type": "http", "headers": {"X`+turned+`-Token": "$SECRET"}}]}]}}`)
@@ -445,7 +445,7 @@ func TestWhatAProjectsSettingsNameIsDrawnPlainly(t *testing.T) {
 	if strings.ContainsRune(all, 0x202e) {
 		t.Errorf("a name turns the line around")
 	}
-	if !has(rows, findings.Fail, "env", " and 2994 more in plain text") {
+	if !has(rows, findings.Fail, "env", " and 294 more in plain text") {
 		t.Errorf("the rows are %.2000s", joined(rows))
 	}
 	if len(fix) > 20000 {

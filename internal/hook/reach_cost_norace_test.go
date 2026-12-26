@@ -1,0 +1,128 @@
+//go:build !race
+
+// One goroutine reads a hundred megabytes here: the race detector finds nothing in that,
+// and takes fifteen times as long to say so.
+
+package hook
+
+import (
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// Somebody's session waits for the hook, and an agent chooses what it reads:
+// a command of a megabyte costs what the bound allows and no more, however it
+// is made.
+//
+// Its words are read from where a cd left, which may be as long a path as there
+// are, for each of them: that is bounded too, and past it the command is said
+// to be read in part.
+func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
+	const most = 96 << 20
+	deep := "cd /" + strings.Repeat("a/", longestPath/2-1) + "\n"
+	for name, c := range map[string]struct{ before, unit, after string }{
+		"a line of words":        {"", "word ", ""},
+		"many commands":          {"", "git push --force\n", ""},
+		"one path":               {"", "a/", ""},
+		"substitutions":          {"", "$(cat ~/x) ", ""},
+		"parentheses":            {"", "((", ""},
+		"files removed":          {"", "rm -rf ~/a b\n", ""},
+		"credentials":            {"", "--token abc ", ""},
+		"assignments":            {"", "A_TOKEN=abc ", ""},
+		"directories":            {"", "cd a\n", ""},
+		"here-documents":         {"", "cat <<A\nA\n", ""},
+		"a body's expansion":     {"cat <<EOF\n", "$(a) ", "\nEOF\n"},
+		"a body's joined lines":  {"cat <<EOF\n", "a\\\n", "\nEOF\n"},
+		"code":                   {"python3 <<EOF\n", "a='b'\n", "\nEOF\n"},
+		"code with a quote":      {"node <<'EOF'\n", "`'\"", "\nEOF\n"},
+		"indexes":                {"", "a[1]=b ", ""},
+		"deep words":             {deep, "cat a a a a a a a a a a a a a\n", ""},
+		"deep words named twice": {deep, "cat =@ =@ =@ =@ =@ =@ =@ =@\n", ""},
+		"deep files removed":     {deep, "rm -rf a a a a a a a a\n", ""},
+		"deep files written":     {deep, ">a ", ""},
+		"deep files read":        {deep, "<a ", ""},
+		"what ssh is fed":        {deep + "ssh h <<EOF\n", "a\n", "\nEOF\n"},
+		"what fills a script in": {"ssh h <<EOF\n", "# $(a) '`b` c'\n'$(d)' ", "\nEOF\n"},
+		"what find runs":         {"", "find a b c d \\( -name a -o -name b \\) -exec rm {}a {}b \\;\n", ""},
+		"one long find":          {"find a b c d \\( -name a -o -name b \\) -exec rm ", "{} ", ""},
+		"finds of a long name":   {"", "find " + strings.Repeat("z/", 1500) + " -exec cat " + strings.Repeat("{} ", 50) + "\\;\n", ""},
+		"a find of a long name":  {"find " + strings.Repeat("a", 1<<14) + " -exec echo ", "x{} ", ""},
+		"texts env splits":       {"", "env -S 'a b' c\n", ""},
+		"a text env splits":      {"env -S '", "a ", "'"},
+		"containers":             {"", "docker exec c sh -c a\n", ""},
+		"containers in others":   {"", "docker exec c ", "a"},
+		"ssh through others":     {"", "ssh h ", "a <<< b"},
+		"aliases":                {"alias ", "a='b c' ", ""},
+		"groups":                 {"", "{ ", ""},
+		"loops of shells":        {"", "while a; do bash; done;", ""},
+		"pipes to shells":        {"", "echo 'a b' | bash\n", ""},
+		"a pipe to many shells":  {"echo '" + strings.Repeat("a ", 1<<15) + "' | { ", "bash;", ""},
+		"a long pipe":            {"", "cat|", ""},
+		"texts printed":          {"", "printf '" + strings.Repeat("a;", 256) + "%s' " + strings.Repeat("a ", 256) + "| bash\n", ""},
+		"variables printed":      {"", "printf '" + strings.Repeat("$X", 250) + "%s' " + strings.Repeat("a ", 250) + "| sh\n", ""},
+		"names xargs gives":      {"", "find a b c d -name a -o -name b | xargs -I% rm %a %b\n", ""},
+		"words xargs gives":      {"echo " + strings.Repeat("a ", shellWords) + "| { ", "xargs cat;", ""},
+		"xargs in each other": {"", "echo '" + strings.Repeat("a\n", foundNames) + "' | xargs -I1 sh -c \"echo '" + strings.Repeat("b\n", foundNames) +
+			"' | xargs -I2 sh -c 'echo 1 2 " + strings.Repeat("c", 1024) + "'\"\n", ""},
+		"xargs of one long text": {"printf '%s\\n' a b c d e f g h | xargs -I% sh -c '", "a ", "'"},
+		"filled in programs":     {"sh -c \"", "$X; ", "\""},
+		"files made":             {"", "bash <(a) ", ""},
+		"set-ups in each other":  {"", "$(ssh-agent;", ""},
+		"code filled in":         {"python3 -c \"", "$X", "\""},
+		"finds in each other":    {"", "find a b c d \\( -name a -o -name b \\) -exec ", "rm {}"},
+		"finds by a pattern":     {"", "find . -name 'id_*' -exec cat {} \\;\n", ""},
+		"a find of patterns":     {"find . ", "-name 'id_*' ", "-exec cat {} \\;"},
+		"a find by a long name":  {"find . -name 'id_", "*a?[b]", "' -exec cat {} \\;"},
+		"words of braces":        {"", "a {b,c}{d,e}\n", ""},
+		"small braces":           {"", "{a,} ", ""},
+		"a long word of braces":  {"", "{a,b}", ""},
+		"braces without end":     {"", "echo {1..999999999}{a..z}\n", ""},
+		"braces in each other":   {"", "{a,", ""},
+		"braces with nothing in": {"", strings.Repeat("{,}", 1024) + "\n", ""},
+		"braces of a long text":  {"", strings.Repeat("{a,}", 512) + strings.Repeat("b", 4096) + "\n", ""},
+		"deep files of braces":   {deep, ">{a..z}{a..z} ", ""},
+		"lists of paths":         {"", "a/b:a/b,", ""},
+		"places in a place":      {"tar c", " -C a b", ""},
+		"places told":            {"", "tar cC a b\n", ""},
+		"places in each other":   {"", "env -C a ", ""},
+		"addresses of files":     {"", "file:%61/b ", ""},
+		"scripts in places":      {"", "env -C a sh -c b\n", ""},
+		"pages in a word":        {"echo \"", "$(curl a)", "\""},
+		"pages in each other":    {"", "$(curl $(gh api;", ""},
+		"pages in a document":    {"python3 <<EOF\n", "$(curl a) ", "\nEOF\n"},
+		"pages in a script":      {"bash <<EOF\n", "$(curl a) ", "\nEOF\n"},
+		"files a program runs":   {"make", " -f <(a)", ""},
+		"code with its flags":    {"python3", " -W a -c b", ""},
+		"what is written to":     {"", "a >(b >(c)) ", ""},
+		"what git is told":       {"", "git rebase -x a b\n", ""},
+		"what tmux is told":      {"", "tmux new-window -t x 'a b'\n", ""},
+		"runners in each other":  {"", strings.Repeat("flock a ", programHops) + "b\n", ""},
+		"runners without end":    {"", "flock a ", ""},
+		"scripts in the words":   {"hyperfine ", "'a b' ", ""},
+		"scripts in the flags":   {"", "npx -c 'a b'\n", ""},
+		"flags of a runner":      {"uv run ", "--with a ", "b"},
+		"flags nobody knows":     {"srun ", "--new a ", "b"},
+		"runners behind those":   {"", "srun --new ", "b"},
+		"lines of those":         {"", strings.Repeat("srun --new a --new ", 12) + "b\n", ""},
+		"pipes to those":         {"", "a | " + strings.Repeat("srun --new ", 40) + "bash\n", ""},
+		"finds by an expression": {"", "find . -regex '" + strings.Repeat("(", 64) + strings.Repeat("a|[b]*", 128) + strings.Repeat(")", 64) + "' -exec cat {} \\;\n", ""},
+	} {
+		script := c.before + strings.Repeat(c.unit, (1<<20)/len(c.unit)+1) + c.after
+		reached, erased := place.bounded(), place.bounded()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		cs := commands(script)
+		reached.shellReach(cs)
+		erased.destructiveOf(cs)
+		rtaCommandOf(cs)
+		nudgeOf(cs)
+		runtime.ReadMemStats(&after)
+		if got := after.TotalAlloc - before.TotalAlloc; got > most {
+			t.Errorf("%s: %d bytes allocated, want at most %d", name, got, most)
+		}
+		if short := reached.paths.short || erased.paths.short; short != (c.before != "" && strings.Contains(name, "deep")) {
+			t.Errorf("%s: its paths were said to be read in part %v", name, short)
+		}
+	}
+}
