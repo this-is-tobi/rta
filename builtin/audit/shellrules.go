@@ -53,7 +53,7 @@ var runners = sync.OnceValue(func() map[string]runner {
 			"caffeinate strace ltrace fakeroot setpriv systemd-run pkexec runuser unbuffer rlwrap cross-env noglob nocorrect - npx bunx pnpx uvx pipx " +
 			"valgrind lldb entr watchexec chrt numactl prlimit cgexec linux32 linux64 uname26 i386 x86_64 firejail bwrap proot sandbox-exec eatmydata torsocks " +
 			"proxychains proxychains4 tini dumb-init chpst softlimit daemonize start-stop-daemon srun mpirun mpiexec wine sshpass screen lima dotenv " +
-			"chronic torify xvfb-run dbus-run-session xcrun xterm alacritty",
+			"chronic torify xvfb-run dbus-run-session xcrun xterm alacritty rtk",
 		runsBehindOne:    "timeout chroot setarch flock script su sg faketime su-exec gosu s6-setuidgid taskset envchain",
 		runsBehindDashes: "onchange gnome-terminal",
 		runsALine:        "eval ssh watch parallel trap sem mosh autossh hyperfine nix-shell at batch nodemon chokidar concurrently ansible",
@@ -69,7 +69,7 @@ var runners = sync.OnceValue(func() map[string]runner {
 			"hatch run", "pixi run", "rye run", "conda run", "mamba run", "micromamba run", "asdf exec", "rbenv exec", "pyenv exec", "jenv exec", "fnm exec", "volta run",
 			"nix run", "flatpak run", "heroku run", "perf stat", "perf record", "perf trace", "goenv exec", "nodenv exec", "opam exec", "stack exec",
 			"cabal exec", "lerna exec", "foreman run", "honcho run", "devbox run", "devcontainer exec", "git bisect run",
-			"doppler run", "infisical run", "dotenvx run", "teller run"},
+			"doppler run", "infisical run", "dotenvx run", "teller run", "rtk bypass", "rtk proxy", "rtk run", "rtk err", "rtk test", "rtk summary"},
 		runsBehindOne: {"direnv exec", "docker run", "docker exec", "docker container run", "docker container exec", "docker compose run",
 			"docker compose exec", "docker-compose run", "docker-compose exec", "podman run", "podman exec", "podman container run", "podman container exec",
 			"podman compose run", "podman compose exec", "nerdctl run", "nerdctl exec", "nerdctl container run", "nerdctl container exec",
@@ -126,6 +126,7 @@ var standAlone = sync.OnceValue(func() map[string][]string {
 		"caffeinate":   {"-d", "-i", "-m", "-s", "-u"},
 		"env":          {"-", "-i", "-0", "-v"},
 		"go run":       {"-race", "-v", "-x", "-a"},
+		"rtk":          {"-v", "-vv", "-vvv", "--verbose", "--skip-env"},
 		"sudo":         {"-A", "-b", "-E", "-H", "-i", "-k", "-K", "-n", "-P", "-S", "-s"},
 		"xargs":        {"-0", "-r", "-t", "-p", "-x"},
 		"time":         {"-p", "-l", "-v"},
