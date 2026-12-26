@@ -120,7 +120,7 @@ func configProblems(reg *registry.Registry, path string, data []byte) []configPr
 		out = append(out, configProblem{Key: key, Line: lines[key], Text: text})
 	}
 
-	resolver, sections := pluginconf.Resolve(cfg, reg)
+	resolver, sections := pluginconf.Resolve(cfg, withTrust{reg})
 	for i, p := range append(sections, resolver.Check(reg)...) {
 		// A value that no call takes is refused by each that reads it, and a section
 		// that does not apply by every one of its plugin.

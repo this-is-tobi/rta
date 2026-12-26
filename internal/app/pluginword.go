@@ -29,9 +29,28 @@ func pluginWordHint(loaded func(namespace string) bool, word string) (hint strin
 
 // missingPluginHint is pluginWordHint for a capability ID, a grant target or
 // a plugin key, which carry the plugin's name in front of a dot: what the
-// registered capabilities are is how it knows the plugin is there.
+// registered capabilities are is how it knows the plugin is there. A name rta
+// does not ship is looked for in the attached indexes, as a word typed for a
+// command is: there it is a plugin's name for certain, and no guess at a typo.
 func missingPluginHint(registered []plugin.Capability, target string) (hint string, ok bool) {
-	return pluginWordHint(loadedIn(registered), plugin.Namespace(target))
+	ns, loaded := plugin.Namespace(target), loadedIn(registered)
+	if hint, ok := pluginWordHint(loaded, ns); ok {
+		return hint, true
+	}
+	if loaded(ns) {
+		return "", false
+	}
+	return indexedPluginHint(ns)
+}
+
+// indexedPluginHint is the answer for a word an attached index has a plugin of. It
+// reads the manifests on this machine and reaches no network.
+func indexedPluginHint(word string) (hint string, ok bool) {
+	listed, verr := plugindist.Resolve(word)
+	if verr != nil {
+		return "", false
+	}
+	return word + " is a plugin in the " + listed.Index + " index — `rta plugin install " + word + "` installs it", true
 }
 
 // loadedIn is the loaded test for a caller that holds the capabilities

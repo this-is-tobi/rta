@@ -108,6 +108,14 @@ type Catalogue interface {
 	RefusedBy(namespace string) []registry.Refused
 }
 
+// advising is implemented by a Catalogue that can say what to do about a plugin it
+// does not have: install it, approve it, or read why it did not start. Optional, as it
+// is for a profile's report (internal/profile), since a registry knows nothing of where
+// plugins come from.
+type advising interface {
+	MissingHint(namespace string) string
+}
+
 // Resolve matches every stated section to the artifact it names, and applies
 // one only when every key it states is read: flattened, so a key is the same
 // key written as one with dots in it or nested a block per segment
@@ -217,9 +225,14 @@ func Resolve(cfg config.Config, cat Catalogue) (*Resolver, []Problem) {
 		o, known := cat.Origin(ns)
 		switch {
 		case !known:
+			hint := "`rta plugin list` shows what is installed"
+			if a, ok := cat.(advising); ok {
+				if advice := a.MissingHint(ns); advice != "" {
+					hint = advice
+				}
+			}
 			problems = append(problems, Problem{Section: section,
-				Reason: fmt.Sprintf("no plugin named %q is registered", ns),
-				Hint:   "`rta plugin list` shows what is installed"})
+				Reason: fmt.Sprintf("no plugin named %q is registered", ns), Hint: hint})
 		case !o.External():
 			// Built-in. A pin would name an artifact that has no separate
 			// identity, so accepting one would imply a check that is not

@@ -775,7 +775,7 @@ func doctorOutput(add func(check, status, detail string)) {
 // the argument a grant's own artifact pin already makes.
 func doctorPluginConfig(reg *registry.Registry, add func(check, status, detail string)) {
 	if cfg, err := config.LoadFile(); err == nil && len(cfg.Plugins) > 0 {
-		resolver, problems := pluginconf.Resolve(cfg, reg)
+		resolver, problems := pluginconf.Resolve(cfg, withTrust{reg})
 		problems = append(problems, resolver.Check(reg)...)
 		switch {
 		case len(problems) == 0:
