@@ -210,6 +210,9 @@ func configProblems(reg *registry.Registry, path string, data []byte) []configPr
 			out = append(out, configProblem{Key: p.key, Line: lines[p.key], Text: p.text, Refused: p.drawn})
 		}
 	}
+	for _, p := range roleProblems(reg, cfg, whole, path) {
+		out = append(out, configProblem{Key: p.key, Line: lines[p.key], Text: p.text})
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i].Line, out[j].Line
 		return (a != 0 && b == 0) || (a != 0 && b != 0 && a < b)
@@ -337,7 +340,8 @@ func configCheckCommand(reg *registry.Registry, render renderFn) *cobra.Command 
 			"and lists what does not apply: a key\n" +
 			"rta has no use for, with the line it is on and the one it was probably meant to be,\n" +
 			"a value no call would take, a colour that is not one, a section that reaches no plugin,\n" +
-			"a profile line that no call reads, a tile that would draw an error.\n" +
+			"a profile line that no call reads, a tile that would draw an error, a role that\n" +
+			"`rta grant issue` would refuse.\n" +
 			"Exits 1 when it finds anything, so it can gate a dotfiles repository or a CI step.\n" +
 			"`rta doctor` says the same of the config among everything else about this machine.",
 		Args:              cobra.NoArgs,

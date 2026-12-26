@@ -381,8 +381,7 @@ func planRole(req plugin.Request, named string) (issuance, *view.Error) {
 	}
 	lines, err := src.Lines()
 	if err != nil {
-		return issuance{}, view.Errorf("grant.role", "%v", err).
-			WithHint("a role line is a target, an optional record, and --profile, --ttl, --max-uses, --rate or --note")
+		return issuance{}, unreadRole(err)
 	}
 	// The team's list is issued where its lines can be read first: on the
 	// command line, printed before the passphrase or acknowledged with --yes.
@@ -409,7 +408,23 @@ func planRole(req plugin.Request, named string) (issuance, *view.Error) {
 	if verr := core.CheckAgent(agent); verr != nil {
 		return issuance{}, verr
 	}
-	ttl := strings.TrimSpace(req.String("ttl"))
+	ttl, window, verr := roleWindow(req.String("ttl"), src)
+	if verr != nil {
+		return issuance{}, verr
+	}
+	return issuance{role: &src, lines: lines, agent: agent, ttl: ttl, window: window}, nil
+}
+
+// unreadRole is the refusal of a role with a line that does not parse, or with none.
+func unreadRole(err error) *view.Error {
+	return view.Errorf("grant.role", "%v", err).
+		WithHint("a role line is a target, an optional record, and --profile, --ttl, --max-uses, --rate or --note")
+}
+
+// roleWindow is how long the grants of src are asked to stand: for asked where the command
+// says so, then for the role's own time, then for DefaultRoleTTL.
+func roleWindow(asked string, src role.Source) (ttl string, window time.Duration, verr *view.Error) {
+	ttl = strings.TrimSpace(asked)
 	if ttl == "" {
 		ttl = strings.TrimSpace(src.Role.TTL)
 	}
@@ -418,10 +433,10 @@ func planRole(req plugin.Request, named string) (issuance, *view.Error) {
 	}
 	window, err := format.ParseDuration(ttl)
 	if err != nil || window <= 0 {
-		return issuance{}, view.Errorf("grant.role.ttl", "%q is not a duration a role can stand for", ttl).
+		return "", 0, view.Errorf("grant.role.ttl", "%q is not a duration a role can stand for", ttl).
 			WithHint("4h, 12h — the most a grant can last is 24h")
 	}
-	return issuance{role: &src, lines: lines, agent: agent, ttl: ttl, window: window}, nil
+	return ttl, window, nil
 }
 
 // bundleFlagRefusal answers a flag only an environment's bundle takes, given
@@ -505,6 +520,22 @@ func (i issuance) where(l role.Line) string {
 	return fmt.Sprintf("environment %q, line %q", i.env.name, l.Raw)
 }
 
+// lineTTL is how long the grant of l is asked to stand. The role author's bound on one
+// line and the operator's on all of them: the shorter stands, and a line never widens.
+func (i issuance) lineTTL(l role.Line) (string, *view.Error) {
+	if l.TTL == "" {
+		return i.ttl, nil
+	}
+	d, err := format.ParseDuration(l.TTL)
+	if err != nil || d <= 0 {
+		return "", view.Errorf("grant.role", "%s: --ttl %q is not a duration", i.where(l), l.TTL)
+	}
+	if d < i.window {
+		return l.TTL, nil
+	}
+	return i.ttl, nil
+}
+
 // build makes the grants, each exactly as a typed one is made and checked.
 func (i issuance) build(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy,
 	from string,
@@ -512,17 +543,9 @@ func (i issuance) build(sf plugin.Surface, catalog func() []plugin.Capability, a
 	var prepared []core.Grant
 	var notes []string
 	for _, l := range i.lines {
-		lineTTL := i.ttl
-		if l.TTL != "" {
-			// The role author's bound on one line and the operator's on all
-			// of them: the shorter stands, and a line never widens.
-			d, err := format.ParseDuration(l.TTL)
-			if err != nil || d <= 0 {
-				return nil, nil, view.Errorf("grant.role", "%s: --ttl %q is not a duration", i.where(l), l.TTL)
-			}
-			if d < i.window {
-				lineTTL = l.TTL
-			}
+		lineTTL, verr := i.lineTTL(l)
+		if verr != nil {
+			return nil, nil, verr
 		}
 		g, n, verr := buildGrant(sf, catalog, artifact, refused, operatorid.IssueSpec{
 			Target: l.Target, Scope: l.Scope, Profile: l.Profile, Agent: i.agent,

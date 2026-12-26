@@ -112,6 +112,16 @@ func (s Source) Lines() ([]Line, error) {
 
 var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
+// CheckName is the refusal of a role under a name no command can give. One such name
+// refuses every role there is (Available).
+func (s Source) CheckName() *view.Error {
+	if nameRe.MatchString(s.Name) {
+		return nil
+	}
+	return view.Errorf("role.badname", "%s names a role %q; a role name is lowercase letters, digits and dashes",
+		s.From, format.Clip(s.Name, maxSaid))
+}
+
 // Available lists every role this machine can issue: the team's from the
 // policy files, then the operator's own from their config, by name. A name
 // that appears twice is listed twice; Find is what refuses it.
@@ -139,9 +149,8 @@ func Available() ([]Source, *view.Error) {
 		}
 	}
 	for _, s := range out {
-		if !nameRe.MatchString(s.Name) {
-			return nil, view.Errorf("role.badname", "%s names a role %q; a role name is lowercase letters, digits and dashes",
-				s.From, format.Clip(s.Name, maxSaid))
+		if verr := s.CheckName(); verr != nil {
+			return nil, verr
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {

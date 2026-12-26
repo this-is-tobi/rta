@@ -47,12 +47,13 @@ func TestConfigCheckNamesWhatDoesNotApplyAndExitsNonZero(t *testing.T) {
 		"plugins.gen.password.symbols", "stated twice, as one key and inside a block",
 		"theme.good", "is not a color",
 		"roles.morning.grnts", `did you mean "grants"?`,
+		`role "morning" in`, "grants nothing",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("check does not say %q:\n%s", want, out)
 		}
 	}
-	if !strings.Contains(errOut, "core.config.check") || !strings.Contains(errOut, "5 problems") {
+	if !strings.Contains(errOut, "core.config.check") || !strings.Contains(errOut, "6 problems") {
 		t.Errorf("no verdict on stderr:\n%s", errOut)
 	}
 }
