@@ -1,9 +1,12 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/internal/config"
 )
 
 // A `sections:` entry that no tile is in states nothing, and a name or a column
@@ -173,5 +176,54 @@ func TestConfigCheckPassesSectionsThatHaveTiles(t *testing.T) {
 	out, errOut, err := run("config", "check", "-o", "json")
 	if err != nil {
 		t.Errorf("a configuration whose sections have tiles did not pass: %v\n%s%s", err, out, errOut)
+	}
+}
+
+// awayScreens states tiles of `away`, a plugin this machine does not have, in a section,
+// under a profile with two connections to it, and on the automatic dashboard.
+const awayScreens = `dashboard:
+  sections:
+    away · prod:
+      collapsed: true
+  views:
+    ops:
+      sections:
+        clusters:
+          collapsed: true
+        away · prod:
+          collapsed: true
+      tiles:
+      - id: away.overview
+        section: clusters
+      - id: away.overview
+        profile: prod
+    alone:
+      sections:
+        away · prod:
+          collapsed: true
+      tiles:
+      - id: db.status
+profiles:
+  prod:
+    plugins:
+      away: {}
+      away/spare: {}
+`
+
+// A tile of a plugin that is not here is no fault of the file, and a section it is in was
+// said to have no tile. One that no tile is in, wherever the file is read, still is.
+func TestConfigCheckCountsTheTilesOfAPluginThatIsNotHere(t *testing.T) {
+	run := session(t, setRegistry(t))
+	if err := os.WriteFile(config.Path(), []byte(awayScreens), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, row := range checkRows(t, run) {
+		if strings.Contains(row[1], ".sections.") {
+			said = append(said, row[1])
+		}
+	}
+	if len(said) != 1 || said[0] != "dashboard.views.alone.sections.away · prod" {
+		t.Errorf("the check names %q, want only the section of the screen that has no tile of the plugin", said)
 	}
 }
