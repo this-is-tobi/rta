@@ -26,9 +26,14 @@ import (
 // GoingOn is the calls that wait for an answer and that grants let on: as far as can be told
 // before those are written (goOn), and as far as can be seen once they stand (After).
 type GoingOn struct {
-	calls []waits
-	// beside says that they wait beside a call that is answered with the grants.
-	beside bool
+	// from is what they were read from, and issuing the grants, for who learns that not all of
+	// those stand, or that the call they were issued beside was not answered.
+	from    queue
+	issuing []core.Grant
+	calls   []waits
+	// but is the request of the call that is answered with the grants, which they wait beside,
+	// "" for none.
+	but string
 	// total is how many calls that is, and more whether it is only as many as are counted.
 	total int
 	more  bool
@@ -43,6 +48,16 @@ type GoingOn struct {
 	// said is the lines that name the calls, and bar what the footer of the TUI has room for
 	// beside whom the grant is to. Both are "" for none.
 	said, bar string
+}
+
+// queue is what waits for an answer and what stands, before any of the grants is written: a call
+// is off the queue a moment after one that lets it on is. at is when that was: a call is held to
+// its deadline by it and not by when somebody asks, since it can be past it and have gone on.
+type queue struct {
+	reg      registryView
+	at       time.Time
+	waiting  []consent.Request
+	standing []core.Grant
 }
 
 // waits is one request of them, and the call as a line names it.
@@ -177,27 +192,35 @@ func RoleWouldGoOn(req plugin.Request, catalog func() []plugin.Capability, artif
 // as they wait, so what there are uses for is counted apart, by the grants without their pace.
 //
 // but is the request the grants are issued beside the answer to, which lets one call on.
-func (r registryView) goOn(but string, issuing ...core.Grant) (g GoingOn) {
+func (r registryView) goOn(but string, issuing ...core.Grant) GoingOn {
 	waiting, err := consent.Pending()
 	if err != nil || len(waiting) == 0 {
-		return g
+		return GoingOn{}
 	}
 	standing, verr := core.Load()
 	if verr != nil {
+		return GoingOn{}
+	}
+	return queue{r, time.Now(), waiting, standing}.goOn(but, issuing)
+}
+
+func (r queue) goOn(but string, issuing []core.Grant) GoingOn {
+	g := GoingOn{from: r, issuing: issuing, but: but}
+	if len(r.waiting) == 0 {
 		return g
 	}
 	// What issuing them leaves: each takes the place of the one it is equivalent to.
-	grants := slices.Concat(slices.DeleteFunc(standing, func(o core.Grant) bool { return among(issuing, o) }), issuing)
+	grants := slices.Concat(slices.DeleteFunc(slices.Clone(r.standing), func(o core.Grant) bool { return among(issuing, o) }), issuing)
 	g.grants = grants
 	left, unpaced, active, locks := grants, withoutPace(grants), profiles.Fence(), lockdown.NewPin()
 	var paces []string
-	for _, q := range waiting {
-		c := r.capability(q.Cap)
+	for _, q := range r.waiting {
+		c := r.reg.capability(q.Cap)
 		w, more := waitsAs(q, c, q.ID == but)
-		if held, _ := locks.Covering(q.Agent, q.Credential); w.calls == 0 || c.ID == "" || len(held) > 0 || !time.Now().Before(q.Deadline) {
+		if held, _ := locks.Covering(q.Agent, q.Credential); w.calls == 0 || c.ID == "" || len(held) > 0 || !r.at.Before(q.Deadline) {
 			continue
 		}
-		digest, _ := r.artifact(core.Namespace(q.Cap))
+		digest, _ := r.reg.artifact(core.Namespace(q.Cap))
 		by := core.Caller{Agent: q.Agent, Profile: q.Profile, Pin: q.Pin, Digest: digest, Active: active}
 		records := Asked{Records: q.Scopes}.records()
 		w.spend = func(from []core.Grant) (left, covering []core.Grant, lets bool) {
@@ -233,7 +256,6 @@ func (r registryView) goOn(but string, issuing ...core.Grant) (g GoingOn) {
 	default:
 		g.pace = "as the pace of each grant allows"
 	}
-	g.beside = but != ""
 	g.said = lines(g.count(g.atOnce, "waiting call")+" would go on"+g.others(g.atOnce), g.calls)
 	return g
 }
@@ -249,7 +271,7 @@ func withoutPace(grants []core.Grant) []core.Grant {
 
 // count is n of the calls as what they are, "2 waiting calls" or "1 of 4 waiting calls".
 func (g GoingOn) count(n int, what string) string {
-	if g.beside {
+	if g.but != "" {
 		what = "other " + what
 	}
 	all := howMany(g.total, g.more, what)
@@ -353,6 +375,7 @@ func (g GoingOn) After(ctx context.Context) (GoingOn, []view.Error) {
 	}
 	room = min(room, max(g.uses, 1))
 	stuck := g.stuck(stay, still)
+	g.calls = left
 	g.said, g.bar = "", ""
 	if gone > 0 {
 		no, others := format.Plural(gone, "no longer waits", "no longer wait"), ""
@@ -367,6 +390,43 @@ func (g GoingOn) After(ctx context.Context) (GoingOn, []view.Error) {
 		g.said = lines(g.count(gone, "call")+" that this covers "+no+others, left)
 	}
 	return g, stuck
+}
+
+// ofIssued is After for a refusal that leaves issued standing, the first of the grants, where
+// writing the next failed: the lines to put under its message, "" for none.
+//
+// By those alone, and by the queue as it was before the first of them. What they let on can be
+// gone from it by the time the next one fails, and a call that wants one that was not written
+// waits as before. Nor is any call answered then, so the one that they were issued beside is one
+// of those that wait, and nothing else tells the person that it went on.
+//
+// A call that should have gone on and still waits is not spoken of: it is in the queue for
+// whoever looks, and a refusal has one hint, which is how to take back what stands.
+func (g GoingOn) ofIssued(ctx context.Context, issued []core.Grant) string {
+	went, _ := g.from.goOn("", issued).After(ctx)
+	return went.under()
+}
+
+// Unanswered is ofIssued for an answer that could not be written once all the grants beside it
+// stood. "" too where the call it was the answer to is the only one that is gone, which that
+// refusal says itself.
+//
+// With that call among them otherwise, and not as the others beside it: it takes a use as each of
+// them does, and of identical calls with a use for one nobody knows which of them had it.
+func (g GoingOn) Unanswered(ctx context.Context) string {
+	went, _ := g.from.goOn("", g.issuing).After(ctx)
+	if len(went.calls) == 1 && went.calls[0].id == g.but && went.calls[0].calls == 1 {
+		return ""
+	}
+	return went.under()
+}
+
+// under is Said for under a message.
+func (g GoingOn) under() string {
+	if g.said == "" {
+		return ""
+	}
+	return "\n" + g.said
 }
 
 // waitingOf is which of calls are among waiting.
@@ -390,26 +450,6 @@ func haveRoom(calls []waits) []waits {
 	})
 }
 
-// StillWaits is whether the call of request still waits once the grants stand, looked for as
-// long as After looks: for the answer to it that could not be written, where the grants may let
-// it on.
-func StillWaits(ctx context.Context, request string) bool {
-	for end := time.Now().Add(lookFor); ; {
-		waiting, err := consent.Pending()
-		if err != nil || !time.Now().Before(end) {
-			return true
-		}
-		if !slices.ContainsFunc(waiting, func(q consent.Request) bool { return q.ID == request }) {
-			return false
-		}
-		select {
-		case <-ctx.Done():
-			return true
-		case <-time.After(lookEvery):
-		}
-	}
-}
-
 // stuck is the warning about the calls that should have gone on and still wait, none for none:
 // stay of them, and any of still can be one of those that did not.
 //
@@ -424,7 +464,7 @@ func (g GoingOn) stuck(stay, still []waits) []view.Error {
 		n += max(c.room, 1)
 	}
 	what, sep, names := "call", ": ", make([]string, len(still))
-	if g.beside {
+	if g.but != "" {
 		what = "other call"
 	}
 	if len(stay) < len(still) {

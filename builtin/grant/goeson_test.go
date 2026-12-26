@@ -46,21 +46,36 @@ type theGate struct {
 func (theGate) Moved() bool { return true }
 
 func (g theGate) Open() (func(), bool) {
-	release, _, verr := core.ReserveNaming(g.c, g.of.Args, core.Caller{Agent: g.of.Agent})
+	release, _, verr := core.ReserveNaming(g.c, g.of.Args, core.Caller{Agent: g.of.Agent, Profile: g.of.Profile, Pin: g.of.Pin, Active: profile.Fence()})
 	return release, verr == nil
+}
+
+// argsOf is what c was called with, or the inputs that its records are in.
+func argsOf(c consent.Call) map[string]any {
+	if c.Args != nil {
+		return c.Args
+	}
+	args := map[string]any{}
+	for i, record := range c.Scopes {
+		args[[]string{"key", "to"}[i]] = record
+	}
+	return args
+}
+
+func gateOf(c consent.Call) theGate {
+	either := func() []plugin.Capability { return append(catalog(), callCatalog()...) }
+	return theGate{registryView{either, builtIn, noneRefused}.capability(c.Cap), c}
 }
 
 // served is parked for a call that its server waits with, and that a grant lets on.
 func served(t *testing.T, c consent.Call) string {
 	t.Helper()
-	if len(c.Scopes) > 0 {
-		c.Args = map[string]any{"key": c.Scopes[0]}
-	}
+	c.Args = argsOf(c)
 	p, err := consent.Ask(c, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Gate = theGate{registryView{catalog, builtIn, noneRefused}.capability(c.Cap), c}
+	p.Gate = gateOf(c)
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -226,8 +241,8 @@ func TestACallThatDoesNotGoOnIsSaidToWait(t *testing.T) {
 // grant and each of the others asks the gate for itself then, as in the server: ran counts them.
 func servedTimes(t *testing.T, c consent.Call, n int) (request string, ran *atomic.Int32) {
 	t.Helper()
-	c.Args, ran = map[string]any{"key": c.Scopes[0]}, new(atomic.Int32)
-	gate := theGate{registryView{catalog, builtIn, noneRefused}.capability(c.Cap), c}
+	c.Args, ran = argsOf(c), new(atomic.Int32)
+	gate := gateOf(c)
 	ctx, stop := context.WithCancel(context.Background())
 	var calls sync.WaitGroup
 	t.Cleanup(func() { stop(); calls.Wait() })
