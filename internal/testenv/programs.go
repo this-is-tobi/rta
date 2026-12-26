@@ -1,0 +1,48 @@
+package testenv
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/this-is-tobi/rta/internal/atomicfile"
+)
+
+// Programs puts a program under each of those names alone on PATH, which runs its body in sh
+// with $dir as the directory they are in, and answers that directory. None is a machine that
+// has none of them.
+//
+// **One script under every name, reading its body from a file beside it.** macOS looks at an
+// executable it has not seen before it runs it, up to seconds on a busy machine, and a test
+// that writes one for each of its cases waits for that each time.
+func Programs(t testing.TB, bodies map[string]string) (dir string) {
+	t.Helper()
+	dir, script := t.TempDir(), programScript(t)
+	for name, body := range bodies {
+		if err := atomicfile.Write(filepath.Join(dir, name+".body"), []byte(body+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(script, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
+	return dir
+}
+
+// programScript is the script in the checkout, which a test runs in somewhere below its root.
+func programScript(t testing.TB) string {
+	t.Helper()
+	at, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ; at != filepath.Dir(at); at = filepath.Dir(at) {
+		script := filepath.Join(at, "internal", "testenv", "testdata", "program.sh")
+		if _, err := os.Stat(script); err == nil {
+			return script
+		}
+	}
+	t.Fatal("this test does not run in a checkout of rta")
+	return ""
+}

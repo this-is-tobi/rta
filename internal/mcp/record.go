@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -509,7 +508,7 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 		fmt.Fprintf(os.Stderr, "rta: %s is waiting for you — `rta agent approve %s` (or deny), %s\n",
 			c.ID, parked.Request.ID, format.Clock(parked.Request.Deadline))
 		if opts.ConsentNotify {
-			ringDoorbell(ctx, c.ID, parked.Request)
+			ringDoorbell(parked.Open(), c.ID, parked.Request)
 		}
 	}
 
@@ -719,17 +718,6 @@ func propose(ctx context.Context, c plugin.Capability, opts Options,
 	return textclean.Model(t.Body)
 }
 
-// bell latches off after one failure.
-//
-// A doorbell that failed once on this machine fails every time and for the
-// same reason — nothing installed, no desktop session, a notification daemon
-// that never answers — and each attempt costs the parked call up to
-// notify's timeout. One penalty per server, then silence.
-var bell struct {
-	sync.Mutex
-	off bool
-}
-
 // ringDoorbell tells the operator that something is waiting, and nothing
 // else.
 //
@@ -747,21 +735,37 @@ var bell struct {
 // that is gone in a few seconds, and copying it off was the whole cost of
 // answering; `rta agent approve` finds the waiting call itself, and shows it
 // before it asks.
+//
+// **Beside the call and not in its way, and for each question anew.** It was waited for,
+// so a notifier that hangs cost the call three seconds of its time, and for that reason the
+// first failure switched the bell off until the server ended. A server runs for days, and a
+// notifier is late for no better reason than a busy machine: one such moment, and nobody was
+// rung again for any call, with one line to say so in a log that nobody opens.
+//
+// ctx is that of the question (consent.Parked.Open). Its end ends a notifier that has not answered
+// yet, since what it would ring for is over, and takes away a notification that stays on the
+// screen until somebody closes it, by a name that is shown to nobody. Not that of the call that asked it, which is the first of
+// those that wait on it: an agent that gives up on a call and sends it again has one that waits,
+// for which nobody would have been rung.
 func ringDoorbell(ctx context.Context, capID string, r consent.Request) {
-	bell.Lock()
-	defer bell.Unlock()
-	if bell.off {
-		return
-	}
-	err := notify.Send(ctx, notify.Note{
-		Title: "rta — an agent is waiting",
-		Body:  capID + " needs your answer · rta agent approve",
-		TTL:   time.Until(r.Deadline),
-	})
-	if err != nil {
-		bell.off = true
-		fmt.Fprintln(os.Stderr, "rta: no desktop notification this time or after it:", err)
-	}
+	go func() {
+		group := "rta-" + r.ID
+		by, err := notify.Send(ctx, notify.Note{
+			Title: "rta — an agent is waiting",
+			Body:  capID + " needs your answer · rta agent approve",
+			TTL:   time.Until(r.Deadline),
+			Group: group,
+		})
+		// One that was ended at its work may have shown it already.
+		cutShort := err != nil && ctx.Err() != nil
+		if err != nil && !cutShort {
+			fmt.Fprintf(os.Stderr, "rta: no desktop notification for request %s: %v\n", r.ID, err)
+		}
+		if by == notify.TerminalNotifier || cutShort {
+			<-ctx.Done()
+			notify.Withdraw(context.WithoutCancel(ctx), group)
+		}
+	}()
 }
 
 // approvedWords is how the record says who let a parked call run, from the

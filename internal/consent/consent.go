@@ -417,6 +417,9 @@ type question struct {
 	request Request
 	// slot is where shared holds it.
 	slot string
+	// open ends with the question, by over: see Parked.Open.
+	open context.Context
+	over context.CancelFunc
 	// callers are the calls waiting, in the order they came. The newest is the one
 	// an approval goes to: a client that gave up on its first try and sent the call
 	// again reads the last one, and a client that is gone without having said so is
@@ -456,10 +459,16 @@ func join(slot string) *Parked {
 	return q.wait(true)
 }
 
+func newQuestion(req Request, slot string) *question {
+	q := &question{request: req, slot: slot, said: 1}
+	q.open, q.over = context.WithCancel(context.Background())
+	return q
+}
+
 func park(req Request, slot string) *Parked {
 	sharedMu.Lock()
 	defer sharedMu.Unlock()
-	q := &question{request: req, slot: slot, said: 1}
+	q := newQuestion(req, slot)
 	shared[q.slot] = q
 	return q.wait(false)
 }
@@ -506,8 +515,9 @@ func (q *question) leave(p *Parked) {
 	_ = os.Remove(decisionPath(q.request.ID))
 }
 
-// unshare keeps a call that comes from here on from joining q.
+// unshare ends q: a call that comes from here on does not join it.
 func (q *question) unshare() {
+	q.over()
 	if shared[q.slot] == q {
 		delete(shared, q.slot)
 	}
@@ -661,6 +671,11 @@ func fit(req *Request) ([]byte, error) {
 	}
 	return body, nil
 }
+
+// Open lasts for as long as the question does, which is not as long as p waits on it: a call
+// that joined it may be left when p's client is gone, and one that stays is as much a reason to
+// ask the person as p was.
+func (p *Parked) Open() context.Context { return p.question.open }
 
 // Close stops waiting, and removes the request and any answer to it once no
 // other call waits on them. Always call it: a request left behind is a question
