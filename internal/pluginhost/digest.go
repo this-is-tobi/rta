@@ -111,6 +111,8 @@ func specHash(d DenySet) string {
 	write("noaccess", d.NoAccess)
 	write("noread", d.NoRead)
 	write("nosignin", d.NoSignIn)
+	write("nowrite", d.NoWrite)
+	write("nomake", d.NoMake)
 	write("nomove", d.NoMove)
 	write("own", d.Own)
 	write("readable", d.Readable)

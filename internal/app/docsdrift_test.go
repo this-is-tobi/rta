@@ -825,14 +825,14 @@ func TestThePluginChapterNamesEveryRuleTheSuiteCanBeToldToSkip(t *testing.T) {
 
 // `rta doctor`'s confinement row is quoted as a sample where it is explained,
 // the plugins page, and it was once quoted on the installation page too — the
-// two said different numbers of pinned directories, 15 and 9. The figure is
+// two said different numbers of pinned names, 15 and 9. The figure is
 // per machine, which is why the page tells the reader to read their own row,
 // but two samples of one row on one site that disagree read as one of them
 // being stale. Every quote is held to the same number, so a sample added to
 // another page has to take the first with it.
 func TestTheDocsQuoteTheConfinementRowAlike(t *testing.T) {
 	root := repoRoot(t)
-	pinned := regexp.MustCompile(`(\d+)\s+directories\s+pinned`)
+	pinned := regexp.MustCompile(`(\d+)\s+names\s+on\s+the\s+way\s+pinned`)
 	pagesByCount := map[string][]string{}
 	quotes := 0
 	for _, page := range markdownPages(t, root) {
@@ -842,11 +842,11 @@ func TestTheDocsQuoteTheConfinementRowAlike(t *testing.T) {
 		}
 	}
 	if quotes < 1 {
-		t.Fatal("found no quote of the confinement row's pinned directories, which the plugins page samples; " +
+		t.Fatal("found no quote of the confinement row's pinned names, which the plugins page samples; " +
 			"if the sample moved, move this test with it")
 	}
 	if len(pagesByCount) > 1 {
-		t.Errorf("the docs quote the confinement row with different numbers of pinned directories: %v", pagesByCount)
+		t.Errorf("the docs quote the confinement row with different numbers of pinned names: %v", pagesByCount)
 	}
 }
 

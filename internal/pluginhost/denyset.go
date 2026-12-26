@@ -125,8 +125,10 @@ func tier2() map[plugin.Need][]string {
 // KUBECONFIG=/dev/null, and a ~/.netrc or a ~/.npmrc that is a link to it, are how a program
 // is told to read no file. Denied by where it leads, that is the device a program is started
 // with for its input, and a plugin could start none. The link keeps its rule.
-func spellings(p string) []string {
-	return slices.DeleteFunc(withTarget(p), func(at string) bool { return at == os.DevNull })
+func spellings(p string) []string { return looked{}.spellings(p) }
+
+func (l looked) spellings(p string) []string {
+	return slices.DeleteFunc(l.withTarget(p), func(at string) bool { return at == os.DevNull })
 }
 
 // ledInto reports whether location, one that an artifact was given, is in other, one that it
@@ -141,8 +143,8 @@ func spellings(p string) []string {
 // By what is there and not by the name alone (within): ~/.SSH is ~/.ssh on macOS. A link that
 // other itself is reached by is that location's own, and where home-manager keeps ~/.aws a
 // kubeconfig in it is where ~/.aws leads.
-func ledInto(location, other string) bool {
-	at, there := spellings(location), spellings(other)
+func (l looked) ledInto(location, other string) bool {
+	at, there := l.spellings(location), l.spellings(other)
 	if len(at) == 0 || len(there) == 0 {
 		return false
 	}
@@ -211,10 +213,10 @@ const databaseJournal = "-journal"
 // signInForms is f, one of signIns, and where it leads, as spellings has them. What was last
 // written to a database that is a link is beside what the link leads to, under the name that
 // has, and no link leads there; and so is its journal.
-func signInForms(f string) []string {
-	forms := spellings(f)
+func (l looked) signInForms(f string) []string {
+	forms := l.spellings(f)
 	if database, ok := strings.CutSuffix(f, aicli.DatabaseLog); ok {
-		for _, at := range spellings(database) {
+		for _, at := range l.spellings(database) {
 			forms = append(forms, at+aicli.DatabaseLog, at+databaseJournal)
 		}
 	}
@@ -300,9 +302,29 @@ type DenySet struct {
 	// so (aicli.Several): a plugin runs for as long as its server does, and a
 	// file that a client makes in that time is on no list that was made before it.
 	NoSignIn []string
-	// NoMove is every directory whose own name has to stay where it is for the
-	// sets above to go on meaning anything. Denied for renaming and
-	// removal, and for nothing else — the entry itself, never its contents.
+	// NoWrite is what a plugin reads and none writes: the plugins an
+	// administrator installed for everyone (paths.System), which rta runs as it
+	// runs its own.
+	NoWrite []string
+	// NoMake is every name on the way to what no plugin writes, the three sets
+	// above without NoRead (onTheWay), and is a name that a plugin does not make
+	// where there is none. Denied for creation and for nothing else: what is
+	// made inside a directory that is there is not on the way to anything.
+	//
+	// **No rule is asked about a file that comes with the directory it is in,
+	// nor about one that a link leads to.** With no ~/.config on a new home, `mv
+	// ~/own ~/.config` planted the config.yaml that was in it, which rta then
+	// obeyed, and a link made there did the same. So a plugin makes neither
+	// ~/.config nor ~/.local on a home without them, which is the price: to the
+	// kernel a directory moved in is one that is made.
+	//
+	// Not the way to NoRead, since a plugin may be there to run ssh-keygen for
+	// its person, which makes ~/.ssh.
+	NoMake []string
+	// NoMove is every name on the way to any of the sets above, which has to
+	// stay what it is for them to go on meaning anything. Denied for renaming,
+	// removal and replacement, and for nothing else — the entry itself, never
+	// its contents.
 	//
 	// **A rule that names a path stops applying when the path stops having
 	// that name.** Proven against /usr/bin/sandbox-exec, not reasoned about:
@@ -310,6 +332,10 @@ type DenySet struct {
 	// ~/x` succeeds and every key is then readable at a path no rule mentions.
 	// Two syscalls, no cleverness, and it applies to all of NoRead — the
 	// entire tier bought nothing.
+	//
+	// So is a link on the way, one in the middle too: with ~/.codex a link to
+	// ~/dot/codex and that one to ~/real/codex, a plugin that makes the second
+	// anew has the client sign in with a file of the plugin's.
 	//
 	// The ancestors are the same defect one level up and are why this is a
 	// separate list rather than an extra verb on the others. `~/.docker/
@@ -407,7 +433,7 @@ type Crowded struct {
 // likely to be running this are the ones where the naive version does nothing.
 //
 // A path that does not exist is kept rather than dropped, and resolved as far
-// as the filesystem allows right now — which is what withTarget's walk is for.
+// as the filesystem allows right now — which is what follow's walk is for.
 // It may be created while the plugin runs, and a rule naming a path that never
 // appears costs nothing. What it must not do is name a path the kernel never
 // produces, which is what a missing component used to cause.
@@ -427,8 +453,9 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 		allowed[n] = true
 	}
 	var d DenySet
+	look := looked{}
 	for _, p := range tier1() {
-		d.NoAccess = append(d.NoAccess, spellings(p)...)
+		d.NoAccess = append(d.NoAccess, look.spellings(p)...)
 	}
 	// And what of rta's own the operator keeps elsewhere: the store's key
 	// where RTA_KV_IDENTITY names it, and the token file and roster this
@@ -448,10 +475,12 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 	// denying that denies most of what any plugin does. Left out, the file is
 	// open to a plugin as any file outside the deny set is; Unnamed carries
 	// it to `rta doctor`, which says so, and the MCP path gate, which renders
-	// nothing, refuses it all the same.
+	// nothing, refuses it all the same. So is one with such a name on the way to
+	// it: with a link there that a plugin may replace, the rule for the file is
+	// one for a path that nothing leads to.
 	for _, f := range paths.OwnFiles() {
-		names := spellings(f)
-		if validate(names) != nil {
+		names := look.spellings(f)
+		if !look.spellable(names) {
 			d.Unnamed = append(d.Unnamed, f)
 			continue
 		}
@@ -476,7 +505,7 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 		}
 		notGiven = append(notGiven, locations[need]...)
 		for _, p := range locations[need] {
-			if names := spellings(p); validate(names) == nil || !slices.Contains(KubeconfigFiles(), p) {
+			if names := look.spellings(p); look.spellable(names) || !slices.Contains(KubeconfigFiles(), p) {
 				d.NoRead = append(d.NoRead, names...)
 			} else {
 				d.Unnamed = append(d.Unnamed, p)
@@ -485,10 +514,10 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 	}
 	for _, need := range plugin.Needs() {
 		for _, p := range locations[need] {
-			if !allowed[need] || slices.ContainsFunc(notGiven, func(other string) bool { return ledInto(p, other) }) {
+			if !allowed[need] || slices.ContainsFunc(notGiven, func(other string) bool { return look.ledInto(p, other) }) {
 				continue
 			}
-			d.Readable = append(d.Readable, spellings(p)...)
+			d.Readable = append(d.Readable, look.spellings(p)...)
 			for _, other := range notGiven {
 				if info, err := os.Lstat(other); err == nil && info.Mode()&os.ModeSymlink != 0 && p != other && inside(p, other) {
 					d.Through = append(d.Through, other)
@@ -498,13 +527,16 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 	}
 	// And so is a sign-in: where it is is what a variable of the client's says.
 	for _, f := range signIns() {
-		spellings := signInForms(f)
-		d.SignIns = append(d.SignIns, spellings...)
-		if validate(spellings) != nil {
+		forms := look.signInForms(f)
+		d.SignIns = append(d.SignIns, forms...)
+		if !look.spellable(forms) {
 			d.Unnamed = append(d.Unnamed, f)
 			continue
 		}
-		d.NoSignIn = append(d.NoSignIn, spellings...)
+		d.NoSignIn = append(d.NoSignIn, forms...)
+	}
+	if system := paths.System(); system != "" {
+		d.NoWrite = look.withTarget(system)
 	}
 	if allowed[plugin.NeedKubeconfig] {
 		d.Kubeconfig = strings.Join(KubeconfigFiles(), string(os.PathListSeparator))
@@ -517,19 +549,27 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 	// nobody named, and `rta plugin access` marks it.
 	for _, p := range named {
 		if _, verr := CheckPath(p); verr == nil {
-			d.Named = append(d.Named, withTarget(p)...)
+			d.Named = append(d.Named, look.withTarget(p)...)
 		}
 	}
 	d.NoAccess, d.NoRead, d.NoSignIn, d.Named = dedupe(d.NoAccess), dedupe(d.NoRead), dedupe(d.NoSignIn), dedupe(d.Named)
 	d.Through = dedupe(d.Through)
-	d.NoMove = ancestors(slices.Concat(d.NoAccess, d.NoRead, d.NoSignIn))
-	if err := validate(slices.Concat(d.NoAccess, d.NoRead, d.NoSignIn, d.NoMove)); err != nil {
+	unwritten := slices.Concat(d.NoAccess, d.NoSignIn, d.NoWrite)
+	d.NoMake = look.onTheWay(unwritten)
+	d.NoMove = look.onTheWay(slices.Concat(unwritten, d.NoRead))
+	if err := d.spellable(); err != nil {
 		return DenySet{}, err
 	}
 	if err := strictReady(&d); err != nil {
 		return DenySet{}, err
 	}
 	return d, nil
+}
+
+// spellable is why no profile can be written for d, where a path of any set
+// that one is written from is refused by validate.
+func (d DenySet) spellable() error {
+	return validate(slices.Concat(d.NoAccess, d.NoRead, d.NoSignIn, d.NoWrite, d.NoMake, d.NoMove, d.Through))
 }
 
 // Launching is d for one launch: the artifact's own directory readable when
@@ -571,26 +611,49 @@ func inside(p, root string) bool {
 	return p == root || strings.HasPrefix(p, strings.TrimSuffix(root, string(filepath.Separator))+string(filepath.Separator))
 }
 
-// ancestors is every directory above each path, up to the root.
+// looked is what each name was found to be in one resolve: where it leads for a
+// link, and nothing for all else, one that is not there included.
+//
+// Every launch follows every path of the deny set, and those share most of
+// their way, so each name is asked of the system once. It also has the sets of
+// one resolve agree: a link that is made anew while they are put together is the
+// same link to all of them.
+type looked map[string]string
+
+func (l looked) leads(name string) string {
+	to, known := l[name]
+	if !known {
+		to, _ = os.Readlink(name)
+		l[name] = to
+	}
+	return to
+}
+
+// onTheWay is every name that is looked up on the way from / to each path, less
+// the paths themselves: the directories above it, each link on the way with the
+// directories above that and above what it leads to, and those that are not there
+// yet.
 //
 // The whole chain rather than the immediate parent: `~/.config/gcloud` is
 // moved out from under its rule by renaming `~/.config`, and equally by
 // renaming `~`. Naming all of them costs a handful of rules that match a
 // directory entry nothing honest renames, and stops the question being "how
 // far up did we think to look".
-func ancestors(paths []string) []string {
+//
+// The root is not among them. It is nothing that is renamed or made.
+func (l looked) onTheWay(paths []string) []string {
 	var out []string
 	for _, p := range paths {
-		for dir := filepath.Dir(p); ; {
-			out = append(out, dir)
-			parent := filepath.Dir(dir)
-			if parent == dir {
-				break
-			}
-			dir = parent
-		}
+		_, names := l.follow(p)
+		out = append(out, names...)
 	}
-	return dedupe(out)
+	return slices.DeleteFunc(dedupe(out), func(name string) bool { return slices.Contains(paths, name) })
+}
+
+// spellable reports whether the profile can name paths and all that is on the
+// way to them.
+func (l looked) spellable(paths []string) bool {
+	return validate(slices.Concat(paths, l.onTheWay(paths))) == nil
 }
 
 // withTarget returns p and, if any part of p resolves elsewhere, that too.
@@ -600,19 +663,25 @@ func ancestors(paths []string) []string {
 // actually denies reads. The unresolved form is what pins the *link* — a
 // `(literal "<link>")` under file-write-unlink is what stops `mv ~/.config x`,
 // and it does not protect the directory behind it.
-func withTarget(p string) []string {
+func withTarget(p string) []string { return looked{}.withTarget(p) }
+
+func (l looked) withTarget(p string) []string {
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return []string{p}
 	}
-	if resolved := resolveDeepest(abs); resolved != abs {
-		return []string{abs, resolved}
+	if at, _ := l.follow(abs); at != abs {
+		return []string{abs, at}
 	}
 	return []string{abs}
 }
 
-// resolveDeepest resolves the longest existing prefix of abs and re-attaches
-// what is left.
+// maxLinks is how many links are followed for one path. It is more than either
+// system follows, so a path that needs more leads nowhere.
+const maxLinks = 64
+
+// follow is where abs leads, with every name that is looked up on the way there,
+// the last one too. Each name is as the kernel has it, with no link above it.
 //
 // filepath.EvalSymlinks fails on the *whole* path when any single component is
 // missing, and withTarget used to treat that failure exactly like "not a
@@ -629,31 +698,49 @@ func withTarget(p string) []string {
 // the one Resolve's comment cites — home-manager, chezmoi and stow all produce
 // it — so the function was blindest on the machines it was written for.
 //
-// internal/pathguard does the same walk for MCP arguments, and for the same
-// reason it states there: once a component is missing the rest accumulates
-// lexically, which is correct, because a path that does not exist cannot be a
-// symlink. A component created later *as a symlink* still points somewhere
-// this did not name; that is why the deny set is recomputed on every spawn and
-// why the ancestors are pinned against renaming.
+// So it goes as the kernel does, a name at a time: what a link holds is put
+// before what is left of the path, and a `..` is the directory above where the
+// links before it led, not above what the path says. A name that is not there is
+// no link, and the rest is under it. That is also what a link to nothing leads
+// to, which is where the file is made that is read through it.
 //
-// Every launch does this for every path of the deny set, so what is resolved
-// already is not walked again for the component after it: that one is a link or
-// it is itself.
-func resolveDeepest(abs string) string {
-	out := string(filepath.Separator)
-	for _, seg := range strings.Split(abs, string(filepath.Separator)) {
-		if seg == "" || seg == "." {
+// A component created later *as a symlink* still points somewhere this did not
+// name; that is why the deny set is recomputed on every spawn, and why a plugin
+// neither makes nor replaces a name on the way (NoMake, NoMove).
+//
+// A path of links that has no end leads nowhere, and is what it is called, with
+// the links of it still on the way: nothing is read there for as long as none of
+// them is made anew.
+func (l looked) follow(abs string) (at string, names []string) {
+	const root = string(filepath.Separator)
+	at = root
+	links := 0
+	for left := strings.Split(abs, root); len(left) > 0; {
+		name := left[0]
+		left = left[1:]
+		switch name {
+		case "", ".":
+			continue
+		case "..":
+			at = filepath.Dir(at)
 			continue
 		}
-		next := filepath.Join(out, seg)
-		if info, err := os.Lstat(next); err == nil && info.Mode()&os.ModeSymlink != 0 {
-			if resolved, err := filepath.EvalSymlinks(next); err == nil {
-				next = resolved
-			}
+		name = filepath.Join(at, name)
+		names = append(names, name)
+		to := l.leads(name)
+		if to == "" {
+			at = name
+			continue
 		}
-		out = next
+		if links++; links > maxLinks {
+			return abs, names
+		}
+		if filepath.IsAbs(to) {
+			at = root
+		}
+		left = slices.Concat(strings.Split(to, root), left)
 	}
-	return out
+	return at, names
 }
 
 // validate refuses any path that could break out of the quoting in a

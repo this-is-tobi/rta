@@ -28,7 +28,7 @@ func TestAnInstalledArtifactMayReadItsOwnDirectoryOnly(t *testing.T) {
 	}
 	// Both spellings of that one directory and nothing else, the way every
 	// deny entry carries its link and its target.
-	resolved := resolveDeepest(filepath.Dir(own))
+	resolved, _ := looked{}.follow(filepath.Dir(own))
 	for _, p := range launched.Own {
 		if p != filepath.Dir(own) && p != resolved {
 			t.Errorf("Own names %s, which is not the artifact's directory", p)
@@ -100,7 +100,7 @@ func TestADownloadUnderCheckMayReadItsOwnDirectory(t *testing.T) {
 	if !containsPath(launched.Own, filepath.Dir(own)) {
 		t.Errorf("the download's directory is not readable to it: %v", launched.Own)
 	}
-	resolved := resolveDeepest(filepath.Dir(own))
+	resolved, _ := looked{}.follow(filepath.Dir(own))
 	for _, p := range launched.Own {
 		if p != filepath.Dir(own) && p != resolved {
 			t.Errorf("Own names %s, which is not the download's directory", p)
