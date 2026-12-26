@@ -65,6 +65,11 @@ const (
 	// over again for each name: all of it is judged as what the line holds is, and
 	// the hook has as long for that as for a line of the longest that is read.
 	shellMade = 4 * shellBytes
+	// shellGuesses is how many times in one reading the words behind a flag that is not
+	// known are read as a command, beside being read past it (toRun.maybe), for what a pipe
+	// is read by (readerOf). Each of them can begin with a program that has such flags too,
+	// and a line of a few dozen of those has more ways to be read than there is time for.
+	shellGuesses = 64
 	// paramSpan is how much of a ${…} its word keeps.
 	paramSpan = 256
 )
@@ -110,7 +115,7 @@ func commands(line string) []shellCommand { return readShell(line).commands }
 
 // readShell reads a shell line or script, up to the bounds above.
 func readShell(s string) *reading {
-	r := &reading{left: shellBytes, ahead: shellAhead, made: shellMade}
+	r := &reading{left: shellBytes, ahead: shellAhead, made: shellMade, guesses: shellGuesses}
 	(&lexer{r: r, t: &text{s: s}}).read(0)
 	return r
 }
@@ -134,6 +139,8 @@ type reading struct {
 	// that nothing more is read, whatever is left.
 	left, ahead, made int
 	stopped           bool
+	// guesses is how many of shellGuesses are left.
+	guesses int
 	// asked is how many of the commands were asked whether they take something in from
 	// outside, and brought is one past the last that does (reach_unseen.go).
 	asked, brought int
@@ -1049,7 +1056,7 @@ func (l *lexer) endCommand() {
 	words, _ := programOf(c.words)
 	before := len(c.words) - len(words)
 	h, xargs := underXargs(c.words[:before])
-	r, all := readerOf(words), passesOn(words)
+	r, all := l.readerOf(words), passesOn(words)
 	switch {
 	case len(c.words) == 0 && ended != nil:
 		r, all = ended.reader, ended.settled
@@ -1171,8 +1178,12 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 	}
 	runs, all := carries(words)
 	l.r.partial = l.r.partial || !all
+	whole := words
+	if len(runs) > 1 {
+		whole = slices.Clone(words) // a word can be in two of them, and each takes its own out
+	}
 	for _, r := range runs {
-		l.carry(c, words, r, notes, hops)
+		l.carry(c, words, whole, r, notes, hops)
 	}
 }
 
@@ -1434,7 +1445,7 @@ type reader struct {
 // readerOf is what reads the standard input of the command that words run: the
 // program, or the one that it runs (onward), in a container or on another machine
 // too, each of which may do the same.
-func readerOf(words []string) (r reader) {
+func (l *lexer) readerOf(words []string) (r reader) {
 	for range programHops {
 		if len(words) == 0 {
 			return reader{}
@@ -1488,11 +1499,22 @@ func readerOf(words []string) (r reader) {
 			if len(runs) == 0 {
 				return reader{}
 			}
-			run := func(c carried) []string { return slices.Concat(c.before, words[c.at.from:c.at.to]) }
+			run := func(c carried) []string {
+				if len(c.before) == 0 {
+					return words[c.at.from:c.at.to]
+				}
+				return slices.Concat(c.before, words[c.at.from:c.at.to])
+			}
 			// Each of several is given all of it.
 			for ; len(runs) > 1; runs = runs[1:] {
+				if runs[0].guess {
+					if l.r.guesses == 0 {
+						continue // such a command is said to be read in part as it is
+					}
+					l.r.guesses--
+				}
 				one, _ := programOf(run(runs[0]))
-				if of := readerOf(one); of.input != inputData {
+				if of := l.readerOf(one); of.input != inputData {
 					of.away = of.away || r.away
 					return of
 				}
