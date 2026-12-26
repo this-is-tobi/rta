@@ -51,7 +51,7 @@ var runners = sync.OnceValue(func() map[string]runner {
 			"oksh ysh jshell scala clojure clj bb babashka racket sbcl octave ocaml erl runghc runhaskell",
 		runsAProgram: "env xargs command builtin exec sudo doas nohup time nice ionice setsid stdbuf unshare nsenter busybox toybox arch " +
 			"caffeinate strace ltrace fakeroot setpriv systemd-run pkexec runuser unbuffer rlwrap cross-env noglob nocorrect - npx bunx pnpx uvx pipx " +
-			"valgrind lldb entr watchexec chrt numactl prlimit cgexec linux32 linux64 firejail bwrap proot sandbox-exec eatmydata torsocks " +
+			"valgrind lldb entr watchexec chrt numactl prlimit cgexec linux32 linux64 uname26 i386 x86_64 firejail bwrap proot sandbox-exec eatmydata torsocks " +
 			"proxychains proxychains4 tini dumb-init chpst softlimit daemonize start-stop-daemon srun mpirun mpiexec wine sshpass screen lima dotenv " +
 			"chronic torify xvfb-run dbus-run-session xcrun xterm alacritty",
 		runsBehindOne:    "timeout chroot setarch flock script su sg faketime su-exec gosu s6-setuidgid taskset envchain",
@@ -147,19 +147,26 @@ var standAlone = sync.OnceValue(func() map[string][]string {
 	}
 })
 
-// takesTwo reports whether flag, one for the program name, has the next two words, so that the
-// second of them is not taken for the program: `bwrap --bind / / *`.
-func takesTwo(name, flag string) bool {
+// takesMore is how many words flag, one for the program name, has behind the first, so that none
+// of them is taken for the program: `bwrap --bind / / *`.
+func takesMore(name, flag string) int {
+	var two bool
 	switch name {
 	case "bwrap":
-		return slices.Contains([]string{"--setenv", "--bind", "--bind-try", "--dev-bind", "--dev-bind-try", "--ro-bind", "--ro-bind-try", "--bind-fd",
+		if flag == "--overlay" {
+			return 2
+		}
+		two = slices.Contains([]string{"--setenv", "--bind", "--bind-try", "--dev-bind", "--dev-bind-try", "--ro-bind", "--ro-bind-try", "--bind-fd",
 			"--ro-bind-fd", "--file", "--bind-data", "--ro-bind-data", "--symlink", "--chmod"}, flag)
 	case "mpirun", "mpiexec":
-		return slices.Contains([]string{"-mca", "--mca", "-gmca", "--gmca", "-env", "-genv"}, flag)
+		two = slices.Contains([]string{"-mca", "--mca", "-gmca", "--gmca", "-env", "-genv"}, flag)
 	case "nix run":
-		return slices.Contains([]string{"--option", "--override-input", "--override-flake", "--arg", "--argstr"}, flag)
+		two = slices.Contains([]string{"--option", "--override-input", "--override-flake", "--arg", "--argstr"}, flag)
 	}
-	return false
+	if two {
+		return 1
+	}
+	return 0
 }
 
 // takesAlone reports whether flag, one for the program name, is all there is of it.
@@ -266,11 +273,12 @@ func isAWord(w string) bool {
 }
 
 // commandWay is one way to read the words so far: which program the next one is for. valued says
-// that a flag goes before it which may take it, and twice that this one takes the next as well.
+// that a flag goes before it which may take it, and more how many that one takes behind it.
 type commandWay struct {
-	how           runner
-	name          string
-	valued, twice bool
+	how    runner
+	name   string
+	valued bool
+	more   int
 }
 
 // leaves is how much f leaves open, by every way to read it.
@@ -309,8 +317,8 @@ func (f shellFront) behind(way commandWay, w string) []commandWay {
 			return []commandWay{way} // the flag's, whatever is in it
 		}
 		return []commandWay{{how: runsALine}} // code, and nobody here says where it ends
-	case way.twice:
-		way.twice = false
+	case way.more > 0:
+		way.more--
 		return []commandWay{way}
 	case way.valued:
 		way.valued = false
@@ -367,7 +375,7 @@ func (f shellFront) flagged(way commandWay, flag string) []commandWay {
 	case takesAlone(way.name, flag):
 		return []commandWay{way}
 	}
-	way.valued, way.twice = true, takesTwo(way.name, flag)
+	way.valued, way.more = true, takesMore(way.name, flag)
 	return []commandWay{way}
 }
 

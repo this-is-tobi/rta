@@ -115,7 +115,8 @@ func runnings(program string) []running {
 	case "command":
 		return []running{{unless: "-v -V"}}
 	case "builtin", "nohup", "setsid", "unbuffer", "chronic", "-", "noglob", "nocorrect", "busybox", "toybox", "eatmydata",
-		"fakeroot", "firejail", "tini", "dumb-init", "valgrind", "torsocks", "torify", "cross-env", "linux32", "linux64", "wine":
+		"fakeroot", "firejail", "tini", "dumb-init", "valgrind", "torsocks", "torify", "cross-env", "linux32", "linux64",
+		"uname26", "i386", "x86_64", "wine":
 		return []running{{}}
 	case "flock":
 		return []running{{valued: "-w --wait --timeout -E --conflict-exit-code", skip: 1, scripts: "-c --command"}}

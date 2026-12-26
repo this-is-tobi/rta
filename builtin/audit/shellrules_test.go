@@ -36,7 +36,7 @@ func TestARuleForCommandsSaysWhatRunsOrIsForAny(t *testing.T) {
 			"valgrind *", "lldb -o x *", "firejail --quiet *", "sshpass -p x *", "watchexec -e go *", "entr -r *", "srun -n 4 *", "faketime x *", "hyperfine make *", "mosh x *",
 			"python3 -m *", "python3 -m timeit *", "python3 -Im pdb *", "python3 -m poetry run *",
 			"nodemon *", "nodemon x.js *", "chokidar src *", "git bisect run *", "git -C x bisect run *", "git submodule foreach *", "cargo watch -x test *", "tmux -L x splitw *",
-			"setarch x86_64 *", "bwrap --bind / / *", "bwrap --bind / / --setenv A b sh *", "mpirun --mca btl self *", "nix run --override-input a b *",
+			"setarch x86_64 *", "bwrap --bind / / *", "bwrap --bind / / --setenv A b sh *", "bwrap --overlay up work / *", "bwrap --overlay up work / sh *", "x86_64 *", "i386 -R sh *", "mpirun --mca btl self *", "nix run --override-input a b *",
 			"gtimeout 5 *", "genv A=1 sh *", "gosu ada *", "gosu ada sh *", "gosu*", "taskset -c 0,1 *", "sg docker *", "chamber exec a b *", "chamber exec a b -- *", "rta kv exec A=a -- *",
 			"oc rsh web *", "oc -n x exec web -- *", "podman compose exec web *", "gnome-terminal --tab -- *", "gcloud beta compute ssh *", "aws --profile x ecs execute-command *",
 			// Whatever is in a directory, and from there wherever a path leads.
@@ -52,7 +52,7 @@ func TestARuleForCommandsSaysWhatRunsOrIsForAny(t *testing.T) {
 		false: {
 			"git -C *", "git -C x *", "git -c a=b *", "git -C x status *", "git --no-pager log *", "git bisect start *", "git submodule update *", "git rebase *",
 			"kubectl -n *", "npm --prefix *", "docker --context *", "aws --profile x s3 ls *", "sops -d *", "cargo --locked *", "tmux -L x ls *", "oc get *", "adb devices *", "rta kv list *",
-			"setarch x86_64 make *", "bwrap --bind / / make *", "bwrap --bind bash sh make *", "mpirun -np 4 --mca btl self ./x *",
+			"setarch x86_64 make *", "bwrap --bind / / make *", "bwrap --bind bash sh make *", "bwrap --overlay env bash sh make *", "x86_64 make *", "mpirun -np 4 --mca btl self ./x *",
 			"gtimeout 5 make *", "genv A=1 make *", "gosu ada make *", "taskset -c 0,1 make *", "taskset 0x3 make *", "rustup run stable cargo test *", "xcrun simctl list *",
 			"doppler run -- npm test *", "chamber exec a b -- make *", "rtx x node@20 -- npm test *", "oc exec web -- ls *", "podman compose up *", "rta kv exec A=a -- make *",
 			"g* status *", "nodenv *", "gitk *", "attach *", "batches *",
