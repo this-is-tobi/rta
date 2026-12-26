@@ -817,6 +817,12 @@ type Problem struct {
 	Plugin string
 	Reason string
 	Hint   string
+	// InPart marks the note on a `set:` line that some calls take their value from
+	// and others pass over (noteInertSet). A person who looks at the profile is told,
+	// since it is easily read as reaching them all, and `rta config check` passes the
+	// file: the line does what it says for the calls it fills, and no edit of it
+	// reaches the rest.
+	InPart bool
 }
 
 func (p Problem) String() string {
@@ -1110,7 +1116,7 @@ func noteInertSet(name, key string, conn config.Connection, ns string, inst Inst
 		if len(r.scoped) == 0 || len(r.fills) == 0 {
 			continue
 		}
-		notes = append(notes, Problem{Name: name, Plugin: key,
+		notes = append(notes, Problem{Name: name, Plugin: key, InPart: true,
 			Reason: fmt.Sprintf("`set: %s` %s", k, ScopeNote(ns, inst, k)),
 			Hint:   fmt.Sprintf("name %s on the call; the line fills only %s", k, capabilityList(r.fills))})
 	}
