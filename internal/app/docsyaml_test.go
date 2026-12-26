@@ -1,6 +1,7 @@
 package app
 
 import (
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -83,8 +84,8 @@ func TestEveryConfigBlockTheDocsShowLoadsAsWritten(t *testing.T) {
 	}
 }
 
-// blockProblems is what `rta config check` finds wrong with the plugin sections
-// and the profiles of cfg, sorted, as far as the block alone shows it. A heading
+// blockProblems is what `rta config check` finds wrong with the plugin sections,
+// the profiles and the hooks of cfg, sorted, as far as the block alone shows it. A heading
 // is judged without the digest it is pinned to, which is a build on the
 // reader's machine and not something a page can get right, and one naming a
 // plugin that is neither built in nor first-party is an example's own and is
@@ -121,6 +122,9 @@ func blockProblems(cfg config.Config, reg *registry.Registry) []string {
 	for _, p := range profile.Check(cfg, reg) {
 		out = append(out, "profile "+p.Name+", "+p.Plugin+": "+p.Reason)
 	}
+	for _, p := range hooksProblems(cfg) {
+		out = append(out, p.key+": "+p.text)
+	}
 	slices.Sort(out)
 	return out
 }
@@ -152,10 +156,18 @@ func yamlFences(body string) []yamlBlock {
 	return out
 }
 
-// configKeys are the top-level keys of rta's config file.
-var configKeys = map[string]bool{
-	"output": true, "dashboard": true, "plugins": true, "profiles": true, "theme": true, "roles": true,
-}
+// configKeys are the top-level keys of rta's config file, read off the file's own type: a
+// key left out of a list kept here is a block no page is held to.
+var configKeys = func() map[string]bool {
+	keys := map[string]bool{}
+	file := reflect.TypeFor[config.Config]()
+	for i := range file.NumField() {
+		if key, _, _ := strings.Cut(file.Field(i).Tag.Get("yaml"), ","); key != "" {
+			keys[key] = true
+		}
+	}
+	return keys
+}()
 
 // connectionOnlyKeys are the keys of a profile's plugin entry that a plugin's
 // own configuration section never carries.
@@ -180,4 +192,21 @@ func isConfigBlock(text string) bool {
 		keys++
 	}
 	return keys > 0
+}
+
+// A block with a `hooks:` in it was read as no config file, and nothing in it was held to
+// anything.
+func TestADocsBlockWithHooksIsHeldToThem(t *testing.T) {
+	isolate(t)
+	text := "hooks:\n  keep: a while\n"
+	if !isConfigBlock(text) {
+		t.Fatal("a block with hooks: is not read as the config file")
+	}
+	cfg, err := config.Parse([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := blockProblems(cfg, documentedRegistry(t)); len(got) != 1 || !strings.HasPrefix(got[0], "hooks.keep: ") {
+		t.Errorf("the block's problems are %q, want its keep", got)
+	}
 }
