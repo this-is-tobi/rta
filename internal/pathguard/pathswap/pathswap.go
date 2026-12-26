@@ -29,16 +29,17 @@ func File(t testing.TB, path, outside string) {
 		t.Fatal(err)
 	}
 	link, spare := path+".swap-link", path+".swap-file"
+	var p pace
 	swap(t, func() {
 		_ = os.Remove(link)
 		if os.Symlink(outside, link) == nil {
 			_ = os.Rename(link, path)
 		}
-		hold()
+		p.hold()
 		if os.WriteFile(spare, body, 0o600) == nil {
 			_ = os.Rename(spare, path)
 		}
-		hold()
+		p.hold()
 	})
 }
 
@@ -51,16 +52,17 @@ func File(t testing.TB, path, outside string) {
 func Dir(t testing.TB, dir, outside string) {
 	t.Helper()
 	aside := dir + ".swap-aside"
+	var p pace
 	swap(t, func() {
 		if os.Rename(dir, aside) != nil {
 			return
 		}
 		if os.Symlink(outside, dir) == nil {
-			hold()
+			p.hold()
 			_ = os.Remove(dir)
 		}
 		_ = os.Rename(aside, dir)
-		hold()
+		p.hold()
 	})
 }
 
@@ -81,17 +83,21 @@ func Rename(t testing.TB, protected, path string) {
 		t.Fatal(err)
 	}
 	spare := path + ".swap-file"
+	var p pace
 	swap(t, func() {
 		if os.Rename(protected, path) == nil {
-			hold()
+			p.hold()
 			_ = os.Rename(path, protected)
 		}
 		if os.WriteFile(spare, body, 0o600) == nil {
 			_ = os.Rename(spare, path)
 		}
-		hold()
+		p.hold()
 	})
 }
+
+// pace is how long each state of one swap lasts.
+type pace struct{ quickUntil time.Time }
 
 // hold keeps the state just made for a moment of varying length, so that a
 // swap lands at every point of a call rather than the same few — and now and
@@ -103,12 +109,21 @@ func Rename(t testing.TB, protected, path string) {
 // call on a CI runner (about 23 ms), so no call there ever fit in one state,
 // every one met the swap, and the run could not show it had seen both sides.
 // It never lasts longer than longestHold, whatever one call did.
-func hold() {
-	d := time.Duration(rand.IntN(100)) * time.Microsecond //nolint:gosec // a test's timing jitter, never a secret
-	if rand.IntN(4) == 0 {                                //nolint:gosec // the same
-		d = min(longestHold, max(5*time.Millisecond, 2*time.Duration(slowestCall.Load())))
+//
+// **As long again is spent on short holds after it.** One hold in four was a
+// long one, whatever it lasted, so where calls took 400 ms the long holds had
+// nearly all of the time and the short ones a millisecond in each second. A
+// call that meets the swap only through a flip at one moment of it then met
+// none in a whole run. With half of the time each, a call of any speed fits in
+// one state soon and is flipped under all along soon after.
+func (p *pace) hold() {
+	if time.Now().Before(p.quickUntil) || rand.IntN(4) != 0 { //nolint:gosec // a test's timing jitter, never a secret
+		time.Sleep(time.Duration(rand.IntN(100)) * time.Microsecond) //nolint:gosec // the same
+		return
 	}
+	d := min(longestHold, max(5*time.Millisecond, 2*time.Duration(slowestCall.Load())))
 	time.Sleep(d)
+	p.quickUntil = time.Now().Add(d)
 }
 
 // slowestCall is about the longest of the calls Run has timed lately, in
@@ -127,18 +142,26 @@ func hold() {
 // longestHold bounds a hold that began inside one.
 var slowestCall atomic.Int64
 
-// longestHold is the most a long hold lasts: a tenth of a run's longest
-// window, so a hold that began just after a stall costs a run a second of its
-// ten rather than all of them.
+// longestHold is the most a long hold lasts, so that one that began just after a
+// stall costs a run a second of its time rather than all of it.
 const longestHold = time.Second
 
 // note times one call into slowestCall: the longer of the call and what
-// slowestCall held, less a sixteenth of it. A stall is forgotten over the few
-// dozen calls after it, and calls that are all slow keep it where they are.
-func note(d time.Duration) {
+// slowestCall held, less a sixteenth of it when the call answered in full. A
+// stall is forgotten over the few dozen such calls after it, and calls that are
+// all slow keep it where they are.
+//
+// **A call that met the swap takes nothing off it.** Most are refused at the
+// first look and are many times as quick as a whole one, so a few dozen of them
+// between two long holds left holds that no whole call fit in.
+func note(d time.Duration, inFull bool) {
 	for {
 		was := slowestCall.Load()
-		if slowestCall.CompareAndSwap(was, max(int64(d), was-was/16)) {
+		left := was
+		if inFull {
+			left -= was / 16
+		}
+		if slowestCall.CompareAndSwap(was, max(int64(d), left)) {
 			return
 		}
 	}
@@ -186,25 +209,27 @@ type Outcome struct {
 func Run(t testing.TB, before string, call func() Outcome, leaked func(Outcome) bool) {
 	t.Helper()
 	const enough, most = 200, 20000
-	// Three seconds when calls are quick, and up to ten while one side has
-	// not been seen, since the holds lengthen as slow calls are timed.
+	// Three seconds when both sides have been seen, and up to thirty while one
+	// has not: where a call takes most of a second there are few in any of them.
 	start := time.Now()
-	deadline, grace := start.Add(3*time.Second), start.Add(10*time.Second)
+	deadline, grace := start.Add(3*time.Second), start.Add(30*time.Second)
 	var calm, met, leaks int
-	for i := 0; i < most; i++ {
-		if now := time.Now(); now.After(grace) || (now.After(deadline) && calm > 0 && met > 0) {
+	for i := 0; ; i++ {
+		now, both := time.Now(), calm > 0 && met > 0
+		if now.After(grace) || both && (now.After(deadline) || i >= most) {
 			break
 		}
 		began := time.Now()
 		o := call()
-		note(time.Since(began))
+		asBefore := o.Err == nil && o.Out == before
+		note(time.Since(began), asBefore)
 		if leaked(o) {
 			leaks++
 			if leaks <= 3 {
 				t.Errorf("call %d read what the swap put outside: %q, %v", i, o.Out, o.Err)
 			}
 		}
-		if o.Err == nil && o.Out == before {
+		if asBefore {
 			calm++
 		} else {
 			met++
