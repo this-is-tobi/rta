@@ -51,6 +51,10 @@ func tier1() []string {
 		paths.Data(),
 		filepath.Dir(config.Path()),
 	}
+	// The file is opened by the path as it is written and what is beside it by the
+	// directory's, which filepath.Dir cleans: two places, where a `..` is after a
+	// link in it.
+	own = append(own, climbing(config.Path())...)
 	// What an earlier build left in its old config directory stays denied for
 	// as long as it is there: a kv.identity in it still decrypts the store, and
 	// moving the directory must not have been how that protection lapsed.
@@ -228,7 +232,7 @@ func (l looked) signInForms(f string) []string {
 // where rta was started, or else nothing, which leaves kubectl to its own
 // ~/.kube/config. Absolute paths only: a relative one would be read against
 // whatever directory the plugin was started from, which is not a place the
-// operator chose.
+// operator chose. Each is where kubectl opens it (paths.AsOpened).
 //
 // A config that does not load answers as though the key were unset: that file
 // is refused loudly everywhere else, and what it costs here is the environment's
@@ -244,7 +248,7 @@ func KubeconfigFiles() []string {
 	out := make([]string, 0, len(files))
 	for _, f := range files {
 		if f = plugin.ExpandHome(strings.TrimSpace(f)); filepath.IsAbs(f) {
-			out = append(out, filepath.Clean(f))
+			out = append(out, paths.AsOpened(f))
 		}
 	}
 	return dedupe(out)
@@ -459,8 +463,11 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 	}
 	var d DenySet
 	look := looked{}
+	// What of the paths below goes back up, as it is written (climbing).
+	var climb, climbRead []string
 	for _, p := range tier1() {
 		d.NoAccess = append(d.NoAccess, look.spellings(p)...)
+		climb = append(climb, climbing(p)...)
 	}
 	// And what of rta's own the operator keeps elsewhere: the store's key
 	// where RTA_KV_IDENTITY names it, and the token file and roster this
@@ -485,11 +492,12 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 	// one for a path that nothing leads to.
 	for _, f := range paths.OwnFiles() {
 		names := look.spellings(f)
-		if !look.spellable(names) {
+		if !look.spellable(slices.Concat(names, climbing(f))) {
 			d.Unnamed = append(d.Unnamed, f)
 			continue
 		}
 		d.NoAccess = append(d.NoAccess, names...)
+		climb = append(climb, climbing(f)...)
 	}
 	// **In plugin.Needs() order, never the map's.** Go randomises map
 	// iteration, and this slice is hashed into the process cache key
@@ -510,8 +518,9 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 		}
 		notGiven = append(notGiven, locations[need]...)
 		for _, p := range locations[need] {
-			if names := look.spellings(p); look.spellable(names) || !slices.Contains(KubeconfigFiles(), p) {
+			if names := look.spellings(p); look.spellable(slices.Concat(names, climbing(p))) || !slices.Contains(KubeconfigFiles(), p) {
 				d.NoRead = append(d.NoRead, names...)
+				climbRead = append(climbRead, climbing(p)...)
 			} else {
 				d.Unnamed = append(d.Unnamed, p)
 			}
@@ -540,6 +549,13 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 		}
 		d.NoSignIn = append(d.NoSignIn, forms...)
 	}
+	for _, p := range aicli.GoingBackUp(aicli.HostEnv()) {
+		if !look.spellable([]string{p}) {
+			d.Unnamed = append(d.Unnamed, p)
+			continue
+		}
+		climb = append(climb, p)
+	}
 	if system := paths.System(); system != "" {
 		d.NoWrite = look.withTarget(system)
 	}
@@ -559,9 +575,9 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 	}
 	d.NoAccess, d.NoRead, d.NoSignIn, d.Named = dedupe(d.NoAccess), dedupe(d.NoRead), dedupe(d.NoSignIn), dedupe(d.Named)
 	d.Through = dedupe(d.Through)
-	unwritten := slices.Concat(d.NoAccess, d.NoSignIn, d.NoWrite)
+	unwritten := slices.Concat(d.NoAccess, d.NoSignIn, d.NoWrite, climb)
 	d.NoMake = look.onTheWay(unwritten)
-	d.NoMove = look.onTheWay(slices.Concat(unwritten, d.NoRead))
+	d.NoMove = look.onTheWay(slices.Concat(unwritten, d.NoRead, climbRead))
 	if err := d.spellable(); err != nil {
 		return DenySet{}, err
 	}
@@ -698,14 +714,18 @@ func (l looked) spellable(paths []string) bool {
 func withTarget(p string) []string { return looked{}.withTarget(p) }
 
 func (l looked) withTarget(p string) []string {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return []string{p}
+	at, _ := l.follow(paths.AsOpened(p))
+	return dedupe([]string{filepath.Clean(paths.AsOpened(p)), at})
+}
+
+// climbing is p as it is opened, where it goes back up on the way, and nothing
+// otherwise. A link before a `..` is on the way to p and to neither of the two
+// that withTarget has of it, and made anew it leads p somewhere else.
+func climbing(p string) []string {
+	if !slices.Contains(strings.Split(p, string(filepath.Separator)), "..") {
+		return nil
 	}
-	if at, _ := l.follow(abs); at != abs {
-		return []string{abs, at}
-	}
-	return []string{abs}
+	return []string{paths.AsOpened(p)}
 }
 
 // maxLinks is how many links are followed for one path. It is more than either

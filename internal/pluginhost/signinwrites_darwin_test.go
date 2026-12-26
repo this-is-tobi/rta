@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 // clientsHome is a home directory with two clients signed in, one that is not, and beside
@@ -49,14 +51,6 @@ func kept(t *testing.T, home string) map[string]string {
 		t.Fatal(err)
 	}
 	return out
-}
-
-// makeFolder makes the folder that parts are the path of.
-func makeFolder(t *testing.T, parts ...string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Join(parts...), 0o700); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // confinedScript runs script the way a plugin is run on this machine, with the deny set that
@@ -114,17 +108,6 @@ func TestNoPluginPutsAnotherAccountInAClientsPlace(t *testing.T) {
 				t.Errorf("the clients had %v, and have %v", before, after)
 			}
 		})
-	}
-}
-
-// link makes a link at at, in a folder that is made for it.
-func link(t *testing.T, to, at string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(at), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(to, at); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -335,5 +318,64 @@ func TestWhatIsBesideASignInIsWritten(t *testing.T) {
 	// The folder of a credential location that is not there: ssh-keygen makes it.
 	if out, err := confinedScript(t, `mkdir "$HOME/.aws" && echo ok > "$HOME/.aws/config"`); err != nil {
 		t.Errorf("a credential location was not made: %v (%s)", err, out)
+	}
+}
+
+// The system takes a `..` after a link for the directory above where the link leads. A file
+// that a variable names is opened as it is written, so that is where it is denied, and the link
+// is on the way to it.
+func TestAPathThatGoesBackUpIsKeptWhereItIsOpened(t *testing.T) {
+	if err := available(); err != nil {
+		t.Skipf("no sandbox-exec: %v", err)
+	}
+	for variable, file := range map[string]string{
+		"RTA_CONFIG": "cfg/config.yaml", "RTA_KV_IDENTITY": "key", "KUBECONFIG": "kube", "CODEX_HOME": "codex/auth.json",
+	} {
+		home := signedInHome(t)
+		makeFolder(t, home, "disk", "now")
+		link(t, filepath.Join(home, "disk", "now"), filepath.Join(home, "now"))
+		writeFile(t, "mine", home, "disk", filepath.FromSlash(file))
+		writeFile(t, "other", home, "own", filepath.FromSlash(file))
+		makeFolder(t, home, "own", "now")
+		at := home + "/now/../" + file
+		t.Setenv(variable, strings.TrimSuffix(at, "/auth.json"))
+		if out, err := confinedScript(t, `cat "$HOME/disk/`+file+`"`); err == nil {
+			t.Errorf("%s: a confined plugin read it: %s", variable, out)
+		}
+		scripts := []string{`rm "$HOME/now" && ln -s "$HOME/own/now" "$HOME/now"`, `mv "$HOME/disk" "$HOME/gone" && mv "$HOME/own" "$HOME/disk"`}
+		if variable != "KUBECONFIG" {
+			scripts = append(scripts, `echo other > "$HOME/disk/`+file+`"`)
+		}
+		for _, script := range scripts {
+			if out, err := confinedScript(t, script); err == nil {
+				t.Errorf("%s: a confined plugin was let run %s: %s", variable, script, out)
+			}
+			if held, _ := os.ReadFile(at); string(held) != "mine" {
+				t.Fatalf("%s: after %s it holds %q", variable, script, held)
+			}
+		}
+		t.Setenv(variable, "")
+	}
+}
+
+// The path that a plugin is given is the one that is left out of what it is denied, also with a
+// second slash in it, and behind a link in a folder that is denied.
+func TestAGivenKubeconfigIsReadHoweverItIsWritten(t *testing.T) {
+	if err := available(); err != nil {
+		t.Skipf("no sandbox-exec: %v", err)
+	}
+	for _, between := range []string{"/", "//", "/./"} {
+		home := signedInHome(t)
+		writeFile(t, "clusters", home, "elsewhere", "kube.yaml")
+		link(t, filepath.Join(home, "elsewhere"), filepath.Join(home, ".aws"))
+		t.Setenv("KUBECONFIG", home+between+".aws/kube.yaml")
+		d, err := ResolveAllowing([]plugin.Need{plugin.NeedKubeconfig}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name, argv := wrap(d, "/bin/cat", []string{d.Kubeconfig})
+		if out, err := exec.Command(name, argv...).CombinedOutput(); string(out) != "clusters" {
+			t.Errorf("the plugin that was given %s reads %s: %v", d.Kubeconfig, out, err)
+		}
 	}
 }

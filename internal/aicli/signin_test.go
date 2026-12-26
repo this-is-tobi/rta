@@ -1,7 +1,9 @@
 package aicli
 
 import (
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -66,6 +68,65 @@ func TestASignInThatMovedIsInBothPlaces(t *testing.T) {
 		if slices.Contains(got[:i], at) || strings.HasPrefix(at, "/work/claude/.config") {
 			t.Errorf("%s is there twice, or was never moved: %v", at, got)
 		}
+	}
+}
+
+// The system takes a `..` after a link for the directory above where the link leads, and a
+// client that cleans the path first for the one above the link.
+func TestASignInBehindAPathThatGoesBackUpIsWhereItIsOpened(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "disk", "now"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "disk", "now"), filepath.Join(root, "now")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	for _, at := range []struct{ name, set, file string }{
+		{"CODEX_HOME", root + "/now/../f", "f/auth.json"},
+		{"CODEX_HOME", root + "//now/..//./f/", "f/auth.json"},
+		{"CODEX_HOME", "now/../f", "f/auth.json"},
+		{"CODEX_HOME", root + "/now/..", "auth.json"},
+		{"XDG_DATA_HOME", root + "/now/../data", "data/opencode/auth.json"},
+		{"OPENCODE_DB", root + "/now/../own.db", "own.db-wal"},
+	} {
+		vars := map[string]string{at.name: at.set}
+		got := SignIns(Env{Home: "/home/ada", Getenv: func(name string) string { return vars[name] }})
+		for _, want := range []string{filepath.Join(root, at.file), filepath.Join(root, "disk", at.file)} {
+			if !slices.Contains(got, want) {
+				t.Errorf("%s=%s: %s is not among %v", at.name, at.set, want, got)
+			}
+		}
+		written := at.set
+		if !filepath.IsAbs(written) {
+			written = root + "/" + written
+		}
+		if up := GoingBackUp(Env{Getenv: func(name string) string { return vars[name] }}); !slices.Equal(up, []string{written}) {
+			t.Errorf("%s=%s: what goes back up is %v", at.name, at.set, up)
+		}
+	}
+	vars := map[string]string{"XDG_DATA_HOME": root + "/now/../data", "OPENCODE_DB": "../now/../own.db"}
+	both := []string{root + "/now/../data", root + "/disk/data/opencode/../now/../own.db"}
+	if up := GoingBackUp(Env{Getenv: func(name string) string { return vars[name] }}); !slices.Equal(up, both) {
+		t.Errorf("a database that is in a folder that goes back up: %v, want %v", up, both)
+	}
+	if up := GoingBackUp(Env{Home: "/home/ada", Getenv: func(string) string { return "/work/..data/x..y" }}); len(up) != 0 {
+		t.Errorf("%v goes back up", up)
+	}
+	vars = map[string]string{"XDG_DATA_HOME": root, "OPENCODE_DB": "../now/../own.db"}
+	got := SignIns(Env{Home: "/home/ada", Getenv: func(name string) string { return vars[name] }})
+	if want := filepath.Join(root, "disk", "own.db"); slices.Contains(got, want) {
+		t.Errorf("with no data folder there for the system to go up from, %s is among %v", want, got)
+	}
+	if err := os.Mkdir(filepath.Join(root, "opencode"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	got = SignIns(Env{Home: "/home/ada", Getenv: func(name string) string { return vars[name] }})
+	if want := filepath.Join(root, "disk", "own.db"); !slices.Contains(got, want) {
+		t.Errorf("%s is not among %v", want, got)
 	}
 }
 

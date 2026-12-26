@@ -639,3 +639,67 @@ func TestAnExplicitConfigFileIsRefusedWithoutTakingItsDirectory(t *testing.T) {
 		t.Errorf("the config file's directory was refused with it: %v", verr)
 	}
 }
+
+// The system takes a `..` after a link for the directory above where the link
+// leads, and the store's key is opened by its variable as it is written.
+func TestTheKeyIsRefusedWhereAPathThatGoesBackUpOpensIt(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("RTA_CONFIG", "")
+	t.Setenv("RTA_DATA_DIR", filepath.Join(home, "data"))
+	if err := os.MkdirAll(filepath.Join(home, "disk", "now"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(home, "disk", "now"), filepath.Join(home, "now")); err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(home, "disk", "key")
+	if err := os.WriteFile(key, []byte("k"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(home)
+	for _, written := range []string{home + "/now/../key", "~/disk/key", "now/../key"} {
+		t.Setenv("RTA_KV_IDENTITY", written)
+		g, err := New(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if at, verr := g.Check("path", key); verr == nil || verr.Code != "core.mcp.path.protected" {
+			t.Errorf("with the key written %s a caller names it: %s (%v)", written, at, verr)
+		}
+	}
+}
+
+// Names are joined to the data directory, which leaves no `..` in them: what rta opens is in
+// the directory of the cleaned name.
+func TestADataDirectoryThatGoesBackUpIsRefusedWhereItsFilesAre(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("RTA_CONFIG", "")
+	for _, dir := range []string{"disk/now", "data"} {
+		if err := os.MkdirAll(filepath.Join(home, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(home, "disk", "now"), filepath.Join(home, "now")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RTA_DATA_DIR", home+"/now/../data")
+	key := filepath.Join(paths.Data(), "grants.key")
+	if err := os.WriteFile(key, []byte("k"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g, err := New(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at, verr := g.Check("path", key); verr == nil || verr.Code != "core.mcp.path.protected" {
+		t.Errorf("a caller names %s (%v)", at, verr)
+	}
+}

@@ -16,6 +16,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -53,7 +54,7 @@ func Refused() error {
 // resolveData is Data and, for the stranded directory, why it cannot be used.
 func resolveData() (dir string, problem error) {
 	if d := os.Getenv("RTA_DATA_DIR"); d != "" {
-		return d, nil
+		return filepath.Clean(d), nil
 	}
 	// A relative XDG_DATA_HOME is not one, as the base directory specification
 	// says and OwnConfigDir already holds: honoured, it put the state in
@@ -180,7 +181,10 @@ var (
 // before the operator's own store; trust from it is read and never written.
 func System() string {
 	if d, set := os.LookupEnv("RTA_SYSTEM_DIR"); set {
-		return d
+		if d == "" {
+			return ""
+		}
+		return filepath.Clean(d)
 	}
 	if runtime.GOOS == "linux" {
 		return "/usr/local/lib/rta"
@@ -384,11 +388,33 @@ func Protect(files ...string) {
 		if f == "" {
 			continue
 		}
-		if abs, err := filepath.Abs(f); err == nil {
-			f = abs
-		}
-		protected.files = append(protected.files, f)
+		protected.files = append(protected.files, AsOpened(f))
 	}
+}
+
+// AsOpened is a file's path p from the root, with the working directory before a
+// relative one: cleaned, unless there is a `..` in it, and then as it is written.
+//
+// The system takes a `..` after a link for the directory above where the link
+// leads, and filepath.Clean for the one above the link: with ~/now a link to
+// ~/disk/now, a key named ~/now/../key is opened at ~/disk/key, and the one that
+// was denied to a plugin was ~/key.
+//
+// For a file that is opened by its path as it stands, and not for a directory that
+// names are joined to: filepath.Join cleans what it makes, so Data and System are
+// cleaned where they are read.
+func AsOpened(p string) string {
+	if !filepath.IsAbs(p) {
+		here, err := os.Getwd()
+		if err != nil {
+			return p
+		}
+		p = here + string(filepath.Separator) + p
+	}
+	if slices.Contains(strings.Split(p, string(filepath.Separator)), "..") {
+		return p
+	}
+	return filepath.Clean(p)
 }
 
 // OwnFiles is what of rta's own lies outside its data and configuration
@@ -421,11 +447,7 @@ func Protect(files ...string) {
 func OwnFiles() []string {
 	var files []string
 	if key := os.Getenv(KVIdentityEnv); key != "" {
-		key = plugin.ExpandHome(key)
-		if abs, err := filepath.Abs(key); err == nil {
-			key = abs
-		}
-		files = append(files, key)
+		files = append(files, AsOpened(plugin.ExpandHome(key)))
 	}
 	protected.Lock()
 	files = append(files, protected.files...)
