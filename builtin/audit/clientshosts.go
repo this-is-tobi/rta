@@ -29,6 +29,8 @@ const (
 	maxLinkPath = 4096
 	// maxLinkShown is how much of a path a row has: a target may be a thousand characters.
 	maxLinkShown = 300
+	// mostLinkReads is how many bytes of names and targets a run remembers.
+	mostLinkReads = 4 << 20
 )
 
 // hostDirs are the directories that an automounter has a host's files in by the host's name, as
@@ -120,6 +122,51 @@ func isRefused(err error) bool {
 // followed is a link on the way to a file: the directory it is in, and what it leads to.
 type followed struct{ in, to string }
 
+// linkReads is what is at each name on the way to a file, read once: the files that a run of the
+// audit looks for are in a few directories, and each of those is many names away from the root.
+//
+// It belongs to one run and ends with it. A dashboard and an MCP server audit for days, and more than
+// once at a time, and what is remembered past a run would hide a link that somebody has changed since.
+//
+// It has what was read, and never that it may be read: that is asked each time and in front of it,
+// since it depends on who asks and on the way there (followedTo).
+type linkReads struct {
+	had map[string]linkRead
+	// room is what is left of mostLinkReads. A repository says how many names there are and how long
+	// they get, and past that each is read again.
+	room     int
+	readlink func(string) (string, error)
+}
+
+type linkRead struct {
+	target string
+	err    error
+}
+
+// readAnew has no room and so remembers nothing, for whoever looks for a file or two and is no run of
+// the audit. nil is the same.
+var readAnew = &linkReads{readlink: os.Readlink}
+
+func newLinkReads() *linkReads {
+	return &linkReads{had: map[string]linkRead{}, room: mostLinkReads, readlink: os.Readlink}
+}
+
+// link is the target of the link at at, or why there is none.
+func (l *linkReads) link(at string) (string, error) {
+	if l == nil {
+		l = readAnew
+	}
+	link, had := l.had[at]
+	if !had {
+		link.target, link.err = l.readlink(at)
+		if size := len(at) + len(link.target); size <= l.room {
+			l.room -= size
+			l.had[at] = link
+		}
+	}
+	return link.target, link.err
+}
+
 // asksAHost is the refusal to open path where that has a host called, by its own name or by a
 // link on the way to it: a file of a repository can be a link, and so can a directory it is in.
 // Nil for one that calls none, or one that is called for anyway (isCalledFor). A way that is too
@@ -128,9 +175,9 @@ type followed struct{ in, to string }
 //
 // named are directories that the person's own files name: whoever reads for one of those files has
 // them read on the hosts they are on.
-func asksAHost(path string, named ...string) error {
-	_, err := followedTo(path, func(at string, way []followed) bool {
-		return isCalledFor(at, way) || slices.ContainsFunc(named, func(dir string) bool { return hostOf(dir) == hostOf(at) })
+func (l *linkReads) asksAHost(path string, named ...string) error {
+	_, err := l.followedTo(path, func(at string, way []followed) bool {
+		return l.isCalledFor(at, way) || slices.ContainsFunc(named, func(dir string) bool { return hostOf(dir) == hostOf(at) })
 	})
 	return err
 }
@@ -140,7 +187,7 @@ func asksAHost(path string, named ...string) error {
 //
 // path is taken as it is written, as the kernel takes it, and not as filepath.Clean has it:
 // behind a link to a directory, `..` is where that directory is.
-func followedTo(path string, called func(at string, way []followed) bool) (string, error) {
+func (l *linkReads) followedTo(path string, called func(at string, way []followed) bool) (string, error) {
 	if !filepath.IsAbs(path) {
 		wd, err := os.Getwd()
 		if err != nil {
@@ -179,7 +226,7 @@ func followedTo(path string, called func(at string, way []followed) bool) (strin
 		if callsAHost(at) && !called(at, way) {
 			return refused("is on another host, which rta does not call for a file that names it")
 		}
-		target, err := os.Readlink(at)
+		target, err := l.link(at)
 		if err != nil {
 			continue
 		}
@@ -195,14 +242,14 @@ func followedTo(path string, called func(at string, way []followed) bool) (strin
 // isCalledFor reports whether the host that at is on is one that is gone to whatever a repository
 // says. It is a host and not a directory that this is about: once one is called, a repository has
 // nobody told anything by a second file of it.
-func isCalledFor(at string, way []followed) bool {
+func (l *linkReads) isCalledFor(at string, way []followed) bool {
 	if isNear(at, way) {
 		return true
 	}
 	// A client's own directory can be a link, and that can be a repository's.
 	home, _ := os.UserHomeDir()
 	return slices.ContainsFunc(clientsDirs(machine(home)), func(dir string) bool {
-		to, err := followedTo(dir, isNear)
+		to, err := l.followedTo(dir, isNear)
 		return err == nil && hostOf(to) == hostOf(at)
 	})
 }
@@ -268,38 +315,43 @@ func withResolved(dir string) []string {
 
 // These are what the clients' files are read with, whoever wrote them, and what one of them names.
 
-func localStat(path string, named ...string) (fs.FileInfo, error) {
-	if err := asksAHost(path, named...); err != nil {
+func (l *linkReads) stat(path string, named ...string) (fs.FileInfo, error) {
+	if err := l.asksAHost(path, named...); err != nil {
 		return nil, err
 	}
 	return os.Stat(path)
 }
 
-func localRead(path string, most int) ([]byte, error) {
-	if err := asksAHost(path); err != nil {
+func (l *linkReads) read(path string, most int) ([]byte, error) {
+	if err := l.asksAHost(path); err != nil {
 		return nil, err
 	}
 	return pathin.ReadFile(path, most)
 }
 
-func localOpen(path string, named ...string) (*os.File, error) {
-	if err := asksAHost(path, named...); err != nil {
+func (l *linkReads) open(path string, named ...string) (*os.File, error) {
+	if err := l.asksAHost(path, named...); err != nil {
 		return nil, err
 	}
 	f, _, err := pathin.OpenFile(path)
 	return f, err
 }
 
-func localList(path string, named ...string) ([]os.DirEntry, error) {
-	if err := asksAHost(path, named...); err != nil {
+func (l *linkReads) list(path string, named ...string) ([]os.DirEntry, error) {
+	if err := l.asksAHost(path, named...); err != nil {
 		return nil, err
 	}
 	return os.ReadDir(path)
 }
 
-// localPath is path with its links resolved.
-func localPath(path string, named ...string) (string, error) {
-	if err := asksAHost(path, named...); err != nil {
+// resolved is path with its links resolved.
+func (l *linkReads) resolved(path string, named ...string) (string, error) {
+	if err := l.asksAHost(path, named...); err != nil {
+		return "", err
+	}
+	// Most of the places that a client reads are not there, which is one question and not one for
+	// each directory on the way.
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
 	return filepath.EvalSymlinks(path)

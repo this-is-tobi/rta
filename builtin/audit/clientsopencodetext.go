@@ -273,7 +273,7 @@ func (f agentFile) endsAComment(put string, files *putFiles) bool {
 	if !f.brings(put) {
 		return true
 	}
-	data, read := files.at(f.named(put))
+	data, read := files.at(f.reads, f.named(put))
 	return !read || bytes.Contains(data, []byte("*/"))
 }
 
@@ -318,7 +318,7 @@ func (p *putFiles) of(f agentFile, put string) (text string, its, read bool) {
 	if !its {
 		return "", false, true
 	}
-	data, read := p.at(f.named(put))
+	data, read := p.at(f.reads, f.named(put))
 	if p.put -= len(data); !read || p.put < 0 {
 		return "", true, false
 	}
@@ -333,7 +333,7 @@ func blankAround(c rune) bool { return c == '\ufeff' || c != '\u0085' && unicode
 
 // at is what is in the file at path, nothing for one that is not there, and false for one
 // that is and could not be read, or for which there is no room left.
-func (p *putFiles) at(path string) ([]byte, bool) {
+func (p *putFiles) at(reads *linkReads, path string) ([]byte, bool) {
 	data, had := p.had[path]
 	if had {
 		return data, true
@@ -341,7 +341,7 @@ func (p *putFiles) at(path string) ([]byte, bool) {
 	if p.read <= 0 {
 		return nil, false
 	}
-	data, err := localRead(path, maxAgentFileBytes)
+	data, err := reads.read(path, maxAgentFileBytes)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, false
 	}
@@ -392,11 +392,11 @@ func (f agentFile) hasInProject(put string) bool {
 		return false
 	}
 	// Through links, which a repository can have as well.
-	real, err := localPath(path)
+	real, err := f.reads.resolved(path)
 	if err != nil {
 		return errors.Is(err, fs.ErrNotExist) // and then there is nothing to put in
 	}
-	root, err = localPath(root)
+	root, err = f.reads.resolved(root)
 	return err == nil && isUnder(root, real)
 }
 

@@ -105,7 +105,7 @@ func (c openCodeConfig) letsOwnFilesFromAnywhere(rules []openCodeRule) (openCode
 // ownFilesFromAnywhere are the names that OpenCode's own files have from any directory: every
 // end of the way to one, behind as many `../` as there are directories to leave.
 func (c openCodeConfig) ownFilesFromAnywhere() *ownFiles {
-	root := dirHolding(c.wd, ".git")
+	root := c.reads.dirHolding(c.wd, ".git")
 	if root == "" {
 		root = c.wd
 	}

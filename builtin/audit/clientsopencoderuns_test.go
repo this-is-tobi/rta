@@ -378,11 +378,11 @@ func TestWhatAFilePutsInIsReadToAnEnd(t *testing.T) {
 		if err := os.WriteFile(path, []byte("0123456789"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, read := files.at(path); read != (i == 0) {
+		if _, read := files.at(readAnew, path); read != (i == 0) {
 			t.Errorf("file %d is read: %t", i, read)
 		}
 	}
-	if data, read := files.at(filepath.Join(dir, "a")); !read || len(data) != 10 {
+	if data, read := files.at(readAnew, filepath.Join(dir, "a")); !read || len(data) != 10 {
 		t.Errorf("one that was read is not there any more: %q %t", data, read)
 	}
 }

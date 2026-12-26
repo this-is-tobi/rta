@@ -382,7 +382,7 @@ func (rule openCodeRule) orRather(edits openCodeRule) openCodeRule {
 // same repository, and nothing for that one itself.
 func (c openCodeConfig) upTheProject() textKind {
 	ways := []string{""}
-	if root := dirHolding(c.wd, ".git"); root != "" {
+	if root := c.reads.dirHolding(c.wd, ".git"); root != "" {
 		for dir := c.wd; dir != root; dir = filepath.Dir(dir) {
 			ways = append(ways, ways[len(ways)-1]+"../")
 		}

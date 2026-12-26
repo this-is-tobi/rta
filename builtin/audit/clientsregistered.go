@@ -152,7 +152,7 @@ func CodexProjectRegistrations(env aicli.Env, cwd string) []Registration {
 
 // tomlFile is the tree of a TOML file, nil when it is not there or not read.
 func tomlFile(path string) map[string]any {
-	data, err := localRead(path, maxAgentConfigBytes)
+	data, err := readAnew.read(path, maxAgentConfigBytes)
 	if err != nil {
 		return nil
 	}
@@ -174,7 +174,7 @@ func codexTrusts(user map[string]any, cwd string) bool {
 		if dir == "" {
 			continue
 		}
-		for _, key := range spellings(dir) {
+		for _, key := range readAnew.spellings(dir) {
 			if entry, ok := projects[key].(map[string]any); ok {
 				level, _ := entry["trust_level"].(string)
 				return level == "trusted"
@@ -193,15 +193,15 @@ func codexTrusts(user map[string]any, cwd string) bool {
 // .git, and never project_root_markers: Codex's trust lookup reads that
 // marker alone, whatever the markers its config layers start from.
 func repositoryForTrust(cwd string) string {
-	dir := dirHolding(cwd, ".git")
+	dir := readAnew.dirHolding(cwd, ".git")
 	if dir == "" {
 		return ""
 	}
 	dot := filepath.Join(dir, ".git")
-	if info, err := localStat(dot); err == nil && info.IsDir() {
+	if info, err := readAnew.stat(dot); err == nil && info.IsDir() {
 		return dir
 	}
-	if common := worktreeOf(dot); filepath.Base(common) == ".git" {
+	if common := readAnew.worktreeOf(dot); filepath.Base(common) == ".git" {
 		return filepath.Dir(common)
 	}
 	return ""
@@ -209,10 +209,10 @@ func repositoryForTrust(cwd string) string {
 
 // dirHolding is the nearest directory at or above dir that has something of one of names
 // in it; "" when there is none.
-func dirHolding(dir string, names ...string) string {
+func (l *linkReads) dirHolding(dir string, names ...string) string {
 	for {
 		for _, name := range names {
-			if _, err := localStat(filepath.Join(dir, name)); err == nil {
+			if _, err := l.stat(filepath.Join(dir, name)); err == nil {
 				return dir
 			}
 		}
@@ -259,13 +259,13 @@ func markedBy(lstat func(string) (fs.FileInfo, error), path string, names []stri
 // `<repository>/worktrees/<name>`, and that directory's own gitdir file names dot back.
 // Without the second half, any directory could claim a trusted repository's worktree with a
 // line of text, which is why Codex checks it too.
-func worktreeOf(dot string) string {
-	gitdir := gitDirNamed(dot)
+func (l *linkReads) worktreeOf(dot string) string {
+	gitdir := l.gitDirNamed(dot)
 	if filepath.Base(filepath.Dir(gitdir)) != "worktrees" {
 		return ""
 	}
-	back, err := localRead(filepath.Join(gitdir, "gitdir"), 4096)
-	if err != nil || !sameFile(strings.TrimSpace(string(back)), dot) {
+	back, err := l.read(filepath.Join(gitdir, "gitdir"), 4096)
+	if err != nil || !l.sameFile(strings.TrimSpace(string(back)), dot) {
 		return ""
 	}
 	return filepath.Dir(filepath.Dir(gitdir))
@@ -274,8 +274,8 @@ func worktreeOf(dot string) string {
 // gitDirNamed is the directory that the .git file dot says git keeps this checkout's own
 // things in, as a linked worktree and a submodule have one: `gitdir: <directory>`. "" when
 // it says none.
-func gitDirNamed(dot string) string {
-	data, err := localRead(dot, 4096)
+func (l *linkReads) gitDirNamed(dot string) string {
+	data, err := l.read(dot, 4096)
 	if err != nil {
 		return ""
 	}
@@ -287,29 +287,29 @@ func gitDirNamed(dot string) string {
 	if !filepath.IsAbs(gitdir) {
 		gitdir = filepath.Join(filepath.Dir(dot), gitdir)
 	}
-	if gitdir = filepath.Clean(gitdir); asksAHost(gitdir) != nil {
+	if gitdir = filepath.Clean(gitdir); l.asksAHost(gitdir) != nil {
 		return ""
 	}
 	return gitdir
 }
 
 // sameFile reports whether a and b name one file, however each is spelled.
-func sameFile(a, b string) bool {
-	ia, err := localStat(a)
+func (l *linkReads) sameFile(a, b string) bool {
+	ia, err := l.stat(a)
 	if err != nil {
 		return false
 	}
-	ib, err := localStat(b)
+	ib, err := l.stat(b)
 	return err == nil && os.SameFile(ia, ib)
 }
 
 // spellings are the keys a directory may be recorded under: with its links
 // resolved, as Codex writes the path it trusts, and as given.
-func spellings(dir string) []string {
-	if asksAHost(dir) != nil {
-		return []string{dir}
+func (l *linkReads) spellings(dir string) []string {
+	if real, err := l.resolved(dir); err == nil && real != dir {
+		return []string{real, dir}
 	}
-	return withResolved(dir)
+	return []string{dir}
 }
 
 // codexProjectRoot is where Codex's project layers start for cwd: the
@@ -329,7 +329,7 @@ func codexProjectRoot(user map[string]any, cwd string) string {
 	if len(markers) == 0 {
 		return cwd
 	}
-	if root := dirHolding(cwd, markers...); root != "" {
+	if root := readAnew.dirHolding(cwd, markers...); root != "" {
 		return root
 	}
 	return cwd
@@ -354,7 +354,7 @@ func dirsDown(root, dir string) []string {
 // serversIn is the servers one client file declares, and false for a file that is
 // there and could not be read.
 func serversIn(f agentFile) ([]serverDecl, bool) {
-	data, err := localRead(f.path, maxAgentConfigBytes)
+	data, err := readAnew.read(f.path, maxAgentConfigBytes)
 	if err != nil {
 		return nil, os.IsNotExist(err)
 	}
@@ -469,7 +469,7 @@ func ClaudeRegistrations(env aicli.Env, dir string) []ScopedRegistration {
 			out = append(out, r)
 		}
 	}
-	if body, err := localRead(fileOf("claude", ".mcp.json", env, dir).path, maxAgentConfigBytes); err == nil {
+	if body, err := readAnew.read(fileOf("claude", ".mcp.json", env, dir).path, maxAgentConfigBytes); err == nil {
 		var doc struct {
 			Servers any `json:"mcpServers"`
 		}
@@ -477,7 +477,7 @@ func ClaudeRegistrations(env aicli.Env, dir string) []ScopedRegistration {
 			add(aicli.ScopeProject, doc.Servers)
 		}
 	}
-	body, err := localRead(fileOf("claude", ".claude.json", env, dir).path, maxAgentConfigBytes)
+	body, err := readAnew.read(fileOf("claude", ".claude.json", env, dir).path, maxAgentConfigBytes)
 	if err != nil {
 		return out
 	}

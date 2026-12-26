@@ -115,7 +115,7 @@ func TestALinkIsAnotherNameForThePersonsOwnFiles(t *testing.T) {
 	}
 	// And that the home itself has another name is no link of theirs.
 	openCodeAt(t, map[string]string{"opencode.json": `{"permissions": [{"action":"*","resource":"*","effect":"ask"},{"action":"edit","resource":"` +
-		spellings(homeOf(t))[0] + `/*","effect":"allow"},{"action":"external_directory","resource":"*","effect":"allow"}]}`})
+		readAnew.spellings(homeOf(t))[0] + `/*","effect":"allow"},{"action":"external_directory","resource":"*","effect":"allow"}]}`})
 	if rows := rowsNamed(agentRowList(t), "edits"); has(rows, findings.Warn, "is a link to") {
 		t.Errorf("the rows are %v", rows)
 	}
@@ -203,7 +203,7 @@ func TestLinksThatWereNotFollowedAreSaid(t *testing.T) {
 	linksHere(t, map[string]string{"x/a": "../a.txt", "x/b": "../a.txt", "CLAUDE.md": "/etc/hosts"})
 	notes := &linkNotes{had: map[string]bool{}, left: 1}
 	r := &agentReport{}
-	if err := gradeLinks(t.Context(), r, machine(homeOf(t)), wd, notes); err != nil {
+	if err := gradeLinks(t.Context(), r, homePlacesOf(machine(homeOf(t)), readAnew), wd, notes); err != nil {
 		t.Fatal(err)
 	}
 	if notes.cut == "" || !slices.ContainsFunc(r.Findings, func(f findings.Finding) bool { return strings.HasPrefix(f.Detail, "a link to ") }) {

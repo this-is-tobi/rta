@@ -221,7 +221,7 @@ func WrittenIn(c *aicli.Client, env aicli.Env) string {
 		if f.NoServers || f.Env != "" || f.Place == aicli.InProject {
 			continue
 		}
-		if _, err := localStat(f.At); err == nil {
+		if _, err := readAnew.stat(f.At); err == nil {
 			return f.At
 		}
 	}
@@ -249,7 +249,7 @@ func serverMaps(c *aicli.Client, env aicli.Env, dir string, unread *[]string) []
 			continue
 		}
 		file := clientFile(c, f)
-		data, err := localRead(file.path, maxAgentConfigBytes)
+		data, err := readAnew.read(file.path, maxAgentConfigBytes)
 		if os.IsNotExist(err) {
 			continue
 		}
