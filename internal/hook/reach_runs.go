@@ -24,13 +24,14 @@ const foundNames = 16
 // carried is a command that the words of another are: which of them, from the
 // program on, what comes before them and after, and whether it runs somewhere
 // else than here. mark is what stands in it for each of
-// names, and it is read once for each.
+// names, and it is read once for each. guess is one that is there only if a flag that is not
+// known has no value.
 type carried struct {
 	at           span
 	before, more []string
 	mark         string
 	names        []string
-	away         bool
+	away, guess  bool
 }
 
 // carries are the commands that words, a command's from its program on, have it
@@ -63,13 +64,21 @@ func onward(words []string) (runs []carried, all bool) {
 			runs = append(runs, carried{at: part, before: words[:1]})
 		}
 		return runs, true
-	case ok && how.stays && found.command > 0:
-		return []carried{{at: span{found.command, len(words)}, before: found.before}}, !found.unsure
+	case ok && how.stays && (found.command > 0 || len(found.maybe) > 0):
+		for _, at := range found.maybe {
+			if len(found.before) == 0 {
+				runs = append(runs, carried{at: span{at, len(words)}, guess: true})
+			}
+		}
+		if found.command > 0 {
+			runs = append(runs, carried{at: span{found.command, len(words)}, before: found.before})
+		}
+		return runs, len(found.maybe) == 0
 	}
 	if run, ok := moduleRun(words); ok {
 		return []carried{run}, true
 	}
-	return nil, !found.unsure
+	return nil, true
 }
 
 // moduleRun is the command that words start an interpreter for, by a module that is a
@@ -217,7 +226,7 @@ func envSplits(args []string) (text string, next int, ok bool) {
 // wordsOf is s split into words as a shell splits a line, and false where it
 // was not read whole. What the words do is not read here.
 func wordsOf(s string) (words []string, all bool) {
-	r := &reading{left: shellBytes, ahead: shellAhead, flat: true}
+	r := &reading{left: shellBytes, ahead: shellAhead, guesses: shellGuesses, flat: true}
 	(&lexer{r: r, t: &text{s: s}}).read(0)
 	for _, c := range r.commands {
 		if c.level == 0 {
@@ -476,10 +485,11 @@ func foundByFd(args []string) (names []string, all bool) {
 
 // carry reads the command h that c, whose words from its program on words are,
 // runs: once for each name of what it is run on. It leaves none of it among
-// c's own words, which are what the judge of c reads.
-func (l *lexer) carry(c shellCommand, words []string, h carried, notes []notedWord, hops int) {
+// c's own words, which are what the judge of c reads, and whole is those with nothing
+// taken out yet.
+func (l *lexer) carry(c shellCommand, words, whole []string, h carried, notes []notedWord, hops int) {
 	from := len(c.words) - len(words) + h.at.from - len(h.before)
-	run := slices.Concat(h.before, words[h.at.from:h.at.to], h.more)
+	run := slices.Concat(h.before, whole[h.at.from:h.at.to], h.more)
 	clear(words[h.at.from:h.at.to])
 	var in []notedWord
 	for _, n := range notes {

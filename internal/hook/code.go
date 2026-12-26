@@ -66,7 +66,7 @@ func languageOf(program string) (language, bool) {
 	case "osascript":
 		return language{code: "e", joined: "ls", apart: []string{"-l", "-s"}, prompts: true}, true
 	case "r":
-		return language{code: "e", joined: "dfgl", apart: []string{"-d", "-f", "-g", "-l"}, prompts: true}, true
+		return language{code: "e", joined: "dfgl", apart: []string{"-d", "-f", "-g", "-l"}, open: true, prompts: true}, true
 	case "octave":
 		return language{joined: "p", apart: []string{"-p", "--path", "--image-path", "--info-file"}, prompts: true}, true
 	case "elixir":
@@ -114,7 +114,7 @@ func moduleLanguage(module string) (language, bool) {
 	case "cProfile", "profile":
 		return language{joined: "os", apart: []string{"-o", "--outfile", "-s", "--sort"}}, true
 	case "pdb":
-		return language{joined: "c", apart: []string{"-c", "--command"}}, true
+		return language{code: "c", apart: []string{"-c", "--command"}}, true
 	case "trace":
 		return language{joined: "fC", apart: []string{"-f", "--file", "-C", "--coverdir", "--ignore-module", "--ignore-dir"}}, true
 	case "runpy":
@@ -259,7 +259,7 @@ func (in language) beginsCode(w string) bool {
 
 // takesCode is whether the word after flag is code.
 func (in language) takesCode(flag string) bool {
-	if oneOf(flag, "--eval -eval --print --setup") {
+	if oneOf(flag, "--eval -eval --print --setup --command") {
 		return true
 	}
 	return len(flag) > 1 && flag[0] == '-' && flag[1] != '-' && strings.IndexByte(in.code, flag[len(flag)-1]) >= 0

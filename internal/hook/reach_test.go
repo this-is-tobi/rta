@@ -761,7 +761,7 @@ func FuzzReachOf(f *testing.F) {
 		"ssh -o proxycommand='a' b", "rsync -e", "ansible -a", "uv run - <<E\na\nE", "uv run -m a", "gcloud compute ssh --command", "a | xargs -Ib npx -c b", "genv -S 'gcat a'", "screen -r a", "adb shell <<E\na\nE",
 		"tar cIf", "tar cbI a b c", "bwrap --a --bind b", "bwrap --bind a b c", "start-stop-daemon -x a -- b", "nix run a#b.c -- d", "flatpak run --command=a b c", "setarch -R", "python3 -mpoetry run a",
 		"bwrap --overlay a b", "srun -a : : b", "srun -z", "mpirun -a b : -", "start-stop-daemon -a", "nix run -f a #^.", "flatpak run --a b", "python3 -mtimeit -s", "bb ' '", "ocaml .cma -e", "node --eval= -", "scala -e \"'\"\"",
-		"clj -e \"(a 'b `c)\"",
+		"clj -e \"(a 'b `c)\"", "a | srun --a srun --a b --c : srun --d srun --e bash",
 	} {
 		f.Add(seed)
 	}

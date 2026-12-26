@@ -31,7 +31,7 @@ type running struct {
 	lone string
 	// listed is a program with too many flags for all of them to be here: one that is neither
 	// in lone nor among those with a value is read as one that has the word after it, which may
-	// as well be the program, and the reading is then unsure. wordy is one whose flags are words
+	// as well be the program, and both readings are then followed. wordy is one whose flags are words
 	// behind a single dash too, and no groups of letters: they are here with two.
 	listed, wordy bool
 	// pairs and triples are flags that take the two and the three words after them, and named
@@ -449,15 +449,20 @@ const (
 // 0 for none, and the scripts that it hands a shell. file is where the code is that it
 // runs itself, in place of a command, 0 for none, and before the program that the
 // command's words are for, where it is named elsewhere. parts are its words up to each : and
-// after the last, where they hold a command each. unsure is that what was taken for the
-// value of a flag may be the program.
+// after the last, where they hold a command each. maybe is where its command begins if a flag
+// that is not known has no value, for each of those: the word behind it is read as either.
 type toRun struct {
 	command, file int
+	maybe         []int
 	before        []string
 	scripts       []script
 	parts         []span
-	unsure        bool
 }
+
+// mostUnknown is behind how many flags that are not known a command is looked for, and the
+// word behind one more is taken for it. Nobody writes as many, and a line of nothing else
+// would be read to its end for each.
+const mostUnknown = 8
 
 // script is one that a program hands a shell, and which of its words it is in. away is
 // one that runs in a container or on another machine, and connects one that is only how
@@ -474,7 +479,7 @@ type script struct {
 func runningOf(words []string) (r running, found toRun, ok bool) {
 	for _, r := range runnings(programName(words[0])) {
 		if found, ok := r.in(words); ok {
-			r.stays = r.stays || found.unsure
+			r.stays = r.stays || len(found.maybe) > 0
 			return r, found, true
 		}
 	}
@@ -547,8 +552,10 @@ walk:
 			}
 			flag, value, given := flagOf(w, flags)
 			if flag == "" && r.listed && !alone(w, r.lone) && i+1 < end && !strings.HasPrefix(words[i+1], "-") {
-				found.unsure = true
-				i++
+				if i++; len(found.maybe) == mostUnknown {
+					break walk
+				}
+				found.maybe = append(found.maybe, i)
 			}
 			if flag != "" && !given {
 				if i++; i == end {
@@ -596,7 +603,9 @@ walk:
 		if len(found.before) > 0 {
 			found.command = min(i, len(words))
 		}
-		found.unsure = found.unsure && found.command > 0
+		if found.command == 0 {
+			found.maybe = nil
+		}
 		return found, true
 	}
 	if i >= len(words) {

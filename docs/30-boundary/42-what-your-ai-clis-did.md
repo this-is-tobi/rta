@@ -265,7 +265,7 @@ A name is read from where it is. A `cd` moves the commands after it, `env -C` an
 
 What each of these is told to run is judged as if the line ran it itself: the words after the program, or the script in one of them. A program with a rule of its own is judged by that as well, and one that only runs another by the files it is given (`uv run --env-file .env pytest`). A package that a project calls its own (`nix run .#curl`) is not the program of that name.
 
-Which word is the program is told by the flags before it, and `srun`, `mpirun`, `mpiexec` and `flatpak run` have more than rta knows. One that it does not know and that has a word behind it makes the call `partial`, since that word may be its value or the program.
+Which word is the program is told by the flags before it, and `srun`, `mpirun`, `mpiexec` and `flatpak run` have more than rta knows. The word behind one that it does not know may be its value or the program, so the call is read both ways: what either touches is said, and `partial` with it.
 
 | The command is | Programs |
 | --- | --- |
