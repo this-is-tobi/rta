@@ -339,41 +339,38 @@ const (
 // One that is left should have gone where the grants have had room for it at every look, by what
 // is left of them then: which of the calls take the uses is not known before they do.
 //
-// Back at once when none that is left has room. ctx ends it for whoever reads no answer any
+// Back soon when none that is left has room. ctx ends it for whoever reads no answer any
 // more. Never under the lock of the queue, which each of the calls has to take.
 func (g GoingOn) After(ctx context.Context) (GoingOn, []view.Error) {
 	still, stay := g.calls, g.calls
-	for end, last := time.Now().Add(lookFor), false; len(still) > 0; {
+	var full time.Time
+	for end := time.Now().Add(lookFor); len(still) > 0; {
 		waiting, err := consent.Pending()
 		if err != nil {
 			return GoingOn{}, nil
 		}
 		still, stay = waitingOf(still, waiting), waitingOf(stay, waiting)
-		if last {
+		now := time.Now()
+		if full.IsZero() {
+			if stay = haveRoom(stay); len(stay) == 0 {
+				full = now
+			}
+		} else if _, _, room := g.without(still); room >= g.atOnce || now.Sub(full) >= consent.PollEvery {
+			// A call is off the queue a moment after its use is spent, as long as others hold
+			// the lock of it. So there is one more look at least, and there are more while the
+			// calls that are gone do not account for the uses.
 			break
 		}
-		stay = haveRoom(stay)
-		if len(still) == 0 || !time.Now().Before(end) {
+		if len(still) == 0 || !now.Before(end) {
 			break
 		}
-		// A call is off the queue a moment after its use is spent, so there is one more look.
-		last = len(stay) == 0
 		select {
 		case <-ctx.Done():
 			return GoingOn{}, nil
 		case <-time.After(lookEvery):
 		}
 	}
-	left := slices.DeleteFunc(slices.Clone(g.calls), func(c waits) bool {
-		return slices.ContainsFunc(still, func(o waits) bool { return o.id == c.id })
-	})
-	// Of these alone, and not as goOn has it: they did not go in the order of the queue.
-	gone, room, grants := 0, 0, g.grants
-	for _, c := range left {
-		n, rest := c.roomIn(grants)
-		gone, room, grants = gone+c.calls, room+max(n, 1), rest
-	}
-	room = min(room, max(g.uses, 1))
+	left, gone, room := g.without(still)
 	stuck := g.stuck(stay, still)
 	g.calls = left
 	g.said, g.bar = "", ""
@@ -390,6 +387,21 @@ func (g GoingOn) After(ctx context.Context) (GoingOn, []view.Error) {
 		g.said = lines(g.count(gone, "call")+" that this covers "+no+others, left)
 	}
 	return g, stuck
+}
+
+// without is the requests of g that are not among still, how many calls that is, and how many of
+// them the grants had room for: of these alone, and not as goOn has it, since they did not go in
+// the order of the queue.
+func (g GoingOn) without(still []waits) (left []waits, gone, room int) {
+	left = slices.DeleteFunc(slices.Clone(g.calls), func(c waits) bool {
+		return slices.ContainsFunc(still, func(o waits) bool { return o.id == c.id })
+	})
+	grants := g.grants
+	for _, c := range left {
+		n, rest := c.roomIn(grants)
+		gone, room, grants = gone+c.calls, room+max(n, 1), rest
+	}
+	return left, gone, min(room, max(g.uses, 1))
 }
 
 // ofIssued is After for a refusal that leaves issued standing, the first of the grants, where
