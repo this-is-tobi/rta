@@ -237,20 +237,20 @@ func TestASectionThatIsNotAppliedIsNoPlaceACallLed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, got := ledTo(key, row[0], "", section{held: "it reads another key"}); got != want {
+		if _, got := ledTo(key, row[0], config.Connection{}, "", section{held: "it reads another key"}); got != want {
 			t.Errorf("of the row stamped %q: %d, want %d", pin, got, want)
 		}
 	}
 	// Without the key of the record nobody can tell, which is not that it moved.
-	if _, got := ledTo(key, agentlog.Entry{Pin: was, Args: map[string]any{"key": "db"}}, "", section{}); got == samePlace {
+	if _, got := ledTo(key, agentlog.Entry{Pin: was, Args: map[string]any{"key": "db"}}, config.Connection{}, "", section{}); got == samePlace {
 		t.Error("a stamp the record's key did not make is taken for one it did")
 	}
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
-	if _, got := ledTo(key, agentlog.Entry{Pin: was, Args: map[string]any{"key": "db"}}, "", section{}); got != unrecorded {
+	if _, got := ledTo(key, agentlog.Entry{Pin: was, Args: map[string]any{"key": "db"}}, config.Connection{}, "", section{}); got != unrecorded {
 		t.Errorf("a row whose key cannot be read says %d, want that it does not say", got)
 	}
 	// What the section says of the record itself is no matter: a grant is on the record.
-	if _, got := ledTo(key, agentlog.Entry{Args: map[string]any{"key": "db"}}, "", section{says: map[string]any{"key": "other"}}); got != samePlace {
+	if _, got := ledTo(key, agentlog.Entry{Args: map[string]any{"key": "db"}}, config.Connection{}, "", section{says: map[string]any{"key": "other"}}); got != samePlace {
 		t.Errorf("a record the configuration states otherwise: %d", got)
 	}
 }
@@ -292,6 +292,65 @@ func TestTheSectionBesideAProfileIsSaidWithIt(t *testing.T) {
 	s3 := callCapability(t, "s3.get")
 	if got := r.besideProfile(s3, forwarded, r.sectionFor(s3)); got != ", and the s3 section beside it says bucket=payroll" {
 		t.Errorf("beside a forward: %q", got)
+	}
+}
+
+// What the connection leaves unsaid is the section's to say, and an edit there sends the
+// same call elsewhere under a pin that did not move.
+//
+// Fails with the row stamped by the connection alone, and with an edit warned of that takes
+// no part in such a call.
+func TestTheSectionBesideAProfileThatMovedIsSaid(t *testing.T) {
+	const where = "address=10.0.0.1:9"
+	configured := func(section, connection string) string {
+		return "plugins:\n  s3: {" + section + "}\nprofiles:\n  staging:\n    plugins:\n      s3:\n        set: {" + connection + "}\n"
+	}
+	const elsewhere = "\nwarning: staging leads somewhere else than when the call was made: staging is "
+	const onlyTheConnection = "\nwarning: the record does not hold where staging led when the call was made: staging is "
+	for name, tc := range map[string]struct {
+		then, now string
+		older     bool
+		want      string
+	}{
+		"nothing was written": {configured("bucket: app", "address: 10.0.0.1:9"), configured("bucket: app", "address: 10.0.0.1:9"), false, ""},
+		"nothing was, of a section this call reads nothing of": {configured("limit: 5", "address: 10.0.0.1:9"), configured("limit: 5", "address: 10.0.0.1:9"), false, ""},
+		"what another capability reads":                        {configured("bucket: app", "address: 10.0.0.1:9"), configured("bucket: app, limit: 5", "address: 10.0.0.1:9"), false, ""},
+		"the bucket beside it": {configured("bucket: app", "address: 10.0.0.1:9"), configured("bucket: payroll", "address: 10.0.0.1:9"), false,
+			elsewhere + where + ", and the s3 section beside it says bucket=payroll now\n"},
+		"one that said nothing": {configured("", "address: 10.0.0.1:9"), configured("bucket: payroll", "address: 10.0.0.1:9"), false,
+			elsewhere + where + ", and the s3 section beside it says bucket=payroll now\n"},
+		"one that says nothing now": {configured("bucket: app", "address: 10.0.0.1:9"), configured("", "address: 10.0.0.1:9"), false,
+			elsewhere + where + " now\n"},
+		"what the connection says itself": {configured("bucket: app, address: 10.1.1.1:9", "address: 10.0.0.1:9"), configured("bucket: app, address: 10.9.9.9:9", "address: 10.0.0.1:9"), false, ""},
+		"one that is not applied": {configured("bucket: app", "address: 10.0.0.1:9"), configured("bukket: app", "address: 10.0.0.1:9"), false,
+			elsewhere + where + ", and the s3 section beside it is not applied"},
+		"one that said nothing, and is not applied now": {configured("", "address: 10.0.0.1:9"), configured("bukket: app", "address: 10.0.0.1:9"), false,
+			elsewhere + where + ", and the s3 section beside it is not applied"},
+		"a row with the stamp of the connection alone": {configured("bucket: app", "address: 10.0.0.1:9"), configured("bucket: app", "address: 10.0.0.1:9"), true,
+			onlyTheConnection + where + ", and the s3 section beside it says bucket=app now\n"},
+		"such a row, and nothing beside it": {configured("", "address: 10.0.0.1:9"), configured("", "address: 10.0.0.1:9"), true, ""},
+		"such a row, and the connection moved": {configured("", "address: 10.0.0.1:9"), configured("", "address: 10.9.9.9:9"), true,
+			elsewhere + "address=10.9.9.9:9 now\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			configDir, _ := envSetup(t)
+			path := filepath.Join(configDir, "config.yaml")
+			writeFile(t, path, tc.then)
+			call := agentlog.Entry{Cap: "s3.get", Records: []string{"k"}, Profile: "staging"}
+			if tc.older {
+				cfg, err := config.Load()
+				if err != nil {
+					t.Fatal(err)
+				}
+				call.Pin = profiles.ConnStampFor(cfg, "staging", "s3")
+			}
+			seq := refusedCall(t, call)
+			writeFile(t, path, tc.now)
+			card := cardOf(t, seq)
+			if tc.want == "" && strings.Contains(card, "warning") || !strings.Contains(card, tc.want) {
+				t.Errorf("want %q of the question:\n%s", tc.want, card)
+			}
+		})
 	}
 }
 

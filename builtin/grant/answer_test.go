@@ -25,6 +25,7 @@ func callCatalog() []plugin.Capability {
 				{Name: "wait", Type: plugin.Int, Default: 3, Config: "send.wait"}}},
 		plugin.Capability{ID: "s3.get", Safety: plugin.Write, Scope: "key", Inputs: []plugin.Field{key,
 			{Name: "address", Type: plugin.String, Config: "address", Local: true, Endpoint: plugin.EndpointAddress}, {Name: "bucket", Type: plugin.String, Config: "bucket"}}},
+		plugin.Capability{ID: "s3.list", Safety: plugin.Write, Inputs: []plugin.Field{{Name: "limit", Type: plugin.Int, Config: "limit"}}},
 	)
 }
 

@@ -171,13 +171,7 @@ func (r registryView) besideProfile(c plugin.Capability, conn config.Connection,
 	if s.held != "" {
 		return fmt.Sprintf(", and the %s section beside it is not applied, so every call of %s is refused (%s)", ns, ns, s.held)
 	}
-	says := maps.Clone(s.says)
-	for _, f := range c.Inputs {
-		_, set := conn.Set[f.Config]
-		if _, mapped := conn.Secrets[f.Name]; set || mapped || conn.Tunnelled() && f.Endpoint != plugin.EndpointNone {
-			delete(says, f.Config)
-		}
-	}
+	says := profiles.Beside(c, conn, s.says)
 	if len(says) == 0 {
 		return ""
 	}
@@ -185,9 +179,9 @@ func (r registryView) besideProfile(c plugin.Capability, conn config.Connection,
 }
 
 // ledTo compares where the call e led when it was made with where the configuration leads
-// such a call now: through the connection stamped pin where it named a profile, and by what
-// s, the plugin's own section, decides of it where it named none. stamp is that of s, for
-// whoever is to find out later whether it changed.
+// such a call now: by what s, the plugin's own section, decides of it, and where it named a
+// profile through conn, stamped pin, and by what s fills in beside that. stamp is that of s,
+// for whoever is to find out later whether it changed.
 //
 // By the stamp the server wrote, and not by when a file was written: a file renamed into
 // place keeps its dates, a server goes by what it read when it started, and a file that was
@@ -195,8 +189,9 @@ func (r registryView) besideProfile(c plugin.Capability, conn config.Connection,
 //
 // Of a row with no stamp there is only what the call ran with. Where that is all that the
 // configuration could have decided, and is what it would decide now, nothing moved that
-// anybody has to be told of; anywhere else the row does not say.
-func ledTo(c plugin.Capability, e agentlog.Entry, pin string, s section) (stamp string, when since) {
+// anybody has to be told of; anywhere else the row does not say. A row with the stamp of the
+// connection alone is one of an rta that did not stamp what is beside it.
+func ledTo(c plugin.Capability, e agentlog.Entry, conn config.Connection, pin string, s section) (stamp string, when since) {
 	args := e.Args
 	if e.ArgsOmitted() {
 		args = nil
@@ -207,18 +202,25 @@ func ledTo(c plugin.Capability, e agentlog.Entry, pin string, s section) (stamp 
 		stamp, unsaid = profiles.ValuesStamp(s.held, nil), true
 	}
 	now := stamp
+	alone := false
 	if e.Profile != "" {
-		now, unsaid = pin, true
+		now, unsaid = profiles.CallStamp(pin, c, conn, s.says, args), true
+		if s.held != "" {
+			now = stamp
+		}
+		alone, _ = e.Pinned(pin)
 	}
 	same, err := e.Pinned(now)
 	switch {
 	case err != nil:
 		return stamp, unrecorded
-	case same:
+	case same || alone && s.held == "" && len(profiles.Beside(c, conn, s.says)) == 0:
 		return stamp, samePlace
+	case alone:
+		return stamp, unrecorded
 	case e.Pin == "" && !unsaid && (!e.ArgsOmitted() || !configured(c)):
 		return stamp, samePlace
-	case e.Pin == "" || e.Profile == "" && e.ArgsOmitted():
+	case e.Pin == "" || e.ArgsOmitted():
 		return stamp, unrecorded
 	}
 	return stamp, anotherPlace

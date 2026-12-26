@@ -16,6 +16,7 @@ import (
 	core "github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/lockdown"
+	"github.com/this-is-tobi/rta/internal/pluginconf"
 	profiles "github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -43,11 +44,16 @@ func leadsNow(t *testing.T, e agentlog.Entry) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Profile != "" {
-		return profiles.ConnStampFor(cfg, e.Profile, core.Namespace(e.Cap))
-	}
 	r := registryView{callCatalog, builtIn, noneRefused}
-	stamp, _ := profiles.SectionStamp(r.capability(e.Cap), r.sectionFor(r.capability(e.Cap)).says, e.Args)
+	c := r.capability(e.Cap)
+	// The whole of it, as a server has it, and not what c reads of it (sectionFor).
+	resolved, _ := pluginconf.Resolve(cfg, r)
+	says := resolved.For(core.Namespace(e.Cap))
+	if e.Profile != "" {
+		_, conn, _ := connectionNamed(e.Cap, e.Profile)
+		return profiles.CallStamp(profiles.ConnStampFor(cfg, e.Profile, core.Namespace(e.Cap)), c, conn, says, e.Args)
+	}
+	stamp, _ := profiles.SectionStamp(c, says, e.Args)
 	return stamp
 }
 

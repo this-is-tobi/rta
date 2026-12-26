@@ -328,9 +328,9 @@ type Entry struct {
 	Role       string `json:"role,omitempty"`
 	RoleIssued string `json:"roleIssued,omitempty"`
 	Profile    string `json:"profile,omitempty"`
-	// Pin is the stamp of the connection a refused call would have used: the
-	// one a grant for it is bound to where it named a profile
-	// (profile.ConnStamp), and otherwise that of what the plugin's own section
+	// Pin is the stamp of where a refused call would have gone: of the
+	// connection and what the plugin's own section fills in beside it where it
+	// named a profile (profile.CallStamp), and otherwise of what that section
 	// decided of the call (profile.SectionStamp). Written on a call the grant
 	// gate let through no further, and on no other.
 	//
