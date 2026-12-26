@@ -36,6 +36,11 @@ import (
 // stranded). It used to be "." here, which put the grant file, its seal key and
 // the stores in whatever directory rta happened to run in: inside a project an
 // agent was working on, readable by it, and one `git add .` from a commit.
+//
+// A leading ~ in the variable is the home directory, as in RTA_CONFIG,
+// RTA_SYSTEM_DIR and KVIdentityEnv, for the reason OwnFiles gives: nothing
+// expands it in a client's JSON env, and the path gate, which does, then
+// guarded another directory than the one the state was in.
 func Data() string {
 	dir, _ := resolveData()
 	return dir
@@ -54,7 +59,7 @@ func Refused() error {
 // resolveData is Data and, for the stranded directory, why it cannot be used.
 func resolveData() (dir string, problem error) {
 	if d := os.Getenv("RTA_DATA_DIR"); d != "" {
-		return filepath.Clean(d), nil
+		return filepath.Clean(plugin.ExpandHome(d)), nil
 	}
 	// A relative XDG_DATA_HOME is not one, as the base directory specification
 	// says and OwnConfigDir already holds: honoured, it put the state in
@@ -184,7 +189,7 @@ func System() string {
 		if d == "" {
 			return ""
 		}
-		return filepath.Clean(d)
+		return filepath.Clean(plugin.ExpandHome(d))
 	}
 	if runtime.GOOS == "linux" {
 		return "/usr/local/lib/rta"
@@ -252,7 +257,7 @@ func Indexes() string { return filepath.Join(Data(), "indexes") }
 // learns a new environment variable.
 func ConfigFile() string {
 	if p := os.Getenv("RTA_CONFIG"); p != "" {
-		return p
+		return plugin.ExpandHome(p)
 	}
 	if dir := OwnConfigDir(); dir != "" {
 		return filepath.Join(dir, "config.yaml")
