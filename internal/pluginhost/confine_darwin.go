@@ -130,6 +130,16 @@ func profile(d DenySet) string {
 		}
 		b.WriteString(")\n")
 	}
+	// And a clone of one of them is all that is in it under a name with no rule,
+	// where a file in it is asked about by no name. What is denied for reading is
+	// cloned by nobody already.
+	if len(d.NoMove) > 0 {
+		b.WriteString("(deny file-clone\n")
+		for _, p := range d.NoMove {
+			b.WriteString("  (literal " + spelled(p) + ")\n")
+		}
+		b.WriteString(")\n")
+	}
 	// Last, because SBPL is last-match-wins and this one has to win over the
 	// tier1 denial above it: reads of the artifact's own directory, and
 	// nothing else — the write verbs are not named, so those denials stand.
