@@ -484,15 +484,19 @@ func (o Options) pluginConfig(c plugin.Capability) map[string]any {
 }
 
 // connectionStamp is what the record says of where a call of c leads (agentlog.Entry.Pin):
-// pin, which the gate judged it by, where it names a profile, and otherwise the stamp of what
-// this server's own configuration decides of it, which is what the call would have run with
-// whatever the file says by then.
-func (o Options) connectionStamp(c plugin.Capability, profileName, pin string, args map[string]any) string {
-	if profileName != "" {
+// what this server's own configuration decides of it, which is what the call would have run
+// with whatever the file says by then, and where it names a profile the connection as well,
+// by pin, which the gate judged it by. cfg is the read of the connections that pin is from.
+func (o Options) connectionStamp(cfg config.Config, inst profile.Installed, c plugin.Capability, profileName, pin string, args map[string]any) string {
+	if profileName == "" {
+		stamp, _ := profile.SectionStamp(c, o.pluginConfig(c), args)
+		return stamp
+	}
+	conn, verr := profile.Lookup(cfg, c, profileName, inst)
+	if verr != nil {
 		return pin
 	}
-	stamp, _ := profile.SectionStamp(c, o.pluginConfig(c), args)
-	return stamp
+	return profile.CallStamp(pin, c, conn, o.pluginConfig(c), args)
 }
 
 // configSection is the heading pluginConfig's values were written under.

@@ -246,6 +246,40 @@ func SectionStamp(c plugin.Capability, says, args map[string]any) (stamp string,
 	return ValuesStamp(c.ID, decided), unsaid
 }
 
+// Beside is what of says, the values of a plugin's own section, fills in a call of c that
+// runs on conn: all that the connection does not set itself or read from a store, and of a
+// forward no address, since it leads to the one end it has.
+func Beside(c plugin.Capability, conn config.Connection, says map[string]any) map[string]any {
+	left := maps.Clone(says)
+	for _, f := range c.Inputs {
+		_, set := conn.Set[f.Config]
+		if _, mapped := conn.Secrets[f.Name]; set || mapped || conn.Tunnelled() && f.Endpoint != plugin.EndpointNone {
+			delete(left, f.Config)
+		}
+	}
+	return left
+}
+
+// CallStamp fingerprints where a call of c leads that names a profile: pin, the stamp of its
+// connection conn (ConnStamp), and what the plugin's own section fills in beside it. "" where
+// there is no connection to stamp.
+//
+// **More than a grant is bound to, and for a person who reads one call.** A grant is for the
+// connection. What it does not say is taken from the section, a bucket or a database among
+// it, so an edit there sends the same call elsewhere under a pin that did not move, and
+// whoever grants from the refusal has to hear of that as of any other.
+//
+// Of the section what it decides of this call (SectionStamp), and not whether it says anything
+// at all: the server has the whole of it at hand and whoever compares has what c reads of it,
+// so a line for another capability made the two differ with no edit between them.
+func CallStamp(pin string, c plugin.Capability, conn config.Connection, says, args map[string]any) string {
+	if pin == "" {
+		return ""
+	}
+	section, _ := SectionStamp(c, Beside(c, conn, says), args)
+	return ValuesStamp(pin, map[string]any{"section": section})
+}
+
 // recordedAs reports whether was, a value as the record of agent calls holds it, is what
 // that record would hold of now: compared as it writes them, a number of a file being one
 // kind of number and a number read back another, and with the same credentials masked.

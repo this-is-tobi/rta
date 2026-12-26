@@ -1,7 +1,9 @@
 package profile
 
 import (
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -481,6 +483,45 @@ func TestTheStampOfASectionIsWhatItDecidesOfACall(t *testing.T) {
 	one, _ := SectionStamp(c, nil, nil)
 	if two, _ := SectionStamp(other, nil, nil); one == two {
 		t.Error("two capabilities have one stamp")
+	}
+}
+
+// What a section fills in beside a connection is what the connection leaves unsaid, however
+// it says it: as a value, by a store it reads one from, or by the one end of a forward.
+func TestASectionFillsInWhatTheConnectionLeavesUnsaid(t *testing.T) {
+	c := plugin.Capability{ID: "s3.get", Inputs: []plugin.Field{
+		{Name: "address", Type: plugin.String, Config: "address", Endpoint: plugin.EndpointAddress},
+		{Name: "access-key", Type: plugin.String, Config: "key"},
+		{Name: "bucket", Type: plugin.String, Config: "bucket"},
+	}}
+	says := map[string]any{"address": "10.0.0.1:9", "key": "app", "bucket": "payroll"}
+	for name, tc := range map[string]struct {
+		conn config.Connection
+		want string
+	}{
+		"nothing said":        {config.Connection{}, "address bucket key"},
+		"a value":             {config.Connection{Set: map[string]any{"bucket": "app"}}, "address key"},
+		"an entry of a store": {config.Connection{Secrets: map[string]string{"access-key": "kv:app"}}, "address bucket"},
+		"a forward":           {config.Connection{Kube: "homelab/data/svc/minio:9000"}, "bucket key"},
+	} {
+		beside := Beside(c, tc.conn, says)
+		if got := strings.Join(slices.Sorted(maps.Keys(beside)), " "); got != tc.want {
+			t.Errorf("%s: the section fills in %q, want %q", name, got, tc.want)
+		}
+		if CallStamp("pin", c, tc.conn, says, nil) == CallStamp("pin", c, tc.conn, nil, nil) || CallStamp("", c, tc.conn, says, nil) != "" {
+			t.Errorf("%s: the stamp does not hold what the section fills in, or is one of no connection", name)
+		}
+	}
+	if len(says) != 3 {
+		t.Errorf("the section itself was cut: %v", says)
+	}
+	// The server has the whole section, and who compares what c reads of it: and neither a
+	// bucket that the agent named is the section's to decide.
+	plain := CallStamp("pin", c, config.Connection{}, nil, map[string]any{"bucket": "mine"})
+	for _, beside := range []map[string]any{{"limit": 5}, {"bucket": "app"}, {"bucket": "app", "limit": 5}} {
+		if CallStamp("pin", c, config.Connection{}, beside, map[string]any{"bucket": "mine"}) != plain {
+			t.Errorf("a section that says %v decides nothing of the call, and is in its stamp", beside)
+		}
 	}
 }
 

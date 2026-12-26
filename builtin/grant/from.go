@@ -16,6 +16,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/internal/agentcall"
 	"github.com/this-is-tobi/rta/internal/agentlog"
+	"github.com/this-is-tobi/rta/internal/config"
 	core "github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/guard"
 	profiles "github.com/this-is-tobi/rta/internal/profile"
@@ -181,10 +182,11 @@ func (r registryView) assess(sf plugin.Surface, m *Missed, e agentlog.Entry) *vi
 	}
 	c := r.capability(m.Cap)
 	s := r.sectionFor(c)
+	var conn config.Connection
 	var fenced map[string]any
 	if m.Profile != "" {
-		key, conn, verr := connectionNamed(m.Cap, m.Profile)
-		if verr != nil {
+		var key string
+		if key, conn, verr = connectionNamed(m.Cap, m.Profile); verr != nil {
 			return verr
 		}
 		m.Pin, fenced = profiles.ConnStamp(key, conn), conn.Only
@@ -192,7 +194,7 @@ func (r registryView) assess(sf plugin.Surface, m *Missed, e agentlog.Entry) *vi
 	} else {
 		m.leads = r.words(c, s)
 	}
-	m.section, m.led = ledTo(c, e, m.Pin, s)
+	m.section, m.led = ledTo(c, e, conn, m.Pin, s)
 	named := len(m.records())
 	if verr := m.leaveOutStanding(sf, c, e, digest); verr != nil {
 		return verr
