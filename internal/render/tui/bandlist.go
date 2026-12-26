@@ -33,11 +33,17 @@ type band struct {
 	// right is the pre-rendered status cluster, joined with the muted middot.
 	right []string
 	// detail is the indented lines under the rule, already styled: two for every
-	// band, which is what the rows of a pane have in common.
+	// band, which is what the rows of a pane have in common, a problem standing in
+	// for the second.
 	detail []string
+	// problem is why the entry cannot be used, as plain text the renderer cleans
+	// and styles. Wrapped and never cut, for the reason a note is, and drawn in the
+	// failure colour under the first detail line, with the note under it: what is
+	// wrong, then what to do about it.
+	problem string
 	// note is a sentence about the entry that has to be read whole, as plain text
 	// the renderer cleans and styles: the reason a row is `warn`, which is the only
-	// thing that says why. It is wrapped to the band's width and drawn in the
+	// thing that says why, or what mends a problem. It is wrapped to the band's width and drawn in the
 	// warning colour under the first detail line, so a band is as tall as its note
 	// is long and no taller when it has none. A detail line is cut at the edge of
 	// the pane and marked, which is right for a value somebody is checking and
@@ -51,29 +57,46 @@ type band struct {
 // and no longer multiplies.
 const bandHeight = 3
 
-// noteLines is the band's note wrapped to what is left of inner after the indent,
-// a word that is longer than that broken and not cut, since cutting is what the
-// note exists to avoid.
-func (b band) noteLines(inner int) []string {
-	if b.note == "" {
-		return nil
+// saidLines is the band's problem and note, styled and wrapped to what is left of
+// inner after the indent, a word that is longer than that broken and not cut, since
+// cutting is what the two exist to avoid.
+func (b band) saidLines(inner int) []string {
+	var lines []string
+	for _, said := range []struct {
+		text  string
+		style lipgloss.Style
+	}{{b.problem, theme.BadText}, {b.note, theme.WarnText}} {
+		if said.text == "" {
+			continue
+		}
+		wrapped := ansi.Wrap(textclean.Terminal(said.text), max(inner-pluginTextAt, 1), "")
+		for line := range strings.SplitSeq(wrapped, "\n") {
+			lines = append(lines, said.style.Render(line))
+		}
 	}
-	wrapped := ansi.Wrap(textclean.Terminal(b.note), max(inner-pluginTextAt, 1), "")
-	return strings.Split(wrapped, "\n")
+	return lines
+}
+
+// detailLines is how many detail lines are drawn, empty ones included.
+func (b band) detailLines() int {
+	if b.problem != "" {
+		return max(len(b.detail), bandHeight-2)
+	}
+	return max(len(b.detail), bandHeight-1)
 }
 
 // height is the lines the band takes drawn inner cells wide: its rule, the detail
-// lines every band has, and its note.
+// lines every band has, its problem and its note.
 func (b band) height(inner int) int {
-	return 1 + max(len(b.detail), bandHeight-1) + len(b.noteLines(inner))
+	return 1 + b.detailLines() + len(b.saidLines(inner))
 }
 
 // renderBands paints the visible slice of a band list.
 //
 // Truncation is per line and marked, never silent: a detail line that ran off
 // the edge says so with an ellipsis, because the values on these lines are the
-// ones somebody is checking before they let an agent near them. A note is the
-// one thing that is wrapped and not cut, since it is a sentence and not a value.
+// ones somebody is checking before they let an agent near them. A problem and a
+// note are wrapped and not cut, since each is a sentence and not a value.
 func renderBands(bands []band, sel, scroll, visible, inner int) string {
 	var b strings.Builder
 	for i := scroll; i < len(bands) && i < scroll+visible; i++ {
@@ -86,7 +109,7 @@ func renderBands(bands []band, sel, scroll, visible, inner int) string {
 		b.WriteString(bandRule(strings.ToUpper(textclean.Terminal(row.name)), right, i == sel, inner) + "\n")
 
 		indent := strings.Repeat(" ", pluginTextAt)
-		for j := 0; j < max(len(row.detail), bandHeight-1); j++ {
+		for j := range row.detailLines() {
 			line := ""
 			if j < len(row.detail) {
 				line = row.detail[j]
@@ -96,8 +119,8 @@ func renderBands(bands []band, sel, scroll, visible, inner int) string {
 			// band has always had was taken by the note where it was one, and
 			// the credentials follow it.
 			if j == 0 {
-				for _, note := range row.noteLines(inner) {
-					b.WriteString(indent + theme.WarnText.Render(note) + "\n")
+				for _, said := range row.saidLines(inner) {
+					b.WriteString(indent + said + "\n")
 				}
 			}
 		}
