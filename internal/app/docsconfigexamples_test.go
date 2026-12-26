@@ -28,9 +28,6 @@ import (
 // takes and there is no problem to let through: "not a registered plugin", what
 // a machine without the plugins is told of a block that is right, would be let
 // through for a plugin that is misspelled too.
-//
-// What the record does not hold is a plugin's own pace, so a `refresh:` faster
-// than a plugin's capability runs is not caught here.
 var configExamplePages = []string{
 	"docs/20-using/26-config-examples.md",
 	"docs/20-using/27-a-full-config-file.md",
@@ -160,6 +157,18 @@ func TestEveryExampleOfTheConfigPagesPassesConfigCheck(t *testing.T) {
 	}
 	if options < 5 {
 		t.Fatalf("found %d commented options, which cannot be right — has their shape changed?", options)
+	}
+}
+
+// The pace a plugin states is in the record, or a page could ask a tile for one that the
+// plugin does not run at.
+func TestAPageThatAsksAPluginForAFasterPaceIsCaught(t *testing.T) {
+	isolate(t)
+	path := writeConfigFile(t, "dashboard:\n  tiles:\n    - {id: kube.overview, refresh: 30s}\n")
+	stdout, _, err := runConfigAt(t, documentedRegistry(t), path, "config", "check", "--output", "json")
+	rows := jsonRows(t, stdout)
+	if err == nil || len(rows) != 1 || !strings.Contains(strings.Join(rows[0], " "), "dashboard.tiles[0].refresh") {
+		t.Errorf("`rta config check` names %q (%v), want the tile's refresh", rows, err)
 	}
 }
 
