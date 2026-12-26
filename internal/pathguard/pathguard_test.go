@@ -1,6 +1,7 @@
 package pathguard
 
 import (
+	"errors"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"os"
 	"path/filepath"
@@ -701,5 +702,390 @@ func TestADataDirectoryThatGoesBackUpIsRefusedWhereItsFilesAre(t *testing.T) {
 	}
 	if at, verr := g.Check("path", key); verr == nil || verr.Code != "core.mcp.path.protected" {
 		t.Errorf("a caller names %s (%v)", at, verr)
+	}
+}
+
+// rta refuses a drop-in directory that is a link to more than drop-ins and says to take the
+// link away. A server that was started before has it as a name with nothing behind it, and what
+// a caller makes there is what the next command reads.
+func TestTheNameOfALinkThatWasTakenAwayIsRefused(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("RTA_DATA_DIR", filepath.Join(t.TempDir(), "data"))
+	proj := filepath.Join(home, "proj")
+	if err := os.MkdirAll(filepath.Join(proj, "kept"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RTA_CONFIG", filepath.Join(proj, "rta.yaml"))
+	for name, to := range map[string]string{"rta.d": "..", "policy.yaml": filepath.Join("kept", "policy.yaml")} {
+		if err := os.Symlink(to, filepath.Join(proj, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g, err := New(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, verr := g.Check("path", filepath.Join(proj, "rta.d", "proj", "README.md")); verr != nil {
+		t.Errorf("a file of the project is refused through the link while it is there: %v", verr)
+	}
+	for _, name := range []string{"rta.d", "policy.yaml"} {
+		if err := os.Remove(filepath.Join(proj, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(when string, refused ...string) {
+		t.Helper()
+		for _, name := range refused {
+			if at, verr := g.Check("path", filepath.Join(proj, name)); verr == nil || verr.Code != "core.mcp.path.protected" {
+				t.Errorf("%s a caller names %s (%v)", when, at, verr)
+			}
+		}
+		for _, name := range []string{"README.md", "rta.day"} {
+			if _, verr := g.Check("path", filepath.Join(proj, name)); verr != nil {
+				t.Errorf("%s %s is refused with it: %v", when, name, verr)
+			}
+		}
+	}
+	check("with the link gone", "rta.d", "rta.d/more.yaml", "RTA.D/more.yaml", "policy.yaml")
+	if err := os.Mkdir(filepath.Join(proj, "rta.d"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// By its own name alone: a volume can have it and RTA.D as two.
+	check("with a directory in its place", "rta.d", "rta.d/more.yaml", "policy.yaml")
+
+	at := filepath.Join(proj, "rta.d")
+	info, err := os.Lstat(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Bounds().Refuse(at, info) == nil {
+		t.Error("a walk goes into the directory in its place")
+	}
+	if err := errors.Join(os.Remove(at), os.Symlink("..", at)); err != nil {
+		t.Fatal(err)
+	}
+	if info, err = os.Lstat(at); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Bounds().Refuse(at, info); err != nil {
+		t.Errorf("a walk may not show the link itself: %v", err)
+	}
+	if _, verr := g.Check("path", filepath.Join(proj, "README.md")); verr != nil {
+		t.Errorf("with the link there again, what it leads to is refused: %v", verr)
+	}
+}
+
+// The way to a file of rta's can have several links in it, of directories too, and each of
+// them is a name that is looked up when rta next reads the file.
+func TestEveryLinkOnTheWayIsRefusedOnceItIsGoneOrLeadsElsewhere(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("RTA_DATA_DIR", filepath.Join(home, "data"))
+	t.Setenv("RTA_CONFIG", filepath.Join(home, "proj", "now", "rta.yaml"))
+	for _, dir := range []string{"proj", "v1", "v2", "dot", "store"} {
+		if err := os.Mkdir(filepath.Join(home, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// proj/now -> v1, v1/rta.yaml -> dot/rta.yaml, dot/rta.yaml -> store/rta.yaml
+	links := map[string]string{"proj/now": "v1", "v1/rta.yaml": "dot/rta.yaml", "dot/rta.yaml": "store/rta.yaml"}
+	lead := func(at, to string) {
+		t.Helper()
+		_ = os.Remove(filepath.Join(home, at))
+		if to == "" {
+			return
+		}
+		if err := os.Symlink(filepath.Join(home, to), filepath.Join(home, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for at, to := range links {
+		lead(at, to)
+	}
+	for _, file := range []string{"store/rta.yaml", "v2/there.yaml"} {
+		if err := os.WriteFile(filepath.Join(home, file), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g, err := New(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ link, to, refused string }{
+		{"proj/now", "", "proj/now/rta.yaml"},
+		{"proj/now", "v2", "v2/rta.yaml"},
+		{"v1/rta.yaml", "", "v1/rta.yaml"},
+		{"v1/rta.yaml", "v2/new.yaml", "v2/new.yaml"},
+		{"dot/rta.yaml", "", "dot/rta.yaml"},
+		{"dot/rta.yaml", "", "dot/RTA.yaml"},
+		{"dot/rta.yaml", "v2/new.yaml", "v2/New.yaml"},
+		{"dot/rta.yaml", "v2/there.yaml", "v2/there.yaml"},
+	} {
+		if _, verr := g.Check("path", filepath.Join(home, c.refused)); verr != nil && c.to != "" {
+			t.Errorf("%s is refused before %s leads to it", c.refused, c.link)
+		}
+		lead(c.link, c.to)
+		if at, verr := g.Check("path", filepath.Join(home, c.refused)); verr == nil || verr.Code != "core.mcp.path.protected" {
+			t.Errorf("%s leads to %q now, and a caller names %s (%v)", c.link, c.to, at, verr)
+		}
+		at := filepath.Join(home, c.refused)
+		if info, err := os.Lstat(at); err == nil && info.Mode().IsRegular() && g.Bounds().Refuse(at, info) == nil {
+			t.Errorf("%s leads to %s now, and a walk opens it", c.link, c.refused)
+		}
+		if _, verr := g.Check("path", filepath.Join(home, "store", "rta.yaml")); verr == nil {
+			t.Errorf("%s leads to %q now, and a caller names what it led to when the server started", c.link, c.to)
+		}
+		for _, open := range []string{"v1/notes.md", "v2/notes.md", "proj/rta.yaml", "proj/now/notes.md"} {
+			if _, verr := g.Check("path", filepath.Join(home, open)); verr != nil {
+				t.Errorf("%s leads to %q now, and %s is refused with it: %v", c.link, c.to, open, verr)
+			}
+		}
+		lead(c.link, links[c.link])
+	}
+}
+
+// rta looks for its own at each call, so a link that is made while a server runs is followed as
+// one that was there before.
+func TestALinkThatIsMadeWhileTheServerRunsIsFollowed(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("RTA_CONFIG", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("RTA_DATA_DIR", filepath.Join(home, "data"))
+	own := filepath.Join(home, ".config", "rta")
+	for _, dir := range []string{own, filepath.Join(home, "dot", "drop")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g, err := New(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := []string{filepath.Join(home, "dot", "rta.yaml"), filepath.Join(home, "dot", "drop", "a.yaml")}
+	for i, link := range []string{"config.yaml", "config.d"} {
+		if _, verr := g.Check("path", files[i]); verr != nil {
+			t.Fatalf("refused before a link leads there: %v", verr)
+		}
+		if err := os.Symlink([]string{files[0], filepath.Dir(files[1])}[i], filepath.Join(own, link)); err != nil {
+			t.Fatal(err)
+		}
+		if at, verr := g.Check("path", files[i]); verr == nil || verr.Code != "core.mcp.path.protected" {
+			t.Errorf("with %s a link to it, a caller names %s (%v)", link, at, verr)
+		}
+	}
+}
+
+// What is refused is what rta reads, and not what a name reads like. A `..` after a link is
+// above where the link leads, and a drop-in directory that leads to the home directory is one rta
+// reads nothing of, however it is written.
+func TestAnHonestPathBesideALinkOfRtasIsNotRefused(t *testing.T) {
+	for name, c := range map[string]struct {
+		links          [][2]string // a name, and what it leads to: under the root with a slash before it, and as it is without
+		home, env, set string
+		open           string
+	}{
+		"a key above where a link leads":    {[][2]string{{"now", "/disk/now"}}, "", "RTA_KV_IDENTITY", "now/../key", "key"},
+		"drop-ins above where a link leads": {[][2]string{{"proj/cur", "/disk/now"}, {"proj/rta.d", "cur/.."}}, "", "RTA_CONFIG", "proj/rta.yaml", "proj/a.go"},
+		"drop-ins to the home by a link":    {[][2]string{{"home", "/disk"}, {"proj/rta.d", "/home/now"}}, "home/now", "RTA_CONFIG", "proj/rta.yaml", "disk/now/a.go"},
+	} {
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, dir := range []string{"disk/now", "proj"} {
+			if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, l := range c.links {
+			to := l[1]
+			if filepath.IsAbs(to) {
+				to = root + to
+			}
+			if err := os.Symlink(to, filepath.Join(root, l[0])); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("HOME", filepath.Join(root, c.home))
+		t.Setenv("RTA_DATA_DIR", filepath.Join(root, "data"))
+		t.Setenv("RTA_CONFIG", "")
+		t.Setenv(c.env, root+"/"+c.set)
+		g, err := New(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, verr := g.Check("path", filepath.Join(root, c.open)); verr != nil {
+			t.Errorf("%s: %s is refused: %v", name, c.open, verr)
+		}
+		if at, verr := g.Check("path", root+"/"+c.set); verr == nil {
+			t.Errorf("%s: a caller names %s", name, at)
+		}
+		t.Setenv(c.env, "")
+	}
+}
+
+// A link is made anew by taking it away and making another, as a dotfiles manager does, and a
+// caller's path can be looked at in between.
+func TestALinkThatIsMadeAnewIsRefusedInBetween(t *testing.T) {
+	for _, written := range []string{"proj/rta.yaml", "by/rta.yaml", "rta.yaml", "by/../proj/rta.yaml"} {
+		t.Run(written, func(t *testing.T) { lookWhileALinkIsMadeAnew(t, written, "proj/rta.yaml") })
+	}
+	t.Run("the one above it", func(t *testing.T) { lookWhileALinkIsMadeAnew(t, "by/rta.yaml", "by") })
+}
+
+// lookWhileALinkIsMadeAnew looks at the configuration, which RTA_CONFIG has as written, while the
+// link called anew is made again and again.
+func lookWhileALinkIsMadeAnew(t *testing.T, written, anew string) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("RTA_DATA_DIR", filepath.Join(home, "data"))
+	config, target := filepath.Join(home, "proj", "rta.yaml"), filepath.Join(home, "dot.yaml")
+	if err := errors.Join(os.Mkdir(filepath.Join(home, "proj"), 0o700), os.Symlink("proj", filepath.Join(home, "by")),
+		os.WriteFile(target, []byte("{}"), 0o600), os.Symlink(target, config)); err != nil {
+		t.Fatal(err)
+	}
+	if written != "rta.yaml" {
+		written = home + "/" + written
+	}
+	t.Chdir(filepath.Dir(config))
+	t.Setenv("RTA_CONFIG", written)
+	g, err := New(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anew = filepath.Join(home, anew)
+	to, err := os.Readlink(anew)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := config
+	if filepath.Base(anew) == "by" {
+		named = filepath.Join(anew, "rta.yaml")
+	}
+	stop, stopped := make(chan struct{}), make(chan error)
+	go func() {
+		var err error
+		for err == nil {
+			select {
+			case <-stop:
+				stopped <- nil
+				return
+			default:
+				err = errors.Join(os.Remove(anew), os.Symlink(to, anew))
+			}
+		}
+		<-stop
+		stopped <- err
+	}()
+	for range 1000 {
+		if at, verr := g.Check("path", named); verr == nil {
+			t.Errorf("a caller names %s while its link is made anew", at)
+			break
+		}
+	}
+	close(stop)
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Anybody who writes in a project can make a link in it, and one that is called as a file of
+// rta's and leads to a directory took all of that directory from every caller.
+func TestALinkToADirectoryInPlaceOfAFileRefusesItsNameAlone(t *testing.T) {
+	for _, name := range []string{"rta.yaml", "policy.yaml", "remotes.yaml", "kv.identity", "rta.d"} {
+		for _, before := range []bool{true, false} {
+			home, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("HOME", home)
+			t.Setenv("RTA_DATA_DIR", filepath.Join(t.TempDir(), "data"))
+			proj := filepath.Join(home, "proj")
+			t.Setenv("RTA_CONFIG", filepath.Join(proj, "rta.yaml"))
+			file, at := filepath.Join(proj, "a.go"), filepath.Join(proj, name)
+			if err := errors.Join(os.Mkdir(proj, 0o700), os.WriteFile(file, nil, 0o600)); err != nil {
+				t.Fatal(err)
+			}
+			if before {
+				if err := os.Symlink(".", at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			g, err := New(home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !before {
+				if err := os.Symlink(".", at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			info, err := os.Lstat(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, verr := g.Check("path", file); verr != nil || g.Bounds().Refuse(file, info) != nil {
+				t.Errorf("%s leads to the project, before the start %v, and a file of it is refused", name, before)
+			}
+			if err := os.Remove(at); err != nil {
+				t.Fatal(err)
+			}
+			if named, verr := g.Check("path", at); verr == nil {
+				t.Errorf("%s led to the project, before the start %v, and with the link gone a caller names %s", name, before, named)
+			}
+		}
+	}
+}
+
+// The index clones share files with a checkout of the operator's, and are public where the data
+// directory is by now.
+func TestTheIndexesOfAMovedDataDirectoryArePublic(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("RTA_CONFIG", "")
+	data, object := filepath.Join(home, "data"), filepath.Join(home, "object")
+	t.Setenv("RTA_DATA_DIR", data)
+	if err := os.WriteFile(object, []byte("public"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, disk := range []string{"disk1", "disk2"} {
+		clone := filepath.Join(home, disk, "indexes", "mine")
+		if err := errors.Join(os.MkdirAll(clone, 0o700), os.Link(object, filepath.Join(clone, "object"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("disk1", data); err != nil {
+		t.Fatal(err)
+	}
+	g, err := New(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Remove(data), os.Symlink("disk2", data)); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Bounds().Refuse(object, info); err != nil {
+		t.Errorf("a file that a clone in the moved directory shares is refused: %v", err)
 	}
 }

@@ -379,3 +379,35 @@ func TestAGivenKubeconfigIsReadHoweverItIsWritten(t *testing.T) {
 		}
 	}
 }
+
+// The files of a directory that a variable names are opened by a path that is made from it,
+// and one that is made has no `..` left in it: they are in the directory of the cleaned name,
+// which can be a link, or have a link in it, as any other.
+func TestADirectoryThatGoesBackUpIsKeptWhereItsFilesAre(t *testing.T) {
+	if err := available(); err != nil {
+		t.Skipf("no sandbox-exec: %v", err)
+	}
+	for variable, file := range map[string]string{"RTA_DATA_DIR": "grants.json", "RTA_SYSTEM_DIR": "trusted.json"} {
+		for _, linked := range []string{"the directory", "the file"} {
+			home := signedInHome(t)
+			makeFolder(t, home, "disk", "now")
+			link(t, filepath.Join(home, "disk", "now"), filepath.Join(home, "now"))
+			target := writeFile(t, "mine", home, "real", file)
+			if linked == "the directory" {
+				link(t, filepath.Dir(target), filepath.Join(home, "ours"))
+			} else if link(t, target, filepath.Join(home, "ours", file)); variable == "RTA_SYSTEM_DIR" {
+				continue // The administrator's store is not one that a dotfiles manager lays out.
+			}
+			t.Setenv(variable, home+"/now/../ours")
+			for _, at := range []string{"real", "ours"} {
+				if out, err := confinedScript(t, `echo other > "$HOME/`+at+`/`+file+`"`); err == nil {
+					t.Errorf("%s, with %s a link: a confined plugin wrote ~/%s/%s: %s", variable, linked, at, file, out)
+				}
+			}
+			if held, _ := os.ReadFile(filepath.Join(os.Getenv(variable), file)); string(held) != "mine" {
+				t.Errorf("%s, with %s a link: rta reads %q", variable, linked, held)
+			}
+			t.Setenv(variable, "")
+		}
+	}
+}

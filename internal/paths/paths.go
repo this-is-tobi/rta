@@ -277,6 +277,18 @@ func ConfigDropIns() string {
 	return filepath.Join(filepath.Dir(file), strings.TrimSuffix(base, filepath.Ext(base))+".d")
 }
 
+// IsDropIn reports whether a file called name in ConfigDropIns is one of them.
+// A name starting with a dot or ending with a tilde is an editor's or a
+// backup's and is not configuration, and neither is anything else — a README,
+// a .bak.
+//
+// Here for the reason ConfigFile is: what is read and what is denied where a
+// link of the directory leads (linkedOut) are the same files.
+func IsDropIn(name string) bool {
+	ext := filepath.Ext(name)
+	return !strings.HasPrefix(name, ".") && (ext == ".yaml" || ext == ".yml")
+}
+
 // BesideConfig is what rta reads or keeps beside the config file, wherever that
 // file is. In OwnConfigDir these need no naming, everything there being rta's.
 // RTA_CONFIG can put the file in a directory that is not, a project's say, and
@@ -286,15 +298,21 @@ func ConfigDropIns() string {
 // one neighbour thought of that day: an agent served such a directory could
 // name the key that opens the store, and write a drop-in, which is
 // configuration the next command reads.
+//
+// The drop-in directory is left out where it is a link to more than drop-ins
+// (LeadsToMore): nothing is read there then, and all that is there is not rta's.
 func BesideConfig() []string {
 	dir := filepath.Dir(ConfigFile())
-	return []string{
+	beside := []string{
 		filepath.Join(dir, "policy.yaml"),
 		filepath.Join(dir, "remotes.yaml"),
 		filepath.Join(dir, KVIdentityFile),
 		filepath.Join(dir, KVExposedKeyFile),
-		ConfigDropIns(),
 	}
+	if dropIns := ConfigDropIns(); !LeadsToMore(dropIns) {
+		beside = append(beside, dropIns)
+	}
+	return beside
 }
 
 // OwnConfigDir is rta's configuration directory: $XDG_CONFIG_HOME/rta, else
@@ -419,21 +437,23 @@ func AsOpened(p string) string {
 
 // OwnFiles is what of rta's own lies outside its data and configuration
 // directories, where the operator chose to put it: the key KVIdentityEnv
-// names, and what Protect was told. The plugin sandbox denies each to a
-// plugin for reading and writing, unless its path is one the sandbox profile
-// cannot spell (pluginhost.ResolveAllowing), and the MCP path gate refuses
-// each to a path argument, as they do rta's directories — and for the
-// reasons they do: the key decrypts every copy of the store, which a backup
-// of the data directory is meant to be "ciphertext and nothing else"
-// without; a token read is every agent's credential on the HTTP transport;
-// and a line written into the token file or the roster is a caller or an
-// operator the operator never enrolled, from the next start on.
+// names, what Protect was told, and what a link in one of those directories
+// leads to (linkedOut). The plugin sandbox denies each to a plugin for reading
+// and writing, unless its path is one the sandbox profile cannot spell
+// (pluginhost.ResolveAllowing), and the MCP path gate refuses each to a path
+// argument, as they do rta's directories — and for the reasons they do: the key
+// decrypts every copy of the store, which a backup of the data directory is
+// meant to be "ciphertext and nothing else" without; a token read is every
+// agent's credential on the HTTP transport; and a line written into the token
+// file or the roster is a caller or an operator the operator never enrolled,
+// from the next start on.
 //
-// A name that is a directory is left out. Each of these is a file, and a
-// directory named in its place by mistake — the home directory, the root a
-// server is serving — would deny everything under it to every plugin and
-// every path argument, for a run that is about to refuse the name anyway.
-// A name that does not exist yet is kept, as the deny set keeps every other.
+// A name that is a directory is left out, but for the drop-ins', which is
+// meant to be one. Each of the others is a file, and a directory named in its
+// place by mistake — the home directory, the root a server is serving — would
+// deny everything under it to every plugin and every path argument, for a run
+// that is about to refuse the name anyway. A name that does not exist yet is
+// kept, as the deny set keeps every other.
 //
 // The key is named as kv names it when it opens it: a leading ~ is the home
 // directory (plugin.ExpandHome, the rule pathguard.ExpandTilde gives kv),
@@ -459,7 +479,142 @@ func OwnFiles() []string {
 		}
 		out = append(out, f)
 	}
+	return append(out, linkedOut()...)
+}
+
+// linkedOut is what rta opens by a name in its data and configuration
+// directories and finds outside them, the name being a link.
+//
+// Those directories are denied whole, and people keep their configuration in a
+// dotfiles repository: stow, chezmoi and home-manager put config.yaml, one
+// drop-in or all of config.d there as a link into it. The file rta read and
+// obeyed was then one that any plugin, and any caller of a server whose root
+// held the repository, could write. Each is named as rta opens it, the link and
+// not where it ends, and who denies it follows it. One that leads to nothing is
+// kept: the file somebody makes there is the one rta reads next.
+//
+// **What is looked at is what decides something**: the config file, what is
+// beside it, each drop-in, the key an earlier build left behind, and every file
+// of the data directory. Nothing refuses a link among those. rta puts a file in
+// the place of one the next time it writes its grants or the plugins it trusts,
+// and reads through it until then; the seal keys it writes once, the record of
+// the agents' calls it appends to through the link, and the store's recipients
+// are in a file that says it is safe to commit. The data directory is listed
+// and never walked, since every launch of a plugin and every server that starts
+// pays for this. That leaves open a directory in it that is a link, plugins/ on
+// another disk.
+//
+// These names are read as regular files, so one that leads to anything else, a
+// directory or /dev/null, is left out. ConfigDropIns alone is a directory, and
+// the one it leads to is rta's whole, whatever else is kept there: a file made
+// in it is configuration from the next command on, under a name nobody could
+// have listed. Not where that is a directory of more than drop-ins
+// (LeadsToMore), which would leave a plugin and a caller nothing at all, and
+// where rta reads none.
+//
+// None of it for the fallback in the working directory: a cloned repository
+// fills that one, and its link would keep any file it liked from every plugin.
+func linkedOut() []string {
+	var out []string
+	if os.Getenv("RTA_CONFIG") != "" || OwnConfigDir() != "" {
+		dropIns := ConfigDropIns()
+		beside := BesideConfig()
+		for _, name := range append(beside, ConfigFile()) {
+			if isLink(name) && (name == dropIns || fileOrNothing(name)) {
+				out = append(out, name)
+			}
+		}
+		if slices.Contains(beside, dropIns) {
+			out = append(out, LinkedFiles(dropIns, IsDropIn)...)
+		}
+	}
+	out = append(out, LinkedFiles(Data(), nil)...)
+	if legacy := LegacyConfigDir(); legacy != "" {
+		if key := filepath.Join(legacy, KVIdentityFile); isLink(key) && fileOrNothing(key) {
+			out = append(out, key)
+		}
+	}
 	return out
+}
+
+// maxLinked is how many links of one directory are followed. It is as many drop-ins
+// as rta reads, and more accounts than a client is signed in with; every one is a
+// rule or more in the policy that a plugin is started with, which is an argument of
+// a command, and with some thousands of them no plugin started.
+const maxLinked = 64
+
+// LinkedFiles is the path of each link in dir that leads to a file, or to where one
+// can be made, in the order of the names: maxLinked of them at most, and none for a
+// directory that cannot be listed. Of those whose name read says yes to alone, when
+// there is one, so that the others do not count.
+//
+// Not one that leads to a directory. What is behind these names is read as a file,
+// and a link to all of somebody's work would take it from every plugin.
+func LinkedFiles(dir string, read func(name string) bool) []string {
+	var out []string
+	listed, _ := os.ReadDir(dir)
+	for _, e := range listed {
+		if len(out) == maxLinked {
+			break
+		}
+		if e.Type()&fs.ModeSymlink == 0 || read != nil && !read(e.Name()) {
+			continue
+		}
+		if at := filepath.Join(dir, e.Name()); fileOrNothing(at) {
+			out = append(out, at)
+		}
+	}
+	return out
+}
+
+func isLink(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode()&fs.ModeSymlink != 0
+}
+
+// fileOrNothing is whether path leads to a regular file, or to where one can
+// be made.
+func fileOrNothing(path string) bool {
+	info, err := os.Stat(path)
+	return err != nil || info.Mode().IsRegular()
+}
+
+// LeadsToMore is whether at is a link to the home directory, to the one the
+// config file is in, or to one above either.
+//
+// What a link in a directory of rta's leads to is rta's, and a directory with all
+// that a person has in it is nothing a link makes so. It takes no mistake of
+// theirs: the repository that RTA_CONFIG names a file of can hold the link. By
+// identity, since a link names a directory in any case and through other links.
+func LeadsToMore(at string) bool {
+	if !isLink(at) {
+		return false
+	}
+	info, err := os.Stat(at)
+	if err != nil {
+		return false
+	}
+	return holds(info, homeDir()) || holds(info, filepath.Dir(ConfigFile()))
+}
+
+// holds is whether outer is where dir leads, or above it.
+func holds(outer fs.FileInfo, dir string) bool {
+	if dir == "" {
+		return false
+	}
+	if real, err := filepath.EvalSymlinks(AsOpened(dir)); err == nil {
+		dir = real
+	}
+	for {
+		if at, err := os.Stat(dir); err == nil && os.SameFile(at, outer) {
+			return true
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return false
+		}
+		dir = up
+	}
 }
 
 // ownedByUs reports that info names a file this account owns. A FileInfo that
