@@ -376,6 +376,45 @@ func TestACaseVariantOfTheDataDirectoryIsRefused(t *testing.T) {
 	}
 }
 
+// What is not there yet has no identity to be known by, and a file made under
+// another spelling of its name is the one rta reads next, on a volume that
+// takes the two for one, as APFS takes each pair here.
+func TestADeniedFileThatIsNotThereIsRefusedInEverySpelling(t *testing.T) {
+	proj := t.TempDir()
+	t.Setenv("RTA_DATA_DIR", filepath.Join(proj, "stra\u00dfe", "\u00e9tat-\u03c2"))
+	t.Setenv("RTA_CONFIG", filepath.Join(proj, "config.yaml"))
+	g, err := New(proj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for spelled, own := range map[string]string{
+		"POLICY.YAML":                           "policy.yaml",
+		"Config.D/prod.yaml":                    "config.d/prod.yaml",
+		"con\ufb01g.yaml":                       "config.yaml",
+		"remote\u017f.yaml":                     "remotes.yaml",
+		"\u212av.identity":                      "kv.identity",
+		"STRASSE/E\u0301tat-\u03a3/grants.json": "stra\u00dfe/\u00e9tat-\u03c2/grants.json",
+	} {
+		if _, verr := g.Check("out", filepath.Join(proj, spelled)); verr == nil || verr.Code != "core.mcp.path.protected" {
+			t.Errorf("%+q, another spelling of %+q, was allowed (%v)", spelled, own, verr)
+		}
+	}
+	for _, beside := range []string{"policy.yaml.md", "Config.data", "POLICY.YML", "notes/policy.yaml", "Stra\u00dfe"} {
+		if _, verr := g.Check("out", filepath.Join(proj, beside)); verr != nil {
+			t.Errorf("%+q was refused: %v", beside, verr)
+		}
+	}
+	// One that is there while rta's is not is a file of its own, as a letter of
+	// double width makes it on any volume.
+	other := filepath.Join(proj, "\uff50olicy.yaml")
+	if err := os.WriteFile(other, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, verr := g.Check("path", other); verr != nil {
+		t.Errorf("a file that is there, and is not rta's, was refused: %v", verr)
+	}
+}
+
 // `..` after a directory symlink used to escape every root, and the denylist
 // with it.
 //
