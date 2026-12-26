@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,7 +17,9 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/this-is-tobi/rta/internal/aicli"
+	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/registry"
+	agentsession "github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -231,7 +234,15 @@ func (b *syncBuffer) String() string {
 // what an operator and a client see rather than a struct handed to NewServer.
 func serveOverHTTP(t *testing.T, reg *registry.Registry, extra ...string) (*sdk.ClientSession, func() string) {
 	t.Helper()
-	dir := t.TempDir()
+	connect, stderr := startOverHTTP(t, t.TempDir(), reg, extra...)
+	return connect(), stderr
+}
+
+// startOverHTTP is serveOverHTTP up to a server that listens, with rta's own files under
+// dir and its data in dir/data, for what a server takes at its start and not when somebody
+// connects.
+func startOverHTTP(t *testing.T, dir string, reg *registry.Registry, extra ...string) (func() *sdk.ClientSession, func() string) {
+	t.Helper()
 	t.Setenv("RTA_CONFIG", filepath.Join(dir, "config.yaml"))
 	t.Setenv("RTA_DATA_DIR", filepath.Join(dir, "data"))
 	t.Setenv("RTA_KV_PASSPHRASE", "")
@@ -273,18 +284,21 @@ func serveOverHTTP(t *testing.T, reg *registry.Registry, extra ...string) (*sdk.
 		}
 	}
 
-	connectCtx, stop := context.WithTimeout(context.Background(), 20*time.Second)
-	defer stop()
-	client := sdk.NewClient(&sdk.Implementation{Name: "probe-client", Version: "0"}, nil)
-	session, err := client.Connect(connectCtx, &sdk.StreamableClientTransport{
-		Endpoint:   "http://" + addr,
-		HTTPClient: &http.Client{Transport: bearer{token: alice}},
-	}, nil)
-	if err != nil {
-		t.Fatalf("connecting to mcp serve: %v\n%s", err, stderr.String())
-	}
-	t.Cleanup(func() { _ = session.Close() })
-	return session, stderr.String
+	return func() *sdk.ClientSession {
+		t.Helper()
+		connectCtx, stop := context.WithTimeout(context.Background(), 20*time.Second)
+		defer stop()
+		client := sdk.NewClient(&sdk.Implementation{Name: "probe-client", Version: "0"}, nil)
+		session, err := client.Connect(connectCtx, &sdk.StreamableClientTransport{
+			Endpoint:   "http://" + addr,
+			HTTPClient: &http.Client{Transport: bearer{token: alice}},
+		}, nil)
+		if err != nil {
+			t.Fatalf("connecting to mcp serve: %v\n%s", err, stderr.String())
+		}
+		t.Cleanup(func() { _ = session.Close() })
+		return session
+	}, stderr.String
 }
 
 type bearer struct{ token string }
@@ -354,5 +368,51 @@ func TestServeWarnsOfAnUnknownAreaAndServesTheRest(t *testing.T) {
 	}
 	if !strings.Contains(stderr(), "areas offered: kube, vualt (2 tools)") {
 		t.Errorf("the startup does not count the tools that are offered:\n%s", stderr())
+	}
+}
+
+// A server writes down the plugins it offers and the guard it started under, which is what
+// the doctor has to tell it from one started now. A plugin --area leaves out is not offered,
+// a built-in is of the rta it runs, and a build of `rta plugin dev` is the one that run is for.
+// The guard is the one there when the server started, which it is held to, and not the one
+// there when a client connected, days later over HTTP.
+func TestServeRecordsThePluginsAndTheGuardItStartedWith(t *testing.T) {
+	reg := areaRegistry(t)
+	digest := strings.Repeat("ab", 32)
+	for name, dev := range map[string]bool{"weather": false, "tide": false, "draft": true} {
+		if err := reg.RegisterFrom(plugin.Plugin{Name: name, Summary: "s", Capabilities: []plugin.Capability{{
+			ID: name + ".now", Summary: "s", Safety: plugin.Read,
+			Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{}, nil },
+		}}}, registry.Origin{Path: "/usr/local/bin/rta-plugin-" + name, Digest: digest, Dev: dev}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	t.Setenv("RTA_DATA_DIR", filepath.Join(dir, "data"))
+	if _, verr := guard.Enable("correct horse"); verr != nil {
+		t.Fatal(verr)
+	}
+	under := guard.Standing()
+	connect, _ := startOverHTTP(t, dir, reg, "--area", "weather,draft,note")
+	if verr := guard.Disable("correct horse"); verr != nil {
+		t.Fatal(verr)
+	}
+	connect()
+
+	var open []agentsession.Record
+	for deadline := time.Now().Add(20 * time.Second); len(open) == 0; time.Sleep(10 * time.Millisecond) {
+		var err error
+		if open, err = agentsession.List(); err != nil {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the server never recorded its session")
+		}
+	}
+	if want := map[string]string{"weather": digest}; !maps.Equal(open[0].Plugins, want) {
+		t.Errorf("plugins = %v, want %v", open[0].Plugins, want)
+	}
+	if open[0].Guard != under {
+		t.Errorf("guard = %q, want the one it started under, %q", open[0].Guard, under)
 	}
 }

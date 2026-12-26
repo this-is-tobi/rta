@@ -339,6 +339,31 @@ func Fingerprint() string {
 	return ""
 }
 
+// Off and Unreadable are what Standing says where there is no key to name.
+// Neither can be taken for a fingerprint, which is eight hex characters.
+const (
+	Off        = "off"
+	Unreadable = "unreadable"
+)
+
+// Standing is the guard as it stands now, in one word: Off, its Fingerprint, or
+// Unreadable for a state that is there and names no key. A server writes it down
+// at its start (session.Record.Guard), and the doctor compares it with the word
+// for now, to say which servers Pin.Check refuses for and which hold no Pin.
+//
+// Words for a person and never a check: what a server is held to is its Pin,
+// which is wider than this and where nothing else can write.
+func Standing() string {
+	key := Fingerprint()
+	switch {
+	case key != "":
+		return key
+	case Enabled():
+		return Unreadable
+	}
+	return Off
+}
+
 // trustMaterial is the byte string that identifies what this guard trusts:
 // the local verification key, or in remote mode the sorted enrolled set
 // plus the bound server. One definition feeds both the display fingerprint

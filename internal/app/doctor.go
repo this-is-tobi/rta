@@ -396,7 +396,7 @@ func doctorTable(reg *registry.Registry, detail bool) view.Table {
 	doctorConsent(add)
 	doctorManagedPlugins(add)
 	doctorSystemPlugins(add)
-	doctorClients(add, detail)
+	doctorClients(reg, add, detail)
 	doctorHooks(add)
 	doctorStatusLine(add)
 	orderRows(t.Rows)
@@ -1996,7 +1996,7 @@ func doctorSystemPlugins(add func(check, status, detail string)) {
 }
 
 // MCP clients we can install into.
-func doctorClients(add func(check, status, detail string), detail bool) {
+func doctorClients(reg *registry.Registry, add func(check, status, detail string), detail bool) {
 	env := aicli.HostEnv()
 	wd, _ := os.Getwd()
 	var rows [][3]string
@@ -2013,7 +2013,7 @@ func doctorClients(add func(check, status, detail string), detail bool) {
 		rows = append(rows, scopedRows(c, installed, scopedRegistrations(c, env.Home, wd))...)
 	}
 	// Presence and registration, right after the CLI they are about.
-	rows = append(connectedRows(agentsession.Self(), detail), rows...)
+	rows = slices.Concat(connectedRows(agentsession.Self(), detail), startedWithRows(reg), rows)
 	for _, r := range append(rows, otherClientRows(env.Home, wd)...) {
 		add(r[0], r[1], r[2])
 	}
