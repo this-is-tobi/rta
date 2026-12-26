@@ -42,12 +42,23 @@ func Credentials(s string) string {
 func maskNamed(s string, re *regexp.Regexp, credential func(string) bool) string {
 	return re.ReplaceAllStringFunc(s, func(m string) string {
 		sub := re.FindStringSubmatch(m)
-		if !credential(sub[2]) {
+		if !credential(sub[2]) || credname.Counted(sub[2]) && aCount(m[len(sub[1]):]) {
 			return m
 		}
 		return sub[1] + Masked
 	})
 }
+
+// aCount is whether value is a number and nothing else but the comma behind it, too short to
+// be a token: how many there are, under a name that may say so.
+func aCount(value string) bool {
+	value = strings.Trim(strings.TrimSuffix(strings.TrimRight(value, " \t"), ","), " \t")
+	return value != "" && len(value) <= countDigits && strings.Trim(value, "0123456789_") == ""
+}
+
+// countDigits is as many as a count has: a credential that is all digits has more, but for
+// a code that is sent to a phone, and none of those is kept under a name in the plural.
+const countDigits = 12
 
 // credentialParam is credname.Param for a name as an address holds it: a client that reads
 // `p%61ssword` sends a password.

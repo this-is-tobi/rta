@@ -265,10 +265,59 @@ func TestSecretsKnowsATokenByItsPrefix(t *testing.T) {
 	}
 }
 
+// A number is a count under the name of one, and may be all there is to a credential under
+// another.
+func TestANumberIsACredentialUnderTheNameOfOne(t *testing.T) {
+	for in, want := range map[string]string{
+		"X-Max-Tokens: 4096":        "X-Max-Tokens: 4096",
+		"X-Auth-Token: 4096":        "X-Auth-Token: ***",
+		"API-Tokens: 1234567890123": "API-Tokens: ***",
+		"API-Tokens: 12ab":          "API-Tokens: ***",
+	} {
+		if got := Credentials(in); got != want {
+			t.Errorf("Credentials(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{
+		"API_TOKEN=482913 make":               "API_TOKEN=*** make",
+		"DB_PASSWORD=12345678 make":           "DB_PASSWORD=*** make",
+		"serve --token 482913":                "serve --token ***",
+		"TOKENS_SECRET=482913 make":           "TOKENS_SECRET=*** make",
+		"API_TOKENS=482913,x make":            "API_TOKENS=*** make",
+		"API_TOKENS=123456789:AAFx make":      "API_TOKENS=*** make",
+		"API_TOKENS=1234567890123 make":       "API_TOKENS=*** make",
+		"API_TOKENS=12ab34cd make":            "API_TOKENS=*** make",
+		"a maxTokens: 1500, password: hunter": "a maxTokens: 1500, password: ***",
+		"maxTokens: 1500, password: hunter":   "maxTokens: ***",
+		"API_TOKENS: 1234567890123":           "API_TOKENS: ***",
+		"session: 1500":                       "session: ***",
+	} {
+		if got := Secrets(in); got != want {
+			t.Errorf("Secrets(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 // What is not a secret is left exactly as it was: the record exists to say
 // what an agent ran, and a mask on an ordinary word would make it say less.
 func TestSecretsLeavesWhatIsNotOneAlone(t *testing.T) {
 	for _, in := range []string{
+		// How many tokens there are.
+		"MODEL_CONTEXT_TOKENS=32000 make",
+		"export MAX_TOKENS=64_000",
+		"MAX_TOKENS=32k make",
+		"maxTokens: 100,\nmaxRetries: 4",
+		"maxTokens: 100,",
+		"serve --max-tokens 4096 x",
+		"serve --max-tokens=4096",
+		"echo 'maxTokens: 1500'",
+		"printf 'model: m\\n  contextTokens: 32000\\n'",
+		`{"max_tokens": "2048"}`,
+		"score({ latency: 5, tokens: 12 })",
+		"score({ tokens: 12, latency: 5 })",
+		"tokenCount: 40",
+		"max_tokens: 4096\ntokens: 12",
+		"curl https://x.example/v1?max_tokens=100",
 		"",
 		"psql -p 5432 -h db",
 		"git log -p -1",
