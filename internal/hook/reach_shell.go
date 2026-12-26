@@ -1328,6 +1328,7 @@ func (l *lexer) emit(c shellCommand) {
 	c.away = c.away || l.away
 	c.begins, l.r.began = l.r.began, 0
 	l.r.commands = append(l.r.commands, c)
+	l.startsOf(c)
 }
 
 // sub reads a script that runs inside the line, a level deeper, in a subshell
