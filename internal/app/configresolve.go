@@ -244,17 +244,13 @@ func pluginKeyExample(f plugin.Field) string {
 	return "<value>"
 }
 
+// unknownPlugin is said in the words a section for the plugin gets (pluginconf.Resolve).
 func unknownPlugin(reg *registry.Registry, ns string) *view.Error {
-	verr := view.Errorf("core.config.key.plugin", "no plugin named %q is registered", ns)
-	plugins := reg.Plugins()
-	names := make([]string, 0, len(plugins))
-	for _, p := range plugins {
-		names = append(names, p.Name)
+	hint := withTrust{reg}.MissingHint(ns)
+	if hint == "" {
+		hint = "`rta plugin list` shows what is installed"
 	}
-	if guess := near.Word(ns, names); guess != "" {
-		return verr.WithHint("did you mean `" + guess + "`?")
-	}
-	return verr.WithHint("`rta plugin list` shows what is installed")
+	return view.Errorf("core.config.key.plugin", "no plugin named %q is registered", ns).WithHint(hint)
 }
 
 func unknownPluginKey(reg *registry.Registry, ns, key string, readers map[string][]plugin.Field) *view.Error {
