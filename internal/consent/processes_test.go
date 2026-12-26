@@ -30,9 +30,7 @@ func TestTakerHelperProcess(t *testing.T) {
 			fmt.Println("lost", id)
 			os.Exit(3)
 		}
-		p := &Parked{Request: r}
-		p.question = &question{request: r, callers: []*Parked{p}}
-		waiting = append(waiting, p)
+		waiting = append(waiting, newQuestion(r, "").wait(false))
 	}
 	fmt.Println("ready")
 	_, _ = io.Copy(io.Discard, os.Stdin)
@@ -127,8 +125,7 @@ func TestOneApprovalIsTakenOnceByAllTheProcessesOfADataDirectory(t *testing.T) {
 func TestAnApprovalAnotherProcessTookFirstIsSpentHere(t *testing.T) {
 	isolate(t)
 	here := ask(t, aCall(), time.Minute)
-	there := &Parked{Request: here.Request}
-	there.question = &question{request: here.Request, callers: []*Parked{there}}
+	there := newQuestion(here.Request, "").wait(false)
 	if a := there.take("test", false); !a.Allowed {
 		t.Fatalf("the first to take the approval got %+v", a)
 	}

@@ -70,7 +70,7 @@ rta is built for macOS and Linux, on `amd64` and `arm64`, and the two systems di
 | Plugin confinement | applied: each plugin runs under `sandbox-exec`, with rta's own state and your credential locations denied | none unless the configuration says `confine: strict`, which holds each plugin to what it needs with Landlock; without it a plugin runs with your user's access, and `rta doctor` says `none on linux`; process groups and the environment allowlist still apply |
 | A port forward a killed `rta mcp serve` left behind | stopped by the next `rta mcp serve` | ended by the kernel along with the server that started it |
 | Copying a value (`kv copy`) | `pbcopy` | `wl-copy`, `xclip` or `xsel`, whichever the session has |
-| Desktop notifications (`--consent-notify`) | `osascript` | `notify-send` |
+| Desktop notifications (`--consent-notify`) | `terminal-notifier` where it is installed and allowed, else `osascript` | `notify-send` |
 | The system plugin root, where an image or a package puts plugins for everyone | none until `RTA_SYSTEM_DIR` names one | `/usr/local/lib/rta` unless `RTA_SYSTEM_DIR` says otherwise |
 
 There is no native Windows build. The Linux build runs under the Windows Subsystem for Linux, version 2, which has not been tested, so expect the Linux column there.
