@@ -231,7 +231,7 @@ func TestAnRBACAuditSaysItDidNotReadRoleBindings(t *testing.T) {
 			}
 			rendered := renderText(t, out)
 			for _, want := range []string{
-				"RoleBindings not examined | info |",
+				"RoleBindings not examined | unchecked |",
 				"1 check could not run",
 			} {
 				if ns == "" && !strings.Contains(rendered, want) {

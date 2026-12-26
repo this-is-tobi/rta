@@ -34,7 +34,7 @@ func TestKubeEOLOneProductFailingKeepsTheRestOfTheReport(t *testing.T) {
 	for _, want := range []string{
 		"control plane: v1.30.2+k3s1 | ok",
 		"image postgres:15.4 (1 pod in 1 namespace) | ok",
-		"images not graded (2 of 3) | info | 2 unanswered by endoflife.date",
+		"images not graded (2 of 3) | unchecked | 2 unanswered by endoflife.date",
 		// The two redis images are checks that could not run, and the overall
 		// line says so.
 		"1 failing, 2 checks could not run",

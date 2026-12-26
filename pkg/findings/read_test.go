@@ -136,17 +136,17 @@ func TestOnlyAReportIsReadAsOne(t *testing.T) {
 	}
 }
 
-// A check that could not run is told from a fact by the word its row is valued as, which
-// a program reads, and is drawn as the fact it was before: an agent is sent the text.
-func TestAnUncheckedRowIsValuedAsOne(t *testing.T) {
+// A check that could not run is told from a fact by what its row says, to a person, an
+// agent and a program alike, and is no worse than one.
+func TestAnUncheckedRowSaysSo(t *testing.T) {
 	r := &Report{}
 	r.Add(grpInventory, "dependencies", Info, "2 components", Reference{})
 	r.AddUnchecked(grpInventory, "advisories", "osv.dev did not answer", Reference{})
 	table := r.Table(false)
-	if got := []string{table.Rows[0][1], table.Rows[1][1]}; !slices.Equal(got, []string{Info, Info}) {
-		t.Errorf("drawn as %q", got)
+	if got := []string{table.Rows[0][1], table.Rows[1][1]}; !slices.Equal(got, []string{Info, Unchecked}) {
+		t.Errorf("the rows say %q", got)
 	}
-	if got := []string{table.Value(0, 1), table.Value(1, 1)}; !slices.Equal(got, []string{Info, "unchecked"}) {
+	if got := []string{table.Value(0, 1), table.Value(1, 1)}; !slices.Equal(got, []string{Info, Unchecked}) {
 		t.Errorf("valued as %q", got)
 	}
 }

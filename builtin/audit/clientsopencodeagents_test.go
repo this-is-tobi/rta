@@ -175,7 +175,7 @@ func TestAnOpenCodeAgentThatWasNotReadIsSaid(t *testing.T) {
 			openCodeAt(t, map[string]string{"opencode.json": asksShell})
 			openCodeHere(t, map[string]string{".opencode/agents/build.md": body, ".opencode/agents/fine.md": "---\ndescription: Fine\n---\n"})
 			rows := agentRowList(t)
-			if len(rowsNamed(rows, "agents")) != 1 || !has(rows, findings.Info, "agents ", "not graded", ".opencode/agents/build.md") {
+			if len(rowsNamed(rows, "agents")) != 1 || !has(rows, findings.Unchecked, "agents ", "not graded", ".opencode/agents/build.md") {
 				t.Errorf("the rows are %v", rows)
 			}
 			if line := joined(rows); strings.Contains(line, "fine.md") || strings.Count(line, "build.md") != 1 {
@@ -190,7 +190,7 @@ func TestAnOpenCodeAgentThatWasNotReadIsSaid(t *testing.T) {
 	}
 	openCodeAt(t, map[string]string{"opencode.json": asksShell})
 	openCodeHere(t, many)
-	if rows := agentRowList(t); !has(rows, findings.Info, "agents ", "not graded", "past the first 100 files of", ".opencode") {
+	if rows := agentRowList(t); !has(rows, findings.Unchecked, "agents ", "not graded", "past the first 100 files of", ".opencode") {
 		t.Errorf("more than are read, and no row says so: %v", rowsNamed(rows, "agents"))
 	}
 
@@ -201,7 +201,7 @@ func TestAnOpenCodeAgentThatWasNotReadIsSaid(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if rows := agentRowList(t); !has(rows, findings.Info, "agents ", "not graded", ".opencode") {
+	if rows := agentRowList(t); !has(rows, findings.Unchecked, "agents ", "not graded", ".opencode") {
 		t.Errorf("more directories than are looked in, and no row says so: %v", rowsNamed(rows, "agents"))
 	}
 

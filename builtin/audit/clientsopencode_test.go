@@ -141,7 +141,7 @@ func TestAnOpenCodeFileThatDoesNotParseIsSaid(t *testing.T) {
 		"opencode.jsonc": clientNamed(t, "opencode").MCP.Block("fine", aicli.Server{Command: "npx", Args: []string{"svc"}}),
 	})
 	rows := agentRowList(t)
-	if !has(rows, findings.Info, "opencode.json ", "servers and credentials were not graded") || !has(rows, findings.Warn, "overall", "1 check could not run") {
+	if !has(rows, findings.Unchecked, "opencode.json ", "servers and credentials were not graded") || !has(rows, findings.Warn, "overall", "1 check could not run") {
 		t.Errorf("the file goes unsaid: %v", rows)
 	}
 	if !has(rows, findings.Warn, "fine ", "`npx svc`") {

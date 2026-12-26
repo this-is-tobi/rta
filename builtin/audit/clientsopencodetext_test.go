@@ -99,7 +99,7 @@ func TestAFileThatSaysSomethingElseToOpenCodeIsSaid(t *testing.T) {
 func TestOnesOwnRulesInAVariableAreNotGraded(t *testing.T) {
 	openCodeAt(t, map[string]string{"opencode.json": `{"permissions": [{"action": "shell", "resource": "*", "effect": "{env:MODE}"}]}`})
 	rows := agentRowList(t)
-	if !has(rows, findings.Info, "configuration", "depends on `{env:MODE}`", "and rta does not") {
+	if !has(rows, findings.Unchecked, "configuration", "depends on `{env:MODE}`", "and rta does not") {
 		t.Errorf("a rule in a variable is not said: %v", rows)
 	}
 	if shell := rowsNamed(rows, "shell"); len(shell) > 0 {
@@ -176,7 +176,7 @@ func TestACommentJoinsNothingInOpenCodesFile(t *testing.T) {
 		if !has(rows, findings.Fail, "shell", "a file of this project,") {
 			t.Errorf("%s: what the file asks is believed: %v", joined, rows)
 		}
-		if !has(rows, findings.Info, ".opencode/opencode.json", "does not parse") {
+		if !has(rows, findings.Unchecked, ".opencode/opencode.json", "does not parse") {
 			t.Errorf("%s: nothing says the file was not read: %v", joined, rows)
 		}
 	}

@@ -653,7 +653,7 @@ func TestAPatternIsReadAsOpenCodeReadsIt(t *testing.T) {
 func TestWhatIsSetForOneProjectAloneIsSaidNotToBeRead(t *testing.T) {
 	openCodeAt(t, map[string]string{"opencode.json": `{}`, "project/abc/opencode.json": asksShell})
 	rows := agentRowList(t)
-	if said := rowsNamed(rows, "configuration"); len(said) != 1 || !has(said, findings.Info, "rta does not read", "opencode/project", "for one project") {
+	if said := rowsNamed(rows, "configuration"); len(said) != 1 || !has(said, findings.Unchecked, "rta does not read", "opencode/project", "for one project") {
 		t.Errorf("the rows are %v", said)
 	}
 	if !has(rows, findings.Fail, "shell", "none of yours does") {
@@ -693,7 +693,7 @@ func TestWhatOpenCodeGoesByAndRtaDoesNotReadIsSaid(t *testing.T) {
 			rows := agentRowList(t)
 			said := rowsNamed(rows, "configuration")
 			if tc.says == nil && len(said) > 0 || tc.says != nil && (len(said) != 1 ||
-				!has(said, findings.Info, append(tc.says, "rta does not read", "over every file rta does read")...)) {
+				!has(said, findings.Unchecked, append(tc.says, "rta does not read", "over every file rta does read")...)) {
 				t.Errorf("the rows are %v, want one of %q", said, tc.says)
 			}
 			if strings.Contains(joined(said), "permissions") {

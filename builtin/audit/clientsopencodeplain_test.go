@@ -110,7 +110,7 @@ func TestWhatAFrontTakesBackIsBelievedWhereItIsPlain(t *testing.T) {
 			if shell := rowsNamed(rows, "shell"); len(shell) > 0 != tc.open {
 				t.Errorf("the shell is found open: %v, want %v", shell, tc.open)
 			}
-			if unread := rowsNamed(rows, "agents"); len(unread) > 0 != tc.doubted || tc.doubted && !has(unread, findings.Info, "not graded", "agents/build.md") {
+			if unread := rowsNamed(rows, "agents"); len(unread) > 0 != tc.doubted || tc.doubted && !has(unread, findings.Unchecked, "not graded", "agents/build.md") {
 				t.Errorf("what is said of how it was read is %v, want one: %v", unread, tc.doubted)
 			}
 		})
