@@ -229,7 +229,7 @@ func TestWhatARunnerRunsIsRead(t *testing.T) {
 		"flock /tmp/l", "flock -w 5 /tmp/l", "flock -n -E 3 /tmp/l",
 		"script -q /dev/null", "script -t 0 -q /dev/null",
 		"chroot /mnt", "chroot --userspec=ada /mnt", "arch -arm64", "arch -arch x86_64", "arch -x86_64",
-		"setarch x86_64 -R", "linux32", "taskset 0x3", "taskset -c 0,1", "chrt -f 10", "numactl -N 0 -m 0",
+		"setarch x86_64 -R", "linux32", "x86_64 -R", "i386", "taskset 0x3", "taskset -c 0,1", "chrt -f 10", "numactl -N 0 -m 0",
 		"strace -f -e trace=file", "strace -o /tmp/x", "ltrace -s 80", "perf stat -e cycles", "perf record -g --", "valgrind --quiet",
 		"systemd-run --user --wait", "systemd-run -p MemoryMax=1G --unit x", "runuser -u ada --", "pkexec --user ada", "setpriv --reuid=1000",
 		"unshare -n", "nsenter -t 1 -m", "proxychains4 -q -f x.conf", "proxychains", "torsocks", "xvfb-run -a -s '-screen 0 1x1x24'",

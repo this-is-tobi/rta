@@ -136,7 +136,7 @@ env,genv,cross-env A=1 {}
 env -S '{}'
 exec -a x {}
 command,builtin,nohup,gnohup,setsid,-,noglob,nocorrect,unbuffer,chronic,rlwrap,fakeroot,firejail,eatmydata,valgrind {}
-busybox,toybox,linux32,linux64,torsocks,torify,proxychains,proxychains4,dumb-init,tini,xcrun,wine {}
+busybox,toybox,linux32,linux64,uname26,i386,x86_64,torsocks,torify,proxychains,proxychains4,dumb-init,tini,xcrun,wine {}
 nice,gnice -n 10 {}
 ionice -c 3 {}
 time,gtime -p {}
@@ -173,6 +173,7 @@ prlimit --nofile=10 {}
 cgexec -g cpu:x {}
 bwrap --ro-bind / / --dev /dev {}
 bwrap --setenv A b --unshare-net -- {}
+bwrap --overlay /up /work / {}
 proot -r /mnt -b /dev {}
 sandbox-exec -f x.sb {}
 chpst -u ada {}
