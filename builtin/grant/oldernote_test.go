@@ -2,12 +2,14 @@ package grant
 
 import (
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	core "github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -142,5 +144,100 @@ func TestTheRosterWarnsWhenAServerOnAnotherBuildWillDecide(t *testing.T) {
 	note := olderServerNote()
 	if !strings.Contains(note, "17188") || !strings.Contains(w.Hint, "claude") {
 		t.Errorf("the two surfaces name different sets: note %q, hint %q", note, w.Hint)
+	}
+}
+
+// A grant is bound to the build of a plugin that is here when it is issued, and a server
+// answers with the build it started with. The one that will be asked to honour the grant is
+// named at once, while its clock runs, and only that one: a server of another agent does not
+// ask by this grant, and one that says nothing of its plugins may be as it should.
+func TestTheReceiptNamesAServerOnAnotherBuildOfThePlugin(t *testing.T) {
+	was, is := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	weather := core.Grant{Target: "weather.set", Agent: "claude", Digest: is}
+	for _, tc := range []struct {
+		name   string
+		open   []session.Record
+		grants []core.Grant
+		want   string
+	}{
+		{"none open", nil, []core.Grant{weather}, ""},
+		{"on the build here", []session.Record{{Agent: "claude", PID: 1, Plugins: map[string]string{"weather": is}}}, []core.Grant{weather}, ""},
+		{"on another, beside one that is not", []session.Record{
+			{Agent: "claude", PID: 4242, Plugins: map[string]string{"weather": is}},
+			{Agent: "claude", PID: 17188, Plugins: map[string]string{"weather": was, "tide": was}}},
+			[]core.Grant{weather},
+			"note: 1 server is open with another build of the plugin than this grant is for, and it covers nothing there — " +
+				"reconnect the client: claude (pid 17188, weather)"},
+		{"two servers and a role's grants", []session.Record{
+			{Agent: "claude", PID: 17188, Plugins: map[string]string{"weather": was, "tide": was}},
+			{Agent: "claude", PID: 22451, Plugins: map[string]string{"weather": is, "tide": was}}},
+			[]core.Grant{weather, {Target: "weather.clear", Agent: "claude", Digest: is}, {Target: "tide", Agent: "claude", Digest: is}},
+			"note: 2 servers are open with another build of the plugin than this grant is for, and it covers nothing there — " +
+				"reconnect the client: claude (pid 17188, weather and tide), claude (pid 22451, tide)"},
+		{"another agent's", []session.Record{{Agent: "cursor", PID: 1, Plugins: map[string]string{"weather": was}}}, []core.Grant{weather}, ""},
+		{"a server with no name", []session.Record{{PID: 1, Plugins: map[string]string{"weather": was}}}, []core.Grant{weather}, ""},
+		{"a server that does not say", []session.Record{{Agent: "claude", PID: 1}}, []core.Grant{weather}, ""},
+		{"a built-in", []session.Record{{Agent: "claude", PID: 1, Plugins: map[string]string{"weather": was}}},
+			[]core.Grant{{Target: "kv.get", Agent: "claude"}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("RTA_DATA_DIR", t.TempDir())
+			for _, r := range tc.open {
+				r.ID, r.Since = session.NewID(), time.Now()
+				if err := session.Start(r); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := otherPluginNote(tc.grants...); got != tc.want {
+				t.Errorf("note:\n got %q\nwant %q", got, tc.want)
+			}
+			// And where the notes of a receipt are put together.
+			view := registryView{catalog: func() []plugin.Capability { return nil }, artifact: builtIn,
+				refused: func(string) []registry.Refused { return nil }}
+			if notes := view.notesOn(nil, tc.grants...); slices.Contains(notes, tc.want) != (tc.want != "") {
+				t.Errorf("notes = %q, want %q among them", notes, tc.want)
+			}
+		})
+	}
+}
+
+// The roster says it too, of the grants it lists as good. One it marks replaced is on the
+// build the old server has, or on neither, and has a warning of its own.
+func TestTheRosterNamesAServerOnAnotherBuildOfAPlugin(t *testing.T) {
+	was, is := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	here := func(ns string) (string, bool) { return is, ns == "weather" }
+	now := time.Now()
+	if err := session.Start(session.Record{ID: session.NewID(), Agent: "claude", Since: now, PID: 17188,
+		Plugins: map[string]string{"weather": was}}); err != nil {
+		t.Fatal(err)
+	}
+	warnings := func(digest string) []view.Error {
+		t.Helper()
+		if verr := core.Save([]core.Grant{
+			{Target: "weather.set", Agent: "claude", Digest: digest, Issued: now, Expires: now.Add(time.Hour)},
+		}); verr != nil {
+			t.Fatal(verr)
+		}
+		held, verr := heldTable(plugin.SurfaceCLI, rosterOpts{}, here)
+		if verr != nil {
+			t.Fatal(verr)
+		}
+		return held.(view.Table).Warnings
+	}
+	got := warnings(is)
+	if len(got) != 1 || got[0].Code != "core.grant.older.plugin" || !got[0].Advisory {
+		t.Fatalf("warnings = %+v, want the one about the server's plugin, advisory", got)
+	}
+	if want := "1 server is open with another build of a plugin than a grant listed here is for, and it covers nothing there"; got[0].Message != want {
+		t.Errorf("message = %q, want %q", got[0].Message, want)
+	}
+	if want := "reconnect the client: claude (pid 17188, weather)"; got[0].Hint != want {
+		t.Errorf("hint = %q, want %q", got[0].Hint, want)
+	}
+	for _, digest := range []string{was, strings.Repeat("c", 64)} {
+		if got := warnings(digest); len(got) != 1 || got[0].Code != "grant.artifact.replaced" {
+			t.Errorf("a grant on the build %.1s… is warned of as %+v, want as replaced alone", digest, got)
+		}
 	}
 }
