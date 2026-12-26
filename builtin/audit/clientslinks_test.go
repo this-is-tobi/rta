@@ -330,7 +330,7 @@ func TestADirectoryByANameNoLinkSaysIsTheSameOne(t *testing.T) {
 	linked(t, "AGENTS.md", filepath.Join(again, home, "."+"aws", "config"))
 	linked(t, "CLAUDE.md", filepath.Join(again, project, "docs", "agents.md"))
 	linked(t, "GEMINI.md", filepath.Join(again, home, "notes.md"))
-	w := newLinkWalk(t.Context(), machine(home), project, linksLookedAt)
+	w := newLinkWalk(t.Context(), homePlacesOf(machine(home), readAnew), project, linksLookedAt)
 	w.lstat = func(at string) (fs.FileInfo, error) {
 		return os.Lstat(filepath.Join("/", strings.TrimPrefix(at, again)))
 	}
@@ -638,6 +638,23 @@ func TestWhatIsThePersonsOwnIsNoProject(t *testing.T) {
 	})
 }
 
+// Nor is one that a client keeps its files in because a variable says so, or one in it.
+func TestADirectoryThatAVariableGivesAClientIsNoProject(t *testing.T) {
+	home, claude := fakeHome(t, nil), clientNamed(t, "claude")
+	kept := filepath.Join(home, "kept", "claude")
+	if err := os.MkdirAll(filepath.Join(kept, "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []string{"", kept} {
+		t.Setenv(claude.HomeEnv, at)
+		for _, wd := range []string{kept, filepath.Join(kept, "skills")} {
+			if w := newLinkWalk(t.Context(), homePlacesOf(machine(home), readAnew), wd, linksLookedAt); (w == nil) != (at != "") {
+				t.Errorf("with %s=%q, %s is a project: %t", claude.HomeEnv, at, wd, w != nil)
+			}
+		}
+	}
+}
+
 // A repository is a stranger's, and so is every shape a file system lets it have. None of
 // these ends the audit, holds it, or has it open what a link leads to: a pipe with nobody at
 // its other end is held by the open alone.
@@ -816,7 +833,7 @@ func TestALinkIntoTheNixStoreSaysNothing(t *testing.T) {
 // linksOf is what a walk of project within bounds finds, and whether it is all of it.
 func linksOf(t *testing.T, home, project string, bounds linkBounds) (found []string, all bool) {
 	t.Helper()
-	w := newLinkWalk(t.Context(), machine(home), project, bounds)
+	w := newLinkWalk(t.Context(), homePlacesOf(machine(home), readAnew), project, bounds)
 	if w == nil {
 		t.Fatalf("%s is no project", project)
 	}
@@ -882,7 +899,7 @@ func TestTheWalkHasAnEndAndSaysWhenItIsReached(t *testing.T) {
 
 	// Git tracks a .hg, so what a package manager put there is behind it, in whatever order they are
 	// listed: only where nothing but packages was left is that no failed check.
-	w := newLinkWalk(t.Context(), machine(home), project, linksLookedAt)
+	w := newLinkWalk(t.Context(), homePlacesOf(machine(home), readAnew), project, linksLookedAt)
 	root := linkDir{path: w.root}
 	for _, name := range []string{"node_modules", ".hg", "zz", ".claude"} {
 		w.enter(w.down(root, name))
@@ -896,7 +913,7 @@ func TestTheWalkHasAnEndAndSaysWhenItIsReached(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	r := &agentReport{}
-	if err := gradeLinks(ctx, r, machine(home), wd, nil); !errors.Is(err, context.Canceled) || len(r.Findings) != 0 {
+	if err := gradeLinks(ctx, r, homePlacesOf(machine(home), readAnew), wd, nil); !errors.Is(err, context.Canceled) || len(r.Findings) != 0 {
 		t.Errorf("a run that was called off ends with %v and has %+v", err, r.Findings)
 	}
 	if v, err := runClients(ctx, req(map[string]any{}), testCatalog); !errors.Is(err, context.Canceled) || v != nil {
@@ -914,7 +931,7 @@ func TestALinkTooManyIsCounted(t *testing.T) {
 	}
 	home, project := projectWith(t, links)
 	r := &agentReport{}
-	if err := gradeLinks(t.Context(), r, machine(home), project, nil); err != nil {
+	if err := gradeLinks(t.Context(), r, homePlacesOf(machine(home), readAnew), project, nil); err != nil {
 		t.Fatal(err)
 	}
 	var more []string
@@ -1003,7 +1020,7 @@ func TestAWalkThatStoppedSaysWhatStoppedIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			home, project := projectWith(t, nil)
 			tc.has(t, project)
-			w := newLinkWalk(t.Context(), machine(home), project, tc.bounds)
+			w := newLinkWalk(t.Context(), homePlacesOf(machine(home), readAnew), project, tc.bounds)
 			w.walk()
 			if stopped, passed := strings.Join(w.stopped, ", "), strings.Join(w.passed, ", "); stopped != tc.want || passed != tc.passed {
 				t.Errorf("the walk was stopped by %q and passed over %q, want %q and %q", stopped, passed, tc.want, tc.passed)
@@ -1060,7 +1077,7 @@ func TestAHostInALinkIsNotCalled(t *testing.T) {
 		".cursorrules": "/Network/Servers/host.example/." + "netrc",
 	})
 	linked(t, filepath.Join(home, "work", "via"), "/usr/../net/host.example/x")
-	w := newLinkWalk(t.Context(), machine(home), project, linksLookedAt)
+	w := newLinkWalk(t.Context(), homePlacesOf(machine(home), readAnew), project, linksLookedAt)
 	var asked []string
 	called := func(at string) {
 		if low := strings.ToLower(at); strings.HasPrefix(low, "/net") {
@@ -1075,7 +1092,7 @@ func TestAHostInALinkIsNotCalled(t *testing.T) {
 	if len(asked) > 0 {
 		t.Errorf("looked up %v", asked)
 	}
-	if got := gitDirNamed(writtenAt(t, filepath.Join(project, "dot"), "gitdir: /net/host.example/x/.git/worktrees/x\n")); got != "" {
+	if got := readAnew.gitDirNamed(writtenAt(t, filepath.Join(project, "dot"), "gitdir: /net/host.example/x/.git/worktrees/x\n")); got != "" {
 		t.Errorf("git's directory is looked for at %s", got)
 	}
 	var found []string

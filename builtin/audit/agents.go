@@ -69,6 +69,9 @@ type agentFile struct {
 	project bool // under the working directory, and not the user's own
 	// settings says that it has the client's own settings (aicli.Client.Settings).
 	settings bool
+	// reads is what the run that it is graded in has read of the links on the way to files, nil
+	// for one that is read by itself.
+	reads *linkReads
 }
 
 // clientFile is f, one of c's files.
@@ -165,8 +168,8 @@ func (r *agentReport) about(from int, file string) {
 // inProject is a file of the project in wd as its repository names it, and from wd where
 // it is in none. Only a project's file has a name for a finding to carry
 // (findings.Finding.File): one in the home directory is the person's own, on no code host.
-func inProject(wd, file string) string {
-	stat := func(path string) (os.FileInfo, error) { return localStat(path) }
+func inProject(reads *linkReads, wd, file string) string {
+	stat := func(path string) (os.FileInfo, error) { return reads.stat(path) }
 	if at := inRepository(stat, file); at != file {
 		return at
 	}
@@ -209,6 +212,10 @@ func fixPage(sf plugin.Surface, r *agentReport) view.View {
 }
 
 func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability) (view.View, error) {
+	return gradeClients(ctx, req, catalog, newLinkReads())
+}
+
+func gradeClients(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability, reads *linkReads) (view.View, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, view.Errorf("audit.clients.home", "finding your home directory: %v", err)
@@ -220,8 +227,10 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 	var clients []*aicli.Client
 	var unreadable []string
 	openCode := openCodeIn(machine(home), wd)
+	openCode.reads = reads
 	for _, f := range agentFiles(home, wd) {
-		info, err := localStat(f.path)
+		f.reads = reads
+		info, err := reads.stat(f.path)
 		if err != nil {
 			// A file that is not there is the ordinary case and says
 			// nothing at all. A file this could not stat is a configuration
@@ -254,13 +263,13 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 			openCode.add(r, f, data, read)
 		}
 		if f.project {
-			r.about(graded, inProject(wd, f.path))
+			r.about(graded, inProject(reads, wd, f.path))
 		}
 	}
 	openCode.readAgentFiles(r)
 	openCode.sayUnread(r)
 	links := gradeOpenCode(r, *openCode)
-	if err := gradeLinks(ctx, r, machine(home), wd, links); err != nil {
+	if err := gradeLinks(ctx, r, homePlacesOf(machine(home), reads), wd, links); err != nil {
 		return nil, err
 	}
 	if links != nil {
@@ -332,7 +341,7 @@ const maxAgentConfigBytes = 64 << 20
 // place of one held the audit for good, open(2) waiting on a writer nobody
 // started, while a file of any size was read whole.
 func readAgentConfig(r *agentReport, f agentFile) ([]byte, bool) {
-	data, err := localRead(f.path, maxAgentConfigBytes)
+	data, err := f.reads.read(f.path, maxAgentConfigBytes)
 	if err == nil {
 		return data, true
 	}

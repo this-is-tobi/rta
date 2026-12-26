@@ -44,12 +44,12 @@ func (c openCodeConfig) gradeFronts(r *agentReport) {
 		}
 		// What this account cannot list, OpenCode cannot either.
 		for _, path := range closed {
-			if asksAHost(path, c.named...) != nil {
+			if c.reads.asksAHost(path, c.named...) != nil {
 				refused = append(refused, textclean.Name(shortPath(path)))
 			}
 		}
 		for _, path := range paths {
-			if runsInFront(path, c.named...) {
+			if c.runsInFront(path) {
 				code = append(code, textclean.Name(shortPath(path)))
 			}
 		}
@@ -86,8 +86,8 @@ func (c openCodeConfig) gradeFronts(r *agentReport) {
 
 // runsInFront reports whether OpenCode runs what stands in front of the file at path. A
 // first line with no end to it is no line anybody wrote.
-func runsInFront(path string, named ...string) bool {
-	f, err := localOpen(path, named...)
+func (c openCodeConfig) runsInFront(path string) bool {
+	f, err := c.reads.open(path, c.named...)
 	if err != nil {
 		return false
 	}

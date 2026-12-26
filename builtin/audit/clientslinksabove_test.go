@@ -156,7 +156,7 @@ func TestTheDirectoriesAboveEndAtTheHomeDirectoryOrTheRoot(t *testing.T) {
 	aboveOf := func(wd string) (dirs []string) {
 		// There can be thousands, so what is looked at in all of them has one end.
 		budgets := map[*int]bool{}
-		for _, w := range linkWalks(t.Context(), machine(home), wd, linksLookedAt) {
+		for _, w := range linkWalks(t.Context(), homePlacesOf(machine(home), readAnew), wd, linksLookedAt) {
 			if w.above {
 				dirs, budgets[w.left] = append(dirs, w.wd), true
 			}
@@ -415,7 +415,7 @@ func TestALinkThatLeadsEachProgramElsewhereIsOutside(t *testing.T) {
 		"AGENTS.md": "/proc/self/cwd/docs/a.md", "CLAUDE.md": "docs/fd", "docs/fd": "/dev/fd/3", "GEMINI.md": "/proc/4242/environ",
 		".cursorrules": "/proc/self/cwd/." + "env",
 	})
-	w := newLinkWalk(t.Context(), machine(home), project, linksLookedAt)
+	w := newLinkWalk(t.Context(), homePlacesOf(machine(home), readAnew), project, linksLookedAt)
 	w.readlink = func(at string) (string, error) {
 		switch at {
 		case "/proc/self":
@@ -482,7 +482,7 @@ func TestWhatIsNamedIsWhatTheFileSystemLeadsOutTo(t *testing.T) {
 		treeOfLinks(t, rnd, work, project)
 		want := leadOut(project)
 		out += len(want)
-		w := newLinkWalk(t.Context(), machine(home), project, linksLookedAt)
+		w := newLinkWalk(t.Context(), homePlacesOf(machine(home), readAnew), project, linksLookedAt)
 		w.walk()
 		var got []string
 		for _, l := range w.found() {

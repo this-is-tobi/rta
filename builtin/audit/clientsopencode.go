@@ -102,6 +102,8 @@ type openCodeConfig struct {
 	ready *readyOnce
 	// tried is what was held against what so far (pastTrying), of every copy of this.
 	tried *int
+	// reads is what the run has read of the links on the way to files, for every copy of this.
+	reads *linkReads
 	// anyCase says that a path is the same file in capitals and in small letters here, as
 	// OpenCode has it of every macOS.
 	anyCase bool
@@ -209,7 +211,7 @@ func inHome(home, resource string) string {
 func (c *openCodeConfig) sayUnread(r *agentReport) {
 	// One of these is about a project by a number that rta does not have for it.
 	ofOne := filepath.Join(c.client.HomeIn(c.env), "project")
-	if entries, err := localList(ofOne); len(entries) > 0 || err != nil && !os.IsNotExist(err) {
+	if entries, err := c.reads.list(ofOne); len(entries) > 0 || err != nil && !os.IsNotExist(err) {
 		r.AddUnchecked(grpAgentTools, "configuration", "rta does not read "+shortPath(ofOne)+", where OpenCode has what you set for one project "+
 			"alone — it goes by that over the files of the project", findings.Reference{})
 	}
@@ -984,7 +986,7 @@ func (c openCodeConfig) gradePlugins(r *agentReport) {
 		}
 	}
 	for _, dir := range c.projectDirs() {
-		for _, path := range pluginFiles(dir) {
+		for _, path := range c.pluginFiles(dir) {
 			add(path, path, shortPath(path))
 		}
 	}
@@ -1059,10 +1061,10 @@ func (c openCodeConfig) projectDirs() []string {
 
 // pluginFiles are what OpenCode loads from under dir without its being listed: a file of
 // JavaScript or TypeScript, and a directory with an entry of its own.
-func pluginFiles(dir string) []string {
+func (c openCodeConfig) pluginFiles(dir string) []string {
 	var found []string
 	for _, under := range []string{"plugin", "plugins"} {
-		entries, err := localList(filepath.Join(dir, under))
+		entries, err := c.reads.list(filepath.Join(dir, under))
 		if isRefused(err) {
 			found = append(found, filepath.Join(dir, under))
 		}
@@ -1070,13 +1072,13 @@ func pluginFiles(dir string) []string {
 			path := filepath.Join(dir, under, entry.Name())
 			// Through a link, as OpenCode goes. It goes to another host as well, for what may
 			// be either.
-			info, err := localStat(path)
+			info, err := c.reads.stat(path)
 			ext := filepath.Ext(path)
 			switch {
 			case isRefused(err):
 				found = append(found, path)
 			case err != nil:
-			case info.Mode().IsRegular() && (ext == ".ts" || ext == ".js"), info.IsDir() && hasEntry(path):
+			case info.Mode().IsRegular() && (ext == ".ts" || ext == ".js"), info.IsDir() && c.hasEntry(path):
 				found = append(found, path)
 			}
 		}
@@ -1084,8 +1086,8 @@ func pluginFiles(dir string) []string {
 	return found
 }
 
-func hasEntry(dir string) bool {
-	entries, _ := localList(dir)
+func (c openCodeConfig) hasEntry(dir string) bool {
+	entries, _ := c.reads.list(dir)
 	return slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
 		name, _, _ := strings.Cut(entry.Name(), ".")
 		return entry.Name() == "package.json" || name == "index" || name == "server"

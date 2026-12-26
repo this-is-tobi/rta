@@ -61,8 +61,8 @@ func (c *openCodeConfig) readAgentFiles(r *agentReport) {
 			unread = append(unread, "what is past the first "+findings.Plural(mostAgentFiles, "file")+" of "+shortPath(dir))
 		}
 		for _, path := range paths {
-			f := agentFile{label: c.client.Label, path: path, client: c.client, project: config.Place == aicli.InProject}
-			data, err := localRead(path, maxAgentFileBytes)
+			f := agentFile{label: c.client.Label, path: path, client: c.client, project: config.Place == aicli.InProject, reads: c.reads}
+			data, err := c.reads.read(path, maxAgentFileBytes)
 			if err != nil {
 				unopened = append(unopened, textclean.Name(shortPath(path)))
 				continue
@@ -146,28 +146,36 @@ func (c openCodeConfig) markdownUnder(dir string, places []markdownPlace, left *
 	for _, place := range places {
 		seen := map[string]bool{}
 		var here []string
-		next := []string{}
+		// real is where at is, "" for one that is still to be asked.
+		type markdownDir struct{ at, real string }
+		next := []markdownDir{}
 		for _, name := range place.names {
-			next = append(next, filepath.Join(dir, name))
+			next = append(next, markdownDir{at: filepath.Join(dir, name)})
 		}
 		for len(next) > 0 {
-			at := next[0]
+			at, real := next[0].at, next[0].real
 			next = next[1:]
-			real, err := localPath(at, c.named...)
-			if isRefused(err) {
-				closed = append(closed, at)
+			if real == "" {
+				var err error
+				real, err = c.reads.resolved(at, c.named...)
+				if isRefused(err) {
+					closed = append(closed, at)
+				}
+				if err != nil {
+					continue
+				}
 			}
-			if err != nil || seen[real] {
+			if seen[real] {
 				continue
 			}
 			seen[real] = true
-			entries, err := localList(at, c.named...)
+			entries, err := c.reads.list(at, c.named...)
 			if errors.Is(err, fs.ErrPermission) {
 				closed = append(closed, at)
 			}
 			for _, entry := range entries {
 				path := filepath.Join(at, entry.Name())
-				info, err := localStat(path, c.named...)
+				info, err := c.reads.stat(path, c.named...)
 				if isRefused(err) {
 					closed = append(closed, path)
 				}
@@ -180,7 +188,11 @@ func (c openCodeConfig) markdownUnder(dir string, places []markdownPlace, left *
 				}
 				*left--
 				if info.IsDir() {
-					next = append(next, path)
+					dir := markdownDir{at: path}
+					if entry.Type()&fs.ModeSymlink == 0 {
+						dir.real = filepath.Join(real, entry.Name())
+					}
+					next = append(next, dir)
 				} else {
 					here = append(here, path)
 				}

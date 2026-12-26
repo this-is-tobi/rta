@@ -316,10 +316,10 @@ func (n *linkNotes) namesHere(path string) []string {
 // withHome are n with the links that the person's own directories are, which nothing walks
 // through: their settings are often a link to a repository of those.
 func (c openCodeConfig) withHome(n linkNotes) linkNotes {
-	n.homes, n.links = spellings(c.env.Home), slices.Clone(n.links)
+	n.homes, n.links = c.reads.spellings(c.env.Home), slices.Clone(n.links)
 	for i, places := range [][]openCodePlace{openCodePlaces(), openCodeSkillPlaces()} {
 		of := []string{c.client.HomeIn(c.env), c.env.Home}[i]
-		real := spellings(of)[0]
+		real := c.reads.spellings(of)[0]
 		had := []string{}
 		add := func(at, to string) {
 			if at != to && !slices.Contains(had, at) {
@@ -331,7 +331,7 @@ func (c openCodeConfig) withHome(n linkNotes) linkNotes {
 		add(of, real)
 		for _, p := range places {
 			for _, name := range p.names {
-				if to := spellings(filepath.Join(of, name))[0]; to != filepath.Join(real, name) && to != filepath.Join(of, name) {
+				if to := c.reads.spellings(filepath.Join(of, name))[0]; to != filepath.Join(real, name) && to != filepath.Join(of, name) {
 					add(filepath.Join(of, name), to)
 				}
 			}

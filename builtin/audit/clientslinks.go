@@ -71,8 +71,8 @@ var linksLookedAt = linkBounds{looks: 2_000_000, steps: 400_000, depth: 64, rows
 // wants them has no walk of their own.
 //
 // The error is that of a run that was called off, which has nothing to report.
-func gradeLinks(ctx context.Context, r *agentReport, env aicli.Env, wd string, notes *linkNotes) error {
-	walks := linkWalks(ctx, env, wd, linksLookedAt)
+func gradeLinks(ctx context.Context, r *agentReport, of homePlaces, wd string, notes *linkNotes) error {
+	walks := linkWalks(ctx, of, wd, linksLookedAt)
 	if len(walks) > 0 && !walks[0].named && notes != nil {
 		walks[0].notes, notes.root, notes.wd = notes, walks[0].root, walks[0].wd
 	}
@@ -111,16 +111,16 @@ func gradeLinks(ctx context.Context, r *agentReport, env aicli.Env, wd string, n
 
 // linkWalks are the walks for a session in wd: of its project, where it is in one, and of the
 // directories above that or, without one, from wd up.
-func linkWalks(ctx context.Context, env aicli.Env, wd string, bounds linkBounds) []*linkWalk {
+func linkWalks(ctx context.Context, of homePlaces, wd string, bounds linkBounds) []*linkWalk {
 	wd, err := filepath.EvalSymlinks(wd)
 	if err != nil {
 		return nil
 	}
-	project := newLinkWalk(ctx, env, wd, bounds)
+	project := newLinkWalk(ctx, of, wd, bounds)
 	if project == nil {
-		return linksAbove(ctx, env, wd, nil, bounds)
+		return linksAbove(ctx, of, wd, nil, bounds)
 	}
-	return append([]*linkWalk{project}, linksAbove(ctx, env, filepath.Dir(project.root), project, bounds)...)
+	return append([]*linkWalk{project}, linksAbove(ctx, of, filepath.Dir(project.root), project, bounds)...)
 }
 
 // linksAbove are walks of dir and of each directory above it, up to the home directory, or to
@@ -130,7 +130,7 @@ func linkWalks(ctx context.Context, env aicli.Env, wd string, bounds linkBounds)
 // A project is as large as git has it to every client, and git tracks a .hg as any other name. So
 // up to the first directory of a git repository all that is read of a project is read, whatever
 // else has marked the one the session is in, and past it what is read above one.
-func linksAbove(ctx context.Context, env aicli.Env, dir string, project *linkWalk, bounds linkBounds) []*linkWalk {
+func linksAbove(ctx context.Context, of homePlaces, dir string, project *linkWalk, bounds linkBounds) []*linkWalk {
 	if project != nil && project.root == "/" {
 		return nil
 	}
@@ -142,7 +142,7 @@ func linksAbove(ctx context.Context, env aicli.Env, dir string, project *linkWal
 	}
 	ofGit := markedBy(os.Lstat, session, kinDirs[:1])
 	for {
-		w := linkWalkOf(ctx, env, bounds)
+		w := linkWalkOf(ctx, of, bounds)
 		w.left, w.steps, w.named, w.above = &left, &steps, true, project != nil || len(walks) > 0
 		w.places = placesRead(func(c *aicli.Client) []string {
 			if w.above && !isUnder(ofGit, dir) {
@@ -434,14 +434,9 @@ type linkWalk struct {
 	// says whose it is.
 	kin    []string
 	shared string
-	// homes are the names of the person's home directory, and clients the directories in it
-	// that are a client's own.
-	homes, clients []string
-	// signIns are what the clients keep what they are signed in with in, and keeps those and
-	// the places in the home directory that other tools keep a credential in: by each of homes
-	// and as foldName has them. amid says that the root itself is in one of them.
-	signIns, keeps []string
-	amid           bool
+	homePlaces
+	// amid says that the root itself is in one of keeps.
+	amid bool
 	// known are the directories a path is told by, whatever names it has for them.
 	known []knownDir
 	// hosts are the ones that the repository and the person's home directory are on, which are
@@ -475,17 +470,50 @@ type knownDir struct {
 	info fs.FileInfo
 }
 
+// homePlaces are what every walk goes by of the person's machine. A run has as many walks as there
+// are directories above its session, and looks these up once for all of them.
+type homePlaces struct {
+	env aicli.Env
+	// reads is what the run has read of the links on the way to files.
+	reads *linkReads
+	// homes are the names of the person's home directory, and clients the directories in it
+	// that are a client's own.
+	homes, clients []string
+	// signIns are what the clients keep what they are signed in with in, and keeps those and
+	// the places in the home directory that other tools keep a credential in: by each of homes
+	// and as foldName has them.
+	signIns, keeps []string
+}
+
+func homePlacesOf(env aicli.Env, reads *linkReads) homePlaces {
+	of := homePlaces{env: env, reads: reads, homes: reads.spellings(env.Home), clients: reads.clientDirs(aicli.Env{Home: env.Home})}
+	for _, home := range of.homes {
+		env := env
+		env.Home = home
+		for _, file := range aicli.SignIns(env) {
+			for _, dir := range reads.spellings(filepath.Dir(file)) {
+				of.signIns = append(of.signIns, foldName(filepath.Join(dir, filepath.Base(file))))
+			}
+		}
+		for _, at := range credname.HomeLocations() {
+			of.keeps = append(of.keeps, foldName(filepath.Join(home, at)))
+		}
+	}
+	of.keeps = append(of.keeps, of.signIns...)
+	return of
+}
+
 // newLinkWalk is a walk of the project that wd is in: the repository of it, or wd itself
 // outside one; nil when that is no project but the person's own home directory, or a
 // client's in it.
-func newLinkWalk(ctx context.Context, env aicli.Env, wd string, bounds linkBounds) *linkWalk {
+func newLinkWalk(ctx context.Context, of homePlaces, wd string, bounds linkBounds) *linkWalk {
 	wd, err := filepath.EvalSymlinks(wd)
 	if err != nil {
 		return nil
 	}
-	w := linkWalkOf(ctx, env, bounds)
+	w := linkWalkOf(ctx, of, bounds)
 	w.places = placesRead(func(c *aicli.Client) []string { return c.Reads })
-	w.clients = clientDirs(env)
+	w.clients = of.reads.clientDirs(of.env)
 	root := repositoryOf(w.lstat, wd)
 	if root == "" || w.isOwn(root) {
 		if w.isOwn(wd) || slices.ContainsFunc(w.clients, func(dir string) bool { return isUnder(dir, wd) }) {
@@ -495,35 +523,21 @@ func newLinkWalk(ctx context.Context, env aicli.Env, wd string, bounds linkBound
 	}
 	// Where a client's variables put its directory is not left out of the walk: one that is
 	// in the project has the repository's files in it.
-	w.clients = clientDirs(aicli.Env{Home: env.Home})
+	w.clients = of.clients
 	w.at(root, wd)
 	return w
 }
 
 // linkWalkOf is a walk of nothing yet, with what every one has of this machine.
-func linkWalkOf(ctx context.Context, env aicli.Env, bounds linkBounds) *linkWalk {
-	w := &linkWalk{ctx: ctx, bounds: bounds, left: &bounds.looks, steps: &bounds.steps, homes: spellings(env.Home), clients: clientDirs(aicli.Env{Home: env.Home}),
-		seen: map[string]bool{}, out: map[string]*linkOut{}, readlink: os.Readlink, lstat: os.Lstat}
-	for _, home := range w.homes {
-		env := env
-		env.Home = home
-		for _, file := range aicli.SignIns(env) {
-			for _, dir := range spellings(filepath.Dir(file)) {
-				w.signIns = append(w.signIns, foldName(filepath.Join(dir, filepath.Base(file))))
-			}
-		}
-		for _, at := range credname.HomeLocations() {
-			w.keeps = append(w.keeps, foldName(filepath.Join(home, at)))
-		}
-	}
-	w.keeps = append(w.keeps, w.signIns...)
-	return w
+func linkWalkOf(ctx context.Context, of homePlaces, bounds linkBounds) *linkWalk {
+	return &linkWalk{ctx: ctx, bounds: bounds, left: &bounds.looks, steps: &bounds.steps, homePlaces: of,
+		seen: map[string]bool{}, out: map[string]*linkOut{}, readlink: of.reads.link, lstat: os.Lstat}
 }
 
 // at has w look from wd, in the repository or the directory root.
 func (w *linkWalk) at(root, wd string) {
 	w.root, w.wd = root, wd
-	own, shared := gitDirsOf(root)
+	own, shared := w.reads.gitDirsOf(root)
 	w.shared = shared
 	for _, dir := range []string{own, shared} {
 		if dir != "" && !slices.Contains(w.kin, dir) {
@@ -544,11 +558,11 @@ func (w *linkWalk) at(root, wd string) {
 }
 
 // clientDirs are clientsDirs, by each spelling.
-func clientDirs(env aicli.Env) []string {
+func (l *linkReads) clientDirs(env aicli.Env) []string {
 	own := clientsDirs(env)
 	dirs := make([]string, 0, 2*len(own))
 	for _, dir := range own {
-		dirs = append(dirs, spellings(dir)...)
+		dirs = append(dirs, l.spellings(dir)...)
 	}
 	return dirs
 }
@@ -561,7 +575,7 @@ func (w *linkWalk) isOwn(dir string) bool {
 }
 
 func (w *linkWalk) isHome(dir string) bool {
-	return slices.ContainsFunc(w.homes, func(home string) bool { return dir == home || sameFile(dir, home) })
+	return slices.ContainsFunc(w.homes, func(home string) bool { return dir == home || w.reads.sameFile(dir, home) })
 }
 
 // isKin reports whether name is one of kinDirs.
@@ -574,20 +588,20 @@ func isKin(name string) bool { return slices.Contains(kinDirs, foldName(name)) }
 //
 // The first is there without the second for a file that names a directory beside it, as one in
 // front of a bare repository does. It has nothing that is outside count as inside.
-func gitDirsOf(dir string) (own, repository string) {
+func (l *linkReads) gitDirsOf(dir string) (own, repository string) {
 	dot := filepath.Join(dir, ".git")
 	info, err := os.Lstat(dot)
 	switch {
 	case err != nil || info.Mode()&fs.ModeSymlink != 0:
 		return "", ""
 	case info.IsDir():
-		own = spellings(dot)[0]
+		own = l.spellings(dot)[0]
 		return own, own
 	}
-	if repository = worktreeOf(dot); repository != "" {
-		return spellings(gitDirNamed(dot))[0], spellings(repository)[0]
+	if repository = l.worktreeOf(dot); repository != "" {
+		return l.spellings(l.gitDirNamed(dot))[0], l.spellings(repository)[0]
 	}
-	if own = gitDirNamed(dot); own == "" || own == dir || !isUnder(dir, own) {
+	if own = l.gitDirNamed(dot); own == "" || own == dir || !isUnder(dir, own) {
 		return "", ""
 	}
 	return own, ""
@@ -1092,7 +1106,7 @@ func (w *linkWalk) checkoutOf(path string) string {
 	if dir == "" || w.isOwn(dir) {
 		return ""
 	}
-	if _, shared := gitDirsOf(dir); shared != w.shared {
+	if _, shared := w.reads.gitDirsOf(dir); shared != w.shared {
 		return ""
 	}
 	return dir

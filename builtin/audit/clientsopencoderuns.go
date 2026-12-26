@@ -38,7 +38,7 @@ func (c openCodeConfig) sayProject(r *agentReport) {
 		files = append(files, f.shown())
 	}
 	for _, dir := range c.projectDirs() {
-		entries, _ := localList(dir)
+		entries, _ := c.reads.list(dir)
 		if slices.ContainsFunc(entries, func(entry os.DirEntry) bool { return isPlace(entry.Name()) }) {
 			files = append(files, textclean.Name(shortPath(dir)))
 		}
@@ -311,8 +311,8 @@ func (c openCodeConfig) eachCommandFile(visit func(starts string, f agentFile)) 
 	for _, dir := range c.projectDirs() {
 		paths, _, _ := c.markdownUnder(dir, []markdownPlace{openCodeCommands}, &left)
 		for _, path := range paths {
-			f := agentFile{path: path, client: c.client, project: true}
-			data, err := localRead(path, maxAgentFileBytes)
+			f := agentFile{path: path, client: c.client, project: true, reads: c.reads}
+			data, err := c.reads.read(path, maxAgentFileBytes)
 			if err != nil {
 				visit("whatever is in the command "+textclean.Name(format.Clip(agentName(dir, path), 40))+", which rta could not read", f)
 			} else if starts, has := startsWhenCalled(agentName(dir, path), string(data)); has {

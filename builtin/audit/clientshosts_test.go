@@ -86,13 +86,13 @@ func TestAFileOfAProjectIsNotOpenedOnAnotherHost(t *testing.T) {
 		"further": "/net/other.example/x is",
 		"near":    "", "like it": "", "file": "", "not there/x": "", "of the home": "", "their own": "", "../../kept": "", "../../own/more": "",
 	} {
-		err := asksAHost(filepath.Join(project, name))
+		err := readAnew.asksAHost(filepath.Join(project, name))
 		if (err != nil) != (want != "") || isRefused(err) != (want != "") || err != nil && !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", name, err, want)
 		}
 	}
 	for _, path := range []string{"/net/host.example/x", "/net/../net/host.example", project + "/a directory/../../file", "a directory/../file"} {
-		if asksAHost(path) == nil {
+		if readAnew.asksAHost(path) == nil {
 			t.Errorf("%s is opened, named as it is", path)
 		}
 	}
@@ -101,7 +101,7 @@ func TestAFileOfAProjectIsNotOpenedOnAnotherHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(filepath.Join(project, "sub"))
-	if asksAHost(filepath.Join(project, "direct")) == nil {
+	if readAnew.asksAHost(filepath.Join(project, "direct")) == nil {
 		t.Error("from further down in the project, a link of it has a host called")
 	}
 	t.Chdir(project)
@@ -110,20 +110,20 @@ func TestAFileOfAProjectIsNotOpenedOnAnotherHost(t *testing.T) {
 	if err := os.Remove(filepath.Join(project, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	if asksAHost(filepath.Join(project, "direct")) == nil {
+	if readAnew.asksAHost(filepath.Join(project, "direct")) == nil {
 		t.Error("a link of a project in no repository has a host called")
 	}
 	// Wherever in it the audit is run, and wherever in it the link is.
 	linked(t, filepath.Join(project, ".opencode", "plugin"), "/net/host.example/x")
 	t.Chdir(filepath.Join(project, "sub"))
 	for _, name := range []string{"direct", ".opencode/plugin/one.js"} {
-		if asksAHost(project+"/"+name) == nil {
+		if readAnew.asksAHost(project+"/"+name) == nil {
 			t.Errorf("%s of a project in no repository has a host called from further down", name)
 		}
 	}
 	// And the home directory is the person's own while a client is started in it.
 	t.Chdir(home)
-	if err := asksAHost(filepath.Join(home, "kept")); err != nil {
+	if err := readAnew.asksAHost(filepath.Join(home, "kept")); err != nil {
 		t.Errorf("from the home directory, a link in it: %v", err)
 	}
 }
@@ -146,7 +146,7 @@ func TestAHomeOnAnotherHostIsReadThere(t *testing.T) {
 		t.Setenv("HOME", home)
 		t.Chdir(t.TempDir())
 		for path, refused := range paths {
-			if err := asksAHost(path); (err != nil) != refused {
+			if err := readAnew.asksAHost(path); (err != nil) != refused {
 				t.Errorf("with a home of %s, %s: %v, refused %v", home, path, err, refused)
 			}
 		}
@@ -163,11 +163,11 @@ func TestALinkToWhereTheHostsAreIsNotFollowed(t *testing.T) {
 	linked(t, net, hosts)
 	linked(t, filepath.Join(project, "x"), filepath.Join(net, "host.example", "x"))
 	hostDirs = append(slices.Clone(hostDirs), strings.ToLower(net))
-	if err := asksAHost(filepath.Join(project, "x")); !isRefused(err) {
+	if err := readAnew.asksAHost(filepath.Join(project, "x")); !isRefused(err) {
 		t.Errorf("a host is called by way of a link to where they are: %v", err)
 	}
 	t.Setenv("HOME", filepath.Join(net, "host.example"))
-	if err := asksAHost(filepath.Join(project, "x")); err != nil {
+	if err := readAnew.asksAHost(filepath.Join(project, "x")); err != nil {
 		t.Errorf("the host of the home directory: %v", err)
 	}
 }
@@ -178,7 +178,7 @@ func TestAPathByAnotherNameOfTheRootIsNotFollowed(t *testing.T) {
 	projectWith(t, nil)
 	for _, root := range []string{"/.nofollow", "/.resolve/0", "/.vol/16777232/2", "/.vol/16777232/2net", "/.VOL/1/2", "/x/../.vol/1/2"} {
 		for _, path := range []string{root + "/net/host.example/x", root + "/etc/hosts"} {
-			if err := asksAHost(path); !isRefused(err) {
+			if err := readAnew.asksAHost(path); !isRefused(err) {
 				t.Errorf("%s: %v, want a refusal", path, err)
 			}
 		}
@@ -214,7 +214,7 @@ func TestWhoseALinkIsGoesByWhereItIs(t *testing.T) {
 		}
 		t.Setenv("HOME", filepath.Join(root, "me"))
 		t.Chdir(wd)
-		return asksAHost(at)
+		return readAnew.asksAHost(at)
 	}
 	for _, c := range []struct {
 		link, from string
@@ -276,7 +276,7 @@ func TestNoHostIsCalledOnTheWayToARepository(t *testing.T) {
 	}
 	away := filepath.Join(project, ".claude")
 	linked(t, away, filepath.Join(hosts, "host.example", "x"))
-	if got := spellings(away); !slices.Equal(got, []string{away}) {
+	if got := readAnew.spellings(away); !slices.Equal(got, []string{away}) {
 		t.Errorf("a link of the project's is followed to %v", got)
 	}
 }
@@ -528,7 +528,7 @@ func TestACheckoutIsNotLookedForOnAnotherHost(t *testing.T) {
 	_, project := projectWith(t, map[string]string{"away": "/net/host.example/x"})
 	dot := filepath.Join(t.TempDir(), ".git")
 	for _, gitdir := range []string{"/net/host.example/worktrees/one", filepath.Join(project, "away", "worktrees", "one")} {
-		if got := gitDirNamed(writtenAt(t, dot, "gitdir: "+gitdir+"\n")); got != "" {
+		if got := readAnew.gitDirNamed(writtenAt(t, dot, "gitdir: "+gitdir+"\n")); got != "" {
 			t.Errorf("%s is taken for the directory of a checkout", got)
 		}
 	}
