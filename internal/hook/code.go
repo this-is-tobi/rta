@@ -125,40 +125,54 @@ func (in language) readsCode(args []string) bool {
 }
 
 // codeGiven is whether one of args is a flag with the code or the module that the
-// language's program runs in the same word: python's -c'print(1)' and -mjson.tool, perl's
-// -lne'print', node's --eval=….
+// language's program runs in the same word.
 func (in language) codeGiven(args []string) bool {
 	return slices.ContainsFunc(args, func(w string) bool {
-		if strings.HasPrefix(w, "--eval=") || strings.HasPrefix(w, "--print=") {
-			return true
-		}
-		if len(w) < 2 || w[0] != '-' || w[1] == '-' {
-			return false
-		}
-		// The first letter that takes a value has all that is left.
-		i := strings.IndexAny(w, in.code+in.module+in.joined)
-		return i > 0 && i+1 < len(w) && strings.IndexByte(in.code+in.module, w[i]) >= 0
+		_, given := in.codeWith(w, in.code+in.module)
+		return given
 	})
 }
 
-// codeIn is which of words, an interpreter's, are code: what follows the flag that
-// takes it, alone or the last of a group (python -c, perl -ne, node --eval, php -r), up
-// to the file it runs, whose own flags are its own; a list, which a babashka runs with no
-// flag and no file has the name of; and any argument of many lines.
-func codeIn(words []string) (at []int) {
+// codeWith is what w has behind the flag which takes it, one for code or one of letters, in
+// the same word, and whether it has any: python's -c'print(1)' and -mjson.tool, perl's
+// -lne'print', node's --eval=….
+func (in language) codeWith(w, letters string) (text string, given bool) {
+	if flag, value, ok := strings.Cut(w, "="); ok && strings.HasPrefix(flag, "--") && in.takesCode(flag) {
+		return value, true
+	}
+	if len(w) < 2 || w[0] != '-' || w[1] == '-' {
+		return "", false
+	}
+	// The first letter that takes a value has all that is left.
+	i := strings.IndexAny(w, in.code+in.module+in.joined)
+	if i < 1 || i+1 == len(w) || strings.IndexByte(letters, w[i]) < 0 {
+		return "", false
+	}
+	return w[i+1:], true
+}
+
+// codeIn is which of words, an interpreter's, are code, and the code in each: what follows
+// the flag that takes it, alone or the last of a group (python -c, perl -ne, node --eval, php
+// -r) or in the same word, up to the file it runs, whose own flags are its own; a list, which a
+// babashka runs with no flag and no file has the name of; and any argument of many lines.
+func codeIn(words []string) (at []int, code []string) {
 	in, _ := languageOf(programName(words[0]))
+	is := func(i int, text string) { at, code = append(at, i), append(code, text) }
 	own := true
 	for i := 1; i < len(words); i++ {
 		w, before := words[i], words[i-1]
+		text, given := in.codeWith(w, in.code)
 		switch {
+		case own && given:
+			is(i, text)
 		case strings.Contains(w, "\n"), own && (in.takesCode(before) || in.evals != "" && before == in.evals || strings.HasPrefix(w, "(")):
-			at = append(at, i)
+			is(i, w)
 		case len(w) > 1 && w[0] == '-', takesNext(before, in.apart), oneOf(w, in.script), w == in.evals:
 		default:
 			own = false
 		}
 	}
-	return at
+	return at, code
 }
 
 // takesCode is whether the word after flag is code.
