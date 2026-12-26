@@ -111,6 +111,14 @@ func ownWords(name string) string {
 var otherWords = strings.NewReplacer("authori", "authori", "author", "", "tokenizer", "",
 	"keyboard", "", "keycloak", "", "keyerror", "", "keyframe", "", "keynote", "", "keyspace", "", "keystone", "", "keyword", "")
 
+// Counted reports whether a field named name may say how many tokens there are of a text,
+// and not what one is: MAX_TOKENS, contextTokens, token_count. API_TOKENS may be either,
+// which only its value tells.
+func Counted(name string) bool {
+	folded := fold(name)
+	return slices.ContainsFunc([]string{"tokens", "tokencount", "tokenlimit", "tokenbudget"}, func(end string) bool { return strings.HasSuffix(folded, end) })
+}
+
 // Param reports whether a URL query parameter named name carries a
 // credential: one named as such a header is (`?api_key=…`,
 // `?access_token=…`), or a word too short to look for inside other names:

@@ -121,6 +121,9 @@ func (p secretPatterns) mask(r rule, s string) string {
 		if from == to || r.refuses != nil && r.refuses(s[from:to]) || r.named != nil && p.nothing.MatchString(s[from:to]) {
 			continue
 		}
+		if r.named != nil && p.count.MatchString(s[from:to]) && credname.Counted(s[m[2*nameAt]:m[2*nameAt+1]]) {
+			continue
+		}
 		b.WriteString(s[last:from])
 		b.WriteString(Masked)
 		last = to
@@ -339,7 +342,10 @@ type secretPatterns struct {
 	privateKey, webhooks, tokens *regexp.Regexp
 	// nothing is a value that says no secret, whatever the name before it.
 	nothing *regexp.Regexp
-	rules   []rule
+	// count is a value that begins with a number too short to be a token, and with nothing
+	// that belongs to it behind that: how many tokens, under a name that may say so.
+	count *regexp.Regexp
+	rules []rule
 }
 
 // secretShapes is compiled on first use and not at init: the receiver of the
@@ -358,6 +364,7 @@ var secretShapes = sync.OnceValue(func() secretPatterns {
 			`|%[a-zA-Z]{1,2}(?:\\n)?` +
 			`|\$[?#]` +
 			`|=[ \t]*range[ \t]+[\w.]+[ \t]*\{?)[ \t]*$`),
+		count: re(`^[ \t]*(?:[0-9][0-9_]{0,11}[kKmM]?|"[0-9][0-9_]{0,11}[kKmM]?"|'[0-9][0-9_]{0,11}[kKmM]?')(?:,?(?:$|[\s)}\]])|\\n)`),
 		// A whole block, or what is left of one cut short: the body is the
 		// secret, the markers say what it was.
 		privateKey: re(`-----BEGIN (?P<kind>[A-Z0-9 ]*)PRIVATE KEY-----(?s:.*?)(?P<end>-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)`),
