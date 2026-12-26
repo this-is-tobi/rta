@@ -1601,7 +1601,7 @@ func doctorConfinement(add func(check, status, detail string), detail bool) {
 				folders = append(folders, folder)
 				left, instead = "what an AI client signs in with in "+folder, "give the client a folder whose path is without that"
 			}
-			add("plugin confinement", "warn", left+" is not denied to a plugin: its path "+
+			add("plugin confinement", "warn", left+" is not denied to a plugin: its path, or the one it leads to, "+
 				"holds a quote or a backslash, or is longer than a path can be, which the sandbox profile cannot spell — "+instead)
 		}
 	}

@@ -89,13 +89,18 @@ type stack struct {
 }
 
 // dropInNames is the files of the drop-in directory that are read: regular
-// files, or links that resolve to one, named *.yaml or *.yml, in the order of
-// their names. A name starting with a dot or ending with a tilde is an editor's
-// or a backup's and is not configuration, and neither is anything else —
-// a README, a .bak, a directory.
+// files, or links that resolve to one, whose name is a drop-in's
+// (paths.IsDropIn), in the order of their names.
 func dropInNames(dir string) ([]string, error) {
 	if dir == "" {
 		return nil, nil
+	}
+	// Such a directory is not kept from a plugin or an agent (paths.BesideConfig),
+	// and any file they made in it would be configuration.
+	if paths.LeadsToMore(dir) {
+		return nil, view.Errorf("config.dropins.place",
+			"%s is a link to your home directory, to the one the configuration file is in, or to one above them", dir).
+			WithHint("make it a link to a directory that holds drop-ins and nothing else, or remove it")
 	}
 	entries, err := os.ReadDir(dir)
 	switch {
@@ -107,10 +112,7 @@ func dropInNames(dir string) ([]string, error) {
 	var names []string
 	for _, e := range entries {
 		name := e.Name()
-		if strings.HasPrefix(name, ".") || strings.HasSuffix(name, "~") {
-			continue
-		}
-		if ext := filepath.Ext(name); ext != ".yaml" && ext != ".yml" {
+		if !paths.IsDropIn(name) {
 			continue
 		}
 		// Stat follows a link, which is what a dotfiles manager makes of this

@@ -71,6 +71,9 @@ import (
 // in the call's own, which looks where the directory was. Refused itself,
 // nothing is opened through it: every open goes down each directory on its
 // way (pathin), and git lists nothing of it (builtin/git's boundDir).
+// The drop-in directory a link leads to is one its owner can give up, by a
+// checkout of the repository it is in: a directory that is then given its
+// number is refused until the server is started again.
 //
 // What is not covered, said plainly, is a file that has left the directories
 // by the time a call reads them and was not in them, as it is now, when the
@@ -169,7 +172,7 @@ func readState(denied, public []string) *idSet {
 // when it was made, and the call's own reading of it, taken the first time
 // the call asks.
 type ownState struct {
-	denied, public []string
+	denied, public func() []string
 	seen           *idSet
 	once           sync.Once
 	now            *idSet
@@ -178,7 +181,7 @@ type ownState struct {
 // holds reports whether info describes a file of rta's own state, by
 // identity (the package's reasons, above).
 func (s *ownState) holds(info fs.FileInfo) bool {
-	s.once.Do(func() { s.now = readState(s.denied, s.public) })
+	s.once.Do(func() { s.now = readState(s.denied(), s.public()) })
 	if _, ok := s.now.find(info); ok {
 		return true
 	}

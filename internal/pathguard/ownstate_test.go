@@ -161,12 +161,13 @@ func TestANumberRtaHasSinceGivenUpIsNotItsState(t *testing.T) {
 	}
 	now := lstat(t, out)
 	then := renumbered{FileInfo: now, mod: now.ModTime().Add(-time.Hour)}
-	own := &ownState{seen: &idSet{}}
+	nothing := func() []string { return nil }
+	own := &ownState{denied: nothing, public: nothing, seen: &idSet{}}
 	own.seen.add(then, false)
 	if own.holds(now) {
 		t.Error("a file with a number rta's state had when the guard was made was refused as rta's state")
 	}
-	own = &ownState{seen: &idSet{}}
+	own = &ownState{denied: nothing, public: nothing, seen: &idSet{}}
 	own.seen.add(now, false)
 	if !own.holds(now) {
 		t.Error("a file the guard saw in rta's state, unchanged since, was not refused")

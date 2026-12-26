@@ -34,6 +34,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -49,7 +50,9 @@ import (
 // Making "no guard" the zero value rather than a nil check at each call site
 // keeps the CLI and TUI paths free of a concept that does not apply to them.
 type Guard struct {
-	roots  []string
+	roots []string
+	// denied is where rta's own was when the guard was made. Where it is when a
+	// call looks is denied with it (ownNow).
 	denied []string
 	// public is the directories under denied that hold public content rta
 	// can fetch again, refused by name and left out of what the state is
@@ -93,16 +96,73 @@ func New(roots ...string) (*Guard, error) {
 	if len(g.roots) == 0 {
 		return nil, fmt.Errorf("a guard needs at least one root")
 	}
-	for _, own := range append([]string{paths.Data()}, configDenied()...) {
-		if d, err := resolve(own); err == nil {
-			g.denied = append(g.denied, d)
-		}
-	}
-	if d, err := resolve(paths.Indexes()); err == nil {
-		g.public = append(g.public, d)
-	}
+	g.denied, _ = ownNow()
+	g.public = publicNow()
 	g.seen = readState(g.denied, g.public)
 	return g, nil
+}
+
+// ownNow is what of rta's own a caller may not name, where it is at this moment, and
+// each of them by the name it has with no link followed.
+//
+// Asked again for each call, and not once when the server starts. A server runs for
+// days, and any link on the way to a file of rta's can be taken away in that time, on
+// rta's own advice for one (config.dropins.place), or be made to lead somewhere else:
+// what a call then makes there is what the next command reads. Asked of the functions
+// that say what is read, the answer is what would be read next. It costs a call a
+// listing of the data directory and of the drop-ins, and a look at some ten names.
+//
+// What is read as a file is nothing when it leads to a directory, and denies its name
+// alone: a policy.yaml that is a link to `.`, which anybody who writes in a project can
+// make in it, would refuse every caller the project.
+//
+// The names are for a link that is made anew in the moment between a look at the
+// caller's path and this one: as each is written, and in the directory that is by now.
+// Not as it is written with a `..` in it, since that is not the name of what it opens
+// (paths.AsOpened).
+func ownNow() (at, names []string) {
+	folders := []string{paths.Data(), paths.OwnConfigDir(), paths.LegacyConfigDir(), paths.ConfigDropIns()}
+	dirs := map[string]string{}
+	for _, own := range append([]string{paths.Data()}, configDenied()...) {
+		if !slices.Contains(strings.Split(own, string(filepath.Separator)), "..") {
+			names = append(names, own)
+		}
+		// Not filepath.Dir, which cleans a path that goes back up.
+		dir, name := filepath.Split(own)
+		if _, known := dirs[dir]; !known {
+			dirs[dir], _ = resolve(dir)
+		}
+		name = filepath.Join(dirs[dir], name)
+		names = append(names, name)
+		d, err := resolve(own)
+		if err != nil || slices.Contains(at, d) {
+			continue
+		}
+		if info, err := os.Stat(d); err == nil && info.IsDir() && !slices.Contains(folders, own) {
+			continue
+		}
+		at = append(at, d)
+	}
+	return at, names
+}
+
+// denies reports whether p is, or is under, the denied path d, which had no link in it
+// when it was resolved. One that is a link by now is only its name: what it leads to is
+// for ownNow to say, and inside would take it for the same.
+func denies(d, p string) bool {
+	if _, link := readLink(d); link {
+		return within(d, p)
+	}
+	return inside(d, p) || unmade(d, p)
+}
+
+// publicNow is the directories that Guard.public is, where they are at this moment.
+func publicNow() []string {
+	d, err := resolve(paths.Indexes())
+	if err != nil {
+		return nil
+	}
+	return []string{d}
 }
 
 // configDenied is what of rta's configuration a caller may never name, and
@@ -127,10 +187,11 @@ func configDenied() []string {
 	if legacy := paths.LegacyConfigDir(); legacy != "" {
 		denied = append(denied, legacy)
 	}
-	// What of rta's own the operator keeps elsewhere, file by file
-	// (paths.OwnFiles): the store's key, and the token file an HTTP server
-	// reads, documented in the very directory a server is rooted at by
-	// default.
+	// What of rta's own is elsewhere, file by file (paths.OwnFiles): the
+	// store's key, the token file an HTTP server reads, documented in the very
+	// directory a server is rooted at by default, and what a link in the
+	// directories above leads to, a file of a dotfiles repository that is
+	// served. ownNow follows each.
 	return append(denied, paths.OwnFiles()...)
 }
 
@@ -203,10 +264,10 @@ func (g *Guard) check(field, raw string, derived bool) (string, *view.Error) {
 					"%s: cannot resolve %q", field, shown)
 		}
 	}
-	for _, d := range g.denied {
-		if inside(d, abs) || unmade(d, abs) {
-			return "", protected(field, named)
-		}
+	now, names := ownNow()
+	if slices.ContainsFunc(joined(g.denied, now), func(d string) bool { return denies(d, abs) }) ||
+		slices.ContainsFunc(names, func(d string) bool { return within(d, abs) }) {
+		return "", protected(field, named)
 	}
 	for _, r := range g.roots {
 		if inside(r, abs) {
@@ -235,8 +296,9 @@ func protected(field, named string) *view.Error {
 func protectedAs(message string) *view.Error {
 	return view.Errorf("core.mcp.path.protected", "%s", message).
 		WithHint("the data directory holds the key to the secret store and the configuration " +
-			"names every environment and server; nothing reachable from an agent may name " +
-			"either, whatever the capability would have done with it")
+			"names every environment and server, and a file of theirs kept elsewhere behind a " +
+			"link, in a dotfiles repository say, is theirs all the same; nothing reachable from " +
+			"an agent may name either, whatever the capability would have done with it")
 }
 
 // Bounds is this guard's reach as a request carries it to a handler
@@ -312,9 +374,13 @@ func (g *Guard) openRoot(path string) (*os.Root, string, error) {
 // words are the ones an operator needs: a file of a project refused as rta's
 // state is a hard link to one, or one moved there.
 func (g *Guard) refuser() func(string, fs.FileInfo) error {
-	own := &ownState{denied: g.denied, public: g.public, seen: g.seen}
+	denied := sync.OnceValue(func() []string {
+		now, _ := ownNow()
+		return joined(g.denied, now)
+	})
+	own := &ownState{denied: denied, public: func() []string { return joined(g.public, publicNow()) }, seen: g.seen}
 	return func(path string, info fs.FileInfo) error {
-		if slices.ContainsFunc(g.denied, func(d string) bool { return within(d, path) }) {
+		if slices.ContainsFunc(denied(), func(d string) bool { return within(d, path) }) {
 			return protected("path", fmt.Sprintf("%q, which this call reached from the path it was given,", path))
 		}
 		if info != nil && own.holds(info) {
@@ -541,6 +607,17 @@ func unmade(denied, p string) bool {
 		return false
 	}
 	return within(loose(missing), loose(rel))
+}
+
+// joined is a, and what of b is not in it.
+func joined(a, b []string) []string {
+	out := slices.Clone(a)
+	for _, p := range b {
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // loose is name with what a volume may not tell apart made one: an accent that
