@@ -265,7 +265,7 @@ func TestALogOpensOnTheRowOfTheLine(t *testing.T) {
 func TestAPageOpensOnTheRowDeclaredNotGood(t *testing.T) {
 	jobs := func(late int) view.Table {
 		all := appsOf(20, map[int]string{4: "failed", late: "timed out"})
-		return declaring(declaring(all, 4, "failed", "touched"), late, "timed out", "fail")
+		return declaring(declaring(all, 4, "failed", view.GradePlain), late, "timed out", "fail")
 	}
 	m := press(t, relayBoard(t, fleet(appsOf(3, nil), jobs(17))), "!")
 	if got := stripSays(t, m); !strings.Contains(got, "app-17 timed out") {

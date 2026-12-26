@@ -11,7 +11,6 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/consent"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -105,7 +104,7 @@ func TestACalmOverviewIsAVerdictAndTheFactsThatMove(t *testing.T) {
 		if !slices.Equal(keysOf(pairs), want) {
 			t.Errorf("%v: rows = %v, want %v", sf, keysOf(pairs), want)
 		}
-		if got := pairs[0].Value; got != "ok" || theme.ClassifyStatus(got) != theme.StatusGood {
+		if got := pairs[0].Value; got != "ok" || view.GradeOf(got) != view.GradeOK {
 			t.Errorf("%v: status = %q, want ok, which the theme draws as good", sf, got)
 		}
 	}
@@ -118,7 +117,7 @@ func TestACallWaitingOnYouIsTheVerdictAndTheRowsBelowIt(t *testing.T) {
 	refuse(t, "kv.get", "core.grant.required", "api/stripe")
 
 	pairs := pairsOf(t, overviewOn(t, plugin.SurfaceTUI, nil))
-	if got := valueOf(t, pairs, "status"); got != "warn — 2 waiting" || theme.ClassifyStatus(got) != theme.StatusWarn {
+	if got := valueOf(t, pairs, "status"); got != "warn — 2 waiting" || view.GradeOf(got) != view.GradeWarn {
 		t.Errorf("tile: status = %q, want the worst fact in a few words, led by a word the theme draws as a warning", got)
 	}
 	cli := pairsOf(t, overviewOn(t, plugin.SurfaceCLI, nil))
@@ -201,7 +200,7 @@ func TestARefusalForWantOfAGrantLeadsWithPending(t *testing.T) {
 
 	pairs := pairsOf(t, overviewOn(t, plugin.SurfaceCLI, nil))
 	got := valueOf(t, pairs, "needs your grant")
-	if !strings.HasPrefix(got, "warn — 1 refused: kv.get api/stripe") || theme.ClassifyStatus(got) != theme.StatusWarn {
+	if !strings.HasPrefix(got, "warn — 1 refused: kv.get api/stripe") || view.GradeOf(got) != view.GradeWarn {
 		t.Errorf("needs your grant = %q, want it led by warn and saying the calls were refused", got)
 	}
 	if want := "warn — 1 call needs your grant"; valueOf(t, pairs, "status") != want {
@@ -348,7 +347,7 @@ func TestAQueueThatCannotBeReadIsSaidByTheVerdictAndTheRow(t *testing.T) {
 		t.Errorf("status = %q", got)
 	}
 	if got := valueOf(t, pairs, "waiting on you"); !strings.HasPrefix(got, "could not be read — ") ||
-		theme.ClassifyStatus(got) != theme.StatusWarn {
+		view.GradeOf(got) != view.GradeWarn {
 		t.Errorf("waiting on you = %q, want it to say the queue could not be read, in the words the theme draws as a warning", got)
 	}
 }
@@ -370,7 +369,7 @@ func TestARecordThatCannotBeWrittenIsAFailOnTheVerdictAndTheTile(t *testing.T) {
 
 	blockTheRecord()
 	tile := pairsOf(t, overviewOn(t, plugin.SurfaceTUI, nil))
-	if got := valueOf(t, tile, "status"); got != "fail — recording cannot be written" || theme.ClassifyStatus(got) != theme.StatusBad {
+	if got := valueOf(t, tile, "status"); got != "fail — recording cannot be written" || view.GradeOf(got) != view.GradeFail {
 		t.Errorf("status = %q, want the worse fact to lead over a call waiting", got)
 	}
 	if got := valueOf(t, tile, "recording"); got != "fail — cannot be written" {

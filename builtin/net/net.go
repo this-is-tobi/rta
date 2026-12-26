@@ -887,10 +887,7 @@ feed:
 				why = r.why
 			}
 		}
-		// The word is declared as well as drawn: "no answer" leads with "no",
-		// which is what a program would read of it otherwise.
-		word := portWords[r.state]
-		t.Add(view.Count(ports[i]), view.Status(word, word))
+		t.Add(view.Count(ports[i]), view.Plain(portWords[r.state]))
 	}
 	switch {
 	case untried == len(ports):

@@ -859,20 +859,20 @@ func timeline(sf plugin.Surface, s activity.Session, of timelineOf, now time.Tim
 }
 
 // askedOutcome is the timeline's outcome for call e when a rule asked about it,
-// "asked → ran" and the like, and the word it is graded by: what it came to where
+// "asked → ran" and the like, and how it is graded: by what it came to where
 // it failed or rta's record refused it, which outcome says in place of the CLI's
-// own word, else the ask, which the renderer draws amber. Any other call keeps
+// own word, else for the ask, which is a warning. Any other call keeps
 // outcome, graded as its own text is.
-func askedOutcome(e activity.Entry, outcome string) (text, graded string) {
+func askedOutcome(e activity.Entry, outcome string) (text string, graded view.Grade) {
 	switch {
 	case !e.Asked():
 		return outcome, ""
 	case outcome == "":
-		return "asked · no result", "asked"
+		return "asked · no result", view.GradeWarn
 	case outcome != e.Outcome || outcome == activity.OutcomeFailed:
-		return "asked → " + outcome, outcome
+		return "asked → " + outcome, view.GradeOf(outcome)
 	}
-	return "asked → " + cameTo(outcome), "asked"
+	return "asked → " + cameTo(outcome), view.GradeWarn
 }
 
 // secondsLayout is how a page gives the time of one of session s's entries:

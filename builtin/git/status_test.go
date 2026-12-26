@@ -16,7 +16,6 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/format/index"
 
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -277,7 +276,7 @@ func TestATreePastItsTimeLeavesTheRestOfTheOverview(t *testing.T) {
 			tree, reason = "tree", ""
 		}
 		got := valueIn(t, pairs, tree)
-		if !strings.HasPrefix(got, "could not be read"+reason) || theme.ClassifyStatus(got) != theme.StatusWarn {
+		if !strings.HasPrefix(got, "could not be read"+reason) || view.GradeOf(got) != view.GradeWarn {
 			t.Errorf("%v: %s = %q", r.Surface(), tree, got)
 		}
 		if reason == "" && got != "could not be read" {

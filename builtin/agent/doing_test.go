@@ -12,7 +12,6 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/agentlog"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -75,7 +74,7 @@ func TestWhatASessionIsDoingIsTheLastThingItsCLIReported(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
-		if kind := theme.ClassifyStatus(got); kind != theme.StatusNeutral {
+		if kind := view.GradeOf(got); kind != view.GradePlain && kind != view.GradeRunning {
 			t.Errorf("%s: %q is drawn as a verdict (%v), and what an agent is at is none", name, got, kind)
 		}
 	}
@@ -116,7 +115,7 @@ func TestATilesRowSaysHowLongBeforeWhatHappened(t *testing.T) {
 		if got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
-		if kind := theme.ClassifyStatus(got); kind != theme.StatusNeutral {
+		if kind := view.GradeOf(got); kind != view.GradePlain && kind != view.GradeRunning {
 			t.Errorf("%q is drawn as a verdict (%v), and what an agent is at is none", got, kind)
 		}
 	}

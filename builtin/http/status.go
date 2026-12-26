@@ -152,20 +152,20 @@ func statusClass(code int) string {
 	}
 }
 
-// statusGrade is the word a response's status is graded by (view.Pair.Status), by its
+// statusGrade is how a response's status is graded (view.Pair.Status), by its
 // class: the text opens with a number, which grades nothing, and a tile on a health
 // check looked the same at 503 as at 200. Amber for a request the server refused and
 // red for a server that failed, and a redirect is neither.
-func statusGrade(code int) string {
+func statusGrade(code int) view.Grade {
 	switch code / 100 {
 	case 2:
-		return "ok"
+		return view.GradeOK
 	case 4:
-		return "warn"
+		return view.GradeWarn
 	case 5:
-		return "fail"
+		return view.GradeFail
 	}
-	return view.StatusPlain
+	return view.GradePlain
 }
 
 // statusMeaning is the sentence the standard's short text does not give:

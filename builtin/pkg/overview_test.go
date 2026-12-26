@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -104,7 +103,7 @@ func TestTheOverviewLeadsWithTheVerdictTheTotalAndTheReboot(t *testing.T) {
 	if !slices.Equal(keysOf(pairs), want) {
 		t.Fatalf("rows = %v, want %v", keysOf(pairs), want)
 	}
-	if got := valueOf(t, pairs, "status"); got != "warn — 2 packages behind" || theme.ClassifyStatus(got) != theme.StatusWarn {
+	if got := valueOf(t, pairs, "status"); got != "warn — 2 packages behind" || view.GradeOf(got) != view.GradeWarn {
 		t.Errorf("status = %q", got)
 	}
 	for key, want := range map[string]string{
@@ -118,7 +117,7 @@ func TestTheOverviewLeadsWithTheVerdictTheTotalAndTheReboot(t *testing.T) {
 	// Nothing the matter is the one word.
 	install(t, machine(brewCurrent, aptCurrent))
 	pairs = compactOn(t, plugin.SurfaceCLI)
-	if got := valueOf(t, pairs, "status"); got != "ok" || theme.ClassifyStatus(got) != theme.StatusGood {
+	if got := valueOf(t, pairs, "status"); got != "ok" || view.GradeOf(got) != view.GradeOK {
 		t.Errorf("status = %q on a machine with nothing behind", got)
 	}
 	if want := []string{"status", "total behind", "reboot", "managers"}; !slices.Equal(keysOf(pairs), want) {
@@ -160,7 +159,7 @@ func TestAManagerThatCannotBeReadIsARowAndTheVerdictSaysSo(t *testing.T) {
 
 	pairs := compactOn(t, plugin.SurfaceCLI)
 	got := valueOf(t, pairs, "apt")
-	if !strings.HasPrefix(got, "could not be read — apt: E: Could not get lock") || theme.ClassifyStatus(got) != theme.StatusWarn {
+	if !strings.HasPrefix(got, "could not be read — apt: E: Could not get lock") || view.GradeOf(got) != view.GradeWarn {
 		t.Errorf("apt = %q, want it said in the words every overview uses", got)
 	}
 	if got := valueOf(t, pairs, "status"); got != "warn — apt could not be read" {
@@ -184,7 +183,7 @@ func TestWhenTheOSCouldNotBeReadTheRowsDoNotClaimNothingIsOwed(t *testing.T) {
 
 	pairs := compactOn(t, plugin.SurfaceCLI)
 	if got := valueOf(t, pairs, "os updates"); got != "unreadable — softwareupdate did not answer within 25s" ||
-		theme.ClassifyStatus(got) != theme.StatusWarn {
+		view.GradeOf(got) != view.GradeWarn {
 		t.Errorf("os updates = %q", got)
 	}
 	if got := valueOf(t, pairs, "reboot"); got != "unknown" {
@@ -210,7 +209,7 @@ func TestARebootOwedOutranksPackagesBehind(t *testing.T) {
 		t.Errorf("status = %q", got)
 	}
 	if got := valueOf(t, pairs, "reboot"); got != "pending reboot — /var/run/reboot-required is present" ||
-		theme.ClassifyStatus(got) != theme.StatusWarn {
+		view.GradeOf(got) != view.GradeWarn {
 		t.Errorf("reboot = %q", got)
 	}
 }
@@ -365,7 +364,7 @@ func TestToolsAreSaidTheWayManagersAre(t *testing.T) {
 	}
 	pairs := v.(view.KeyValue).Pairs
 	// bat has no release on the fake GitHub: nothing to hold the installed one against.
-	if got := valueOf(t, pairs, "tools"); got != "outdated 1 of 2 (1 could not be read)" || theme.ClassifyStatus(got) != theme.StatusWarn {
+	if got := valueOf(t, pairs, "tools"); got != "outdated 1 of 2 (1 could not be read)" || view.GradeOf(got) != view.GradeWarn {
 		t.Errorf("tools = %q", got)
 	}
 	if got := valueOf(t, pairs, "total behind"); got != "0 packages, 1 tool" {

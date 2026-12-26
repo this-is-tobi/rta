@@ -123,9 +123,9 @@ func outcomeCell(e activity.Entry, r agentlog.Brief, open bool) view.Cell {
 	case text != "":
 		return view.Status(text, graded)
 	case open:
-		return view.Status("running", "running")
+		return view.Status("running", view.GradeRunning)
 	}
-	return view.Status(noResult, noResult)
+	return view.Status(noResult, view.GradePlain)
 }
 
 // noResult is a call whose CLI reported nothing after it.
@@ -206,7 +206,7 @@ func callPage(sf plugin.Surface, found foundSession, i, n int, now time.Time) vi
 	// whatever it begins with.
 	quote := func(key, value string) {
 		if value != "" {
-			page.Pairs = append(page.Pairs, view.Pair{Key: key, Value: value, Status: view.StatusPlain})
+			page.Pairs = append(page.Pairs, view.Pair{Key: key, Value: value, Status: view.GradePlain})
 		}
 	}
 	in := labelOf(s.CLI)

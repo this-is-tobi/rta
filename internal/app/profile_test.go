@@ -630,7 +630,7 @@ func TestAProfilesOwnWordsAreNoVerdict(t *testing.T) {
 			switch strings.TrimSpace(pair.Key) {
 			case "profile", "on", "note", "set:mode", "only:mode":
 				quoted++
-				if got := kv.GradeWord(i); got != view.StatusPlain {
+				if got := kv.Grade(i); got != view.GradePlain {
 					t.Errorf("%s %q is graded by %q", pair.Key, pair.Value, got)
 				}
 			}

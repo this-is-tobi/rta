@@ -1,4 +1,4 @@
-package theme
+package grading
 
 import (
 	"math/rand/v2"
@@ -26,7 +26,7 @@ func TestAVerdictEndsAtTheFirstSeparator(t *testing.T) {
 		// not the end of it.
 		{"failed\nhealth check timed out", "failed"},
 		{"\n  failed — late", "\n  failed"},
-		// The comma of a phrase ClassifyStatus reads whole ends nothing.
+		// The comma of a phrase Word reads whole ends nothing.
 		{"answered, and refused — 403", "answered, and refused"},
 		{"Answered, and refused", "Answered, and refused"},
 		{"answered, and did not accept this credential — expired", "answered, and did not accept this credential"},
@@ -38,13 +38,13 @@ func TestAVerdictEndsAtTheFirstSeparator(t *testing.T) {
 		{"", ""},
 		{", ok", ""},
 	} {
-		verdict, rest := SplitVerdict(c.value)
+		verdict, rest := Split(c.value)
 		if verdict != c.verdict || verdict+rest != c.value {
-			t.Errorf("SplitVerdict(%q) = %q, %q, want the verdict %q", c.value, verdict, rest, c.verdict)
+			t.Errorf("Split(%q) = %q, %q, want the verdict %q", c.value, verdict, rest, c.verdict)
 		}
 	}
 	for _, sep := range verdictEnds {
-		if verdict, _ := SplitVerdict("ok" + sep + "then more"); verdict != "ok" {
+		if verdict, _ := Split("ok" + sep + "then more"); verdict != "ok" {
 			t.Errorf("%q ends no verdict, and %q is all of one", sep, verdict)
 		}
 	}
@@ -61,12 +61,12 @@ func TestASplitVerdictIsTheWholeValue(t *testing.T) {
 			b.WriteString(pieces[r.IntN(len(pieces))])
 		}
 		s := b.String()
-		verdict, rest := SplitVerdict(s)
+		verdict, rest := Split(s)
 		if verdict+rest != s {
-			t.Fatalf("SplitVerdict(%q) = %q + %q", s, verdict, rest)
+			t.Fatalf("Split(%q) = %q + %q", s, verdict, rest)
 		}
-		if again, more := SplitVerdict(verdict); again != verdict || more != "" {
-			t.Fatalf("SplitVerdict(%q) left %q in a verdict", s, more)
+		if again, more := Split(verdict); again != verdict || more != "" {
+			t.Fatalf("Split(%q) left %q in a verdict", s, more)
 		}
 	}
 }

@@ -53,7 +53,7 @@ func runLogEntry(seq int64, f logFilter, req plugin.Request, grantable func(plug
 	page := entryPage(found[0], terse)
 	if terse && sf != plugin.SurfaceTUI && agentcall.WantedGrant(found[0]) && grantable(sf, seq) {
 		page.Pairs = slices.Insert(page.Pairs, 1, view.Pair{Key: "to allow it",
-			Value: sf.Call("grant.allow", plugin.Arg{Name: "from", Value: seq}), Status: view.StatusPlain})
+			Value: sf.Call("grant.allow", plugin.Arg{Name: "from", Value: seq}), Status: view.GradePlain})
 	}
 	return page, nil
 }
@@ -80,7 +80,7 @@ func entryPage(e agentlog.Entry, terse bool) view.KeyValue {
 		add := func(value string) {
 			p := view.Pair{Key: c.Name, Value: value}
 			if c.Kind != view.KindStatus {
-				p.Status = view.StatusPlain
+				p.Status = view.GradePlain
 			}
 			page.Pairs = append(page.Pairs, p)
 		}

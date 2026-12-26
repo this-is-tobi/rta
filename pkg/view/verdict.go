@@ -19,17 +19,17 @@ const (
 	OverallRow = "overall"
 )
 
-// StatusLine is the line an overview opens with, graded by word and saying why:
-// "ok", "warn — 2 calls waiting on you". why may be empty.
+// StatusLine is the line an overview opens with, which says grade and why: "ok", "warn —
+// 2 calls waiting on you". why may be empty.
 //
-// The word is declared and written both. A program reads it from the line's status,
+// The grade is declared and written both. A program reads it from the line's status,
 // and a terminal with no colour, a pipe and an agent read it from the text.
-func StatusLine(word, why string) Pair {
-	value := word
+func StatusLine(grade Grade, why string) Pair {
+	value := string(grade)
 	if why != "" {
 		value += " — " + why
 	}
-	return Pair{Key: StatusKey, Value: value, Status: word}
+	return Pair{Key: StatusKey, Value: value, Status: grade}
 }
 
 // Verdict is the worst thing a page has found so far, for the line it opens with
@@ -71,11 +71,11 @@ func (v Verdict) OK() bool { return v.fail == "" && v.warn == "" && len(v.unread
 func (v Verdict) Line() Pair {
 	switch {
 	case v.fail != "":
-		return StatusLine("fail", v.fail)
+		return StatusLine(GradeFail, v.fail)
 	case v.warn != "":
-		return StatusLine("warn", v.warn)
+		return StatusLine(GradeWarn, v.warn)
 	case len(v.unread) > 0:
-		return StatusLine("warn", strings.Join(v.unread, ", ")+" could not be read")
+		return StatusLine(GradeWarn, strings.Join(v.unread, ", ")+" could not be read")
 	}
-	return StatusLine("ok", "")
+	return StatusLine(GradeOK, "")
 }

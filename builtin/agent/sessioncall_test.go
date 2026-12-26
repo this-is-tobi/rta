@@ -10,7 +10,6 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/agentlog"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -530,7 +529,7 @@ func TestACallsPageQuotesWhatItsCLIReported(t *testing.T) {
 			continue
 		}
 		quoted++
-		if got := theme.ClassifyStatus(kv.GradeWord(i)); got != theme.StatusNeutral {
+		if got := kv.Grade(i); got != view.GradePlain {
 			t.Errorf("%s %q is drawn as %v, want it plain", p.Key, p.Value, got)
 		}
 	}

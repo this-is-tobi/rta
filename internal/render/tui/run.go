@@ -16,7 +16,6 @@ import (
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/recent"
 	"github.com/this-is-tobi/rta/internal/render/picture"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -668,8 +667,7 @@ func withGlance(ctx context.Context, c plugin.Capability, req plugin.Request, v 
 const glanceSection = "glance"
 
 // opensWithVerdict reports whether a page's first line grades: its first
-// section is a key/value block whose first unmasked line is graded by a word of
-// the status vocabulary, as `status  ok` is and `hostname  pear` is not.
+// section is a key/value block whose first unmasked line has a grade, as `status  ok` is and `hostname  pear` is not.
 func opensWithVerdict(page view.Sections) bool {
 	kv, ok := page.Items[0].View.(view.KeyValue)
 	if !ok {
@@ -679,7 +677,7 @@ func opensWithVerdict(page view.Sections) bool {
 		if slices.Contains(kv.Redacted, p.Key) {
 			continue
 		}
-		return theme.ClassifyStatus(kv.GradeWord(i)) != theme.StatusNeutral
+		return kv.Grade(i) != view.GradePlain
 	}
 	return false
 }

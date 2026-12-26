@@ -32,14 +32,14 @@ const (
 
 // word is what a row of grade g declares (view.Pair.Status): a fact that grades
 // nothing is drawn plain, whatever its text begins with.
-func (g grade) word() string {
+func (g grade) word() view.Grade {
 	switch g {
 	case gradeWarn:
-		return "warn"
+		return view.GradeWarn
 	case gradeFail:
-		return "fail"
+		return view.GradeFail
 	}
-	return view.StatusPlain
+	return view.GradePlain
 }
 
 // netFacts is what the compact overview says, read once and kept apart from the
@@ -359,11 +359,11 @@ func statusOf(rows []row) view.Pair {
 	}
 	switch {
 	case len(fails) > 0:
-		return view.StatusLine("fail", strings.Join(fails, ", "))
+		return view.StatusLine(view.GradeFail, strings.Join(fails, ", "))
 	case len(unknown) > 0:
-		return view.StatusLine("warn", unknown[0])
+		return view.StatusLine(view.GradeWarn, unknown[0])
 	}
-	return view.StatusLine("ok", "")
+	return view.StatusLine(view.GradeOK, "")
 }
 
 // couldNotRead is a row whose reading failed: said in the row, in the

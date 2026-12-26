@@ -8,6 +8,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // panelHead is what goes in a panel's top border.
@@ -217,7 +218,7 @@ func (h panelHead) dot() string {
 	if h.Old && h.Dot == gradeGood {
 		style = theme.Subtle
 	}
-	if h.Dot == gradeBad && (h.Heavy || !theme.Coloured(theme.StatusBad)) {
+	if h.Dot == gradeBad && (h.Heavy || !theme.Coloured(view.GradeFail)) {
 		mark = "✗ "
 	}
 	return style.Render(mark)

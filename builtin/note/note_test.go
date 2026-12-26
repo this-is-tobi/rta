@@ -1137,8 +1137,8 @@ func TestATitleIsNoVerdict(t *testing.T) {
 		t.Fatalf("a note is a %s", view.TypeOf(v))
 	}
 	for i, p := range kv.Pairs {
-		if p.Key == "title" && kv.GradeWord(i) != view.StatusPlain {
-			t.Errorf("the title is graded by %q", kv.GradeWord(i))
+		if p.Key == "title" && kv.Grade(i) != view.GradePlain {
+			t.Errorf("the title is graded by %q", kv.Grade(i))
 		}
 	}
 	if got := pair(t, kv, "title"); got != "ready the release" {

@@ -143,8 +143,8 @@ func TestAPageOpensWithAVerdictWhereItsFirstLineIsGraded(t *testing.T) {
 		want  bool
 	}{
 		"a word":           {view.Pair{Key: "status", Value: "ok"}, true},
-		"a declared word":  {view.Pair{Key: "replicas", Value: "0 of 3 ready", Status: "fail"}, true},
-		"a title":          {view.Pair{Key: "title", Value: "Fail fast", Status: view.StatusPlain}, false},
+		"a declared grade": {view.Pair{Key: "replicas", Value: "0 of 3 ready", Status: "fail"}, true},
+		"a title":          {view.Pair{Key: "title", Value: "Fail fast", Status: view.GradePlain}, false},
 		"a name":           {view.Pair{Key: "hostname", Value: "pear.example"}, false},
 		"what is masked":   {view.Pair{Key: "token", Value: "expired", Status: "fail"}, false},
 		"nothing declared": {view.Pair{Key: "title", Value: "Fail fast"}, true},

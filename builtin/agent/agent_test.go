@@ -19,7 +19,6 @@ import (
 	"github.com/this-is-tobi/rta/internal/grant"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
 	"github.com/this-is-tobi/rta/internal/policy"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -1713,22 +1712,22 @@ func TestTheConsentPageGradesNothingTheAgentWrote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	drawn := map[string]theme.StatusKind{}
+	drawn := map[string]view.Grade{}
 	for _, s := range v.(view.Sections).Items {
 		kv, ok := s.View.(view.KeyValue)
 		if !ok {
 			continue
 		}
 		for i, pair := range kv.Pairs {
-			drawn[pair.Key] = theme.ClassifyStatus(kv.GradeWord(i))
+			drawn[pair.Key] = kv.Grade(i)
 		}
 	}
 	for _, key := range []string{"record", "connection", "agent", "credential", "why you are being asked", "title", "body"} {
-		if kind, there := drawn[key]; !there || kind != theme.StatusNeutral {
+		if kind, there := drawn[key]; !there || kind != view.GradePlain {
 			t.Errorf("%s is drawn as %v (on the page: %v), want it plain", key, kind, there)
 		}
 	}
-	if drawn["safety"] != theme.StatusWarn {
+	if drawn["safety"] != view.GradeWarn {
 		t.Errorf("safety is drawn as %v, want what the call does graded", drawn["safety"])
 	}
 }

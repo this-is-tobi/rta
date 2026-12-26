@@ -132,7 +132,7 @@ func TestAVeryLongTextIsNotReadForItsLanguage(t *testing.T) {
 func TestAStoredValueIsGradedByNothing(t *testing.T) {
 	kv := KeyValue{Pairs: []Pair{Stored("value", "failed: the last run"), Stored("config", "a: 1\nb: 2")}}
 	for i, want := range []string{"", "yaml"} {
-		if got := kv.GradeWord(i); got != StatusPlain {
+		if got := kv.Grade(i); got != GradePlain {
 			t.Errorf("%q is graded as %q", kv.Pairs[i].Value, got)
 		}
 		if kv.Pairs[i].Syntax != want {

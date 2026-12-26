@@ -37,7 +37,7 @@ func TestHostAnswersWhenTheSystemToolsAreNotOnPATH(t *testing.T) {
 	}
 	// A name somebody gave the machine, and "failover" is not one that failed.
 	for i, p := range kv.Pairs {
-		if got := kv.GradeWord(i); p.Key == "hostname" && got != view.StatusPlain {
+		if got := kv.Grade(i); p.Key == "hostname" && got != view.GradePlain {
 			t.Errorf("the host's name is graded by %q", got)
 		}
 	}

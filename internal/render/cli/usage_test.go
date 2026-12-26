@@ -38,7 +38,7 @@ func renderColoured(t *testing.T, v view.View, width int) string {
 // gradeable percentage worth a kind of its own.
 func TestAFullVolumeIsColouredAndAnEmptyOneIsNot(t *testing.T) {
 	out := renderColoured(t, usageTable(view.KindUsage), 100)
-	// Against the palette's own styles rather than against UsageStyle, which
+	// Against the palette's own styles rather than against theme.CellStyle, which
 	// is what the renderer just called: comparing a cell to the classifier
 	// that produced it asserts only that the renderer called *something*, and
 	// a band that regressed would move both sides together.

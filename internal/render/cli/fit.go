@@ -7,8 +7,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/this-is-tobi/rta/internal/grading"
 	"github.com/this-is-tobi/rta/internal/inorder"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -1202,7 +1202,7 @@ func verdictWidths(rows [][]string, columns []view.Column) []int {
 			}
 			cell := strings.TrimLeftFunc(row[i], unicode.IsSpace)
 			out[i] = max(out[i], textWidth(cell[:firstWord(cell)]))
-			if verdict, _ := theme.SplitVerdict(cell); textWidth(verdict) <= maxPhrase {
+			if verdict, _ := grading.Split(cell); textWidth(verdict) <= maxPhrase {
 				out[i] = max(out[i], textWidth(verdict))
 			}
 		}

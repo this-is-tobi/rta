@@ -80,10 +80,10 @@ func TestEachKindSortsByWhatItsCellsAre(t *testing.T) {
 	}
 
 	jobs := declaredStatuses([3]string{"success", "success", "ok"}, [3]string{"merged", "merged", "info"},
-		[3]string{"none", "—", ""}, [3]string{"let be", "failed", "touched"}, [3]string{"allowed", "failed (allowed)", "warn"},
+		[3]string{"none", "—", ""}, [3]string{"let be", "failed", "plain"}, [3]string{"allowed", "failed (allowed)", "warn"},
 		[3]string{"late", "timed out", "fail"})
 	if got := firstColumn(first(sortTable(jobs, 1, false))); !slices.Equal(got, []string{"late", "allowed", "let be", "success", "merged", "none"}) {
-		t.Errorf("statuses with a declared word, worst first: %v", got)
+		t.Errorf("statuses with a declared grade, worst first: %v", got)
 	}
 
 	times := view.Table{Columns: []view.Column{{Name: "At", Kind: view.KindTimestamp}},
@@ -114,7 +114,7 @@ func TestARowKeepsItsDeclaredWordInEveryLens(t *testing.T) {
 		got := r.columns.Project(v).(view.Table)
 		words := []string{}
 		for i, row := range got.Rows {
-			words = append(words, row[0]+": "+got.GradeWord(i, 1))
+			words = append(words, row[0]+": "+string(got.Grade(i, 1)))
 		}
 		if want := []string{"ship job: fail", "docs job: warn", "lint job: ok"}; !slices.Equal(words, want) {
 			t.Errorf("%s the rows are graded %q, want %q", name, words, want)

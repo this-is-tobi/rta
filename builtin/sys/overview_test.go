@@ -13,7 +13,6 @@ import (
 	"github.com/shirou/gopsutil/v4/mem"
 
 	"github.com/this-is-tobi/rta/internal/render/cli"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -195,24 +194,24 @@ func TestEveryVerdictLeadsWithAWordTheThemeGrades(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		facts overviewFacts
-		want  map[string]theme.StatusKind
+		want  map[string]view.Grade
 	}{
-		{"calm", calm(), map[string]theme.StatusKind{
-			"status": theme.StatusGood, "disk": theme.StatusGood, "mem": theme.StatusGood, "load": theme.StatusGood,
-			"cpu": theme.StatusNeutral, "swap": theme.StatusNeutral, "host": theme.StatusNeutral,
+		{"calm", calm(), map[string]view.Grade{
+			"status": view.GradeOK, "disk": view.GradeOK, "mem": view.GradeOK, "load": view.GradeOK,
+			"cpu": view.GradePlain, "swap": view.GradePlain, "host": view.GradePlain,
 		}},
-		{"warn", warn, map[string]theme.StatusKind{
-			"status": theme.StatusWarn, "disk": theme.StatusWarn, "mem": theme.StatusWarn, "load": theme.StatusWarn,
-			"cpu": theme.StatusNeutral, "swap": theme.StatusWarn, "host": theme.StatusNeutral,
+		{"warn", warn, map[string]view.Grade{
+			"status": view.GradeWarn, "disk": view.GradeWarn, "mem": view.GradeWarn, "load": view.GradeWarn,
+			"cpu": view.GradePlain, "swap": view.GradeWarn, "host": view.GradePlain,
 		}},
-		{"bad", bad, map[string]theme.StatusKind{
-			"status": theme.StatusBad, "disk": theme.StatusBad, "mem": theme.StatusBad, "load": theme.StatusBad,
-			"cpu": theme.StatusNeutral, "swap": theme.StatusWarn, "host": theme.StatusNeutral,
+		{"bad", bad, map[string]view.Grade{
+			"status": view.GradeFail, "disk": view.GradeFail, "mem": view.GradeFail, "load": view.GradeFail,
+			"cpu": view.GradePlain, "swap": view.GradeWarn, "host": view.GradePlain,
 		}},
 	} {
 		_, v := rowsOf(t, tc.facts)
 		for key, want := range tc.want {
-			if got := theme.ClassifyStatus(v[key]); got != want {
+			if got := view.GradeOf(v[key]); got != want {
 				t.Errorf("%s: %s = %q draws as %v, want %v", tc.name, key, v[key], got, want)
 			}
 		}
@@ -313,7 +312,7 @@ func TestMemoryWithoutPressureFallsBackToUsedAndSaysSo(t *testing.T) {
 	if want := "24.0 GiB / 36.0 GiB (66.7%) · pressure not available"; v["mem"] != want {
 		t.Errorf("mem = %q, want %q", v["mem"], want)
 	}
-	if got := theme.ClassifyStatus(v["mem"]); got != theme.StatusNeutral {
+	if got := view.GradeOf(v["mem"]); got != view.GradePlain {
 		t.Errorf("a memory row with no pressure draws as %v, want neutral", got)
 	}
 	if v["status"] != "ok" {
@@ -390,7 +389,7 @@ func TestSwapOnAMacIsAnAmountAndIsNotGraded(t *testing.T) {
 	for _, tile := range []bool{true, false} {
 		kv, _ := f.page(tile)
 		p := pairIn(kv, "swap")
-		if p.Value != "16.6 GiB used" || p.Status != view.StatusPlain {
+		if p.Value != "16.6 GiB used" || p.Status != view.GradePlain {
 			t.Errorf("tile %v: swap = %q graded %q, want the amount alone and no grade", tile, p.Value, p.Status)
 		}
 		if p.Figure != "swap_used_bytes" {
@@ -408,7 +407,7 @@ func TestSwapOnAMacIsAnAmountAndIsNotGraded(t *testing.T) {
 // numberOfWarnings is how many lines under the status line are amber.
 func numberOfWarnings(kv view.KeyValue) (n int) {
 	for i, p := range kv.Pairs {
-		if p.Key != view.StatusKey && theme.ClassifyStatus(kv.GradeWord(i)) == theme.StatusWarn {
+		if p.Key != view.StatusKey && kv.Grade(i) == view.GradeWarn {
 			n++
 		}
 	}
@@ -481,7 +480,7 @@ func TestARowThatCannotBeReadSaysSoAndTheVerdictAgrees(t *testing.T) {
 		if want := "warn — " + tc.key + " could not be read"; v["status"] != want {
 			t.Errorf("%s unreadable: status = %q, want %q", tc.key, v["status"], want)
 		}
-		if got := theme.ClassifyStatus(v[tc.key]); got != theme.StatusWarn {
+		if got := view.GradeOf(v[tc.key]); got != view.GradeWarn {
 			t.Errorf("%s = %q draws as %v, want amber", tc.key, v[tc.key], got)
 		}
 	}
@@ -627,14 +626,14 @@ func TestARowDeclaresTheGradeOfItsReading(t *testing.T) {
 	if !ok {
 		t.Fatal("a page was expected, got none")
 	}
-	graded := map[string]theme.StatusKind{}
+	graded := map[string]view.Grade{}
 	for i, p := range kv.Pairs {
-		graded[p.Key] = theme.ClassifyStatus(kv.GradeWord(i))
-		if strings.Contains(p.Value, "failover") && kv.GradeWord(i) != view.StatusPlain {
-			t.Errorf("%s %q is graded by %q", p.Key, p.Value, kv.GradeWord(i))
+		graded[p.Key] = kv.Grade(i)
+		if strings.Contains(p.Value, "failover") && kv.Grade(i) != view.GradePlain {
+			t.Errorf("%s %q is graded by %q", p.Key, p.Value, kv.Grade(i))
 		}
 	}
-	for key, want := range map[string]theme.StatusKind{"status": theme.StatusBad, "disk": theme.StatusBad} {
+	for key, want := range map[string]view.Grade{"status": view.GradeFail, "disk": view.GradeFail} {
 		if graded[key] != want {
 			t.Errorf("%s is drawn as %v, want %v (rows %+v)", key, graded[key], want, kv.Pairs)
 		}

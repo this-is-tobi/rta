@@ -143,14 +143,14 @@ func TestAReadingThatIsNoNumberLeavesTheOthersTheirHeights(t *testing.T) {
 // A bar takes the colour of a line that warns or failed, which is the one to look at, and
 // none of its own on a line that is well.
 func TestABarHasTheColourOfALineThatIsNotWell(t *testing.T) {
-	for word, want := range map[string]string{
-		"ok": theme.Subtle.Render("━━━━━━━━"), "warn": theme.WarnText.Render("━━━━━━━━"), "fail": theme.BadText.Render("━━━━━━━━"),
+	for grade, want := range map[view.Grade]string{
+		view.GradeOK: theme.Subtle.Render("━━━━━━━━"), view.GradeWarn: theme.WarnText.Render("━━━━━━━━"), view.GradeFail: theme.BadText.Render("━━━━━━━━"),
 	} {
 		page := memPage()
-		page.Pairs[0].Status = word
+		page.Pairs[0].Status = grade
 		out := renderTrends(t, page, Options{Screen: true, Width: 60}, map[string][]float64{"mem_percent": {0, 100}})
 		if !strings.Contains(out, want+theme.Faded.Render("──")+"  "+theme.Faded.Render("▁▇")) {
-			t.Errorf("%s: the bar is not in its colour:\n%q", word, out)
+			t.Errorf("%s: the bar is not in its colour:\n%q", grade, out)
 		}
 	}
 	page := memPage()

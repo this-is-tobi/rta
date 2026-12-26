@@ -215,8 +215,9 @@ func mapPairs(in []Pair, f func(string) string) ([]Pair, bool) {
 		if f(p.Figure) != p.Figure {
 			out[i].Figure = ""
 		}
-		// A status word cleaned is another word (mapValues).
-		if f(p.Status) != p.Status {
+		// One of the grades has nothing to clean, and what is not one is text that
+		// f would have to be asked about (KeyValue.Declared reads it as none anyway).
+		if !p.Status.OK() {
 			out[i].Status = ""
 		}
 		if out[i] != p {

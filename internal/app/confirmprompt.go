@@ -301,7 +301,7 @@ func inputsOnly(c plugin.Capability, values map[string]any) view.View {
 		if !ok || v == nil || v == "" {
 			continue
 		}
-		kv.Pairs = append(kv.Pairs, view.Pair{Key: f.Name, Value: textclean.Input(fmt.Sprint(v)), Status: view.StatusPlain})
+		kv.Pairs = append(kv.Pairs, view.Pair{Key: f.Name, Value: textclean.Input(fmt.Sprint(v)), Status: view.GradePlain})
 		if f.Type.Sensitive() {
 			kv.Redacted = append(kv.Redacted, f.Name)
 		}

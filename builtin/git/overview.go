@@ -101,14 +101,14 @@ func compactOverview(ctx context.Context, req plugin.Request, tile bool) (view.V
 	// Before anything said of it, since that is only as good as knowing what it is
 	// said of: two tiles pinned to two checkouts have the same head and the same
 	// rows, and a tile is cut from the bottom.
-	p.line("repo", repoLine(req, repo, tile), view.StatusPlain)
+	p.line("repo", repoLine(req, repo, tile), view.GradePlain)
 
 	head, err := repo.Head()
 	if err != nil {
 		head = nil
 	}
 	// A name somebody chose, and "failover" is no failure.
-	p.line("branch", branchLine(head, op), view.StatusPlain)
+	p.line("branch", branchLine(head, op), view.GradePlain)
 
 	// **Third, because it is the first thing that changes what to do next.**
 	// A tile that says "main, clean, last commit an hour ago" and does not say
@@ -143,14 +143,14 @@ func compactOverview(ctx context.Context, req plugin.Request, tile bool) (view.V
 	} else {
 		p.count("stash", kept.entries)
 		if kept.entries > 0 {
-			p.line("stash", kept.String(), view.StatusPlain)
+			p.line("stash", kept.String(), view.GradePlain)
 		}
 	}
 
 	if head != nil {
 		if commit, err := repo.CommitObject(head.Hash()); err == nil {
 			// A subject somebody wrote, whose words are no state of the repository's.
-			p.line("last commit", lastCommit(commit, tile), view.StatusPlain)
+			p.line("last commit", lastCommit(commit, tile), view.GradePlain)
 		}
 	}
 	return p.answer(), nil
@@ -174,13 +174,13 @@ func (p *overviewPage) key(key string) string {
 }
 
 // line adds a line graded by status, and by its text where that is "".
-func (p *overviewPage) line(key, value, status string) {
+func (p *overviewPage) line(key, value string, status view.Grade) {
 	p.pairs = append(p.pairs, view.Pair{Key: p.key(key), Value: value, Status: status})
 }
 
-// warn adds a line that is what the next command depends on, with the word
+// warn adds a line that is what the next command depends on, with the grade
 // declared and written both, as the verdict's is (view.StatusLine).
-func (p *overviewPage) warn(key, value string) { p.line(key, "warn — "+value, "warn") }
+func (p *overviewPage) warn(key, value string) { p.line(key, "warn — "+value, view.GradeWarn) }
 
 // unread adds a line that could not be read, and says so in the verdict where
 // nothing that was read is wrong. A tile leaves the reason to the page.
@@ -242,7 +242,7 @@ func (p *overviewPage) tracking(ctx context.Context, req plugin.Request, repo *g
 		// Plain, since what it opens with is no status: a remote's name or a
 		// branch's, which somebody chose, and "up to date", whose first word
 		// is one for a server that is.
-		p.line("tracking", said, view.StatusPlain)
+		p.line("tracking", said, view.GradePlain)
 		if !tracked.cut && known(tracked.ahead, tracked.aheadMore) {
 			p.count("ahead", tracked.ahead)
 		}

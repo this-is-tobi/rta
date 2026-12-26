@@ -1621,8 +1621,8 @@ func columnNamed(tbl view.Table, row []string, name string) int {
 // since no value can carry it. Read back, it would be a guess, which is the
 // bug; the caller refuses or leaves the box to the person instead.
 //
-// **The text, everywhere else.** A status's value is the word it grades by,
-// a size's its bytes: readings of the cell for a program, not the record's
+// **The text, everywhere else.** A status's value is its grade, a size's its
+// bytes: readings of the cell for a program, not the record's
 // identity, which is what the row shows. The roster's columns are read by
 // cellReader before this is asked.
 func seedCell(tbl view.Table, i, col int) (cell string, escaped bool) {

@@ -2205,7 +2205,7 @@ func TestTheDevReportQuotesTheAuthorsWords(t *testing.T) {
 		if pair.Value != p.Name && pair.Value != p.Summary {
 			continue
 		}
-		if got := kv.GradeWord(i); got != view.StatusPlain {
+		if got := kv.Grade(i); got != view.GradePlain {
 			t.Errorf("%s %q is graded by %q", pair.Key, pair.Value, got)
 		}
 	}

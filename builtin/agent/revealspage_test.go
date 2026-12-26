@@ -190,10 +190,10 @@ func TestAScreenSaysAWaitingCallRevealsAndNotThatItWrites(t *testing.T) {
 		t.Errorf("columns %v: what a call reveals is said twice", queue.Columns)
 	}
 	capCol, safety, would := columnNamed(queue, "Capability"), columnNamed(queue, "Safety"), columnNamed(queue, "Would Do")
-	want := map[string][3]string{ // the class as it is read, as a script has it, and what the call would do
-		"vault.item.get":    {"reveal", "write", "reveals the stored value"},
-		"note.add":          {"write", "write", `with key "db-password"`},
-		"vault.item.unwrap": {"destructive", "destructive", "reveals the stored value · would spend the wrapping token"},
+	want := map[string][3]string{ // the class as it is read, how it is graded, and what the call would do
+		"vault.item.get":    {"reveal", "warn", "reveals the stored value"},
+		"note.add":          {"write", "warn", `with key "db-password"`},
+		"vault.item.unwrap": {"destructive", "fail", "reveals the stored value · would spend the wrapping token"},
 	}
 	for i, row := range queue.Rows {
 		got := [3]string{row[safety], queue.Value(i, safety), row[would]}

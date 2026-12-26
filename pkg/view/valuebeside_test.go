@@ -20,7 +20,7 @@ func deploy() Table {
 		{Name: "Replicas", Kind: KindNumber},
 		{Name: "Started", Kind: KindTimestamp},
 	}}
-	t.Add(Plain("orbit-api"), Status("did not answer", "unreachable"), Name("web 1"),
+	t.Add(Plain("orbit-api"), Status("did not answer", GradeFail), Name("web 1"),
 		Bytes(int64(50541363)), Duration("4m 12s", 252*time.Second), Number("72%", 72.4), Number("72%", 72.4),
 		Number("1.2k", 1234), Time("1h ago", time.Date(2026, 12, 21, 13, 2, 5, 0, time.UTC)))
 	return t

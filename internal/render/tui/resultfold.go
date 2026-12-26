@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/this-is-tobi/rta/internal/grading"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -144,15 +145,15 @@ func holdsAnything(v view.View) bool {
 // the rows to be read with them.
 //
 // **That one word, and the whole of the cell.** What the theme draws green is a colour
-// and no verdict (theme.ClassifyStatus): it reads how a value begins, so
+// and no verdict (view.GradeOf): it reads how a value begins, so
 // "Ready,SchedulingDisabled", "Up 2 days (unhealthy)" and "ok — 3 of 5 replicas missing"
 // are as green as a row that is fine, and so are a to-do that is open, which is one not
 // done, a line of a file that is active, which is one not commented out, and what a call
 // may do. A fold is a claim about every row of a list, made to somebody who will not see
 // them, and "ok" is the one word that makes it.
 //
-// A producer makes it as well by declaring the word for a cell that says it otherwise,
-// "success" (view.Table.GradeWord), and takes it back by declaring another for a cell
+// A producer makes it as well by declaring view.GradeOK for a cell that says it otherwise,
+// "success" (view.Status), and takes it back by declaring another grade for a cell
 // that says "ok". Not for a cell that goes on after its verdict: "ok — 3 of 5 replicas
 // missing" is there to be read whatever it was declared.
 //
@@ -166,19 +167,18 @@ func allFine(v view.View) bool {
 	shown, _ := view.Redact(t).(view.Table)
 	for r, row := range shown.Rows {
 		said := false
-		for i, c := range shown.Columns {
-			word := textclean.Terminal(shown.GradeWord(r, i))
-			if cli.NoValue(word) {
+		for i, c := range shown.Columns[:min(len(shown.Columns), len(row))] {
+			cell, declared := textclean.Terminal(row[i]), shown.Declared(r, i)
+			if declared == "" && cli.NoValue(cell) {
 				continue
 			}
-			cell := textclean.Terminal(row[i])
 			switch c.Kind {
 			case view.KindUsage:
-				if theme.ClassifyUsage(cell) != theme.StatusGood {
+				if gradeAsDrawn(c.Kind, declared, cell) != view.GradeOK {
 					return false
 				}
 			case view.KindStatus:
-				if _, more := theme.SplitVerdict(strings.TrimSpace(cell)); more != "" || !onlyOK(word) {
+				if _, more := grading.Split(strings.TrimSpace(cell)); more != "" || !saysOK(declared, cell) {
 					return false
 				}
 				said = true
@@ -192,7 +192,7 @@ func allFine(v view.View) bool {
 }
 
 // factsFine reports whether a page of facts sums itself up as fine, in the line an
-// overview opens with and in the word allFine takes for it: written, or declared for a
+// overview opens with and in the word allFine takes for it: written, or declared of a
 // line that says nothing after it.
 func factsFine(kv view.KeyValue) bool {
 	shown, _ := view.Redact(kv).(view.KeyValue)
@@ -200,8 +200,9 @@ func factsFine(kv view.KeyValue) bool {
 	if i < 0 {
 		return false
 	}
-	_, more := theme.SplitVerdict(strings.TrimSpace(textclean.Terminal(shown.Pairs[i].Value)))
-	return more == "" && onlyOK(textclean.Terminal(shown.GradeWord(i)))
+	said := textclean.Terminal(shown.Pairs[i].Value)
+	_, more := grading.Split(strings.TrimSpace(said))
+	return more == "" && saysOK(shown.Declared(i), said)
 }
 
 // foldedSaid is what the heading of a folded section says of what is in it: how much
@@ -217,9 +218,9 @@ func foldedSaid(v view.View) cli.Folded {
 		kv, _ := v.(view.KeyValue)
 		switch {
 		case allFine(v):
-			f.State, f.Grade = "all ok", theme.StatusGood
+			f.State, f.Grade = "all ok", view.GradeOK
 		case factsFine(kv):
-			f.State, f.Grade = "ok", theme.StatusGood
+			f.State, f.Grade = "ok", view.GradeOK
 		}
 		return f
 	}

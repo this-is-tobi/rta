@@ -75,16 +75,15 @@ type Pair struct {
 	// the wire. A figure naming no number of the page draws nothing, and
 	// sdktest says so.
 	Figure string `json:"figure,omitempty"`
-	// Status is the word the line is graded by, where its text does not lead with
-	// it: "fail" beside "0 of 3 ready", and StatusPlain beside a title that begins
-	// with "Fail fast". "" for a line graded by its text (KeyValue.GradeWord).
+	// Status is how the line stands, where the word its text leads with does not say it
+	// or says it wrong: GradeFail beside "0 of 3 ready", and GradePlain beside a title that
+	// begins with "Fail fast". "" for a line graded by its text (KeyValue.Grade).
 	//
-	// The word a table's cell declares (Status), under the same rule and in the
-	// same grammar: it wins over the text whatever it is, it is dropped with a value
-	// that is masked, and one outside the grammar does not cross the wire and is a
-	// finding of sdktest's. Declare it on every line whose text somebody else wrote,
-	// since a stranger's title is otherwise graded by the word it opens with.
-	Status string `json:"status,omitempty"`
+	// What a table's cell declares (Status), under the same rule: it wins over the text
+	// and is dropped with a value that is masked. Declare it on every line whose text
+	// somebody else wrote, since a stranger's title is otherwise graded by the word it
+	// opens with.
+	Status Grade `json:"status,omitempty"`
 	// Syntax names the language Value is written in, where it is a document and not a
 	// fact: the body of a response. Text.Syntax's word, under its rule, and dropped
 	// with a value that is masked.
@@ -141,9 +140,9 @@ const (
 	KindPercent   ColumnKind = "percent"
 	KindDuration  ColumnKind = "duration"
 	KindTimestamp ColumnKind = "timestamp"
-	// KindStatus is how each row is: a cell graded by the word its producer declared
-	// for it (Status), or by the word its text leads with where none was
-	// (Table.GradeWord).
+	// KindStatus is how each row stands: a cell with the grade its producer declared for
+	// it (Status), or the one of the word its text leads with where none was
+	// (Table.Grade).
 	KindStatus ColumnKind = "status"
 	// KindUsage is how much of a capacity is taken, as a percentage, where
 	// approaching 100 is approaching a limit: a disk filling, a quota running
@@ -339,8 +338,8 @@ type Table struct {
 	// Values are the rows again as a program reads them: row for row and cell
 	// for cell with Rows, each cell's value in the spelling its column's kind
 	// gives (ValueOK) — a byte count as its digits, a percentage as a number
-	// of percent, a duration in seconds, a time in RFC 3339, a status as the
-	// word it grades by — and "" for a cell that has none. A row may have none
+	// of percent, a duration in seconds, a time in RFC 3339, a status as its
+	// Grade — and "" for a cell that has none. A row may have none
 	// at all, and so may the table.
 	//
 	// **Because a cell is written for a person.** `926.4 GiB` and `WARN soon ·
@@ -350,11 +349,11 @@ type Table struct {
 	// draws — the TUI, pretty, md — and json and yaml carry these beside them
 	// as "values", a number as a number and null for a cell with none
 	// (typedValues), while csv writes a cell's value in its place, since csv is
-	// read by programs alone — except a status's, whose text says more than the
-	// word it grades by. An MCP answer leaves them out: a model reads the cell,
+	// read by programs alone — except a status's, whose text says more than its
+	// grade. An MCP answer leaves them out: a model reads the cell,
 	// and to one they are the table a second time. A producer that never fills
 	// them is drawn exactly as before, and encoded with the values its text
-	// already is: a status as the word it leads with, a count written as a
+	// already is: a status as the grade of the word it leads with, a count written as a
 	// number and a time written in RFC 3339 (textValue), so a plugin that fills
 	// nothing still hands a program those three.
 	//
@@ -723,7 +722,7 @@ func Redact(v View) View {
 		for i, p := range pairs {
 			if t.IsRedacted(p.Key) {
 				pairs[i].Value = Mask
-				// The colour of a value is as good as the value (GradeWord).
+				// The colour of a value is as good as the value (KeyValue.Grade).
 				pairs[i].Status, pairs[i].Syntax = "", ""
 				if p.Figure != "" {
 					hidden[p.Figure] = true

@@ -30,7 +30,7 @@ const CutCode = "core.tree.cut"
 
 // WithoutLayout is kv with the layout taken off every key and off the names of
 // the masked ones, the whitespace a screen indents a key with, and off every line that
-// declares it is drawn plain (StatusPlain), so that a status a program finds on a line
+// declares it is drawn plain (GradePlain), so that a status a program finds on a line
 // is always one. kv is not edited, and is returned as it is when it has no layout.
 func (kv KeyValue) WithoutLayout() KeyValue {
 	if !slices.ContainsFunc(kv.Pairs, laidOut) && !slices.ContainsFunc(kv.Redacted, func(k string) bool { return k != strings.TrimSpace(k) }) {
@@ -39,7 +39,7 @@ func (kv KeyValue) WithoutLayout() KeyValue {
 	pairs := make([]Pair, len(kv.Pairs))
 	for i, p := range kv.Pairs {
 		p.Key = strings.TrimSpace(p.Key)
-		if p.Status == StatusPlain {
+		if p.Status == GradePlain {
 			p.Status = ""
 		}
 		pairs[i] = p
@@ -55,7 +55,7 @@ func (kv KeyValue) WithoutLayout() KeyValue {
 	return kv
 }
 
-func laidOut(p Pair) bool { return p.Key != strings.TrimSpace(p.Key) || p.Status == StatusPlain }
+func laidOut(p Pair) bool { return p.Key != strings.TrimSpace(p.Key) || p.Status == GradePlain }
 
 // WithoutCuts is t without its cut markers, and one warning for each after
 // the tree's own, in the order they stand in the tree: the marker's Detail,

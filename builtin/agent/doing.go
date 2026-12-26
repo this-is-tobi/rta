@@ -76,8 +76,8 @@ func awaitsPrompt(e activity.Entry) bool {
 // It says "running" of a call that waits at the CLI's own prompt too: no hook
 // tells the two apart before the call has a result.
 //
-// Every line leads with a word or a number that is no verdict (theme's
-// ClassifyStatus): "failed" and "edited" would colour the tile for a grep that
+// Every line leads with a word or a number that is no verdict (view.GradeOf), or with
+// "running", which has no colour: "failed" and "edited" would colour the tile for a grep that
 // found nothing and a file that was saved.
 func doingOf(s activity.Session, who string, tile bool, now time.Time) string {
 	e := s.Timeline[len(s.Timeline)-1]

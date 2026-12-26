@@ -16,13 +16,13 @@ import (
 // One of each kind of grade, named so that no cell is mistaken for another.
 var tileGrades = []struct {
 	cell string
-	kind theme.StatusKind
+	kind view.Grade
 }{
-	{"Ready", theme.StatusGood},
-	{"Terminating", theme.StatusWarn},
-	{"NotReady", theme.StatusBad},
-	{"disabled", theme.StatusMuted},
-	{"zzz", theme.StatusNeutral},
+	{"Ready", view.GradeOK},
+	{"Terminating", view.GradeWarn},
+	{"NotReady", view.GradeFail},
+	{"disabled", view.GradeInfo},
+	{"zzz", view.GradePlain},
 }
 
 // A tile draws its status cells through the table the command line draws, whether
@@ -65,8 +65,8 @@ func TestATilesCellsAreDrawnAsTheSettingSays(t *testing.T) {
 					t.Errorf("%q is drawn in %q under status: %s, want %q", g.cell, got, mode, want)
 				}
 			}
-			for cell, kind := range map[string]theme.StatusKind{
-				"31%": theme.StatusGood, "84%": theme.StatusWarn, "96%": theme.StatusBad,
+			for cell, kind := range map[string]view.Grade{
+				"31%": view.GradeOK, "84%": view.GradeWarn, "96%": view.GradeFail,
 			} {
 				if got, want := themetest.ColourBefore(t, panel, cell), themetest.Drawn(mode, kind); got != want {
 					t.Errorf("%q is drawn in %q under status: %s, want %q", cell, got, mode, want)
@@ -81,9 +81,9 @@ func TestATilesCellsAreDrawnAsTheSettingSays(t *testing.T) {
 				{Key: "name", Value: "lab"},
 			}}}
 			panel := renderTile(page, 60, 10, false, false)
-			for value, kind := range map[string]theme.StatusKind{
-				"did not answer": theme.StatusBad, "could not be read": theme.StatusWarn,
-				"ready": theme.StatusGood, "lab": theme.StatusNeutral,
+			for value, kind := range map[string]view.Grade{
+				"did not answer": view.GradeFail, "could not be read": view.GradeWarn,
+				"ready": view.GradeOK, "lab": view.GradePlain,
 			} {
 				if got, want := themetest.ColourBefore(t, panel, value), themetest.Drawn(mode, kind); got != want {
 					t.Errorf("%q is drawn in %q under status: %s, want %q", value, got, mode, want)
@@ -102,7 +102,7 @@ func TestATileBorderFollowsTheSettingAndKeepsWhatIsNotAGrade(t *testing.T) {
 	grey := colourOf(t, theme.Border)
 	primary := colourOf(t, theme.Key)
 	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
-		coloured := func(kind theme.StatusKind) string {
+		coloured := func(kind view.Grade) string {
 			if c := themetest.Drawn(mode, kind); c != "" {
 				return c
 			}
@@ -112,12 +112,12 @@ func TestATileBorderFollowsTheSettingAndKeepsWhatIsNotAGrade(t *testing.T) {
 			tile tile
 			want string
 		}{
-			"a bad tile":      {nodesTile("Ready", "NotReady"), coloured(theme.StatusBad)},
-			"a warning tile":  {nodesTile("Ready", "Terminating"), coloured(theme.StatusWarn)},
-			"bad beats warn":  {nodesTile("Terminating", "NotReady"), coloured(theme.StatusBad)},
+			"a bad tile":      {nodesTile("Ready", "NotReady"), coloured(view.GradeFail)},
+			"a warning tile":  {nodesTile("Ready", "Terminating"), coloured(view.GradeWarn)},
+			"bad beats warn":  {nodesTile("Terminating", "NotReady"), coloured(view.GradeFail)},
 			"a fine tile":     {nodesTile("Ready", "Ready"), grey},
 			"nothing graded":  {tile{cap: plugin.Capability{ID: "x.facts"}, view: view.KeyValue{Pairs: []view.Pair{{Key: "a", Value: "b"}}}}, grey},
-			"a failed run":    {tile{cap: plugin.Capability{ID: "db.status"}, err: view.Errorf("db.conn.refused", "nothing is listening")}, coloured(theme.StatusBad)},
+			"a failed run":    {tile{cap: plugin.Capability{ID: "db.status"}, err: view.Errorf("db.conn.refused", "nothing is listening")}, coloured(view.GradeFail)},
 			"calls waiting":   {waitingTile("2 waiting"), colourOf(t, theme.WarnText)},
 			"bad and waiting": {waitingTile("2 waiting", view.Pair{Key: "daemon", Value: "did not answer — refused"}), mixedBorder(mode)},
 		} {
@@ -179,11 +179,11 @@ func TestAFoldedHeaderIsDrawnAsTheSettingSays(t *testing.T) {
 			name  string
 			tiles []string
 			text  string
-			kind  theme.StatusKind
+			kind  view.Grade
 		}{
-			{"a bad tile", []string{"alpha", "beta", "gamma"}, "● 1 bad", theme.StatusBad},
-			{"a warning tile", []string{"alpha", "beta"}, "● 1 warn", theme.StatusWarn},
-			{"all fine", []string{"alpha", "epsilon", "zeta"}, "ok", theme.StatusGood},
+			{"a bad tile", []string{"alpha", "beta", "gamma"}, "● 1 bad", view.GradeFail},
+			{"a warning tile", []string{"alpha", "beta"}, "● 1 warn", view.GradeWarn},
+			{"all fine", []string{"alpha", "epsilon", "zeta"}, "ok", view.GradeOK},
 		} {
 			header := headerOf(t, tc.tiles...)
 			if got, want := themetest.ColourBefore(t, header, tc.text), themetest.Drawn(mode, tc.kind); got != want {
@@ -199,11 +199,11 @@ func TestTheProfilePanesStatusWordsFollowTheSetting(t *testing.T) {
 	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
 		for word, tc := range map[string]struct {
 			row  profileRow
-			kind theme.StatusKind
+			kind view.Grade
 		}{
-			"ok":      {profileRow{}, theme.StatusGood},
-			"warn":    {profileRow{note: "reads a store this machine has not made"}, theme.StatusWarn},
-			"invalid": {profileRow{problem: "no such plugin"}, theme.StatusBad},
+			"ok":      {profileRow{}, view.GradeOK},
+			"warn":    {profileRow{note: "reads a store this machine has not made"}, view.GradeWarn},
+			"invalid": {profileRow{problem: "no such plugin"}, view.GradeFail},
 		} {
 			if got, want := themetest.ColourBefore(t, profileStatus(tc.row), word), themetest.Drawn(mode, tc.kind); got != want {
 				t.Errorf("profile status %q is drawn in %q under status: %s, want %q", word, got, mode, want)
@@ -213,7 +213,7 @@ func TestTheProfilePanesStatusWordsFollowTheSetting(t *testing.T) {
 		if len(bands) != 1 || len(bands[0].right) != 1 {
 			t.Fatalf("bands = %+v", bands)
 		}
-		if got, want := themetest.ColourBefore(t, bands[0].right[0], "ok"), themetest.Drawn(mode, theme.StatusGood); got != want {
+		if got, want := themetest.ColourBefore(t, bands[0].right[0], "ok"), themetest.Drawn(mode, view.GradeOK); got != want {
 			t.Errorf("a connection's ok is drawn in %q under status: %s, want %q", got, mode, want)
 		}
 	})
@@ -224,8 +224,8 @@ func TestTheProfilePanesStatusWordsFollowTheSetting(t *testing.T) {
 // keeps its colour under every setting, and its word is still there.
 func TestTheSafetyClassInAResultHeaderKeepsItsColourUnderEverySetting(t *testing.T) {
 	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
-		for safety, kind := range map[plugin.Safety]theme.StatusKind{
-			plugin.Write: theme.StatusWarn, plugin.Destructive: theme.StatusBad,
+		for safety, kind := range map[plugin.Safety]view.Grade{
+			plugin.Write: view.GradeWarn, plugin.Destructive: view.GradeFail,
 		} {
 			m := New(registry.New(), config.Dashboard{}, nil)
 			m.current = plugin.Capability{ID: "x.y", Safety: safety}
@@ -249,7 +249,7 @@ func TestAnAnswerThatRevealsIsHeadedByThatAndNotByAWrite(t *testing.T) {
 	if got := strings.TrimSpace(plain(meta)); !strings.HasPrefix(got, "reveal") || strings.Contains(got, "write") {
 		t.Errorf("the header reads %q, want it to open with reveal", got)
 	}
-	if got, want := themetest.ColourBefore(t, meta, "reveal"), themetest.Drawn(theme.GradesAll, theme.StatusWarn); got != want {
+	if got, want := themetest.ColourBefore(t, meta, "reveal"), themetest.Drawn(theme.GradesAll, view.GradeWarn); got != want {
 		t.Errorf("reveal is drawn in %q, want the colour of a write, %q", got, want)
 	}
 }
@@ -260,8 +260,8 @@ func TestAnAnswerThatRevealsIsHeadedByThatAndNotByAWrite(t *testing.T) {
 func TestTheSafetyClassOfTheCatalogueAndTheReachKeepsItsColourUnderEverySetting(t *testing.T) {
 	want := map[plugin.Safety]string{
 		plugin.Read:        themetest.ColourOf(theme.Subtle),
-		plugin.Write:       themetest.Drawn(theme.GradesAll, theme.StatusWarn),
-		plugin.Destructive: themetest.Drawn(theme.GradesAll, theme.StatusBad),
+		plugin.Write:       themetest.Drawn(theme.GradesAll, view.GradeWarn),
+		plugin.Destructive: themetest.Drawn(theme.GradesAll, view.GradeFail),
 	}
 	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
 		for safety, colour := range want {
@@ -295,9 +295,9 @@ func TestThePluginsPaneKeepsItsTrustAndStateWordsInColourUnderEverySetting(t *te
 			m.plugins[i].decided = decidedUntrust
 		}
 	}
-	words := map[string]theme.StatusKind{
-		"[on]": theme.StatusGood, "approved": theme.StatusGood, "untrusted": theme.StatusWarn,
-		"failed to start": theme.StatusBad, "not run": theme.StatusWarn,
+	words := map[string]view.Grade{
+		"[on]": view.GradeOK, "approved": view.GradeOK, "untrusted": view.GradeWarn,
+		"failed to start": view.GradeFail, "not run": view.GradeWarn,
 	}
 	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
 		pane := m.pluginsView()

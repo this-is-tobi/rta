@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // Folds are the sections of a page a host shows as their heading alone, each by its
@@ -27,7 +28,7 @@ type Folds map[int]Folded
 // the new one.
 type Folded struct {
 	Size, State string
-	Grade       theme.StatusKind
+	Grade       view.Grade
 }
 
 // foldedTitle is the least of its title a folded heading keeps beside its state.

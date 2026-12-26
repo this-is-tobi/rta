@@ -829,7 +829,7 @@ func runHost(ctx context.Context, _ plugin.Request) (view.View, error) {
 		}
 	}
 	if strings.TrimSpace(info.Hostname) != "" {
-		pairs = append(pairs, view.Pair{Key: "hostname", Value: info.Hostname, Status: view.StatusPlain})
+		pairs = append(pairs, view.Pair{Key: "hostname", Value: info.Hostname, Status: view.GradePlain})
 	}
 	add("os", osLine(info))
 	add("kernel", info.KernelVersion)

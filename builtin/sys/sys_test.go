@@ -17,7 +17,6 @@ import (
 	"github.com/shirou/gopsutil/v4/mem"
 	"github.com/shirou/gopsutil/v4/process"
 
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -297,8 +296,8 @@ func TestTheStatusWordAndTheColourAgreeAboutTheSameDisk(t *testing.T) {
 	for _, pct := range []float64{0, 50, 79.4, 79.6, view.UsageWarn, 84.9, 89.4,
 		89.6, view.UsageBad, 99.9, 100} {
 		cell, status := diskUsage(pct)
-		word := theme.ClassifyStatus(status)
-		colour := theme.ClassifyUsage(cell)
+		word := view.GradeOf(status)
+		colour := view.Table{Columns: []view.Column{{Name: "Use%", Kind: view.KindUsage}}, Rows: [][]string{{cell}}}.Grade(0, 0)
 		if word != colour {
 			t.Errorf("at %.1f%%: %q classifies %v and the cell %q classifies %v",
 				pct, status, word, cell, colour)

@@ -1,4 +1,4 @@
-package theme
+package view_test
 
 import (
 	"strconv"
@@ -12,26 +12,26 @@ import (
 // the crossing. So the parser has to handle every spelling the producers use,
 // and each of these is a real one somewhere in the tree.
 func TestEveryPercentageSpellingTheProducersUseIsGraded(t *testing.T) {
-	cases := map[string]StatusKind{
+	cases := map[string]view.Grade{
 		// kube's percentOf: an integer and a sign.
-		"12%":  StatusGood,
-		"88%":  StatusWarn,
-		"97%":  StatusBad,
-		"100%": StatusBad,
+		"12%":  view.GradeOK,
+		"88%":  view.GradeWarn,
+		"97%":  view.GradeFail,
+		"100%": view.GradeFail,
 		// stats.go's pct and fs's share: one decimal place.
-		"0.0%":   StatusGood,
-		"79.9%":  StatusGood,
-		"80.0%":  StatusWarn,
-		"89.9%":  StatusWarn,
-		"90.0%":  StatusBad,
-		"100.0%": StatusBad,
+		"0.0%":   view.GradeOK,
+		"79.9%":  view.GradeOK,
+		"80.0%":  view.GradeWarn,
+		"89.9%":  view.GradeWarn,
+		"90.0%":  view.GradeFail,
+		"100.0%": view.GradeFail,
 		// sys disk: no decimal place, and padding a renderer may have added.
-		"  45%  ": StatusGood,
-		"93 %":    StatusBad,
+		"  45%  ": view.GradeOK,
+		"93 %":    view.GradeFail,
 	}
 	for cell, want := range cases {
-		if got := ClassifyUsage(cell); got != want {
-			t.Errorf("ClassifyUsage(%q) = %v, want %v", cell, got, want)
+		if got := usageGrade(cell); got != want {
+			t.Errorf("a usage of %q is graded %q, want %q", cell, got, want)
 		}
 	}
 }
@@ -48,8 +48,8 @@ func TestACellWithNoNumberInItIsNotGradedAsEmpty(t *testing.T) {
 		// which fell through to the comfortable band: "could not measure this"
 		// was painted green, the one wrong answer a usage column must not give.
 		"NaN%", "nan", "NAN%", "-Inf%", "Inf%", "+Infinity%"} {
-		if got := ClassifyUsage(cell); got != StatusNeutral {
-			t.Errorf("ClassifyUsage(%q) = %v, want Neutral", cell, got)
+		if got := usageGrade(cell); got != view.GradePlain {
+			t.Errorf("a usage of %q is graded %q, want no grade", cell, got)
 		}
 	}
 }
@@ -59,31 +59,37 @@ func TestACellWithNoNumberInItIsNotGradedAsEmpty(t *testing.T) {
 // view.KindUsage's own comment lists the three in this codebase that do not.
 func TestPastTheCapacityStaysTheWorstBand(t *testing.T) {
 	for _, cell := range []string{"101%", "150%", "3400.0%"} {
-		if got := ClassifyUsage(cell); got != StatusBad {
-			t.Errorf("ClassifyUsage(%q) = %v, want Bad", cell, got)
+		if got := usageGrade(cell); got != view.GradeFail {
+			t.Errorf("a usage of %q is graded %q, want the worst", cell, got)
 		}
 	}
 }
 
-// The boundaries are the contract's, not two numbers written in the renderer.
+// The boundaries are the contract's, not two numbers written in a renderer.
 // `sys disk` puts "WARN >80%" in a Status column beside a Use% the renderer
 // grades, and the two describing the same disk differently is the failure
 // x509check exists to have stopped happening about certificates.
 func TestTheBandsAreTheOnesTheContractStates(t *testing.T) {
-	if ClassifyUsage(pct(view.UsageWarn-0.1)) != StatusGood {
+	if usageGrade(pct(view.UsageWarn-0.1)) != view.GradeOK {
 		t.Error("just under the warn band is not comfortable")
 	}
-	if ClassifyUsage(pct(view.UsageWarn)) != StatusWarn {
+	if usageGrade(pct(view.UsageWarn)) != view.GradeWarn {
 		t.Error("the warn boundary is not inclusive")
 	}
-	if ClassifyUsage(pct(view.UsageBad-0.1)) != StatusWarn {
+	if usageGrade(pct(view.UsageBad-0.1)) != view.GradeWarn {
 		t.Error("just under the bad band is not a warning")
 	}
-	if ClassifyUsage(pct(view.UsageBad)) != StatusBad {
+	if usageGrade(pct(view.UsageBad)) != view.GradeFail {
 		t.Error("the bad boundary is not inclusive")
 	}
 }
 
 func pct(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64) + "%"
+}
+
+// usageGrade is how a usage column grades a cell that says text.
+func usageGrade(text string) view.Grade {
+	t := view.Table{Columns: []view.Column{{Name: "Use", Kind: view.KindUsage}}, Rows: [][]string{{text}}}
+	return t.Grade(0, 0)
 }

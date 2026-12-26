@@ -55,7 +55,7 @@ func TestAColourMovesNothing(t *testing.T) {
 		for _, width := range []int{0, 16, 17, 23, 40, 79, 200} {
 			for name, v := range map[string]view.View{
 				"a text": view.Text{Body: body, Syntax: "yaml"},
-				"a line": view.KeyValue{Pairs: []view.Pair{{Key: "status", Value: "ok"}, {Key: "body", Value: body, Status: view.StatusPlain, Syntax: "yaml"}}},
+				"a line": view.KeyValue{Pairs: []view.Pair{{Key: "status", Value: "ok"}, {Key: "body", Value: body, Status: view.GradePlain, Syntax: "yaml"}}},
 			} {
 				got := shownAs(t, v, Options{Screen: true, Width: width})
 				want := shownAs(t, v, Options{Screen: true, Width: width, NoColor: true})

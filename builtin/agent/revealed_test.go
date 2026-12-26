@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/agentlog"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -45,18 +44,18 @@ func TestTheLogsResultColumnGradesRefusalsAndReveals(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		e    agentlog.Entry
-		want theme.StatusKind
+		want view.Grade
 	}{
-		{agentlog.Entry{Outcome: agentlog.Refused, Code: "core.grant.required"}, theme.StatusWarn},
-		{agentlog.Entry{Outcome: agentlog.Refused, Code: "core.consent.expired"}, theme.StatusWarn},
-		{agentlog.Entry{Outcome: agentlog.Refused}, theme.StatusWarn},
-		{agentlog.Entry{Outcome: agentlog.Ran, Auth: agentlog.Standing, Revealed: true}, theme.StatusWarn},
-		{agentlog.Entry{Outcome: agentlog.Failed, Code: "sys.host.read"}, theme.StatusBad},
-		{agentlog.Entry{Outcome: agentlog.Ran}, theme.StatusNeutral},
-		{agentlog.Entry{Outcome: agentlog.Ran, Auth: agentlog.Live}, theme.StatusNeutral},
+		{agentlog.Entry{Outcome: agentlog.Refused, Code: "core.grant.required"}, view.GradeWarn},
+		{agentlog.Entry{Outcome: agentlog.Refused, Code: "core.consent.expired"}, view.GradeWarn},
+		{agentlog.Entry{Outcome: agentlog.Refused}, view.GradeWarn},
+		{agentlog.Entry{Outcome: agentlog.Ran, Auth: agentlog.Standing, Revealed: true}, view.GradeWarn},
+		{agentlog.Entry{Outcome: agentlog.Failed, Code: "sys.host.read"}, view.GradeFail},
+		{agentlog.Entry{Outcome: agentlog.Ran}, view.GradePlain},
+		{agentlog.Entry{Outcome: agentlog.Ran, Auth: agentlog.Live}, view.GradePlain},
 	} {
 		cell := result.cell(tc.e, "")
-		if got := theme.ClassifyStatus(cell); got != tc.want {
+		if got := view.GradeOf(cell); got != tc.want {
 			t.Errorf("%q is graded %v, want %v", cell, got, tc.want)
 		}
 	}

@@ -201,7 +201,7 @@ func boundText(bound any) string {
 func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 	pairs := []view.Pair{
 		{Key: "id", Value: c.ID},
-		{Key: "summary", Value: c.Summary, Status: view.StatusPlain},
+		{Key: "summary", Value: c.Summary, Status: view.GradePlain},
 		{Key: "safety", Value: string(c.Safety)},
 		{Key: "idempotent", Value: fmt.Sprintf("%t", c.Idempotent)},
 		{Key: "cli", Value: cliForm(c)},
@@ -254,7 +254,7 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 		pairs = append(pairs, view.Pair{Key: "profiles", Value: profiles})
 	}
 	if c.Description != "" {
-		pairs = append(pairs, view.Pair{Key: "description", Value: c.Description, Status: view.StatusPlain})
+		pairs = append(pairs, view.Pair{Key: "description", Value: c.Description, Status: view.GradePlain})
 	}
 	for _, e := range c.Examples {
 		pairs = append(pairs, view.Pair{Key: "example", Value: exampleLine(c, e)})
@@ -447,10 +447,10 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 		if a.Under != "" {
 			detail += ", beneath " + a.Under
 		}
-		pairs = append(pairs, view.Pair{Key: key, Value: detail, Status: view.StatusPlain})
+		pairs = append(pairs, view.Pair{Key: key, Value: detail, Status: view.GradePlain})
 	}
 	for _, tg := range c.Toggles {
-		pairs = append(pairs, view.Pair{Key: "toggle:" + tg.Key, Value: tg.Label + " — flips --" + tg.Input + " and runs again", Status: view.StatusPlain})
+		pairs = append(pairs, view.Pair{Key: "toggle:" + tg.Key, Value: tg.Label + " — flips --" + tg.Input + " and runs again", Status: view.GradePlain})
 	}
 	if c.Copy != "" {
 		pairs = append(pairs, view.Pair{Key: "copy", Value: "c copies " + c.Copy})

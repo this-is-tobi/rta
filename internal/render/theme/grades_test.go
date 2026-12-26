@@ -5,8 +5,11 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/lipgloss/v2"
+
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/render/theme/themetest"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // reset puts the built-in palette back after a test that applied something.
@@ -36,26 +39,26 @@ func TestEveryGradeIsDrawnInTheColourItsSettingGivesIt(t *testing.T) {
 
 	// A word of each kind, and a usage cell of each band: the two classifiers the
 	// package hands styles out for.
-	words := map[string]theme.StatusKind{
-		"ok": theme.StatusGood, "warning": theme.StatusWarn, "failed": theme.StatusBad,
-		"done": theme.StatusMuted, "anything else": theme.StatusNeutral,
+	words := map[string]view.Grade{
+		"ok": view.GradeOK, "warning": view.GradeWarn, "failed": view.GradeFail,
+		"done": view.GradeInfo, "anything else": view.GradePlain,
 	}
-	usage := map[string]theme.StatusKind{
-		"31%": theme.StatusGood, "84%": theme.StatusWarn, "96%": theme.StatusBad, "n/a": theme.StatusNeutral,
+	usage := map[string]view.Grade{
+		"31%": view.GradeOK, "84%": view.GradeWarn, "96%": view.GradeFail, "n/a": view.GradePlain,
 	}
 
 	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
 		for word, kind := range words {
 			want := themetest.Drawn(mode, kind)
-			if got := themetest.ColourBefore(t, theme.StatusStyle(word).Render(word), word); got != want {
+			if got := themetest.ColourBefore(t, cellStyle(view.KindStatus, word).Render(word), word); got != want {
 				t.Errorf("status word %q is drawn in %q, want %q", word, got, want)
 			}
-			if got, drawn := theme.Coloured(kind), want != "" && kind != theme.StatusMuted; got != drawn {
+			if got, drawn := theme.Coloured(kind), want != "" && kind != view.GradeInfo; got != drawn {
 				t.Errorf("Coloured(%v) = %v under %s, but the word is drawn in %q", kind, got, mode, want)
 			}
 		}
 		for cell, kind := range usage {
-			if got, want := themetest.ColourBefore(t, theme.UsageStyle(cell).Render(cell), cell), themetest.Drawn(mode, kind); got != want {
+			if got, want := themetest.ColourBefore(t, cellStyle(view.KindUsage, cell).Render(cell), cell), themetest.Drawn(mode, kind); got != want {
 				t.Errorf("usage cell %q is drawn in %q, want %q", cell, got, want)
 			}
 		}
@@ -65,12 +68,12 @@ func TestEveryGradeIsDrawnInTheColourItsSettingGivesIt(t *testing.T) {
 // A safety or trust cue says what a call may do or whether code is trusted, not how
 // well anything is, so no setting quiets it: a red `destructive` that went plain
 // under `off` would be the wrong way for the setting to fail. Held through
-// StatusStyle, which is what a table's status column, a key/value page and a result
-// header ask, and through Cue itself.
+// CellStyle and LineStyle, which are what a table's status column and a key/value page
+// ask, and through Cue itself.
 func TestASafetyOrTrustCueKeepsItsColourUnderEverySetting(t *testing.T) {
-	cues := map[string]theme.StatusKind{
-		"read": theme.StatusGood, "reveal": theme.StatusWarn, "write": theme.StatusWarn, "destructive": theme.StatusBad,
-		"untrusted": theme.StatusWarn, "failed to start": theme.StatusBad,
+	cues := map[string]view.Grade{
+		"read": view.GradeOK, "reveal": view.GradeWarn, "write": view.GradeWarn, "destructive": view.GradeFail,
+		"untrusted": view.GradeWarn, "failed to start": view.GradeFail,
 	}
 	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
 		for word, kind := range cues {
@@ -78,8 +81,12 @@ func TestASafetyOrTrustCueKeepsItsColourUnderEverySetting(t *testing.T) {
 			if want == "" {
 				t.Fatalf("%v has no colour to keep", kind)
 			}
-			if got := themetest.ColourBefore(t, theme.StatusStyle(word).Render(word), word); got != want {
-				t.Errorf("%q is drawn in %q by StatusStyle under status: %s, want %q", word, got, mode, want)
+			if got := themetest.ColourBefore(t, cellStyle(view.KindStatus, word).Render(word), word); got != want {
+				t.Errorf("%q is drawn in %q in a cell under status: %s, want %q", word, got, mode, want)
+			}
+			line := view.KeyValue{Pairs: []view.Pair{{Key: "safety", Value: word}}}
+			if got := themetest.ColourBefore(t, theme.LineStyle(line, 0).Render(word), word); got != want {
+				t.Errorf("%q is drawn in %q on a line under status: %s, want %q", word, got, mode, want)
 			}
 			style, ok := theme.Cue(word)
 			if !ok {
@@ -87,6 +94,23 @@ func TestASafetyOrTrustCueKeepsItsColourUnderEverySetting(t *testing.T) {
 			}
 			if got := themetest.ColourBefore(t, style.Render(word), word); got != want {
 				t.Errorf("%q is drawn in %q by Cue under status: %s, want %q", word, got, mode, want)
+			}
+		}
+	})
+}
+
+// A grade its producer declared is a grade, whatever word of trust the text is: it is
+// quieted as any other, and one declared to have none has no colour.
+func TestADeclaredGradeIsNoCue(t *testing.T) {
+	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
+		for word, grade := range map[string]view.Grade{"failed to start": view.GradeFail, "read": view.GradeWarn, "untrusted": view.GradePlain} {
+			tbl := view.Table{Columns: []view.Column{{Name: "x", Kind: view.KindStatus}}}
+			tbl.Add(view.Status(word, grade))
+			line := view.KeyValue{Pairs: []view.Pair{{Key: "x", Value: word, Status: grade}}}
+			for name, style := range map[string]lipgloss.Style{"cell": theme.CellStyle(tbl, 0, 0), "line": theme.LineStyle(line, 0)} {
+				if got, want := themetest.ColourBefore(t, style.Render(word), word), themetest.Drawn(mode, grade); got != want {
+					t.Errorf("%q declared %s is drawn in %q in a %s under status: %s, want %q", word, grade, got, name, mode, want)
+				}
 			}
 		}
 	})
@@ -106,8 +130,8 @@ func TestOnlyTheWholeWordOfACueIsOne(t *testing.T) {
 		}
 	}
 	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
-		if got, want := themetest.ColourBefore(t, theme.StatusStyle("write pending").Render("write pending"), "write pending"),
-			themetest.Drawn(mode, theme.StatusWarn); got != want {
+		if got, want := themetest.ColourBefore(t, cellStyle(view.KindStatus, "write pending").Render("write pending"), "write pending"),
+			themetest.Drawn(mode, view.GradeWarn); got != want {
 			t.Errorf("a status that begins with write is drawn in %q under status: %s, want %q", got, mode, want)
 		}
 	})
@@ -126,14 +150,14 @@ func TestWithNoSettingEveryGradeIsDrawnAsItAlwaysWas(t *testing.T) {
 		"ok": theme.GoodText.Render("ok"), "warning": theme.WarnText.Render("warning"),
 		"failed": theme.BadText.Render("failed"), "done": theme.Subtle.Render("done"),
 	} {
-		if got := theme.StatusStyle(word).Render(word); got != style {
+		if got := cellStyle(view.KindStatus, word).Render(word); got != style {
 			t.Errorf("%q is drawn %q, want %q", word, got, style)
 		}
 	}
 	for cell, style := range map[string]string{
 		"12%": theme.GoodText.Render("12%"), "85%": theme.WarnText.Render("85%"), "99%": theme.BadText.Render("99%"),
 	} {
-		if got := theme.UsageStyle(cell).Render(cell); got != style {
+		if got := cellStyle(view.KindUsage, cell).Render(cell); got != style {
 			t.Errorf("%q is drawn %q, want %q", cell, got, style)
 		}
 	}
@@ -291,6 +315,23 @@ func TestTheModesRoundTripAndNothingElseIsOne(t *testing.T) {
 	for _, bad := range []string{"", "ALL", "On", "false", "alerts "} {
 		if _, ok := theme.ParseGrades(bad); ok {
 			t.Errorf("%q parsed as a mode", bad)
+		}
+	}
+}
+
+// cellStyle is how a cell that says text is drawn in a column of kind.
+func cellStyle(kind view.ColumnKind, text string) lipgloss.Style {
+	return theme.CellStyle(view.Table{Columns: []view.Column{{Name: "x", Kind: kind}}, Rows: [][]string{{text}}}, 0, 0)
+}
+
+// A masked cell and a masked line that read as a cue are drawn in no colour, whether the
+// view was masked yet or not: the colour is as good as the word.
+func TestAMaskedCueHasNoColour(t *testing.T) {
+	tbl := view.Table{Columns: []view.Column{{Name: "Safety", Kind: view.KindStatus}}, Rows: [][]string{{"destructive"}}, Redacted: []string{"Safety"}}
+	kv := view.KeyValue{Pairs: []view.Pair{{Key: "safety", Value: "destructive"}}, Redacted: []string{"safety"}}
+	for name, style := range map[string]lipgloss.Style{"cell": theme.CellStyle(tbl, 0, 0), "line": theme.LineStyle(kv, 0)} {
+		if got := style.Render("x"); got != theme.Plain.Render("x") {
+			t.Errorf("a masked %s is drawn as %q", name, got)
 		}
 	}
 }

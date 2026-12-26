@@ -278,7 +278,7 @@ func TestTheInputsAQuestionIsAskedOnAreNoVerdict(t *testing.T) {
 		t.Fatalf("pairs = %+v", kv.Pairs)
 	}
 	for i, p := range kv.Pairs {
-		if got := kv.GradeWord(i); got != view.StatusPlain {
+		if got := kv.Grade(i); got != view.GradePlain {
 			t.Errorf("%s %q is graded by %q", p.Key, p.Value, got)
 		}
 	}

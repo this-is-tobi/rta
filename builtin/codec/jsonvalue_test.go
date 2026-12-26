@@ -143,7 +143,7 @@ func TestADocumentsValuesAreNoVerdict(t *testing.T) {
 			if p.Value != "failover" && p.Value != "ok" && p.Value != "expired" {
 				continue
 			}
-			if got := kv.GradeWord(i); got != view.StatusPlain {
+			if got := kv.Grade(i); got != view.GradePlain {
 				t.Errorf("%s: %s %q is graded by %q", name, p.Key, p.Value, got)
 			}
 		}

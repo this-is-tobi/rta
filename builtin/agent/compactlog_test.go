@@ -179,13 +179,11 @@ func TestTheFullLogIsTheSameColumnsWhateverTheRowsHoldAndAtIsTheRecordsOwnInstan
 }
 
 // **A shipper that reads `.records[]` gets the lines it read before, field for
-// field.** The log's columns are the record's own fields, and the two that have
-// a kind, `at` and `outcome`, are written in the full log as the text of their
-// value: the instant as RFC 3339 in UTC to the second, the outcome as the word
-// it grades by. A record holds a timestamp as its value and a status as its
-// cell, so for this table the two are one string, and a record is the line a
-// shipper built from `columns` and `rows`. Were `at` ever shown with a zone or
-// a fraction its value would not match, and this is where that is found.
+// field.** The log's columns are the record's own fields. A record holds a status as
+// its cell and a timestamp as its value, and the full log writes `at` as the text of
+// that value, the instant as RFC 3339 in UTC to the second, so a record is the line a
+// shipper built from `columns` and `rows`. Were `at` ever shown with a zone or a
+// fraction its value would not match, and this is where that is found.
 func TestEveryCellOfTheFullLogIsItsValueWhereverItHasOne(t *testing.T) {
 	defer compact.Pretend(false)()
 	seed(t)
@@ -196,7 +194,7 @@ func TestEveryCellOfTheFullLogIsItsValueWhereverItHasOne(t *testing.T) {
 	valued := 0
 	for i, row := range tbl.Rows {
 		for j, text := range row {
-			if value := tbl.Value(i, j); value != "" {
+			if value := tbl.Value(i, j); value != "" && tbl.Columns[j].Kind != view.KindStatus {
 				valued++
 				if value != text {
 					t.Errorf("row %d, %q: the cell reads %q and its value %q", i, tbl.Columns[j].Name, text, value)
@@ -204,8 +202,8 @@ func TestEveryCellOfTheFullLogIsItsValueWhereverItHasOne(t *testing.T) {
 			}
 		}
 	}
-	if valued < 2*len(tbl.Rows) {
-		t.Errorf("only %d cells of %d rows hold a value, want an at and an outcome in each", valued, len(tbl.Rows))
+	if valued < len(tbl.Rows) {
+		t.Errorf("only %d cells of %d rows hold a value, want an at in each", valued, len(tbl.Rows))
 	}
 }
 

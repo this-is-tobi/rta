@@ -15,7 +15,6 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/render/cli"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -670,14 +669,12 @@ func keyOf(t view.Table, i, col int) sortKey {
 		at, ok := view.TimeOf(t.Value(i, col))
 		k.by, k.at, k.missing = byTime, at, !ok
 	case view.KindStatus:
-		// By the word it is graded by and not the text, so that the order is the one
-		// its colours give.
-		word := t.GradeWord(i, col)
-		grade := theme.ClassifyStatus(word)
+		// By its grade and not the text, so that the order is the one its colours give.
+		grade := t.Grade(i, col)
 		// What is over and done with (done, closed, disabled) is what neither
 		// order is for: last either way, beside what has nothing to sort by.
 		// Ranked above good, "best first" opened on the done to-dos.
-		k.by, k.rank, k.missing = byGrade, gradeRank(grade), holdsNothing(strings.TrimSpace(word)) || grade == theme.StatusMuted
+		k.by, k.rank, k.missing = byGrade, gradeRank(grade), t.Declared(i, col) == "" && holdsNothing(text) || grade == view.GradeInfo
 	}
 	return k
 }
@@ -686,14 +683,14 @@ func keyOf(t view.Table, i, col int) sortKey {
 func holdsNothing(cell string) bool { return cell == "" || cell == "-" || cell == "—" }
 
 // gradeRank orders the grades worst first: what is failing, then what wants a
-// look, then what the theme cannot read, then what is fine.
-func gradeRank(kind theme.StatusKind) int {
+// look, then what is under way or has no grade, then what is fine.
+func gradeRank(kind view.Grade) int {
 	switch kind {
-	case theme.StatusBad:
+	case view.GradeFail:
 		return 0
-	case theme.StatusWarn:
+	case view.GradeWarn:
 		return 1
-	case theme.StatusGood:
+	case view.GradeOK:
 		return 3
 	}
 	return 2

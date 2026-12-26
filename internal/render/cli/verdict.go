@@ -5,16 +5,16 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/internal/grading"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // verdictOf is the verdict of a cell as a row draws it. A line break ends one
-// (theme.SplitVerdict), and a row of one line draws the break as the join glyph
+// (grading.Split), and a row of one line draws the break as the join glyph
 // (rowsAsDrawn), which ends it too: in either character set, so that a cell
 // reads the same in both.
 func (st styles) verdictOf(cell string) string {
-	verdict, _ := theme.SplitVerdict(cell)
+	verdict, _ := grading.Split(cell)
 	verdict, _, _ = strings.Cut(verdict, st.glyphs.join)
 	return verdict
 }
@@ -36,7 +36,7 @@ func verdictSlots(t view.Table, plan Plan, st styles) []string {
 
 // verdictOnLine is the part of a line of a graded value that is still its
 // verdict, which verdict is what is left of, and what remains of it for the
-// lines below. theme.SplitVerdict decides where a verdict ends; this only finds
+// lines below. grading.Split decides where a verdict ends; this only finds
 // it again once a column has wrapped or cut the value.
 //
 // A line cut inside the verdict ends in the ellipsis, and all of it is verdict:

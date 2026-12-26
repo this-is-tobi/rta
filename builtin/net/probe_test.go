@@ -492,7 +492,7 @@ func TestACertificatesNameIsNoVerdict(t *testing.T) {
 	if i < 0 || kv.Pairs[i].Value != "failover.example.com" {
 		t.Fatalf("no certificate on the page: %+v", kv.Pairs)
 	}
-	if got := kv.GradeWord(i); got != view.StatusPlain {
+	if got := kv.Grade(i); got != view.GradePlain {
 		t.Errorf("the certificate's name is graded by %q", got)
 	}
 }

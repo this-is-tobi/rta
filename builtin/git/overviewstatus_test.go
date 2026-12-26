@@ -16,7 +16,6 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/format/index"
 	"github.com/go-git/go-git/v5/storage/memory"
 
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -88,7 +87,7 @@ func TestACalmRepositoryIsAVerdictAndTheFactsBehindIt(t *testing.T) {
 		if !slices.Equal(keysOfOverview(pairs), want) {
 			t.Errorf("%v: rows = %v, want %v", sf, keysOfOverview(pairs), want)
 		}
-		if got := pairs[0].Value; got != "ok" || theme.ClassifyStatus(got) != theme.StatusGood {
+		if got := pairs[0].Value; got != "ok" || view.GradeOf(got) != view.GradeOK {
 			t.Errorf("%v: status = %q, want ok, which the theme draws as good", sf, got)
 		}
 	}
@@ -102,7 +101,7 @@ func TestABranchWithNoUpstreamSaysItWasNeverPushed(t *testing.T) {
 	first := commitFile(t, repo, dir, "a.txt", "v1\n", "initial commit")
 
 	pairs := overviewPairsOn(t, dir, plugin.SurfaceCLI)
-	if got := valueIn(t, pairs, "tracking"); got != "none — never pushed" || theme.ClassifyStatus(got) != theme.StatusMuted {
+	if got := valueIn(t, pairs, "tracking"); got != "none — never pushed" || view.GradeOf(got) != view.GradeInfo {
 		t.Errorf("tracking = %q, want it said, in the muted word", got)
 	}
 	if got := valueIn(t, pairs, "status"); got != "ok" {
@@ -178,7 +177,7 @@ func TestWhatTheNextCommandDependsOnIsAWarning(t *testing.T) {
 
 		pairs := overviewPairsOn(t, dir, plugin.SurfaceCLI)
 		if got := valueIn(t, pairs, "state"); !strings.HasPrefix(got, "warn — merge in progress: ") ||
-			theme.ClassifyStatus(got) != theme.StatusWarn {
+			view.GradeOf(got) != view.GradeWarn {
 			t.Errorf("state = %q", got)
 		}
 		if got := valueIn(t, pairs, "status"); got != "warn — merge in progress" {
@@ -202,7 +201,7 @@ func TestWhatTheNextCommandDependsOnIsAWarning(t *testing.T) {
 		}
 
 		pairs := overviewPairsOn(t, dir, plugin.SurfaceCLI)
-		if got := valueIn(t, pairs, "working tree"); got != "warn — 1 unmerged" || theme.ClassifyStatus(got) != theme.StatusWarn {
+		if got := valueIn(t, pairs, "working tree"); got != "warn — 1 unmerged" || view.GradeOf(got) != view.GradeWarn {
 			t.Errorf("working tree = %q", got)
 		}
 		if got := valueIn(t, pairs, "status"); got != "warn — 1 unmerged" {
@@ -215,7 +214,7 @@ func TestWhatTheNextCommandDependsOnIsAWarning(t *testing.T) {
 		trackRemote(t, repo, "master", "origin")
 
 		pairs := overviewPairsOn(t, dir, plugin.SurfaceCLI)
-		if got := valueIn(t, pairs, "tracking"); got != "warn — origin/master (gone)" || theme.ClassifyStatus(got) != theme.StatusWarn {
+		if got := valueIn(t, pairs, "tracking"); got != "warn — origin/master (gone)" || view.GradeOf(got) != view.GradeWarn {
 			t.Errorf("tracking = %q", got)
 		}
 		if got := valueIn(t, pairs, "status"); got != "warn — upstream gone" {
@@ -238,7 +237,7 @@ func TestWhatTheNextCommandDependsOnIsAWarning(t *testing.T) {
 func TestAnUnreadableTreeIsSaidByTheRowAndTheVerdict(t *testing.T) {
 	dir := editedControlNamedRepo(t)
 	pairs := overviewPairsOn(t, dir, plugin.SurfaceCLI)
-	if got := valueIn(t, pairs, "working tree"); !strings.HasPrefix(got, "could not be read — ") || theme.ClassifyStatus(got) != theme.StatusWarn {
+	if got := valueIn(t, pairs, "working tree"); !strings.HasPrefix(got, "could not be read — ") || view.GradeOf(got) != view.GradeWarn {
 		t.Errorf("working tree = %q", got)
 	}
 	if got := valueIn(t, pairs, "status"); got != "warn — working tree could not be read" {
@@ -328,11 +327,11 @@ func TestABranchsNameIsNoVerdict(t *testing.T) {
 			t.Fatalf("%v: tracking = %q, want %q", sf, got, tracking)
 		}
 		for i, p := range kv.Pairs {
-			want := theme.StatusNeutral
+			want := view.GradePlain
 			if p.Key == "status" {
-				want = theme.StatusGood
+				want = view.GradeOK
 			}
-			if got := theme.ClassifyStatus(kv.GradeWord(i)); got != want {
+			if got := kv.Grade(i); got != want {
 				t.Errorf("%v: %s %q is drawn as %v, want %v", sf, p.Key, p.Value, got, want)
 			}
 		}
@@ -359,7 +358,7 @@ func TestAnUpstreamsNameIsNoVerdict(t *testing.T) {
 	if at < 0 || kv.Pairs[at].Value != "failed (up to date)" {
 		t.Fatalf("rows = %v, want master tracking the branch called failed", kv.Pairs)
 	}
-	if got := theme.ClassifyStatus(kv.GradeWord(at)); got != theme.StatusNeutral {
+	if got := kv.Grade(at); got != view.GradePlain {
 		t.Errorf("%q is drawn as %v", kv.Pairs[at].Value, got)
 	}
 }
@@ -372,7 +371,7 @@ func TestACommitsSubjectIsNoVerdict(t *testing.T) {
 	for sf, key := range map[plugin.Surface]string{plugin.SurfaceCLI: "last commit", plugin.SurfaceTUI: "commit"} {
 		pairs := overviewPairsOn(t, dir, sf)
 		at := slices.IndexFunc(pairs, func(p view.Pair) bool { return p.Key == key })
-		if at < 0 || pairs[at].Status != view.StatusPlain {
+		if at < 0 || pairs[at].Status != view.GradePlain {
 			t.Errorf("%v: %+v, want the commit's line declared plain", sf, pairs)
 		}
 	}

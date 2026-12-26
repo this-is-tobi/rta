@@ -67,11 +67,12 @@ func TestAPluginsMalformedValuesAreDropped(t *testing.T) {
 		Rows: []*rtav1.Row{
 			{Cells: []string{"a", "2 KiB", "ok"}, Values: []string{"text has none", "2048}], \"x\": [1", "ok"}},
 			{Cells: []string{"b", "1 KiB", "ok"}, Values: []string{"", "1024"}},
-			{Cells: []string{"c", "4 KiB", "WARN"}, Values: []string{"", "4096", "WARN"}},
+			{Cells: []string{"c", "4 KiB", "sealed up"}, Values: []string{"", "4096", "sealed"}},
+			{Cells: []string{"d", "8 KiB", "ok, says the source"}, Values: []string{"", "8192", "wobbly"}},
 		},
 	}}}
 	out := ViewFromProto(pb).(view.Table)
-	if len(out.Values) != 3 {
+	if len(out.Values) != 4 {
 		t.Fatalf("values %q", out.Values)
 	}
 	if !slices.Equal(out.Values[0], []string{"", "", "ok"}) {
@@ -80,7 +81,10 @@ func TestAPluginsMalformedValuesAreDropped(t *testing.T) {
 	if out.Values[1] != nil {
 		t.Errorf("row 1, with values for two of three cells, kept %q", out.Values[1])
 	}
-	if !slices.Equal(out.Values[2], []string{"", "4096", ""}) {
-		t.Errorf("row 2 kept %q, want the status that is not a word dropped", out.Values[2])
+	if !slices.Equal(out.Values[2], []string{"", "4096", "fail"}) {
+		t.Errorf("row 2 kept %q, want the word a plugin graded by before there were grades read as one", out.Values[2])
+	}
+	if !slices.Equal(out.Values[3], []string{"", "8192", "plain"}) {
+		t.Errorf("row 3 kept %q, want a word nobody knows to be no grade, and not the text's", out.Values[3])
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // The strip: one line under the dashboard's header that says what needs attention,
@@ -410,7 +411,7 @@ func (m Model) drawItem(it stripItem, f stripForm) string {
 	switch {
 	case it.old:
 		mark, dot = "○", theme.Subtle
-	case it.grade == gradeBad && (m.noColor || !theme.Coloured(theme.StatusBad)):
+	case it.grade == gradeBad && (m.noColor || !theme.Coloured(view.GradeFail)):
 		mark = "✗" // as a tile's head has it, where no colour tells the two apart
 	}
 	quiet, plain := theme.Subtle, theme.Plain
