@@ -146,7 +146,7 @@ func TestKubeEOLGradesTheControlPlaneTheKubeletsAndEveryDistinctImage(t *testing
 		// nine run here and four are graded. A floating tag, a bare digest, a
 		// tag that names no cycle of a product the catalogue lists, and an
 		// image the catalogue does not list at all.
-		"images not graded (5 of 9) | " + findings.Info + " | 1 not on endoflife.date, 3 floating or digest-only, 1 naming no release cycle",
+		"images not graded (5 of 9) | " + findings.Unchecked + " | 1 not on endoflife.date, 3 floating or digest-only, 1 naming no release cycle",
 		// And the overall line counts them: it read "no issues in what was
 		// checked" over an audit that graded four images in nine.
 		"2 failing, 1 warning, 5 checks could not run",
@@ -180,7 +180,7 @@ func TestKubeEOLNarrowedToANamespaceLeavesTheNodesAloneAndSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	rendered := renderText(t, out)
-	if !strings.Contains(rendered, "kubelets not examined | "+findings.Info) {
+	if !strings.Contains(rendered, "kubelets not examined | "+findings.Unchecked) {
 		t.Errorf("a narrowed run did not say the nodes were skipped:\n%s", rendered)
 	}
 	if strings.Contains(rendered, "kubelets at") {
@@ -212,8 +212,8 @@ func TestKubeEOLSaysWhenTheAPIHasNoKubernetesPage(t *testing.T) {
 	}
 	rendered := renderText(t, out)
 	for _, want := range []string{
-		"control plane: v1.30.2+k3s1 | " + findings.Info + " | endoflife.date has no release data for kubernetes",
-		"kubelets at v1.28.0 (2 nodes) | " + findings.Info + " | endoflife.date has no release data for kubernetes",
+		"control plane: v1.30.2+k3s1 | " + findings.Unchecked + " | endoflife.date has no release data for kubernetes",
+		"kubelets at v1.28.0 (2 nodes) | " + findings.Unchecked + " | endoflife.date has no release data for kubernetes",
 		// Nothing was graded, and the overall is the line read first: it
 		// read "no issues found" about a support window nobody looked up.
 		"overall | " + findings.OK + " | no issues in what was checked, but 3 checks could not run",

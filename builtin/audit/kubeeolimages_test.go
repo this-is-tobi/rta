@@ -258,7 +258,7 @@ func TestOperatorMappingCanExcludeAnImage(t *testing.T) {
 		"images excluded (1) | info |",
 		// 3 run, 1 is left out, 1 is graded, and one could not be: 1 of the 2
 		// that were in question.
-		"images not graded (1 of 2) | info | 1 not on endoflife.date",
+		"images not graded (1 of 2) | unchecked | 1 not on endoflife.date",
 		"1 check could not run",
 	} {
 		if !strings.Contains(rendered, want) {

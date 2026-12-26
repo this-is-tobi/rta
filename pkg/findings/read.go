@@ -7,11 +7,6 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// unchecked is the word the row of a check that could not run is valued as, beside the
-// Info it is drawn as: the two are one colour and one word to a reader, who has the detail
-// to tell them by, and a program has the word alone.
-const unchecked = "unchecked"
-
 // Read is the report v was drawn from, by Table or by Page, and false for any other view.
 // about is what a page says first that it is about — a domain, a URL, a realm —, and ""
 // for a table, which says nothing of it.
@@ -19,7 +14,7 @@ const unchecked = "unchecked"
 // **By its shape, and by no mark a report would carry.** What a capability answers is a
 // view and stays one: a mark on it would be one more field of the wire for the host to
 // believe, and an audit released before the mark would be no report. The columns are this
-// package's, in their order and none beside them, and a status is one of its four words, so
+// package's, in their order and none beside them, and a status is one of its five words, so
 // a listing that has a Status of its own is not taken for one.
 //
 // What a table does not hold is not made up. How many checks one row stands for is in
@@ -117,11 +112,13 @@ func readTable(t view.Table) (*Report, bool) {
 	}
 	r := &Report{Findings: make([]Finding, 0, len(t.Rows))}
 	for i, row := range t.Rows {
-		if len(row) != len(t.Columns) || !slices.Contains([]string{OK, Warn, Fail, Info}, row[1]) {
+		if len(row) != len(t.Columns) || !slices.Contains([]string{OK, Warn, Fail, Info, Unchecked}, row[1]) {
 			return nil, false
 		}
-		f := Finding{Check: row[0], Status: row[1], Detail: row[2], Ref: cite(row[3]),
-			Unchecked: t.GradeWord(i, 1) == unchecked}
+		f := Finding{Check: row[0], Status: row[1], Detail: row[2], Ref: cite(row[3])}
+		if f.Status == Unchecked {
+			f.Status, f.Unchecked = Info, true
+		}
 		if linked {
 			f.Link = row[link]
 		}

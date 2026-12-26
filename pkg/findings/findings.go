@@ -44,6 +44,11 @@ const (
 	Info = "info"
 )
 
+// Unchecked is what the row of a check that could not run says of itself, in place of the
+// Info it is graded as (Finding.Unchecked): nobody knows what it would have found, where an
+// Info is something the audit did find.
+const Unchecked = "unchecked"
+
 // Group is one area of a report: a stable ID that a script or an agent
 // addresses the section by, and a Title a person reads. It was a single
 // prose string doing both jobs, so rewording a heading silently renamed the
@@ -279,7 +284,7 @@ func (r *Report) Table(summary bool) view.Table {
 	add := func(f Finding) {
 		cells := view.PlainRow(f.Check, f.Status, oneLine(f.Detail), f.Ref.String())
 		if f.Unchecked {
-			cells[1] = view.Status(f.Status, unchecked)
+			cells[1] = view.Plain(Unchecked)
 		}
 		if links {
 			cells = append(cells, view.Plain(f.Link))

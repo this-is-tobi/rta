@@ -511,9 +511,9 @@ func TestWhatIsOnAnotherHostIsSaidNotToBeRead(t *testing.T) {
 			[]string{"agents", "could not be read", ".opencode/agents"}},
 		{"a directory of OpenCode's", findings.Info, map[string]string{".opencode": away}, nil,
 			[]string{"project", "goes by", ".opencode"}},
-		{"a directory of skills by its name", findings.Info, nil, map[string]string{"opencode.json": `{"skills": ["` + away + `"]}`},
+		{"a directory of skills by its name", findings.Unchecked, nil, map[string]string{"opencode.json": `{"skills": ["` + away + `"]}`},
 			[]string{"markdown", "not looked at: " + away + ", on another host"}},
-		{"a directory of skills by another name of the root", findings.Info, nil, map[string]string{"opencode.json": `{"skills": ["/.nofollow` + away + `"]}`},
+		{"a directory of skills by another name of the root", findings.Unchecked, nil, map[string]string{"opencode.json": `{"skills": ["/.nofollow` + away + `"]}`},
 			[]string{"markdown", "not looked at: /.nofollow" + away + ", on another host or by a way that rta does not follow"}},
 	} {
 		if rows := rowsOf(c.links, c.files); !has(rows, c.status, c.says...) {
