@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.86.0](https://github.com/this-is-tobi/rta/compare/v0.85.0...v0.86.0) (2026-12-26)
+
+
+### Features
+
+* **agent:** a call that names nothing says what it was called with ([6a05480](https://github.com/this-is-tobi/rta/commit/6a054809755227c9caf6962b5ffa259ad6fb0be5))
+* **mcp:** a grant lets the call that waits for it go on ([2c496da](https://github.com/this-is-tobi/rta/commit/2c496da36f51f64284469c54e6bbe2b820a4656f))
+* **sdk:** a plugin can ask whether its kubectl would go past the proxy ([986988d](https://github.com/this-is-tobi/rta/commit/986988d6b43b8395ed0c851f14ba36d1d681e4ed))
+
+
+### Bug Fixes
+
+* **agent:** the page points at the refusals it lists ([6e149a9](https://github.com/this-is-tobi/rta/commit/6e149a9f20c7034697059c0488030fb5716484b1))
+* **audit:** a rule for any command is seen behind quotes and with the wildcard joined to it ([718155d](https://github.com/this-is-tobi/rta/commit/718155df47311bcdf972e2bded5a7189cbc7c9aa))
+* **audit:** a rule for any program the hook sees run another is a rule for any command ([615d75c](https://github.com/this-is-tobi/rta/commit/615d75c67b3817997ffff8dff9acbe40e17aff3b))
+* **consent:** a call with a large whole number, or a 1.0 in a list, can be answered ([b437436](https://github.com/this-is-tobi/rta/commit/b437436fef81e1f2cd99bd189e51846266139689))
+* **hook:** behind a flag that is not known, both readings of the next word are followed ([c1d5896](https://github.com/this-is-tobi/rta/commit/c1d589675d548c64ab85f54d7d2e186e257276a7))
+* **hook:** code in the word of its flag is read, and a command too deep to follow says so ([6a37dc3](https://github.com/this-is-tobi/rta/commit/6a37dc33946a3b3bfe81a5e455c417ba4a031def))
+* **hook:** the program, the code and the shell on a pipe are found in more of what a runner takes ([7ec02bc](https://github.com/this-is-tobi/rta/commit/7ec02bc2b1184546f06f80c9243c1121bbe99105))
+* **hook:** what a program runs is read for every program the audit knows to run another ([01adb25](https://github.com/this-is-tobi/rta/commit/01adb2542b8238b02be6c8f5162b837f0c59c113))
+* **pathguard:** a file of rta's own that is not there yet is refused in every spelling ([58177c6](https://github.com/this-is-tobi/rta/commit/58177c65035a8ad11ddefb804ca7bf9fbec59155))
+* **paths:** a leading ~ in RTA_CONFIG and RTA_DATA_DIR is the home directory ([04b4cd5](https://github.com/this-is-tobi/rta/commit/04b4cd51d9ef7a4c5ec609143082e4f1749a3c44))
+* **paths:** a path that goes back up after a link is denied where it is opened ([5b2cf84](https://github.com/this-is-tobi/rta/commit/5b2cf844e8b873f1dd33dd975033de20673e5b94))
+* **paths:** what rta reads through a link is denied where the link leads ([714a0d6](https://github.com/this-is-tobi/rta/commit/714a0d650d0acd15c4a81965bc0d4ceb17d04835))
+* **plugin:** a path written by the data volume keeps its rules ([3ce7626](https://github.com/this-is-tobi/rta/commit/3ce7626c4e6fd76807770a285143539dba443d1a))
+* **plugin:** a process is held to what is there when it starts ([4d5be74](https://github.com/this-is-tobi/rta/commit/4d5be74e87224ae81355e2423aa8f3b43e3ee02b))
+* **plugin:** an account behind a link in a client's folder is kept as the others are ([abcf6c4](https://github.com/this-is-tobi/rta/commit/abcf6c440cb36b8b2cea94e6b7b2102fd38a8954))
+* **plugin:** no plugin clones the folder that a credential is in ([d577baa](https://github.com/this-is-tobi/rta/commit/d577baa0ca5ca2de6a5fe938d15bca2185199d39))
+* **plugin:** no plugin writes what an AI client signs in with ([e564096](https://github.com/this-is-tobi/rta/commit/e56409643851200cf354522681bdf933c1aa9541))
+* **plugin:** nothing of a plugin's own on the way to what is protected ([a206c78](https://github.com/this-is-tobi/rta/commit/a206c782a6277d2cfe90f37c570f7158a990a9d5))
+* **tui:** approve for a while keeps allowing the call ([1a1b433](https://github.com/this-is-tobi/rta/commit/1a1b433be0596111cc876ee6d30df343e944bd7b))
+* **tui:** the page of the queue follows the line above it ([dbe2f53](https://github.com/this-is-tobi/rta/commit/dbe2f538c45da0e2196630d997ec28820ec094aa))
+* x86_64, i386 and uname26 run another program, as linux32 does ([1edba87](https://github.com/this-is-tobi/rta/commit/1edba87047cd793c5a203873a1b72db4df3c8c53))
+
+
+### Performance Improvements
+
+* **cli:** a table is drawn with the theme by its address ([704308d](https://github.com/this-is-tobi/rta/commit/704308d7820ec6671cc08ffd2ea773666e890b10))
+* **findings:** what adds a finding is compiled once, and not at every check ([e0b5e7f](https://github.com/this-is-tobi/rta/commit/e0b5e7f22edc5634df20a65a5fcce7eb5ae484ac))
+* **keys:** a seed is written as words without the word lists of go-bip39 ([c154745](https://github.com/this-is-tobi/rta/commit/c15474568a0eae1f70bb6fa4a7873762aa95605b))
+* rows are sorted by one sort, whatever is in them ([8056e56](https://github.com/this-is-tobi/rta/commit/8056e56dede9fdc872b3d505b4c5e221ceed2c3b))
+* six short functions are compiled once, and not at every call ([02b89e4](https://github.com/this-is-tobi/rta/commit/02b89e48e05734afa8d6293eec740cb4ce459666))
+* **tui:** a Model holds its viewport, spinner and config behind pointers ([e2bcc3a](https://github.com/this-is-tobi/rta/commit/e2bcc3acc3195624b4ac609fb0de2f140705beac))
+* **tui:** what makes a hint is compiled once, and not where it is listed ([704645f](https://github.com/this-is-tobi/rta/commit/704645f3d78adaf3c5cf56565469d7d26ac439fa))
+* **view:** what makes an error is compiled once, and not at every call ([5fa97e5](https://github.com/this-is-tobi/rta/commit/5fa97e52caf53776a9b5761f2ff02bc9d4fdb081))
+
 ## [0.85.0](https://github.com/this-is-tobi/rta/compare/v0.84.0...v0.85.0) (2026-12-25)
 
 
