@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -152,8 +153,8 @@ func TestTheFormOfARoleSaysWhichCallsGoOn(t *testing.T) {
 func TestAShortWindowStillSaysHowManyGoOn(t *testing.T) {
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
 	id := parkWith(t, "note.add", map[string]any{"title": "first"})
-	for range 4 {
-		parkWith(t, "note.add", map[string]any{"title": strings.Repeat("s\u00e9cond ", 20), "at": time.Now().UnixNano()})
+	for i := range 4 {
+		parkWith(t, "note.add", map[string]any{"title": strings.Repeat("s\u00e9cond ", 20), "at": strconv.Itoa(i)})
 	}
 	form := onAnswering(t, id)
 	if got := overTheBoxes(form); strings.Count(got, "\n") != 4 || strings.Count(got, "\u2026\n") != 3 || !strings.HasSuffix(got, "\nand 1 more") {

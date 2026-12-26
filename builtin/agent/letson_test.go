@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -17,11 +18,12 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// asksFor parks a call of agent's, and never the same one twice.
+// asksFor parks a call of agent's, and never the same one twice. By the time as text: Linux tells
+// it to the nanosecond, a number that JSON does not carry whole.
 func asksFor(t *testing.T, agent, capID, record string) string {
 	t.Helper()
 	p, err := consent.Ask(consent.Call{Cap: capID, Safety: "write", Scopes: []string{record}, Agent: agent,
-		Args: map[string]any{"key": record, "value": time.Now().UnixNano()}, Why: "no active grant"}, time.Minute)
+		Args: map[string]any{"key": record, "value": strconv.FormatInt(time.Now().UnixNano(), 10)}, Why: "no active grant"}, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
