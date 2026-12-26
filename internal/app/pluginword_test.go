@@ -2,11 +2,16 @@ package app
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
+	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -100,5 +105,45 @@ func TestAProfileNamingAFirstPartyPluginThatIsNotInstalledNamesTheInstall(t *tes
 	_, _, err = run("profile", "set", "staging", "--plugin", "ghost", "--set", "host=db.internal")
 	if hint := coded(t, err).Hint; !strings.Contains(hint, "`rta plugin list`") || strings.Contains(hint, "first-party") {
 		t.Errorf("a plugin rta has never heard of was answered with %q, want the generic pointer", hint)
+	}
+}
+
+// A `plugins:` section for a plugin that is not here was told that `plugin list` shows
+// what is installed, which cannot show what is not. It is answered as the same word typed
+// as a command is, with the index that carries it when rta does not ship it.
+func TestASectionForAPluginThatIsNotHereSaysHowToGetIt(t *testing.T) {
+	withFailedPlugins(t)
+	reg := registry.New()
+	run := session(t, reg)
+	dir := filepath.Join(paths.Indexes(), "lab", "index")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "weather.yaml"), []byte(strings.ReplaceAll(noBuildHerePG, "pg", "weather")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	text := "plugins:\n  pg:\n    tls: verify-full\n  weather@0123456789ab:\n    city: Lyon\n  ghost:\n    a: 1\n"
+	if err := os.WriteFile(config.Path(), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{
+		{"2", "plugins.pg", "no plugin named \"pg\" is registered (pg is a first-party plugin — `rta plugin install pg` installs it)"},
+		{"4", "plugins.weather@0123456789ab", "no plugin named \"weather\" is registered " +
+			"(weather is a plugin in the lab index — `rta plugin install weather` installs it)"},
+		{"6", "plugins.ghost", "no plugin named \"ghost\" is registered (`rta plugin list` shows what is installed)"},
+	}
+	if got := checkRows(t, run); !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("the check lists\n%s\nwant\n%s", rowLines(got), rowLines(want))
+	}
+	var said []string
+	doctorPluginConfig(reg, func(_, _, detail string) { said = append(said, detail) })
+	if doctor := strings.Join(said, "\n"); !strings.Contains(doctor, "`rta plugin install pg`") || !strings.Contains(doctor, "`rta plugin install weather`") {
+		t.Errorf("doctor says\n%s\nwant how to get each", doctor)
+	}
+	if hint := capabilityNotFound(reg, "weather.now").Hint; !strings.Contains(hint, "in the lab index") {
+		t.Errorf("a capability of the same plugin is answered %q", hint)
+	}
+	if hint, ok := missingPluginHint([]plugin.Capability{{ID: "weather.today"}}, "weather.now"); ok {
+		t.Errorf("a plugin that runs is told to install it: %q", hint)
 	}
 }

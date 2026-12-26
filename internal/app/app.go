@@ -33,7 +33,6 @@ import (
 	"github.com/this-is-tobi/rta/internal/match"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
 	"github.com/this-is-tobi/rta/internal/passkey"
-	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/recent"
@@ -994,10 +993,8 @@ func notACommandHint(cmd *cobra.Command, arg string, near []string) string {
 	})) {
 		return ""
 	}
-	if listed, verr := plugindist.Resolve(arg); verr == nil {
-		return arg + " is a plugin in the " + listed.Index + " index — `rta plugin install " + arg + "` installs it"
-	}
-	return ""
+	hint, _ := indexedPluginHint(arg)
+	return hint
 }
 
 // RootOption adjusts how NewRoot builds the command tree.
