@@ -776,19 +776,19 @@ func profileTable(cfg config.Config, reg *registry.Registry) view.Table {
 	}}
 	for _, name := range cfg.ProfileNames() {
 		p := cfg.Profiles[name]
-		status := "ok"
+		status, grade := "ok", view.GradeOK
 		note := p.Note
 		if reason, bad := problems[name]; bad {
 			// An invalid profile is unnameable everywhere else, so this is the
 			// one screen that has to say why rather than pretend it is absent.
-			status, note = "invalid", reason
+			status, grade, note = "invalid", view.GradeFail, reason
 		} else if reason, noted := notes[name]; noted {
 			// Usable, and not as written: `profile set` refuses to write
 			// what this says, so listing the hand-written line as ok was
 			// the page and the command disagreeing about one value. The
-			// one switched on keeps saying so — it is the one every
-			// command is running through.
-			status, note = "warn", reason
+			// one switched on keeps saying so, in the colour of the
+			// warning: it is the one every command is running through.
+			status, grade, note = "warn", view.GradeWarn, reason
 			if name == active {
 				status = "on"
 			}
@@ -801,7 +801,7 @@ func profileTable(cfg config.Config, reg *registry.Registry) view.Table {
 		if n := len(profile.ThemeStanding(cfg, name)); n > 0 {
 			colours = format.CountOf(n, "colour")
 		}
-		t.Add(view.Name(name), view.Plain(strings.Join(p.Namespaces(), " ")), view.Plain(status),
+		t.Add(view.Name(name), view.Plain(strings.Join(p.Namespaces(), " ")), view.Status(status, grade),
 			view.Plain(p.Dashboard.Describe()), view.Plain(colours), view.Plain(note))
 	}
 	t.Total = len(t.Rows)

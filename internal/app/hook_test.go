@@ -728,6 +728,15 @@ func TestHookStatusSaysAllOfWhatToDoAtAnyWidth(t *testing.T) {
 	}
 	// The warnings under the table say the commands again.
 	rows := statusTable(env, conds, hook.Params{})
+	for i, r := range rows.Rows {
+		want := view.GradeOK
+		if r[1] == "records elsewhere" {
+			want = view.GradeWarn
+		}
+		if got := rows.Grade(i, 1); got != want {
+			t.Errorf("%s: a hook that is %q is graded %q, want %q", r[0], r[1], got, want)
+		}
+	}
 	rows.Warnings = nil
 	for _, width := range []int{60, 80, 95, 96, 100, 104, 120, 160} {
 		var b bytes.Buffer

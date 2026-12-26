@@ -94,13 +94,21 @@ func showLine(names []string) string {
 }
 
 // statusLineCell is c's cell in the Status Line column: "—" for a CLI with no
-// status line rta can be, or one not on this machine.
-func statusLineCell(env hook.Env, c hook.CLI, here bool, p hook.Params) string {
+// status line rta can be, or one not on this machine. One that is not rta's is a choice
+// and nothing to fix, as the doctor says of it (doctorStatusLine).
+func statusLineCell(env hook.Env, c hook.CLI, here bool, p hook.Params) view.Cell {
 	s, ok := c.StatusLineIn(env, p)
 	if !ok || !here {
-		return "—"
+		return view.Plain("—")
 	}
-	return string(s.State)
+	grade := view.GradeInfo
+	switch s.State {
+	case hook.LineRTA:
+		grade = view.GradeOK
+	case hook.LineOutdated, hook.LineUnreadable:
+		grade = view.GradeWarn
+	}
+	return view.Status(string(s.State), grade)
 }
 
 // doctorStatusLine is the report's row about the status lines of the CLIs found
