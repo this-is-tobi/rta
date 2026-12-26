@@ -3,9 +3,10 @@ package hook
 // This file is the destructive rule's table: the commands that destroy what
 // cannot be given back, by program, each with the words its tell says. A
 // command is read the way the reach rules read it — through sudo, env, xargs
-// and sh -c, from the directory a cd left — and only its own flags decide:
-// what a variable holds, or a file of SQL says, is nothing rta can read here,
-// so such a command is not told of. That leans toward silence, which is the
+// and sh -c, from the directory a cd left, with what the line put in a
+// variable — and only its own flags decide: what a variable of the
+// environment holds, or a file of SQL says, is nothing rta can read here, so
+// such a command is not told of. That leans toward silence, which is the
 // right lean for a rule that speaks each time: a tell that cries wolf is one
 // the person stops reading.
 

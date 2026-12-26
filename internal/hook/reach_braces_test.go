@@ -48,7 +48,7 @@ func TestTheWordsThatBracesMakeAreRead(t *testing.T) {
 		"a,b}":            "a,b}",
 		"HEAD@{1}":        "HEAD@{1}",
 		"${X}":            "${X}",
-		"${X:-{a,b}":      "${X:-{a,b}",
+		"${X:?{a,b}":      "${X:?{a,b}",
 		`"{a,b}"`:         "{a,b}",
 		"'{a,b}'":         "{a,b}",
 		`\{a,b}`:          "{a,b}",

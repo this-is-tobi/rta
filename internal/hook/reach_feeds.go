@@ -23,9 +23,10 @@ type feed struct {
 	known bool
 	// What a shell filled into the text.
 	expansion
-	// found are the words of the find, or the fd, that names what it finds here,
-	// and picked says that a program between let through some of the lines alone.
-	found  []string
+	// found are the words of the find, or the fd, that names what it finds here, or of each
+	// that it may be, and picked says that a program between let through some of the lines
+	// alone.
+	found  [][]string
 	picked bool
 	// docs are which of the here-documents of the lexer by they are, on its line-th
 	// line.
@@ -43,6 +44,10 @@ type group struct {
 	feed    *feed
 	reader  reader
 	settled bool
+	// by is the word that opened it, or the ( and body a { } that a loop has in place of a do
+	// and a done, and which ends that as well.
+	by   string
+	body bool
 }
 
 // opens and ends a group are the words that do, in the place of a program.
@@ -52,13 +57,19 @@ const (
 )
 
 // open begins a group, to which what comes down the pipe before it goes.
-func (l *lexer) open() {
-	l.groups = append(l.groups, group{feed: l.source()})
+//
+// by is the word that opens it, or the (.
+func (l *lexer) open(by string) {
+	in := l.around()
+	l.groups = append(l.groups, group{feed: l.source(), by: by, body: by == "{" && in != nil && oneOf(in.by, "for select")})
 	l.feed, l.ended = nil, nil
+	l.vars.begin(scriptPart{again: oneOf(by, "while until for select"), body: l.body})
+	l.body = false
 }
 
-// end ends the innermost group. The redirections after it are the group's.
-func (l *lexer) end() {
+// end ends the innermost group, with what it leaves of the variables it set. The
+// redirections after it are the group's.
+func (l *lexer) end(how partEnd) {
 	if l.ended != nil {
 		// The last command in it was a group, whose own ended with this word.
 		l.endCommand()
@@ -66,6 +77,23 @@ func (l *lexer) end() {
 	if n := len(l.groups); n > 0 {
 		g := l.groups[n-1]
 		l.groups, l.ended = l.groups[:n-1], &g
+		if l.vars.end(how); g.body {
+			l.end(how)
+		}
+	}
+}
+
+// endParen ends the innermost ( ), and what is open in it: zsh has an if and a while with no
+// word at their end.
+func (l *lexer) endParen() {
+	for n := len(l.groups) - 1; n >= 0; n-- {
+		if l.groups[n].by == "(" {
+			for len(l.groups) > n+1 {
+				l.end(mayHaveRun)
+			}
+			l.end(ranApart)
+			return
+		}
 	}
 }
 
@@ -182,7 +210,7 @@ func (l *lexer) writes(c shellCommand, words []string, notes []notedWord, docs s
 		f.text, f.known = printed(pastDashes(words[1:]), min(shellBytes, l.r.made))
 	case name == "find" || name == "fd" || name == "fdfind":
 		if !slices.ContainsFunc(words, writesElse) {
-			f.found = words
+			f.found = [][]string{words}
 		}
 	case picks(words) && !c.input && len(c.fed) == 0 && docs.to == docs.from && l.source() != nil:
 		before := l.source()
@@ -199,6 +227,17 @@ func (l *lexer) writes(c shellCommand, words []string, notes []notedWord, docs s
 		return &before
 	}
 	return f
+}
+
+// orElse has f be what one command writes, or another, which writes g.
+func (f *feed) orElse(l *lexer, g *feed) {
+	if f.live == "" {
+		f.live = g.live
+	}
+	f.filled, f.fetched, f.found = f.filled || g.filled, f.fetched || g.fetched, append(slices.Clip(f.found), g.found...)
+	if f.known = f.known && g.known && l.r.make(len(g.text)); f.known {
+		f.text += "\n" + g.text
+	}
 }
 
 // passesOn is a command that writes what it reads, and reads all there is: a cat
@@ -371,11 +410,18 @@ func scriptHanded(words []string, mark string) bool {
 // names are the words that an xargs makes of f, as h says, each line one where a mark
 // stands for it, and whether they are all of them.
 func (f *feed) names(h handing) (names []string, all bool) {
-	switch {
-	case len(f.found) > 0 && programName(f.found[0]) == "find":
-		return foundBy(f.found[1:], f.picked)
-	case len(f.found) > 0:
-		return foundByFd(f.found[1:])
+	if len(f.found) > 0 {
+		all = true
+		for _, words := range f.found {
+			some, those := foundByFd, false
+			if programName(words[0]) == "find" {
+				some = func(args []string) ([]string, bool) { return foundBy(args, f.picked) }
+			}
+			var found []string
+			found, those = some(words[1:])
+			names, all = append(names, found...), all && those
+		}
+		return names, all
 	}
 	ends := h.ends
 	switch {

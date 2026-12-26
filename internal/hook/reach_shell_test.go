@@ -82,7 +82,7 @@ func TestAScriptIsReadToItsEnd(t *testing.T) {
 		"a test's operators":            {lines(`if [[ $x =~ ^(curl|wget)$ && $a < $b ]]; then a; fi`, "[[ -n $x ]]||b"), []string{"[[", "a", "[[", "b"}},
 		"a test in a substitution":      {"x=$([[ -n $y ]] && a); b", []string{"[[/1", "a/1", "x=$()", "b"}},
 		"an array over lines":           {lines("tools=(", "  git # the first", "  curl", "  wget", ")", "a"), []string{"tools=", "git/1", "a"}},
-		"an expansion's own characters": {lines(`x=${y%%(*} && z=$(a ${y##*)}) && b "${y:-'}" ${w:-$(c "}")}`, "d"), []string{"x=${y%%(*}", "a/1", "z=$()", "c/1", "b", "d"}},
+		"an expansion's own characters": {lines(`x=${y%%(*} && z=$(a ${y##*)}) && b "${y:-'}" ${w:-$(c "}")}`, "d"), []string{"x=${y%%(*}", "a/1", "z=$()", "c/1", "b", "b", "d"}},
 		"a string with escapes":         {lines(`echo $'it\'s; curl x' $"a b"`, "a"), []string{"echo", "a"}},
 		"an escaped quote":              {lines(`echo \"; a`, "b"), []string{"echo", "a", "b"}},
 		"backquotes over lines":         {lines("x=`a", "b`", "c"), []string{"a/1", "b/1", "x=$()", "c"}},
