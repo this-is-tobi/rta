@@ -171,10 +171,11 @@ jobs:
   # Each question goes where it is best asked, and the pipeline takes as long
   # as the longest of them:
   #
-  #   test-race-*    the race detector, in five jobs that are a partition of
+  #   test-race-*    the race detector, in six jobs that are a partition of
   #                  the module (`make hard`): the TUI's and the commands'
-  #                  packages in two slices each, and the rest (the Makefile
-  #                  says which packages, how they are sliced, and why)
+  #                  packages in two slices each, and the rest in two parts
+  #                  (the Makefile says which packages, how they are cut, and
+  #                  why)
   #   test-coverage  the profile, from one plain run over the whole module
   #   test-hosts     the suite, plain, on arm64 Linux in one job and on macOS
   #                  in the race pass's three pieces (the TUI, the commands
@@ -233,14 +234,20 @@ jobs:
       RUNNERS: '[["ubuntu-latest"]]'
 
   test-race-rest:
-    name: Test (race detector, the rest)
+    name: Test (race detector, the rest, ${{ matrix.part }})
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
+    # In one job this was twice as long as any other, so the whole pipeline
+    # waited for it alone (PART in the Makefile).
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [internal, others]
     uses: this-is-tobi/github-workflows/.github/workflows/test-go.yml@v0
     permissions:
       contents: read
     with:
-      TEST_COMMAND: make hard-rest
+      TEST_COMMAND: make hard-rest PART=${{ matrix.part }}
       RUNNERS: '[["ubuntu-latest"]]'
 
   # The profile, from one run over the whole module. It is one measurement and
