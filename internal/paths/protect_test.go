@@ -182,8 +182,15 @@ func TestTheFilesRtaIsPointedAtAreDeniedAsItsOwnDirectoriesAre(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.Mkdir(filepath.Join(home, "work", "deep"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(home, "work", "deep"), filepath.Join(home, "now")); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(paths.ForgetProtected)
-	paths.Protect(tokens, roster)
+	// Opened as it is written: above where ~/now leads, and not above ~/now.
+	paths.Protect(tokens, home+"/now/../operators.txt")
 
 	for name, c := range map[string]struct {
 		env, key string

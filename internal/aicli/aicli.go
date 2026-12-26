@@ -250,6 +250,10 @@ type Env struct {
 	// User is the name of the account, and Root what a path of the whole machine is
 	// under: "" on every machine but a test's.
 	User, Root string
+
+	// opens is that a variable's path is where the system opens it, and not where it
+	// is once cleaned (Env.cleaned).
+	opens bool
 }
 
 // HostEnv is this machine.
@@ -319,7 +323,10 @@ func (env Env) in(base, dir string) string {
 
 // path is what the variable name holds, read from where rta runs as a client reads it
 // from where it runs; "" when it is not set.
-func (env Env) path(name string) string {
+func (env Env) path(name string) string { return env.cleaned(env.said(name)) }
+
+// said is path as the variable has it.
+func (env Env) said(name string) string {
 	if name == "" || env.Getenv == nil {
 		return ""
 	}
@@ -327,11 +334,35 @@ func (env Env) path(name string) string {
 	if set == "" {
 		return ""
 	}
-	abs, err := filepath.Abs(set)
-	if err != nil {
+	if !filepath.IsAbs(set) {
+		here, err := os.Getwd()
+		if err != nil {
+			return ""
+		}
+		set = here + "/" + set
+	}
+	return set
+}
+
+// cleaned is the path p of a variable, without the `..` that is in it; "" for none.
+//
+// The two ways of that differ after a link: with ~/now a link to ~/disk/now, the
+// system opens ~/now/../codex at ~/disk/codex, and one that cleans the path first at
+// ~/codex. Which of them a client does is its own matter, so SignIns has both.
+func (env Env) cleaned(p string) string {
+	if p == "" {
 		return ""
 	}
-	return abs
+	up := strings.LastIndex(p+"/", "/../")
+	if !env.opens || up < 0 {
+		return filepath.Clean(p)
+	}
+	up += len("/..")
+	at, err := filepath.EvalSymlinks(p[:up])
+	if err != nil {
+		return filepath.Clean(p)
+	}
+	return filepath.Join(at, p[up:])
 }
 
 // PathIn is where f is for a client run in the directory dir; "" for a file of
@@ -340,7 +371,7 @@ func (env Env) path(name string) string {
 func (c *Client) PathIn(env Env, dir string, f Config) string {
 	switch {
 	case f.Env != "" && f.Place == InData:
-		return c.named(env, f.Env)
+		return env.cleaned(c.named(env, f.Env))
 	case f.Env != "":
 		return env.path(f.Env)
 	}
@@ -359,8 +390,8 @@ func (c *Client) PathIn(env Env, dir string, f Config) string {
 	return filepath.Join(under, f.Path)
 }
 
-// named is the file that the variable name says, from where the client keeps what it writes; ""
-// when it is not set, and for one that says no file.
+// named is the file that the variable name says, as it is written there, from where the client
+// keeps what it writes; "" when it is not set, and for one that says no file.
 func (c *Client) named(env Env, name string) string {
 	if env.Getenv == nil {
 		return ""
@@ -370,18 +401,19 @@ func (c *Client) named(env Env, name string) string {
 	case set == "" || set == inMemory:
 		return ""
 	case filepath.IsAbs(set):
-		return filepath.Clean(set)
+		return set
 	}
 	data := c.DataIn(env)
 	if data == "" {
 		return ""
 	}
-	return filepath.Join(data, set)
+	return data + "/" + set
 }
 
 // SignIns are the files and the directories that the clients keep what they signed in with
 // in (Client.SignIn): where the variables of env put them, and where they are without, since
-// a client whose directory is moved leaves the one it had.
+// a client whose directory is moved leaves the one it had. A variable that goes back up
+// after a link puts them in two places (Env.cleaned).
 //
 // Under a home directory of ~ they are as a person writes them. One whose last name has a *
 // in it is every file of that directory that is called so, there now or later (Several);
@@ -393,9 +425,11 @@ func SignIns(env Env) []string {
 			files = append(files, at)
 		}
 	}
+	opened := env
+	opened.opens = true
 	for _, c := range clients {
 		for _, f := range c.SignIn {
-			for _, env := range []Env{env, {Home: env.Home}} {
+			for _, env := range []Env{env, opened, {Home: env.Home}} {
 				at := c.PathIn(env, "", f)
 				// A variable that says a directory is a mistake and no database: the client does
 				// not start with it, and what is kept from a plugin would be all of that
@@ -411,6 +445,26 @@ func SignIns(env Env) []string {
 		}
 	}
 	return files
+}
+
+// GoingBackUp is what the variables of env say of where the clients sign in, as it is written,
+// for one with a `..` in it: what is before that is on the way to one of SignIns, and the path
+// of none has it.
+func GoingBackUp(env Env) []string {
+	env.opens = true
+	var out []string
+	for _, c := range clients {
+		said := []string{env.said(c.HomeEnv), env.said(c.HomeBase), env.said(c.DataBase)}
+		for _, f := range c.SignIn {
+			said = append(said, c.named(env, f.Env))
+		}
+		for _, p := range said {
+			if strings.Contains(p+"/", "/../") && !slices.Contains(out, p) {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
 }
 
 // Several reports whether file, one of SignIns, is every file of its directory that is called

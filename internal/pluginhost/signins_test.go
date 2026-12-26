@@ -48,6 +48,25 @@ func writeFile(t *testing.T, text string, parts ...string) string {
 	return file
 }
 
+// makeFolder makes the folder that parts are the path of.
+func makeFolder(t *testing.T, parts ...string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(parts...), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// link makes a link at at, in a folder that is made for it.
+func link(t *testing.T, to, at string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(at), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(to, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // What an AI client is signed in with is kept from every plugin, where a variable of the
 // client's puts it and where it is without: with the directory it is in pinned, whatever the
 // plugin was given, and as what no plugin can be given and not as a location or rta's own.
