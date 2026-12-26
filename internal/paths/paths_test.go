@@ -155,3 +155,26 @@ func TestSystemDefaultsOnLinuxOnly(t *testing.T) {
 		t.Fatalf("System() = %q on %s, want none", got, runtime.GOOS)
 	}
 }
+
+// Nothing expands a ~ in an MCP client's JSON env or a systemd Environment= line. The path gate
+// takes it for the home directory, so a value rta took as written had it read a file, under a
+// directory called ~ in the working one, that the gate then knew nothing of.
+func TestALeadingTildeInAVariableIsTheHomeDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for variable, where := range map[string]func() string{
+		"RTA_CONFIG": ConfigFile, "RTA_DATA_DIR": Data, "RTA_SYSTEM_DIR": System,
+	} {
+		for value, want := range map[string]string{
+			"~/work/rta": filepath.Join(home, "work", "rta"),
+			"~":          home,
+			"~other/rta": "~other/rta",
+			"work/~/rta": "work/~/rta",
+		} {
+			t.Setenv(variable, value)
+			if got := where(); got != want {
+				t.Errorf("%s=%s is %q, want %q", variable, value, got, want)
+			}
+		}
+	}
+}

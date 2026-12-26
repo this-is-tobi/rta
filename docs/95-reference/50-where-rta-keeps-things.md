@@ -36,6 +36,8 @@ Nothing in the config grants anything. It holds connection profiles, dashboard p
 
 Exact paths differ per platform. `rta doctor` prints the real ones rather than the documented ones, which is the answer to use when they disagree.
 
+A leading `~` in `RTA_CONFIG`, `RTA_DATA_DIR` or `RTA_SYSTEM_DIR` is your home directory, also where no shell expands it: in the `env` of an MCP client's JSON, or an `Environment=` line of systemd.
+
 A machine whose environment names no home — a service started without `HOME`, a container run as a uid with no environment — is asked its account database first. When that has none either, rta keeps its state in `rta-<uid>` under the temporary directory, which does not outlast a reboot or a container, says so on stderr once per run, and refuses to use that directory when it is not a private directory of the account. Set `HOME` or `RTA_DATA_DIR` to keep grants, the record and the store: a state directory that vanishes with the container is an audit trail that does too. A config path that falls back to `./.rta.yaml` for want of a config directory is not honoured for profiles, plugin settings or the dashboard, which is why a container sets `RTA_CONFIG` as [the MCP chapter](../30-boundary/67-containers-and-images.md#in-a-container-for-a-hardened-server) shows.
 
 ## Related
