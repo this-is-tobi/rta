@@ -352,6 +352,7 @@ The colours that are text — `primary`, `accent`, `muted`, `faint` and `label` 
 
 - [The TUI](./20-tui.md) — the keys that do the same from the dashboard
 - [Your config file](./22-your-config-file.md) — where the file is and `rta config set`, which writes a colour or a column count for you
+- [A full config file](./27-a-full-config-file.md) — one whole file, dashboards for one job each, and palettes to paste
 
 ## Next
 
