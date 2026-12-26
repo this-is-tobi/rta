@@ -74,6 +74,8 @@ The declaration reaches the plugin's README ("Runs `terraform` (or the program t
 
 It is a statement, not a fence. Nothing holds your plugin to the programs it declares, and `confine: strict` still lets it execute what the system directories and `$PATH` hold, since a program needs its loader and libraries from the same places. So `Runs` grants nothing, and the operator approves nothing for it.
 
+**Ask before each `kubectl` that reaches a cluster whether it would go past the operator's proxy.** `kubectl` reads `HTTPS_PROXY` by itself, says nothing of a value it cannot read, such as one whose password holds a bare `%`, and calls the cluster directly. `plugin.KubectlProxyRefusal(ctx, "tf.proxy.invalid", "kubectl", kubeContext)` is the refusal to return in place of that call, naming the variable and nothing of its value, and `nil` for a call to make; `kubeContext` is the `--context` you pass, empty when you pass none. Leave it out before `kubectl config`, which calls no cluster.
+
 ## A credential goes to the host it was configured for
 
 A plugin that talks to a service over HTTP sends its credential with every request, and Go's `http.Client` follows a redirect unless told otherwise. On one that leaves the host it drops `Authorization` and cookies and sends every other header on, `X-Vault-Token`, an `api-key` or a `PRIVATE-TOKEN` included, to whatever host the answer names. A 301, 302 or 303 answering a write sends it again as a `GET` without its body, which your handler then reads as a write that succeeded. A [`plugin.Service`](./21-declaring-inputs.md#a-connection-declared-once)'s `HTTPClient(req)` is built with the SDK's policy, and its `Refusal(req, err)` words a redirect it refused; give a client of your own the same policy:
