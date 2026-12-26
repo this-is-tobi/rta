@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.87.0](https://github.com/this-is-tobi/rta/compare/v0.86.0...v0.87.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **view:** how something stands is one of six grades, beside the source's own words
+* **findings:** the row of a check that could not run says unchecked
+
+### Features
+
+* **doctor:** name the servers that go on with an old plugin or another guard ([f5ffc25](https://github.com/this-is-tobi/rta/commit/f5ffc252fdd196edec41c31f7bc8cd1efb556e90))
+* **grant:** warn when a server has another build of the plugin a grant is for ([2d0883c](https://github.com/this-is-tobi/rta/commit/2d0883c28904a78c3c2b0c3ba1d878057e13cfaa))
+* **mcp:** rta mcp ring rings the desktop once, to see that a waiting call would show ([ffd2e33](https://github.com/this-is-tobi/rta/commit/ffd2e33aa2e61fc6a0c830b0d61e78374d93ff81))
+* **sdktest:** a status in a word nobody graded fails the suite ([a692981](https://github.com/this-is-tobi/rta/commit/a692981793c58504b91e19fcfbe15083a478a23b))
+* **view:** how something stands is one of six grades, beside the source's own words ([a6a840c](https://github.com/this-is-tobi/rta/commit/a6a840ccdc89b57a3a741d62297876e9047cecb7))
+
+
+### Bug Fixes
+
+* **config:** a section for a plugin that is not here says how to get it ([5f9bddd](https://github.com/this-is-tobi/rta/commit/5f9bddd92f46edea56a86ab0646ce8e98f9d89c3))
+* **config:** a section whose tiles are of a plugin that is not here has tiles ([8875c6b](https://github.com/this-is-tobi/rta/commit/8875c6bab1b496a34e3a503a7b5447eae619be22))
+* **config:** setting a key of a plugin that is not here says how to get it ([76c6658](https://github.com/this-is-tobi/rta/commit/76c6658d7af196fdc259061eea9ed11fb71ec72a))
+* **config:** the check names a tile that would draw an error ([f34324f](https://github.com/this-is-tobi/rta/commit/f34324fde6e650e73bb0a6f0f54feb4111868fea))
+* **config:** the check names what grant issue would refuse in a role ([11a09f0](https://github.com/this-is-tobi/rta/commit/11a09f0208e6c889efcbc1fad5fa8492825b21ff))
+* **config:** the check notes a plugin that a tile or a role names and is not here ([c268dc3](https://github.com/this-is-tobi/rta/commit/c268dc339eba40f29b0eace2da01cdb2248ea2b6))
+* **config:** the check passes a set: line that some calls take from the profile ([0a205e8](https://github.com/this-is-tobi/rta/commit/0a205e85644ab155e113471d66620a141c63685a))
+* **config:** the check puts a problem of a profile at its key and line ([8724985](https://github.com/this-is-tobi/rta/commit/8724985f429d9579d0394f439cf6f00e27341aad))
+* **consent:** one agent cannot take every place of the queue of waiting calls ([650e948](https://github.com/this-is-tobi/rta/commit/650e948a90dfe05d5cc6d3e97aa28fc64db5eaac))
+* **dashboard:** add names an unknown input as the tile and the check do ([e53f7cd](https://github.com/this-is-tobi/rta/commit/e53f7cd7529f247263b4b98f2914423dd36d6f04))
+* **findings:** the row of a check that could not run says unchecked ([cfb143d](https://github.com/this-is-tobi/rta/commit/cfb143de981e2de7dd867803798f0b1952907aad))
+* **grant:** a grant issued from a refusal warns when the section beside its profile changed ([dbe6951](https://github.com/this-is-tobi/rta/commit/dbe695189f4b705a25ef176e226d67438202d2a9))
+* **grant:** a refusal that leaves grants standing says which waiting calls they let on ([a9ba86e](https://github.com/this-is-tobi/rta/commit/a9ba86e24bc9da75abd6213647efab80b40349d4))
+* **grant:** the receipt misses no call whose use was just spent ([23cf279](https://github.com/this-is-tobi/rta/commit/23cf27968c2ed881a439ce43f379985866b4d43d))
+* **mcp:** one late notifier no longer silences the bell, and a click on it leads back ([b128aec](https://github.com/this-is-tobi/rta/commit/b128aec95fc67cd5ad070ec31c5758bffe351d27))
+* states that asked for a look were drawn as if nothing were wrong ([2612d67](https://github.com/this-is-tobi/rta/commit/2612d67836bfdfece49aaeb2b474bd0e2bcc5a2b))
+* **tui:** a plugin that is not here is worded as the command line words it ([0230456](https://github.com/this-is-tobi/rta/commit/023045658842f7e0648ac1338f3e06c2532e0c82))
+* **tui:** the profiles pane says what mends an entry that cannot be used ([171a343](https://github.com/this-is-tobi/rta/commit/171a343ee44f1cf2f725c1963ae52b7d9cca8356))
+
+
+### Performance Improvements
+
+* **audit:** one run of audit clients reads each link on the way to a file once ([38cd1fc](https://github.com/this-is-tobi/rta/commit/38cd1fc04382232f3bd1f3ad20e2082b12f47ed2))
+
 ## [0.86.0](https://github.com/this-is-tobi/rta/compare/v0.85.0...v0.86.0) (2026-12-26)
 
 
