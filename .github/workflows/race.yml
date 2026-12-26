@@ -19,8 +19,9 @@
 # comment on scan.yml's permissions says how that looks). A scheduled run only
 # ever starts from the default branch.
 #
-# Caching is off: a job that runs the suite on main must not leave a cache for
-# the release job, which holds the credentials a test run does not, to restore.
+# Caching is off: a run on main could save first, and what it saved is what every
+# pull request would restore until go.sum changes. cache.yml fills that one, by
+# compiling alone.
 name: Race
 
 on:
