@@ -142,15 +142,17 @@ func configProblems(reg *registry.Registry, path string, data []byte) []configPr
 		out = append(out, configProblem{Key: "profiles", Text: line, Refused: true})
 	}
 	// And what a profile does not do as written while it still resolves, which
-	// `rta profile list`, `rta profile show` and `rta doctor` already say: a
-	// `set:` line that every read of its key ignores because each takes the key as
-	// its scope, a number outside what its capabilities take, a colour that is not
-	// one. A line the file states and rta does not apply is what this command
-	// exists to name, and a check that passed a file while those three said
-	// otherwise would be the page and the run disagreeing about one file. The
-	// entries of a palette are named above by their key and line, and a screen
-	// in doubt below, so the notes about those are left out of this loop.
+	// `rta profile list`, `rta profile show` and `rta doctor` already say: a number
+	// outside what its capabilities take, a colour that is not one. A line the file
+	// states and rta does not apply is what this command exists to name, and a check
+	// that passed a file while those three said otherwise would be the page and the
+	// run disagreeing about one file. The entries of a palette are named above by
+	// their key and line, and a screen in doubt below, so the notes about those are
+	// left out of this loop. So is a line that some calls apply and others pass over
+	// (profile.Problem.InPart): those three say how far it reaches, and there is
+	// nothing in the file to put right.
 	notes := withoutThemeNotes(cfg, withoutShadowedScreens(cfg, profile.Notes(cfg, withTrust{reg})))
+	notes = slices.DeleteFunc(notes, func(n profile.Problem) bool { return n.InPart })
 	for _, line := range groupedProblems(notes) {
 		out = append(out, configProblem{Key: "profiles", Text: line})
 	}

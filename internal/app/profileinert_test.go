@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -41,12 +42,15 @@ func clusterishRegistry(t *testing.T) *registry.Registry {
 
 // **A `set:` line that a read ignores is said wherever the line is read back.**
 // `profile set` wrote it without a word, `profile show` and the list called it
-// the environment's namespace, `config check` found nothing, and every pod,
-// deployment and event was read from the context's own namespace — an answer
-// that looks fine and is about the wrong place. Nothing about the profile is
-// refused, since the line is honoured where a profile may fill the key and an
-// invalid profile refuses every call; every surface now says which capabilities
-// take the key as their scope, and what to do.
+// the environment's namespace, and every pod, deployment and event was read from
+// the context's own namespace — an answer that looks fine and is about the wrong
+// place. Nothing about the profile is refused, since the line is honoured where a
+// profile may fill the key and an invalid profile refuses every call; every
+// surface that shows the profile says which capabilities take the key as their
+// scope, and what to do.
+//
+// `rta config check` is not one of them. It fails a file for what the file has
+// wrong, and this line does what it says for the calls it fills.
 func TestASetLineEveryReadIgnoresIsSaidWhereverItIsReadBack(t *testing.T) {
 	run := session(t, clusterishRegistry(t))
 
@@ -72,10 +76,8 @@ func TestASetLineEveryReadIgnoresIsSaidWhereverItIsReadBack(t *testing.T) {
 	if !strings.Contains(doctor, "`set: namespace` does not reach cluster.event.list") {
 		t.Errorf("doctor does not say it:\n%s", doctor)
 	}
-	check, checkErr, err := run("config", "check")
-	if err == nil || !strings.Contains(checkErr, "core.config.check") ||
-		!strings.Contains(check, "`set: namespace` does not reach cluster.event.list") {
-		t.Errorf("config check passed a line the reads ignore: %v\n%s\n%s", err, check, checkErr)
+	if check, checkErr, err := run("config", "check"); err != nil {
+		t.Errorf("config check fails the file over a line that some calls take their value from: %v\n%s\n%s", err, check, checkErr)
 	}
 
 	// The profile is not refused, and the line does what it said it did not: a
@@ -87,6 +89,30 @@ func TestASetLineEveryReadIgnoresIsSaidWhereverItIsReadBack(t *testing.T) {
 	got, _, err = run("cluster", "pod", "list", "--profile", "staging", "--namespace", "apps")
 	if err != nil || !strings.Contains(got, `ran namespace="apps"`) {
 		t.Errorf("naming the namespace on the call: %v\n%s", err, got)
+	}
+}
+
+// A key no capability takes from a profile does nothing in the file, whichever way
+// it came to: every reader takes it as its scope, or none knows it.
+func TestConfigCheckNamesASetLineNothingFills(t *testing.T) {
+	reg := registry.New()
+	if err := reg.Register(plugin.Plugin{Name: "store", Summary: "store", Capabilities: []plugin.Capability{{
+		ID: "store.object.list", Summary: "list", Safety: plugin.Read, Scope: "bucket",
+		Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ran"}, nil },
+		Inputs: []plugin.Field{
+			{Name: "bucket", Type: plugin.String, Config: "bucket", Help: "bucket"},
+			{Name: "region", Type: plugin.String, Config: "region", Local: true, Help: "region"},
+		},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"bucket", "buckte"} {
+		_, configDir := isolate(t)
+		text := "profiles:\n  staging:\n    plugins:\n      store:\n        set:\n          " + key + ": media\n"
+		problems := configProblems(reg, filepath.Join(configDir, "config.yaml"), []byte(text))
+		if len(problems) != 1 || !strings.Contains(problems[0].Text, `"`+key+`"`) {
+			t.Errorf("a `set:` line for %s that nothing fills: the check says %+v", key, problems)
+		}
 	}
 }
 
