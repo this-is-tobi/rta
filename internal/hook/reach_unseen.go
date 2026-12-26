@@ -200,7 +200,6 @@ func filesRun(words []string) (files []ranFile) {
 			files = append(files, ranFile{i + 1, file})
 		}
 	}
-	in, language := languageOf(name)
 	switch {
 	case name == "source" || name == ".":
 		first(wordAt(args, 0))
@@ -212,8 +211,9 @@ func filesRun(words []string) (files []ranFile) {
 		if from == fromFile {
 			files = append(files, ranFile{i + 1, args[i]})
 		}
-	case language:
-		first(wordAt(in.operands(args), 0))
+	case interprets(name):
+		in, from := languageIn(words)
+		first(wordAt(in.operands(words[from:]), 0))
 	default:
 		if _, found, ok := runningOf(words); ok && found.file > 0 {
 			files = append(files, ranFile{found.file, words[found.file]})

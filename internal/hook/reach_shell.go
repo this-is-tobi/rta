@@ -1432,8 +1432,8 @@ type reader struct {
 }
 
 // readerOf is what reads the standard input of the command that words run: the
-// program, or the one that it runs in a container or on another machine, each of
-// which may do the same.
+// program, or the one that it runs (onward), in a container or on another machine
+// too, each of which may do the same.
 func readerOf(words []string) (r reader) {
 	for range programHops {
 		if len(words) == 0 {
@@ -1454,12 +1454,14 @@ func readerOf(words []string) (r reader) {
 			}
 			return reader{}
 		}
-		if in, ok := languageOf(name); ok {
-			if in.readsCode(words[1:]) {
+		if interprets(name) {
+			if in, from := languageIn(words); in.readsCode(words[from:]) {
 				r.input, r.program = inputProgram, words[0]
 				return r
 			}
-			return reader{}
+			if _, ok := moduleRun(words); !ok {
+				return reader{}
+			}
 		}
 		if name == "at" && !told(words[1:], "flcdrV", "qt") || name == "batch" || oneOf(name, "parallel sem") && len(skipFlags(words[1:], parallelValued...)) == 0 {
 			// Each line of it is a command, for later or for all at once.
@@ -1482,11 +1484,20 @@ func readerOf(words []string) (r reader) {
 			}
 			words = strings.Fields(strings.Join(remote, " "))
 		} else {
-			run, ok := elsewhere(words)
-			if !ok {
+			runs, _ := onward(words)
+			if len(runs) == 0 {
 				return reader{}
 			}
-			r.away, words = true, slices.Concat(run.before, words[run.at.from:run.at.to])
+			run := func(c carried) []string { return slices.Concat(c.before, words[c.at.from:c.at.to]) }
+			// Each of several is given all of it.
+			for ; len(runs) > 1; runs = runs[1:] {
+				one, _ := programOf(run(runs[0]))
+				if of := readerOf(one); of.input != inputData {
+					of.away = of.away || r.away
+					return of
+				}
+			}
+			r.away, words = r.away || runs[0].away, run(runs[0])
 		}
 		words, _ = programOf(words)
 	}
@@ -1876,7 +1887,7 @@ func skipFlags(words []string, valued ...string) []string {
 // takesNext is whether w, a flag or a group of short ones, takes the word after it
 // for its value, as valued says of the flag or of the group's last letter.
 func takesNext(w string, valued []string) bool {
-	return !strings.Contains(w, "=") && (slices.Contains(valued, w) || valuedLetter(w, valued) == len(w)-1)
+	return len(w) > 1 && !strings.Contains(w, "=") && (slices.Contains(valued, w) || valuedLetter(w, valued) == len(w)-1)
 }
 
 // valuedLetter is where in w, a group of short flags, the first is that valued says

@@ -47,44 +47,41 @@ func carries(words []string) (runs []carried, all bool) {
 	case "env":
 		return envRuns(words)
 	}
+	return onward(words)
+}
+
+// onward are the commands that words have a program run which does something itself besides, or
+// runs them elsewhere, one after the other, or by a module, and whether that is all of them.
+func onward(words []string) (runs []carried, all bool) {
 	if run, ok := elsewhere(words); ok {
 		return []carried{run}, true
 	}
-	if how, found, ok := runningOf(words); ok && how.stays && found.command > 0 {
-		return []carried{{at: span{found.command, len(words)}, before: found.before}}, true
+	how, found, ok := runningOf(words)
+	switch {
+	case ok && len(found.parts) > 0:
+		for _, part := range found.parts {
+			runs = append(runs, carried{at: part, before: words[:1]})
+		}
+		return runs, true
+	case ok && how.stays && found.command > 0:
+		return []carried{{at: span{found.command, len(words)}, before: found.before}}, !found.unsure
 	}
 	if run, ok := moduleRun(words); ok {
 		return []carried{run}, true
 	}
-	return nil, true
+	return nil, !found.unsure
 }
 
 // moduleRun is the command that words start an interpreter for, by a module that is a
 // program which runs another: python -m poetry run ….
 func moduleRun(words []string) (carried, bool) {
-	in, _ := languageOf(programName(words[0]))
-	for i := 1; in.module != "" && i < len(words) && strings.HasPrefix(words[i], "-"); i++ {
-		w := words[i]
-		if takesNext(w, in.apart) {
-			i++
-			continue
-		}
-		at := strings.IndexAny(w, in.code+in.module+in.joined)
-		switch {
-		case strings.HasPrefix(w, "--") || at < 0:
-			continue
-		case !strings.Contains(in.module, w[at:at+1]):
-			return carried{}, false
-		}
-		module, rest := w[at+1:], i+1
-		if module == "" {
-			module, rest = wordAt(words, i+1), min(i+2, len(words))
-		}
-		before := []string{module}
-		_, _, ok := runningOf(slices.Concat(before, words[rest:]))
-		return carried{at: span{rest, len(words)}, before: before}, ok
+	module, rest, ok := moduleIn(words)
+	if !ok {
+		return carried{}, false
 	}
-	return carried{}, false
+	before := []string{module}
+	_, _, ok = runningOf(slices.Concat(before, words[rest:]))
+	return carried{at: span{rest, len(words)}, before: before}, ok
 }
 
 // elsewhere is the command that words run in a container or a pod, and whether
