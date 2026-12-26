@@ -72,6 +72,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/atomicfile"
+	"github.com/this-is-tobi/rta/internal/callargs"
 	"github.com/this-is-tobi/rta/internal/filelock"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/seal"
@@ -143,8 +144,8 @@ type Request struct {
 	// server has one client. A hosted server answers several under one agent name,
 	// and the same call from two of them is two questions: without it they were two
 	// rows with nothing to tell them apart.
-	Credential string         `json:"credential,omitempty"`
-	Args       map[string]any `json:"args,omitempty"`
+	Credential string        `json:"credential,omitempty"`
+	Args       callargs.Args `json:"args,omitempty"`
 	// Masked names the arguments that Args does not hold whole, in order.
 	Masked []string `json:"masked,omitempty"`
 	// Preview is what the capability said it would do, from its own

@@ -103,6 +103,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/internal/atomicfile"
+	"github.com/this-is-tobi/rta/internal/callargs"
 	"github.com/this-is-tobi/rta/internal/clock"
 	"github.com/this-is-tobi/rta/internal/filelock"
 	"github.com/this-is-tobi/rta/internal/paths"
@@ -276,7 +277,7 @@ type Entry struct {
 	// (marshalLine), and shown quoted with each one named (textclean.Record),
 	// so this file is read by people and by the next agent that greps it
 	// without any of them being hidden.
-	Args map[string]any `json:"args,omitempty"`
+	Args callargs.Args `json:"args,omitempty"`
 	// Agent is the name the operator launched this server under (`rta mcp
 	// serve --as claude-desktop`), empty when they did not name it. It is the
 	// same string a grant compares against, so "what may this agent do" and
