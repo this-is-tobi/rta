@@ -369,11 +369,12 @@ func spelled(pattern string) []string {
 }
 
 // example reports whether the words a dotenv file's name is made of say it is
-// an example of one, kept in the repository for its names and not its values.
+// an example of one, kept in the repository for its names and not its values, or holds the
+// versions of what a build is made of.
 func example(words []string) bool {
 	for _, w := range words {
 		switch strings.ToLower(w) {
-		case "example", "sample", "template", "dist", "defaults":
+		case "example", "sample", "template", "dist", "defaults", "version", "versions":
 			return true
 		}
 	}
