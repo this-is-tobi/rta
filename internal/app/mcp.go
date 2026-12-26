@@ -55,6 +55,7 @@ func newMCPCommand(reg *registry.Registry, version string, opts *globalOpts) *co
 	root.AddCommand(newMCPServeCommand(reg, version))
 	root.AddCommand(newMCPInstallCommand(reg, opts))
 	root.AddCommand(newMCPAddCommand(opts))
+	root.AddCommand(newMCPRingCommand(opts))
 	return root
 }
 

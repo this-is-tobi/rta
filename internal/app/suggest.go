@@ -53,6 +53,7 @@ var commandKeywords = map[string][]string{
 	"rta plugin access rm":  {"disallow"},
 	"rta mcp install":       {"connect", "register"},
 	"rta mcp add":           {"register", "server"},
+	"rta mcp ring":          {"notify", "notification", "bell", "doorbell"},
 	"rta cert":              {"certificate", "certificates"},
 	"rta config":            {"settings", "theme", "colors", "colours", "cfg", "preferences"},
 	"rta dashboard":         {"tiles", "widgets", "layout", "home"},

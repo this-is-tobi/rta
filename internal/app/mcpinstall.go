@@ -248,7 +248,7 @@ func (o serveOptions) pairs() []view.Pair {
 		out = append(out, view.Pair{Key: "consent", Value: how})
 		switch {
 		case o.consentNotify && notify.Available():
-			out = append(out, view.Pair{Key: "notify", Value: "this desktop rings when a call is parked"})
+			out = append(out, view.Pair{Key: "notify", Value: "this desktop rings when a call is parked — `rta mcp ring` rings it now, to see that it shows"})
 		case o.consentNotify:
 			out = append(out, view.Pair{Key: "notify", Value: "no desktop notifier is installed here, so a parked call shows only in `rta agent pending`"})
 		case notify.Available():
