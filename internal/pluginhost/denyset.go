@@ -628,10 +628,37 @@ type looked map[string]string
 func (l looked) leads(name string) string {
 	to, known := l[name]
 	if !known {
-		to, _ = os.Readlink(name)
+		if to, _ = os.Readlink(name); to == "" {
+			to = shownAt(name)
+		}
 		l[name] = to
 	}
 	return to
+}
+
+// shownAt is where the root has what is at name on dataVolume, and nothing for a
+// name that is not there or is on that volume alone.
+//
+// As good as a link, though none says so. The kernel has the one name for both,
+// `/Users` and not `/System/Volumes/Data/Users`, and a rule for the other is
+// inert: with ~/.codex a link that is written by the volume, a plugin read what
+// is signed in with there. In either case, as the volume itself is found.
+func shownAt(name string) string {
+	const root = string(filepath.Separator)
+	volume := strings.Count(dataVolume, root) + 1
+	parts := strings.SplitN(name, root, volume+1)
+	if dataVolume == "" || len(parts) <= volume || !strings.EqualFold(strings.Join(parts[:volume], root), dataVolume) {
+		return ""
+	}
+	shown := root + parts[volume]
+	there, err := os.Lstat(name)
+	if err != nil {
+		return ""
+	}
+	if at, err := os.Lstat(shown); err != nil || !os.SameFile(there, at) {
+		return ""
+	}
+	return shown
 }
 
 // onTheWay is every name that is looked up on the way from / to each path, less
