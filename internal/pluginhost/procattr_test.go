@@ -126,12 +126,7 @@ func TestALaunchUnderWayHoldsOffAForcedExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := New()
-	opened := make(chan error, 1)
-	go func() {
-		_, err := h.Open(context.Background(), p)
-		opened <- err
-	}()
-	pid := pidWritten(t, pidFile)
+	pid, opened := launchUnderWay(t, h, p, pidFile)
 	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
 
 	// The exit's order: settle, close the host, run the hooks.
@@ -181,20 +176,53 @@ func TestNoLaunchStartsOnceAForcedExitHasBegun(t *testing.T) {
 	<-opened
 }
 
-func pidWritten(t *testing.T, path string) int {
+// launchUnderWay opens the plugin at p, which writes its pid to pidFile and never
+// answers, and returns once it runs, with what the launch will say.
+//
+// A launch that was given up before the script had run its first line, which the
+// first run of a new file can take on a loaded machine, is asked for again: waiting
+// on for its pid was waiting for a process already killed, and the test failed with
+// "never started" and without the error that said so.
+func launchUnderWay(t *testing.T, h *Host, p, pidFile string) (pid int, opened <-chan error) {
 	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); ; {
+	var err error
+	for range 4 {
+		if err := os.RemoveAll(pidFile); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			_, err := h.Open(context.Background(), p)
+			done <- err
+		}()
+		if pid, err = pidWritten(t, pidFile, done); err == nil {
+			return pid, done
+		}
+	}
+	t.Fatalf("the plugin never ran, and the last of its launches ended with: %v", err)
+	return 0, nil
+}
+
+// pidWritten waits for the pid at path, or for the launch that was to write it to
+// end first, whose error it then returns.
+func pidWritten(t *testing.T, path string, launch <-chan error) (int, error) {
+	t.Helper()
+	for {
 		raw, err := os.ReadFile(path)
 		if err == nil && strings.HasSuffix(string(raw), "\n") {
 			pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
 			if err != nil {
 				t.Fatalf("the plugin wrote %q for its pid", raw)
 			}
-			return pid
+			return pid, nil
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("the plugin never started")
+		select {
+		case err := <-launch:
+			if err == nil {
+				t.Fatal("a plugin that never answers was opened")
+			}
+			return 0, err
+		case <-time.After(10 * time.Millisecond):
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
