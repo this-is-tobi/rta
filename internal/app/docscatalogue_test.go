@@ -48,11 +48,12 @@ import (
 // same reason: it is the value a flag shows in --help, and a line is held to
 // what an input takes (its type, its closed set, its bounds), not to what it
 // does when nothing is typed. What stays is the ID, the safety class, whether a
-// grant is needed, the scope, and for each input its name, type, short letter,
-// closed set and bounds and who fills it, and one sentence: the capability's
-// summary, because registration refuses a capability that has none. So the file
-// moves when an input does and also when a plugin rewords a summary, and a
-// regeneration whose only change is summaries is a harmless one.
+// grant is needed, the scope, the pace a tile of it is held to, and for each
+// input its name, type, short letter, closed set and bounds and who fills it,
+// and one sentence: the capability's summary, because registration refuses a
+// capability that has none. So the file moves when an input does and also when
+// a plugin rewords a summary, and a regeneration whose only change is summaries
+// is a harmless one.
 //
 // **It is a snapshot, and it says so.** What the plugins declare today is read
 // from their binaries, which this repository does not have. A copy kept by
@@ -87,7 +88,7 @@ func shapeOnly(c *rtav1.Capability) {
 	c.Examples, c.Keywords, c.Actions, c.Toggles = nil, nil, nil, nil
 	c.StrictActions, c.StrictPlaces = nil, nil
 	c.Idempotent, c.NoPreview, c.Reveals, c.Live, c.Flash, c.HasPrefill = false, false, false, false, false, false
-	c.MinWidth, c.RefreshSeconds = 0, 0
+	c.MinWidth = 0
 	// The SDK reads it off the fields above and below, so it says nothing they do
 	// not.
 	c.Requires = nil
