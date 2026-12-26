@@ -1119,6 +1119,37 @@ func byWords(problems []profile.Problem) []*sameWords {
 	return groups
 }
 
+// words is the reason and its hint in one sentence, as profile.Problem says them.
+func (g *sameWords) words() string {
+	if g.hint == "" {
+		return g.reason
+	}
+	return g.reason + " (" + g.hint + ")"
+}
+
+// places names every profile and entry g is about, after how many they are.
+func (g *sameWords) places() string {
+	// A profile refused whole is named alone, and an entry after its
+	// profile's name: a group never mixes the two, since the reason a
+	// whole profile is refused is never a reason one entry is.
+	named := make([]string, len(g.profiles))
+	entries := 0
+	for i, name := range g.profiles {
+		named[i] = name
+		if within := g.within[name]; len(within) > 0 {
+			named[i] += ": " + strings.Join(within, ", ")
+			entries += len(within)
+		}
+	}
+	where, sep := format.CountOf(len(g.profiles), "profile"), ", "
+	if entries > 0 {
+		// A semicolon between profiles, since a comma already parts the
+		// entries within one.
+		where, sep = format.CountOf(entries, "entry")+" in "+where, "; "
+	}
+	return where + " (" + strings.Join(named, sep) + ")"
+}
+
 // onePlace is the one problem g is, when it is about one profile, or one
 // entry of one, however many times it was found there.
 func (g *sameWords) onePlace() (profile.Problem, bool) {

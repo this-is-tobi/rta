@@ -787,29 +787,7 @@ func groupedProblems(problems []profile.Problem) []string {
 			lines = append(lines, one.String())
 			continue
 		}
-		// A profile refused whole is named alone, and an entry after its
-		// profile's name: a group never mixes the two, since the reason a
-		// whole profile is refused is never a reason one entry is.
-		named := make([]string, len(g.profiles))
-		entries := 0
-		for i, name := range g.profiles {
-			named[i] = name
-			if within := g.within[name]; len(within) > 0 {
-				named[i] += ": " + strings.Join(within, ", ")
-				entries += len(within)
-			}
-		}
-		where, sep := format.CountOf(len(g.profiles), "profile"), ", "
-		if entries > 0 {
-			// A semicolon between profiles, since a comma already parts the
-			// entries within one.
-			where, sep = format.CountOf(entries, "entry")+" in "+where, "; "
-		}
-		line := where + " (" + strings.Join(named, sep) + "): " + g.reason
-		if g.hint != "" {
-			line += " (" + g.hint + ")"
-		}
-		lines = append(lines, line)
+		lines = append(lines, g.places()+": "+g.words())
 	}
 	return lines
 }

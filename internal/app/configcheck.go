@@ -139,8 +139,9 @@ func configProblems(reg *registry.Registry, path string, data []byte) []configPr
 		}
 		out = append(out, configProblem{Key: key, Line: lines[key], Text: text, Refused: refused})
 	}
-	for _, line := range groupedProblems(profile.Check(cfg, withTrust{reg})) {
-		out = append(out, configProblem{Key: "profiles", Text: line, Refused: true})
+	for _, p := range profileProblems(profile.Check(cfg, withTrust{reg}), lines) {
+		p.Refused = true
+		out = append(out, p)
 	}
 	// And what a profile does not do as written while it still resolves, which
 	// `rta profile list`, `rta profile show` and `rta doctor` already say: a number
@@ -154,9 +155,7 @@ func configProblems(reg *registry.Registry, path string, data []byte) []configPr
 	// nothing in the file to put right.
 	notes := withoutThemeNotes(cfg, withoutShadowedScreens(cfg, profile.Notes(cfg, withTrust{reg})))
 	notes = slices.DeleteFunc(notes, func(n profile.Problem) bool { return n.InPart })
-	for _, line := range groupedProblems(notes) {
-		out = append(out, configProblem{Key: "profiles", Text: line})
-	}
+	out = append(out, profileProblems(notes, lines)...)
 	// Read against every file, since a view is as likely to be in another one as
 	// the profile that names it, and the collision of a profile's own screen with
 	// a view of its name is between two files as often as it is within one. It is
@@ -217,6 +216,27 @@ func configProblems(reg *registry.Registry, path string, data []byte) []configPr
 		a, b := out[i].Line, out[j].Line
 		return (a != 0 && b == 0) || (a != 0 && b != 0 && a < b)
 	})
+	return out
+}
+
+// profileProblems is found as rows, each under the entry it is about. What several entries
+// have in common is one row still, for groupedProblems' reason: it is at the first of them
+// and names them all.
+func profileProblems(found []profile.Problem, lines map[string]int) []configProblem {
+	groups := byWords(found)
+	out := make([]configProblem, 0, len(groups))
+	for _, g := range groups {
+		first := g.profiles[0]
+		p := configProblem{Key: "profiles." + first, Text: g.words()}
+		if within := g.within[first]; len(within) > 0 && !g.whole[first] {
+			p.Key += ".plugins." + within[0]
+		}
+		if _, one := g.onePlace(); !one {
+			p.Text = g.places() + ": " + p.Text
+		}
+		p.Line = lines[p.Key]
+		out = append(out, p)
+	}
 	return out
 }
 

@@ -320,7 +320,7 @@ profiles:
 `), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := checkRows(t, run); len(got) != 1 || got[0][1] != "profiles" {
+	if got := checkRows(t, run); len(got) != 1 || got[0][0] != "6" || got[0][1] != "profiles.prod.plugins.db" {
 		t.Errorf("the check lists\n%s\nwant the profile, once", rowLines(got))
 	}
 	if warned := dashboardWarnings(reg); len(warned) == 0 || !strings.Contains(warned[0], "tile db.status@prod draws an error") {
