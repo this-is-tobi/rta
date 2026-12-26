@@ -39,6 +39,8 @@ func distinct() func() Call {
 		c := aCall()
 		c.Scopes = []string{fmt.Sprintf("record-%d", n)}
 		c.Args = map[string]any{"key": c.Scopes[0]}
+		// Of several agents, since one alone cannot fill the queue (MaxEach).
+		c.Agent = fmt.Sprintf("agent-%d", n%4)
 		return c
 	}
 }
@@ -320,6 +322,90 @@ func TestAFloodOfQuestionsIsCappedRatherThanQueued(t *testing.T) {
 		t.Fatalf("a closed slot was not reused: %v", err)
 	}
 	parked = append(parked, p)
+}
+
+// One agent that sends call after call does not answer for the others: what is left of the
+// queue is theirs, and how many clients an agent's name stands for is told by the
+// credential each came with.
+func TestOneAgentLeavesPlacesForTheOthers(t *testing.T) {
+	isolate(t)
+	n := 0
+	from := func(agent, credential string) (*Parked, error) {
+		n++
+		c := aCall()
+		c.Agent, c.Credential, c.Scopes = agent, credential, []string{fmt.Sprintf("record-%d", n)}
+		p, err := Ask(c, time.Minute)
+		if err == nil {
+			t.Cleanup(p.Close)
+		}
+		return p, err
+	}
+	var own []*Parked
+	for i := range MaxEach {
+		p, err := from("claude", "")
+		if err != nil {
+			t.Fatalf("call %d of %d was refused: %v", i+1, MaxEach, err)
+		}
+		own = append(own, p)
+	}
+	if _, err := from("claude", ""); !errors.Is(err, ErrTooManyOfOne) {
+		t.Fatalf("one agent took place %d: %v", MaxEach+1, err)
+	}
+	own[0].Close()
+	if _, err := from("claude", ""); err != nil {
+		t.Fatalf("a place the agent had given up was not its own again: %v", err)
+	}
+	if _, err := from("claude", "ci"); err != nil {
+		t.Fatalf("another client of that name was held to the first one's part: %v", err)
+	}
+	if _, err := from("codex", ""); err != nil {
+		t.Fatalf("another agent found no place: %v", err)
+	}
+	if _, err := from("gemini", ""); !errors.Is(err, ErrTooMany) {
+		t.Fatalf("the queue took more than %d: %v", MaxParked, err)
+	}
+}
+
+// Two calls that differ in a token alone are two questions and one line twice. A person
+// cannot answer them differently, so a third is not asked.
+func TestCallsThatReadTheSameTakeNoMoreThanTheirPart(t *testing.T) {
+	isolate(t)
+	with := func(token string, change func(*Call)) (*Parked, error) {
+		c := aCall()
+		c.Masked, c.Runs = []string{"key"}, token
+		if change != nil {
+			change(&c)
+		}
+		p, err := Ask(c, time.Minute)
+		if err == nil {
+			t.Cleanup(p.Close)
+		}
+		return p, err
+	}
+	var alike []*Parked
+	for i := range MaxAlike {
+		p, err := with(fmt.Sprintf("token-%d", i), nil)
+		if err != nil || p.Joined {
+			t.Fatalf("call %d of %d that read the same: joined %v, %v", i+1, MaxAlike, p != nil && p.Joined, err)
+		}
+		alike = append(alike, p)
+	}
+	if _, err := with("one-more", nil); !errors.Is(err, ErrAlike) {
+		t.Fatalf("a person would read %d questions they cannot tell apart: %v", MaxAlike+1, err)
+	}
+	if p, err := with("token-0", nil); err != nil || !p.Joined {
+		t.Fatalf("a call sent again did not join its own question: %v", err)
+	}
+	if _, err := with("another-record", func(c *Call) { c.Scopes = []string{"another"} }); err != nil {
+		t.Fatalf("a call that reads otherwise was refused: %v", err)
+	}
+	if _, err := with("another-agent", func(c *Call) { c.Agent = "codex" }); err != nil {
+		t.Fatalf("the call of another agent was refused: %v", err)
+	}
+	alike[1].Close()
+	if _, err := with("one-more", nil); err != nil {
+		t.Fatalf("a place that was given up was not free again: %v", err)
+	}
 }
 
 func TestABurstCannotOutrunTheCap(t *testing.T) {

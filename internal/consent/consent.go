@@ -106,14 +106,39 @@ const (
 	// would have happened with no consent at all — than ask a question that
 	// will be answered without being read.
 	//
-	// It bounds the queue and not the caller, because there is no caller to
-	// bound: several `rta mcp serve` processes, one per editor, share this
-	// directory and the operator has one attention between them.
+	// Of the whole queue and not of a server's part in it: several `rta mcp serve`
+	// processes, one per editor, share this directory and the operator has one
+	// attention between them.
 	MaxParked = 8
+	// MaxEach is how many of those places one client may take, which leaves the
+	// others for everybody else.
+	//
+	// **The queue is one, and an agent that filled it answered for all of them.**
+	// Eight calls sent at once took every place for as long as they waited, and the
+	// call of another agent was refused in that time without anybody being asked.
+	// One client is the agent's name with the credential it came with, over every
+	// server that runs under that name: both are the operator's words for it and
+	// neither is the caller's to choose.
+	MaxEach = 6
+	// MaxAlike is how many questions may wait that read the same, word for word.
+	//
+	// Two calls that differ in what is masked, a token or a password, are two
+	// questions (Call.Runs) and one line twice on the screen: there is nothing to
+	// tell them apart by, so a third asks a person nothing that they could answer
+	// differently. More than one, because a call sent again after what it would do
+	// has changed reads the same too, and the question about it as it is now must
+	// not be kept out by the one before.
+	MaxAlike = 2
 )
 
-// ErrTooMany means the queue of unanswered questions is full.
-var ErrTooMany = errors.New("too many requests are already waiting")
+// ErrTooMany means the queue of unanswered questions is full, ErrTooManyOfOne that this
+// client has as many in it as one may, and ErrAlike that as many as may be read the same as
+// the one that was to be asked. Each reads as the reason a call was not put to anybody.
+var (
+	ErrTooMany      = fmt.Errorf("%d calls are already waiting for an answer, which is as many as may", MaxParked)
+	ErrTooManyOfOne = fmt.Errorf("%d calls of this agent are already waiting for an answer, and the other places are kept for other agents", MaxEach)
+	ErrAlike        = fmt.Errorf("%d calls that read the same as this one are already waiting for an answer", MaxAlike)
+)
 
 // Dir is where requests and decisions live.
 func Dir() string { return filepath.Join(paths.Data(), dir) }
@@ -581,14 +606,8 @@ func Ask(c Call, wait time.Duration) (*Parked, error) {
 	if err != nil {
 		return nil, err
 	}
-	live := 0
-	for _, r := range waiting {
-		if time.Now().Before(r.Deadline) {
-			live++
-		}
-	}
-	if live >= MaxParked {
-		return nil, ErrTooMany
+	if err := room(waiting, c, digest); err != nil {
+		return nil, err
 	}
 	id, err := freshID()
 	if err != nil {
@@ -612,6 +631,33 @@ func Ask(c Call, wait time.Duration) (*Parked, error) {
 		return nil, err
 	}
 	return park(req, slot), nil
+}
+
+// room is why no place of the queue is left for c, whose digest is given, beside the
+// questions that wait, and nil where there is one.
+func room(waiting []Request, c Call, digest string) error {
+	live, own, alike := 0, 0, 0
+	for _, r := range waiting {
+		if !time.Now().Before(r.Deadline) {
+			continue
+		}
+		live++
+		if r.Agent == c.Agent && r.Credential == c.Credential {
+			own++
+		}
+		if r.Digest == digest {
+			alike++
+		}
+	}
+	switch {
+	case alike >= MaxAlike:
+		return ErrAlike
+	case live >= MaxParked:
+		return ErrTooMany
+	case own >= MaxEach:
+		return ErrTooManyOfOne
+	}
+	return nil
 }
 
 // ErrTooBig means the call cannot be described inside one request file.
