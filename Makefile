@@ -305,8 +305,21 @@ endef
 # Every package but the two sliced ones. -e keeps a package that does not load
 # in the list, so that `go test` fails on it by name instead of the list quietly
 # leaving it out; an empty list is an error and not a pass. $(1) is the flags.
+#
+# PART=internal takes the packages under internal/ and PART=others the ones that
+# are not, for two runners: raced, they are about as long as each other. The cut
+# is a folder and not every second package as SHARD deals tests out, because a
+# few packages hold most of the time and one package added would deal them all
+# to the same side. The second part is what the first leaves, so here too
+# nothing falls between them, and another word is an error.
 define test_rest
-	pkgs=$$(go list -e ./... | grep -v -x -F "$$(go list -e $(SLICE_TUI) $(SLICE_APP))"); \
+	@case "$(PART)" in \
+	  "") from=./...; less="" ;; \
+	  internal) from=./internal/...; less="" ;; \
+	  others) from=./...; less=./internal/... ;; \
+	  *) echo "PART=$(PART): internal, others, or nothing for both"; exit 1 ;; \
+	esac; \
+	pkgs=$$(go list -e $$from | grep -v -x -F "$$(go list -e $(SLICE_TUI) $(SLICE_APP) $$less)"); \
 	test -n "$$pkgs" && go test $(1) $$pkgs
 endef
 
@@ -316,7 +329,7 @@ hard-tui: ## `hard` over the one package that takes longest (SHARD=i/n for a sli
 hard-app: ## `hard` over the command tree's package (SHARD=i/n for a slice)
 	$(call test_slice,$(HARD_FLAGS),$(SLICE_APP))
 
-hard-rest: ## `hard` over every other package
+hard-rest: ## `hard` over every other package (PART=internal or others for half)
 	$(call test_rest,$(HARD_FLAGS))
 
 plain-tui: ## `test-plain` over the terminal screens' package (SHARD=i/n for a slice)
@@ -325,7 +338,7 @@ plain-tui: ## `test-plain` over the terminal screens' package (SHARD=i/n for a s
 plain-app: ## `test-plain` over the command tree's package (SHARD=i/n for a slice)
 	$(call test_slice,$(PLAIN_FLAGS),$(SLICE_APP))
 
-plain-rest: ## `test-plain` over every other package
+plain-rest: ## `test-plain` over every other package (PART=internal or others for half)
 	$(call test_rest,$(PLAIN_FLAGS))
 
 vet: ## go vet the root module
