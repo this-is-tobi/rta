@@ -107,7 +107,7 @@ func writtenNames(t *testing.T, found func(rel string, line int, what, literal s
 				return true
 			}
 			for _, f := range facts {
-				if f.in.MatchString(text) {
+				if f.writtenIn(text) {
 					found(filepath.ToSlash(rel), fset.Position(lit.Pos()).Line, f.what, text)
 				}
 			}
@@ -121,38 +121,46 @@ func writtenNames(t *testing.T, found func(rel string, line int, what, literal s
 }
 
 type fact struct {
-	what string
-	in   *regexp.Regexp
+	what, text string
+	in         *regexp.Regexp
 }
+
+// writtenIn looks for the text itself first: hardly any string of the module holds
+// one, and an expression for each fact at each of them is a minute under the race
+// detector.
+func (f fact) writtenIn(s string) bool { return strings.Contains(s, f.text) && f.in.MatchString(s) }
 
 // factsOf is what of each entry is written once: its name as a string of its
 // own, as a comparison or a key is written, and its label, its short name, its
 // directory and its variable anywhere in one.
 func factsOf(clients []*Client) []fact {
 	const before, after = `(?:^|[^\w.-])`, `(?:$|[^\w.-]|[.-](?:$|\W))`
+	anywhere := func(what, text string) fact {
+		return fact{what, text, regexp.MustCompile(before + regexp.QuoteMeta(text) + after)}
+	}
 	var out []fact
 	for _, c := range clients {
-		out = append(out, fact{"the name of " + c.Label, regexp.MustCompile("^" + regexp.QuoteMeta(c.Name) + "$")})
+		out = append(out, fact{"the name of " + c.Label, c.Name, regexp.MustCompile("^" + regexp.QuoteMeta(c.Name) + "$")})
 		for what, text := range map[string]string{
 			"the label " + c.Label: c.Label, "the short name of " + c.Label: c.Short,
 			"the directory of " + c.Label: c.HomeDir, "the macOS directory of " + c.Label: c.MacHomeDir,
 			"the variable of " + c.Label: c.HomeEnv, "the data directory of " + c.Label: c.DataDir,
 		} {
 			if text != "" {
-				out = append(out, fact{what, regexp.MustCompile(before + regexp.QuoteMeta(text) + after)})
+				out = append(out, anywhere(what, text))
 			}
 		}
 		for _, read := range c.Reads {
-			out = append(out, fact{"a place " + c.Label + " reads", regexp.MustCompile(before + regexp.QuoteMeta(strings.TrimSuffix(read, "/")) + after)})
+			out = append(out, anywhere("a place "+c.Label+" reads", strings.TrimSuffix(read, "/")))
 		}
 		for _, f := range c.SignIn {
 			if at := strings.TrimSuffix(f.Path, "/"); f.Place == UnderHome {
-				out = append(out, fact{"where " + c.Label + " keeps its sign-in", regexp.MustCompile(before + regexp.QuoteMeta(at) + after)})
+				out = append(out, anywhere("where "+c.Label+" keeps its sign-in", at))
 			}
 		}
 		for _, f := range c.Configs {
 			if f.Env != "" {
-				out = append(out, fact{"the variable of a file of " + c.Label, regexp.MustCompile(before + regexp.QuoteMeta(f.Env) + after)})
+				out = append(out, anywhere("the variable of a file of "+c.Label, f.Env))
 			}
 		}
 	}
@@ -165,7 +173,7 @@ func TestAWrittenNameIsRecognised(t *testing.T) {
 		Reads: []string{"THING.md", ".things/rules/"}, SignIn: []Config{{Path: "auth.json"}, {Path: ".thingy/keys/", Place: UnderHome}}}})
 	hit := func(text string) bool {
 		for _, f := range facts {
-			if f.in.MatchString(text) {
+			if f.writtenIn(text) {
 				return true
 			}
 		}
