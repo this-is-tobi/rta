@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -70,7 +69,7 @@ func TestTheReportOpensWithTheVerdictAndThenTheProcesses(t *testing.T) {
 		}
 		// What the TUI looks for before it puts the tile's answer above a page
 		// that does not open with one: a first line that is graded.
-		if summary.Pairs[0].Key != view.StatusKey || theme.ClassifyStatus(summary.GradeWord(0)) != theme.StatusWarn {
+		if summary.Pairs[0].Key != view.StatusKey || summary.Grade(0) != view.GradeWarn {
 			t.Errorf("on surface %v the first line is %+v, want the verdict in amber", s, summary.Pairs[0])
 		}
 	}

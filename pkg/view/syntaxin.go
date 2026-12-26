@@ -8,10 +8,10 @@ import (
 
 // Stored is the line of a value somebody else wrote and a store kept: the entry of a
 // key, a field of a secret, the payload of a message. It is graded by nothing, since a
-// value that begins with "failed" is no failure of the page's (StatusPlain), and drawn
+// value that begins with "failed" is no failure of the page's (GradePlain), and drawn
 // in the language it says it is written in (SyntaxIn).
 func Stored(key, value string) Pair {
-	return Pair{Key: key, Value: value, Status: StatusPlain, Syntax: SyntaxIn(value)}
+	return Pair{Key: key, Value: value, Status: GradePlain, Syntax: SyntaxIn(value)}
 }
 
 // SyntaxIn is the word for the language a text is written in, by the text alone: for a

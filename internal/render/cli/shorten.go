@@ -7,7 +7,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/internal/grading"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -222,7 +222,7 @@ func cutVerdict(s string, n int, ell string) string {
 	// a thousand of them is cut at every width a layout tries (apartAt).
 	end, room := first, n-mark
 	for from := 0; from < len(s); {
-		phrase, rest := theme.SplitVerdict(s[from:])
+		phrase, rest := grading.Split(s[from:])
 		wide := textWidth(phrase)
 		if wide > room {
 			if kept := wordsWithin(phrase, room); wide > maxPhrase && kept > 0 {
@@ -239,7 +239,7 @@ func cutVerdict(s string, n int, ell string) string {
 }
 
 // phraseMarks are what a graded cell writes between two of its phrases, the
-// characters theme.SplitVerdict ends one at.
+// characters grading.Split ends one at.
 const phraseMarks = " ·,:—(\n"
 
 // firstWord is where the word a graded cell opens with ends.

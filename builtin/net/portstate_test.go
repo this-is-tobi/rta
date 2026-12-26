@@ -74,11 +74,11 @@ func TestAPortSaysWhetherItRefusedOrNobodyAnswered(t *testing.T) {
 	if want := []string{"22 open", "80 closed", "443 no answer"}; !slices.Equal(got, want) {
 		t.Errorf("the scan says %q, want %q", got, want)
 	}
-	// What a program reads of the cell is the word a person does, and not the
-	// first word of it, which is "no".
-	for i, want := range []string{"open", "closed", "no answer"} {
-		if word := table.Value(i, 1); word != want {
-			t.Errorf("row %d is valued %q, want %q", i, word, want)
+	// A port that refused is closed and nothing is wrong with it; one nothing answered
+	// for may be behind a firewall, and that is for somebody to look at.
+	for i, want := range []string{"ok", "info", "warn"} {
+		if grade := table.Value(i, 1); grade != want {
+			t.Errorf("row %d is graded %q, want %q", i, grade, want)
 		}
 	}
 	if len(table.Warnings) != 0 {

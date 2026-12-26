@@ -246,26 +246,26 @@ const (
 )
 
 // kind is the theme's name for a grade, to ask how the `status:` setting draws it.
-func (g grade) kind() theme.StatusKind {
+func (g grade) kind() view.Grade {
 	switch g {
 	case gradeGood:
-		return theme.StatusGood
+		return view.GradeOK
 	case gradeWarn:
-		return theme.StatusWarn
+		return view.GradeWarn
 	case gradeBad:
-		return theme.StatusBad
+		return view.GradeFail
 	}
-	return theme.StatusNeutral
+	return view.GradePlain
 }
 
 // gradeOf maps the theme's classification onto the three that count.
-func gradeOf(k theme.StatusKind) grade {
+func gradeOf(k view.Grade) grade {
 	switch k {
-	case theme.StatusGood:
+	case view.GradeOK:
 		return gradeGood
-	case theme.StatusWarn:
+	case view.GradeWarn:
 		return gradeWarn
-	case theme.StatusBad:
+	case view.GradeFail:
 		return gradeBad
 	}
 	return gradeNone

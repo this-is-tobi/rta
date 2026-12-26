@@ -5,14 +5,16 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // Grades is how much of the colour that grades is drawn: the `status:` entry of
 // the `theme:` block, the one entry of it that is a choice and not a colour.
 //
 // **What a grade is.** A word or a number that says how well something is, and
-// that a renderer draws in green, amber or red for it: a status word
-// (ClassifyStatus), a usage percentage (ClassifyUsage), the border of a tile by
+// that a renderer draws in green, amber or red for it: a status and a usage
+// percentage (view.Grade), the border of a tile by
 // the worst of what it says, the marker a folded section leaves in its header.
 // Nothing else is one. A selection, a title, a key, a link, a diff, the dimming
 // of an answer that is old, a consent request waiting for a person, an error and
@@ -26,7 +28,7 @@ import (
 // or failed to start says whether code can be relied on; neither says how well
 // anything is. A red `destructive` that went quiet under "off" would be the wrong
 // way for the setting to fail, so a cue is drawn in its colour in every mode, and
-// every place that draws one asks Cue (StatusStyle does) instead of Grade.
+// every place that draws one asks Cue (CellStyle and LineStyle do) instead of Grade.
 //
 // **Quieting is drawing in the plain style, never leaving out.** The word, the
 // number, the border and the marker are all still there under every setting; only
@@ -86,17 +88,17 @@ func Grading() Grades { return grades }
 
 // Coloured reports whether a grade of kind k is drawn in its colour under the
 // setting in force. The question a renderer asks when the colour is not a style
-// it can swap but a border or a marker it builds: a tile of kind StatusBad has
+// it can swap but a border or a marker it builds: a tile of kind view.GradeFail has
 // a red border under "all" and "alerts" and a grey one under "off".
 //
-// A StatusMuted is never coloured by this: it recedes (Subtle) instead of
+// A view.GradeInfo is never coloured by this: it recedes (Subtle) instead of
 // standing out, which is what the setting is for, so flattening it to plain
 // would make a closed or a done thing louder than it was.
-func Coloured(k StatusKind) bool {
+func Coloured(k view.Grade) bool {
 	switch k {
-	case StatusGood:
+	case view.GradeOK:
 		return grades == GradesAll
-	case StatusWarn, StatusBad:
+	case view.GradeWarn, view.GradeFail:
 		return grades != GradesOff
 	}
 	return false
@@ -106,9 +108,9 @@ func Coloured(k StatusKind) bool {
 // secondary text colour for a muted one, and plain when the setting quiets it or
 // the word grades nothing. The one place the three status styles are chosen for a
 // grade, so that no renderer decides the setting a second time.
-func Grade(k StatusKind) lipgloss.Style {
+func Grade(k view.Grade) lipgloss.Style {
 	switch {
-	case k == StatusMuted:
+	case k == view.GradeInfo:
 		return Subtle
 	case !Coloured(k):
 		return Plain
@@ -118,13 +120,13 @@ func Grade(k StatusKind) lipgloss.Style {
 }
 
 // statusText is the colour a kind of status has when it is drawn in one.
-func statusText(k StatusKind) lipgloss.Style {
+func statusText(k view.Grade) lipgloss.Style {
 	switch k {
-	case StatusGood:
+	case view.GradeOK:
 		return GoodText
-	case StatusWarn:
+	case view.GradeWarn:
 		return WarnText
-	case StatusBad:
+	case view.GradeFail:
 		return BadText
 	}
 	return Plain
@@ -136,9 +138,9 @@ func statusText(k StatusKind) lipgloss.Style {
 // running, as `rta plugin list` and the plugin inventory say them. "reveal" is the
 // class of a write that hands over a stored value, as a screen says it, and has the
 // colour of the class it is gated as.
-var cues = map[string]StatusKind{
-	"read": StatusGood, "reveal": StatusWarn, "write": StatusWarn, "destructive": StatusBad,
-	"untrusted": StatusWarn, "failed to start": StatusBad,
+var cues = map[string]view.Grade{
+	"read": view.GradeOK, "reveal": view.GradeWarn, "write": view.GradeWarn, "destructive": view.GradeFail,
+	"untrusted": view.GradeWarn, "failed to start": view.GradeFail,
 }
 
 // Cue is the style a safety or trust cue is drawn in, and whether s is one: the
@@ -147,15 +149,37 @@ var cues = map[string]StatusKind{
 // every way of drawing status, because it is a statement about what a call may do
 // or whether code is trusted, and not about how well anything is (Grades).
 //
-// A word a producer declared for a cell (view.Status) is asked in the place of its
-// text, and says which of the two the cell is. Declared "write", a call said as
-// "reveal" is a write and keeps the colour of one; declared "fail", a text that reads
-// "failed to start" is a grade and is quieted as one; and declared "touched",
-// "untrusted" is no trust state of a plugin, which only its producer can know.
+// Not asked of a cell or a line whose producer declared a grade (view.Status), which says
+// that it is one: "failed to start" declared view.GradeFail is quieted as a grade is, and
+// "untrusted" declared view.GradePlain is no trust state of a plugin, which only its
+// producer can know.
 func Cue(s string) (lipgloss.Style, bool) {
 	k, ok := cues[strings.ToLower(strings.TrimSpace(s))]
 	if !ok {
 		return Plain, false
 	}
 	return statusText(k), true
+}
+
+// CellStyle is the style of the cell of t at row and col, of a status or a usage column:
+// the colour of its grade (view.Table.Grade), as far as the way status is drawn (Grades)
+// lets that grade have one, and of a safety or trust cue its own whatever the setting is
+// (Cue).
+func CellStyle(t view.Table, row, col int) lipgloss.Style {
+	if c := t.Columns[col]; c.Kind == view.KindStatus && t.Declared(row, col) == "" && !t.IsRedacted(c.Name) {
+		if style, ok := Cue(t.Rows[row][col]); ok {
+			return style
+		}
+	}
+	return Grade(t.Grade(row, col))
+}
+
+// LineStyle is CellStyle for line i of a page.
+func LineStyle(kv view.KeyValue, i int) lipgloss.Style {
+	if p := kv.Pairs[i]; kv.Declared(i) == "" && !kv.IsRedacted(p.Key) {
+		if style, ok := Cue(p.Value); ok {
+			return style
+		}
+	}
+	return Grade(kv.Grade(i))
 }

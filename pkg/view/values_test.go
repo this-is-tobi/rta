@@ -77,8 +77,7 @@ func TestTheCellHelpersSpellTheirValues(t *testing.T) {
 		{KindTimestamp, Date("Oct 31", when), "2026-10-31"},
 		{KindTimestamp, Date("never", time.Time{}), ""},
 		{KindStatus, Status("WARN soon · Oct 31", "warn"), "warn"},
-		{KindStatus, Status("did not answer", "did not answer"), "did not answer"},
-		{KindStatus, Status("WARN", "WARN"), ""},
+		{KindStatus, Status("did not answer", GradeFail), "fail"},
 	} {
 		if c.cell.Value != c.want {
 			t.Errorf("%q: value %q, want %q", c.cell.Text, c.cell.Value, c.want)
@@ -91,7 +90,7 @@ func TestTheCellHelpersSpellTheirValues(t *testing.T) {
 		KindBytes:     {"926.4 GiB", "0x10", " 12", "1,024", "NaN", "Infinity", "12."},
 		KindUsage:     {"72%"},
 		KindTimestamp: {"Oct 31", "2026-10-31 14:02:05", "2026-10-31T14:02", "2026-02-30", "31/10/2026"},
-		KindStatus:    {"WARN", "warn!", " warn"},
+		KindStatus:    {"WARN", "warn!", " warn", "expired"},
 		KindText:      {"anything"},
 	} {
 		for _, v := range bad {
@@ -255,7 +254,7 @@ func TestAStatusACountOrATimeWithNoValueIsValuedAsItsText(t *testing.T) {
 		{"api", "n/a", "007", "0", "2026-03-04"},
 		{"cache", "ok", "2", "", "2026-03-04 06:06:07.250"},
 	}
-	pods.Add(Plain("cron"), Status("did not answer", "did not answer"), Count(5), Bytes(2048),
+	pods.Add(Plain("cron"), Status("did not answer", GradeFail), Count(5), Bytes(2048),
 		Time("yesterday", time.Date(2026, 3, 3, 0, 0, 0, 0, time.UTC)))
 	raw, err := Marshal(Envelope{View: pods})
 	if err != nil {
@@ -275,7 +274,7 @@ func TestAStatusACountOrATimeWithNoValueIsValuedAsItsText(t *testing.T) {
 		{nil, nil, nil, nil, nil},
 		{nil, nil, nil, nil, "2026-03-04"},
 		{nil, "ok", json.Number("2"), nil, "2026-03-04T06:06:07.25"},
-		{nil, "did not answer", json.Number("5"), json.Number("2048"), "2026-03-03T00:00:00Z"},
+		{nil, "fail", json.Number("5"), json.Number("2048"), "2026-03-03T00:00:00Z"},
 	}
 	if len(got.Values) != len(want) {
 		t.Fatalf("values = %v in %s", got.Values, raw)
@@ -467,13 +466,13 @@ func TestAnEmptyListOfAKindStillWritesItsValues(t *testing.T) {
 }
 
 // kubectl's init stage comes off before the word, as the renderer takes it off
-// before it grades: a crash loop in an init container is valued as the crash
-// loop it is drawn as, and the ordinary wait (Init:0/1) as no word at all.
+// before it grades: a crash loop in an init container is valued as the failure it is
+// drawn as, and the ordinary wait (Init:0/1) as no grade at all.
 func TestAnInitStageIsValuedByTheStateAfterIt(t *testing.T) {
 	tbl := Table{Columns: []Column{{Name: "Status", Kind: KindStatus}}, Rows: [][]string{
 		{"Init:CrashLoopBackOff"}, {"Init:Error"}, {"Init:0/1"}, {"init: a stage called done"}, {"Running"},
 	}}
-	for i, want := range []string{"crashloopbackoff", "error", "", "init", "running"} {
+	for i, want := range []string{"fail", "fail", "", "", "running"} {
 		if got := tbl.Value(i, 0); got != want {
 			t.Errorf("%q is valued %q, want %q", tbl.Rows[i][0], got, want)
 		}

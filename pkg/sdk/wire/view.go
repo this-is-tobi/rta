@@ -84,6 +84,9 @@ func valuesFromProto(columns []view.Column, rows []*rtav1.Row) [][]string {
 		kept := make([]string, len(values))
 		found := false
 		for j, v := range values {
+			if j < len(columns) && columns[j].Kind == view.KindStatus {
+				v = string(declaredGrade(v))
+			}
 			if j < len(columns) && view.ValueOK(columns[j].Kind, v) {
 				kept[j], found = v, true
 			}
@@ -145,13 +148,18 @@ func figureName(s string) string {
 	return s
 }
 
-// lineStatus is the word a line declares as it may cross: a status word, or "" for
-// one that is none, which leaves the line graded by its text (view.Pair.Status).
-func lineStatus(s string) string {
-	if !view.ValueOK(view.KindStatus, s) {
-		return ""
+// declaredGrade is what a line or a cell declares of how it stands, as it may cross: one
+// of the grades, or "" where nothing was declared.
+//
+// A word that is no grade is what a plugin declared before there was a closed set of
+// them, "sealed" or "notready", and is read as the host reads that word in a text. One
+// the host does not know is GradePlain and not nothing: the producer said that its text
+// is not what grades it.
+func declaredGrade(word string) view.Grade {
+	if g := view.Grade(word); word == "" || g.OK() {
+		return g
 	}
-	return s
+	return view.GradeOf(word)
 }
 
 // syntaxWord is the language a text says it is written in, as the word may cross, or ""
@@ -385,7 +393,7 @@ func viewToProto(v view.View) *rtav1.View {
 	case view.KeyValue:
 		return &rtav1.View{Kind: &rtav1.View_KeyValue{KeyValue: &rtav1.KeyValue{
 			Pairs: mapSlice(t.Pairs, func(p view.Pair) *rtav1.Pair {
-				return &rtav1.Pair{Key: p.Key, Value: p.Value, Figure: p.Figure, Status: p.Status, Syntax: p.Syntax}
+				return &rtav1.Pair{Key: p.Key, Value: p.Value, Figure: p.Figure, Status: string(p.Status), Syntax: p.Syntax}
 			}),
 			Redacted: t.Redacted,
 			Numbers:  t.Numbers,
@@ -495,7 +503,7 @@ func ViewFromProto(v *rtav1.View) view.View {
 	case *rtav1.View_KeyValue:
 		return view.KeyValue{
 			Pairs: mapSlice(k.KeyValue.GetPairs(), func(p *rtav1.Pair) view.Pair {
-				return view.Pair{Key: p.GetKey(), Value: p.GetValue(), Figure: figureName(p.GetFigure()), Status: lineStatus(p.GetStatus()), Syntax: syntaxWord(p.GetSyntax())}
+				return view.Pair{Key: p.GetKey(), Value: p.GetValue(), Figure: figureName(p.GetFigure()), Status: declaredGrade(p.GetStatus()), Syntax: syntaxWord(p.GetSyntax())}
 			}),
 			Redacted: k.KeyValue.GetRedacted(),
 			Numbers:  wellFormedNumbers(k.KeyValue.GetNumbers()),

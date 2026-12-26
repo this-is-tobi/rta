@@ -55,7 +55,7 @@ func relayDeploys(n int) view.Table {
 	started := deployStarted
 	for i := range n {
 		s := relayServices[i%len(relayServices)]
-		t.Add(view.Plain(relayID(i)), view.Plain(s.name), view.Status(s.status, s.word), view.Plain(s.env),
+		t.Add(view.Plain(relayID(i)), view.Plain(s.name), view.Status(s.status, view.GradeOf(s.word)), view.Plain(s.env),
 			view.Plain(fmt.Sprintf("registry.example.invalid/relay/%s@sha256:4f0c9e1d7a%02x", s.name, i)),
 			view.Plain(fmt.Sprintf("9c41e7%02x", i)),
 			view.Plain(s.message),

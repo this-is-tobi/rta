@@ -13,7 +13,6 @@ import (
 	gnet "github.com/shirou/gopsutil/v4/net"
 
 	"github.com/this-is-tobi/rta/internal/render/cli"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -162,7 +161,7 @@ func TestTheRowsThatFailAreDrawnWithAWordTheThemeGrades(t *testing.T) {
 	f.route, f.dns = routeFact{}, dnsFact{}
 	_, v := rowsOf(f)
 	for _, key := range []string{"status", "route", "dns"} {
-		if got := theme.ClassifyStatus(v[key]); got != theme.StatusBad {
+		if got := view.GradeOf(v[key]); got != view.GradeFail {
 			t.Errorf("%s = %q draws as %v, want red", key, v[key], got)
 		}
 	}
@@ -178,7 +177,7 @@ func TestTheRowsThatFailAreDrawnWithAWordTheThemeGrades(t *testing.T) {
 		t.Errorf("rows = %v: an unreadable row must stay a row", keys)
 	}
 	for _, key := range []string{"status", "route", "traffic", "dns", "hosts", "ip"} {
-		if got := theme.ClassifyStatus(v[key]); got != theme.StatusWarn {
+		if got := view.GradeOf(v[key]); got != view.GradeWarn {
 			t.Errorf("%s = %q draws as %v, want amber", key, v[key], got)
 		}
 	}
@@ -189,7 +188,7 @@ func TestTheRowsThatFailAreDrawnWithAWordTheThemeGrades(t *testing.T) {
 	}
 
 	_, v = rowsOf(calm())
-	if got := theme.ClassifyStatus(v["status"]); got != theme.StatusGood {
+	if got := view.GradeOf(v["status"]); got != view.GradeOK {
 		t.Errorf("status = %q draws as %v, want green", v["status"], got)
 	}
 }
@@ -446,7 +445,7 @@ func TestTheReportsSummarySaysWhatItCouldNotRead(t *testing.T) {
 	f.dns, f.traffic, f.addrs = dnsFact{err: denied}, trafficFact{err: denied}, addrFact{err: denied}
 	kv := f.summary(ifacesFact{err: denied})
 	for _, key := range []string{"interfaces", "dns", throughputKey} {
-		if i := lineOf(kv, key); i < 0 || kv.Pairs[i].Value != view.CouldNotRead("denied") || kv.GradeWord(i) != "warn" {
+		if i := lineOf(kv, key); i < 0 || kv.Pairs[i].Value != view.CouldNotRead("denied") || kv.Grade(i) != "warn" {
 			t.Errorf("%s is not said as a line that could not be read, in amber: %+v", key, kv.Pairs)
 		}
 	}
@@ -458,7 +457,7 @@ func TestTheReportsSummaryGradesAMissingResolver(t *testing.T) {
 	f := calm()
 	f.dns = dnsFact{}
 	kv := f.summary(cards())
-	if i := lineOf(kv, "dns"); i < 0 || kv.Pairs[i].Value != "fail — none configured" || kv.GradeWord(i) != "fail" {
+	if i := lineOf(kv, "dns"); i < 0 || kv.Pairs[i].Value != "fail — none configured" || kv.Grade(i) != "fail" {
 		t.Errorf("the dns line is %+v, want it to fail as the verdict does", kv.Pairs)
 	}
 }
@@ -472,7 +471,7 @@ func TestEveryPlainLineOfThePagesDeclaresThatItIsPlain(t *testing.T) {
 		"the tile": f.page(true), "the page": f.page(false), "the report": f.summary(cards()),
 	} {
 		for i, p := range kv.Pairs {
-			if i > 0 && p.Status != view.StatusPlain {
+			if i > 0 && p.Status != view.GradePlain {
 				t.Errorf("%s: the line %+v declares no grade of its own", name, p)
 			}
 		}
@@ -525,11 +524,11 @@ func TestARowDeclaresTheGradeOfItsFacts(t *testing.T) {
 	for _, terse := range []bool{false, true} {
 		kv := f.page(terse)
 		for i, p := range kv.Pairs {
-			want := map[string]string{"status": "fail", "dns": "fail", "hosts": "warn"}[p.Key]
+			want := map[string]view.Grade{"status": view.GradeFail, "dns": view.GradeFail, "hosts": view.GradeWarn}[p.Key]
 			if want == "" {
-				want = view.StatusPlain
+				want = view.GradePlain
 			}
-			if got := kv.GradeWord(i); got != want {
+			if got := kv.Grade(i); got != want {
 				t.Errorf("%s %q is graded by %q, want %q", p.Key, p.Value, got, want)
 			}
 		}

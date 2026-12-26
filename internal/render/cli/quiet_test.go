@@ -156,7 +156,7 @@ func TestASettingThatQuietsAGradeQuietsTheVerdict(t *testing.T) {
 	}}
 	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
 		out := renderColoured(t, page, 100)
-		for word, kind := range map[string]theme.StatusKind{"ok": theme.StatusGood, "warn": theme.StatusWarn} {
+		for word, kind := range map[string]view.Grade{"ok": view.GradeOK, "warn": view.GradeWarn} {
 			if got, want := themetest.ColourBefore(t, out, word), themetest.Drawn(mode, kind); got != want {
 				t.Errorf("%q is drawn in %q under status: %s, want %q", word, got, mode, want)
 			}

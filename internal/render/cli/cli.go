@@ -18,6 +18,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/goccy/go-yaml"
 
+	"github.com/this-is-tobi/rta/internal/grading"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/textclean/glyph"
@@ -979,13 +980,13 @@ func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string]
 	drawnAt, figures := figuresOf(kv, width+2, st, trends)
 	for i, p := range kv.Pairs {
 		text, syntax := p.Value, p.Syntax
-		if syntax != "" || p.Status == "" || p.Status == view.StatusPlain {
+		if syntax != "" || p.Status == "" || p.Status == view.GradePlain {
 			text, syntax = st.document(text, syntax, st.width-width-2)
 		}
 		val, document := text, st.paintsCode(syntax, text)
-		if word := kv.GradeWord(i); st.color && !document && gradedBesideItsName(word) {
-			verdict, _ := theme.SplitVerdict(val)
-			val = st.paintVerdict(verdict, val, theme.StatusStyle(word))
+		if st.color && !document && gradedBesideItsName(kv.Grade(i)) {
+			verdict, _ := grading.Split(val)
+			val = st.paintVerdict(verdict, val, theme.LineStyle(kv, i))
 		}
 		key, line := st.fieldName().Render(pad(p.Key, width)), "%s  %s\n"
 		drawn, beside := figures[i]
@@ -1022,14 +1023,13 @@ func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string]
 }
 
 // gradedBesideItsName is whether a value drawn beside its name, on a page's
-// line or in a record's field, takes a colour for the word it is graded by
-// (view.KeyValue.GradeWord, view.Table.GradeWord). A muted word does
+// line or in a record's field, takes a colour for its grade
+// (view.KeyValue.Grade, view.Table.Grade). One that is drawn muted does
 // not: the name is muted, and grey beside grey reads as two names. A table's
 // cell keeps its grey (cellStyle), where a finished row must not be louder than
 // its neighbours.
-func gradedBesideItsName(word string) bool {
-	k := theme.ClassifyStatus(word)
-	return k != theme.StatusNeutral && k != theme.StatusMuted
+func gradedBesideItsName(g view.Grade) bool {
+	return g == view.GradeOK || g == view.GradeWarn || g == view.GradeFail
 }
 
 // hasNoRoomBesideKey reports whether val is prose that has to wrap and has

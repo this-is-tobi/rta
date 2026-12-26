@@ -1110,9 +1110,9 @@ func recordPairs(rep agentlog.Report, verr error) []view.Pair {
 	case verr != nil:
 		pairs = append(pairs, view.Pair{Key: "chain", Value: view.CouldNotRead(verr.Error())})
 	case rep.Broken != 0:
-		pairs = append(pairs, view.Pair{Key: "chain", Value: brokenLine(rep), Status: "fail"})
+		pairs = append(pairs, view.Pair{Key: "chain", Value: brokenLine(rep), Status: view.GradeFail})
 	default:
-		pairs = append(pairs, view.Pair{Key: "chain", Status: "ok",
+		pairs = append(pairs, view.Pair{Key: "chain", Status: view.GradeOK,
 			Value: "whole — every entry follows the one before it, matches its seal, and the record ends where rta last left it"})
 	}
 	return pairs
@@ -1546,9 +1546,9 @@ func runPending(catalog func() []plugin.Capability) plugin.Handler {
 //
 // On a screen (compact.Screen) it is the other way round. A person answering
 // reads "write" as something about to be changed, whatever a column beside it
-// says, so the class is the word the catalogue has (classRead), still valued as
-// the gate's, and that the call reveals is said where what a call would do is
-// read (outcomeRead). A column of its own for it took the width of the preview.
+// says, so the class is the word the catalogue has (classRead), and that the call
+// reveals is said where what a call would do is read (outcomeRead). A column of its
+// own for it took the width of the preview.
 //
 // The record is never cut to its column (view.Column.Whole): it wraps. It is the
 // one cell of the row an agent writes, and what the call is approved on, so any
@@ -1601,7 +1601,7 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request, declares func(strin
 		// (textclean.Record).
 		class, outcome, record := view.Plain(r.Safety), r.Preview, recordsCell(r.Scopes)
 		if screen {
-			class, outcome = view.Status(classRead(r, has[i].reveals), r.Safety), outcomeRead(r, has[i], declares != nil)
+			class, outcome = view.Plain(classRead(r, has[i].reveals)), outcomeRead(r, has[i], declares != nil)
 			record = clipRecord(record)
 		}
 		row := []view.Cell{
@@ -1840,10 +1840,10 @@ func showView(sf plugin.Surface, r consent.Request, reveals bool, server string,
 	// by it, and a record called "validators" was drawn in the green of a check
 	// that passed.
 	if shown := textclean.CallRecords(r.Scopes); shown != "" {
-		pairs = append(pairs, view.Pair{Key: "record", Value: shown, Status: view.StatusPlain})
+		pairs = append(pairs, view.Pair{Key: "record", Value: shown, Status: view.GradePlain})
 	}
 	if r.Profile != "" {
-		pairs = append(pairs, view.Pair{Key: "connection", Value: r.Profile, Status: view.StatusPlain})
+		pairs = append(pairs, view.Pair{Key: "connection", Value: r.Profile, Status: view.GradePlain})
 	}
 	if line := r.Unread(); line != "" {
 		pairs = append(pairs, view.Pair{Key: "masked", Value: line})
@@ -1852,10 +1852,10 @@ func showView(sf plugin.Surface, r consent.Request, reveals bool, server string,
 	// nothing was named, because "agent: —" on a detail page reads as a fact
 	// about this request rather than as an absence of configuration.
 	if r.Agent != "" {
-		pairs = append(pairs, view.Pair{Key: "agent", Value: r.Agent, Status: view.StatusPlain})
+		pairs = append(pairs, view.Pair{Key: "agent", Value: r.Agent, Status: view.GradePlain})
 	}
 	if r.Credential != "" {
-		pairs = append(pairs, view.Pair{Key: "credential", Value: r.Credential, Status: view.StatusPlain})
+		pairs = append(pairs, view.Pair{Key: "credential", Value: r.Credential, Status: view.GradePlain})
 	}
 	if hint := roleHint(sf, r); hint != "" {
 		pairs = append(pairs, view.Pair{Key: "role", Value: hint})
@@ -1869,7 +1869,7 @@ func showView(sf plugin.Surface, r consent.Request, reveals bool, server string,
 		why = strings.ReplaceAll(why, plugin.ToolName(r.Cap), r.Cap)
 	}
 	pairs = append(pairs,
-		view.Pair{Key: "why you are being asked", Value: why, Status: view.StatusPlain},
+		view.Pair{Key: "why you are being asked", Value: why, Status: view.GradePlain},
 		view.Pair{Key: "asked", Value: format.Ago(r.AskedAt)},
 		view.Pair{Key: "expires in", Value: format.Left(left)},
 	)
@@ -1885,7 +1885,7 @@ func showView(sf plugin.Surface, r consent.Request, reveals bool, server string,
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			arg = append(arg, view.Pair{Key: k, Value: argValue(r.Args[k]), Status: view.StatusPlain})
+			arg = append(arg, view.Pair{Key: k, Value: argValue(r.Args[k]), Status: view.GradePlain})
 		}
 		sections = append(sections, view.Section{
 			ID: "arguments", Title: "Arguments", View: view.KeyValue{Pairs: arg}})

@@ -13,7 +13,6 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/timefmt"
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/grant"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -296,11 +295,11 @@ func TestACallsPageGradesWhatItsColumnsDo(t *testing.T) {
 	}
 	kv := v.(view.KeyValue)
 	for i, p := range kv.Pairs {
-		want := theme.StatusNeutral
+		want := view.GradePlain
 		if p.Key == "result" {
-			want = theme.StatusWarn
+			want = view.GradeWarn
 		}
-		if got := theme.ClassifyStatus(kv.GradeWord(i)); got != want && p.Key != "authorized" {
+		if got := kv.Grade(i); got != want && p.Key != "authorized" {
 			t.Errorf("%s %q is drawn as %v, want %v", p.Key, p.Value, got, want)
 		}
 	}

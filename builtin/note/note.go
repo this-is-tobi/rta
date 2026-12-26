@@ -441,7 +441,7 @@ func titleCell(it itemstore.Item, progress [2]int, detail bool) string {
 
 // dueCell is a note's Due cell: its grade and the day it falls on. The grade
 // leads because a renderer colours a status cell by its first word
-// (theme.ClassifyStatus), and the day follows because a grade alone ("WARN
+// (view.GradeOf), and the day follows because a grade alone ("WARN
 // soon") never said which one — the list had to be opened note by note to find
 // out.
 func dueCell(due *time.Time, done bool, now time.Time) string {
@@ -472,14 +472,13 @@ func dueGlance(due *time.Time, done bool, now time.Time) view.Cell {
 	if grade == "" || done {
 		return view.Plain(grade)
 	}
-	word, _, _ := strings.Cut(strings.ToLower(grade), " ")
 	switch days := itemstore.DaysUntil(*due, now); {
 	case days < 0:
 		return view.Plain(fmt.Sprintf("%s %dd", grade, -days))
 	case days == 0:
-		return view.Status("today", word)
+		return view.Status("today", view.GradeOf(grade))
 	default:
-		return view.Status(fmt.Sprintf("in %dd", days), word)
+		return view.Status(fmt.Sprintf("in %dd", days), view.GradeOf(grade))
 	}
 }
 
@@ -689,7 +688,7 @@ func showSections(sf plugin.Surface, s itemstore.Store, it itemstore.Item) view.
 // metaPairs is everything about a note that is not its prose.
 func metaPairs(s itemstore.Store, it itemstore.Item) view.KeyValue {
 	kv := view.KeyValue{Pairs: []view.Pair{
-		{Key: "title", Value: it.Title, Status: view.StatusPlain},
+		{Key: "title", Value: it.Title, Status: view.GradePlain},
 		{Key: "id", Value: "#" + strconv.Itoa(it.ID)},
 		{Key: "status", Value: statusOf(it)},
 	}}

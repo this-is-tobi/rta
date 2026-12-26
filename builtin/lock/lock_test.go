@@ -223,8 +223,8 @@ func TestALocksNoteIsNoVerdict(t *testing.T) {
 	}
 	kv := v.(view.KeyValue)
 	for i, p := range kv.Pairs {
-		if p.Value == "expired contract" && kv.GradeWord(i) != view.StatusPlain {
-			t.Errorf("%s is graded by %q", p.Key, kv.GradeWord(i))
+		if p.Value == "expired contract" && kv.Grade(i) != view.GradePlain {
+			t.Errorf("%s is graded by %q", p.Key, kv.Grade(i))
 		}
 	}
 	if got := pairValue(t, v, "shown to them"); got != "expired contract" {

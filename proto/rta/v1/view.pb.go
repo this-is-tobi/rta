@@ -463,9 +463,9 @@ type Pair struct {
 	// The name in KeyValue.numbers this line is the sentence of, "" for none
 	// (view.Pair.Figure). Held to a number's name on the way in.
 	Figure string `protobuf:"bytes,3,opt,name=figure,proto3" json:"figure,omitempty"`
-	// The word the line is graded by where its text does not lead with it, "" for
-	// one graded by its text (view.Pair.Status). Held to a status word's grammar on
-	// the way in.
+	// How the line stands, as one of the grades of view.Grade ("ok", "warn", "fail",
+	// "info", "running", "plain"), "" for one graded by the word its text leads with
+	// (view.Pair.Status). Any other word is read as a text that leads with it.
 	Status string `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
 	// The language value is written in, "" for a value that is a fact and not a
 	// document (view.Pair.Syntax). Held to the grammar Text.syntax is.

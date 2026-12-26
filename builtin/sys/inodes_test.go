@@ -11,7 +11,6 @@ import (
 	"github.com/shirou/gopsutil/v4/disk"
 
 	"github.com/this-is-tobi/rta/internal/render/cli"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -140,16 +139,17 @@ func TestALongMountKeepsItsEndOnATile(t *testing.T) {
 // printed, and is on the line only once it is not ok.
 func TestInodesAreGradedAsTheBytesAre(t *testing.T) {
 	for _, tc := range []struct {
-		percent                  float64
-		word, tile, page, status string
-		figure                   string
+		percent            float64
+		grade              view.Grade
+		tile, page, status string
+		figure             string
 	}{
-		{79.4, "ok", "ok — 40% of 500.0 GiB", "ok — 40% of / (200.0 of 500.0 GiB)", "ok", "disk_percent"},
-		{79.6, "warn", "warn — /var inodes 80%", "warn — /var inodes 80% · 40% of / (200.0 of 500.0 GiB)",
+		{79.4, view.GradeOK, "ok — 40% of 500.0 GiB", "ok — 40% of / (200.0 of 500.0 GiB)", "ok", "disk_percent"},
+		{79.6, view.GradeWarn, "warn — /var inodes 80%", "warn — /var inodes 80% · 40% of / (200.0 of 500.0 GiB)",
 			"warn — /var inodes 80%", "disk_inodes_percent"},
-		{89.4, "warn", "warn — /var inodes 89%", "warn — /var inodes 89% · 40% of / (200.0 of 500.0 GiB)",
+		{89.4, view.GradeWarn, "warn — /var inodes 89%", "warn — /var inodes 89% · 40% of / (200.0 of 500.0 GiB)",
 			"warn — /var inodes 89%", "disk_inodes_percent"},
-		{89.6, "fail", "fail — /var inodes 90%", "fail — /var inodes 90% · 40% of / (200.0 of 500.0 GiB)",
+		{89.6, view.GradeFail, "fail — /var inodes 90%", "fail — /var inodes 90% · 40% of / (200.0 of 500.0 GiB)",
 			"fail — /var inodes 90%", "disk_inodes_percent"},
 	} {
 		f := calm()
@@ -157,8 +157,8 @@ func TestInodesAreGradedAsTheBytesAre(t *testing.T) {
 		for tile, want := range map[bool]string{true: tc.tile, false: tc.page} {
 			kv, _ := f.page(tile)
 			p := pairIn(kv, "disk")
-			if p.Value != want || p.Status != tc.word {
-				t.Errorf("inodes at %.1f%%, tile %v: disk = %q graded %q, want %q graded %q", tc.percent, tile, p.Value, p.Status, want, tc.word)
+			if p.Value != want || p.Status != tc.grade {
+				t.Errorf("inodes at %.1f%%, tile %v: disk = %q graded %q, want %q graded %q", tc.percent, tile, p.Value, p.Status, want, tc.grade)
 			}
 			if got := pairIn(kv, "status").Value; got != tc.status {
 				t.Errorf("inodes at %.1f%%, tile %v: status = %q, want %q", tc.percent, tile, got, tc.status)
@@ -283,7 +283,7 @@ func TestTheDiskTableHasInodesOnlyWhenTheyAreHigh(t *testing.T) {
 			t.Errorf("row %d = %v, want %v", i, got[i], want)
 		}
 	}
-	if kind := theme.ClassifyStatus(tbl.GradeWord(1, len(tbl.Columns)-1)); kind != theme.StatusBad {
+	if kind := tbl.Grade(1, len(tbl.Columns)-1); kind != view.GradeFail {
 		t.Errorf("the status of /var is drawn as %v, want red", kind)
 	}
 

@@ -61,7 +61,7 @@ func resultPhrase(e agentlog.Entry) string {
 	if e.Outcome == agentlog.Ran && e.Revealed {
 		// The one thing a log of reads is searched for, said where the eye
 		// already is: a stored value went to the agent on this call. First,
-		// because the column is graded by its first word (theme.ClassifyStatus)
+		// because the column is graded by its first word (view.GradeOf)
 		// and "ran" is no grade: at the end of "ran · by grant · revealed" it
 		// was drawn as plainly as every call that ran. Revealed says it ran.
 		phrase := outcomePhrase(e)

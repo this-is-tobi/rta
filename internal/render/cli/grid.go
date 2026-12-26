@@ -253,9 +253,9 @@ func (st styles) line(segs []segment, banded bool, band int) string {
 	return b.String()
 }
 
-// cellStyle is how the cell of t at row and col is coloured: a status by the word it
-// is graded by (view.Table.GradeWord), on the verdict of its text alone
-// (styles.verdictOnLine), a usage by its figure, and an id muted, since it is what a
+// cellStyle is how the cell of t at row and col is coloured: a status and a usage by
+// their grade (view.Table.Grade), a status on the verdict of its text alone
+// (styles.verdictOnLine), and an id muted, since it is what a
 // program keys the row on and the words beside it are what a person reads. Nothing
 // without colour.
 func (st styles) cellStyle(t view.Table, row, col int) lipgloss.Style {
@@ -263,10 +263,8 @@ func (st styles) cellStyle(t view.Table, row, col int) lipgloss.Style {
 		return theme.Plain
 	}
 	switch c := t.Columns[col]; {
-	case c.Kind == view.KindStatus:
-		return theme.StatusStyle(t.GradeWord(row, col))
-	case c.Kind == view.KindUsage:
-		return theme.UsageStyle(t.Rows[row][col])
+	case c.Kind == view.KindStatus, c.Kind == view.KindUsage:
+		return theme.CellStyle(t, row, col)
 	case c.Role == view.RoleID:
 		return *st.muted
 	}

@@ -146,8 +146,8 @@ func TestAnUncheckedRowSaysSo(t *testing.T) {
 	if got := []string{table.Rows[0][1], table.Rows[1][1]}; !slices.Equal(got, []string{Info, Unchecked}) {
 		t.Errorf("the rows say %q", got)
 	}
-	if got := []string{table.Value(0, 1), table.Value(1, 1)}; !slices.Equal(got, []string{Info, Unchecked}) {
-		t.Errorf("valued as %q", got)
+	if got := []view.Grade{table.Grade(0, 1), table.Grade(1, 1)}; !slices.Equal(got, []view.Grade{view.GradeInfo, view.GradeInfo}) {
+		t.Errorf("graded %q", got)
 	}
 }
 

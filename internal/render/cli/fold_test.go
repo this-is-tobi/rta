@@ -8,7 +8,6 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -44,7 +43,7 @@ func drawnLines(t *testing.T, v view.View, o Options) []string {
 }
 
 func TestAFoldedSectionIsItsHeadingAndWhatIsInIt(t *testing.T) {
-	folds := &Folds{1: {Size: "21 rows", State: "all ok", Grade: theme.StatusGood}, 3: {Size: "1 row"}}
+	folds := &Folds{1: {Size: "21 rows", State: "all ok", Grade: view.GradeOK}, 3: {Size: "1 row"}}
 	want := []string{
 		"FACTS " + strings.Repeat("─", 44),
 		"host  laptop",
@@ -67,7 +66,7 @@ func TestAFoldedSectionIsItsHeadingAndWhatIsInIt(t *testing.T) {
 // up how much there is, then the end of the name, and never what is wrong.
 func TestANarrowFoldedHeadingKeepsWhatIsWrong(t *testing.T) {
 	page := view.Sections{Items: []view.Section{{Title: "Waiting on your review", View: view.Text{Body: "x"}}}}
-	folds := &Folds{0: {Size: "21 rows", State: "● 2 failed", Grade: theme.StatusBad}}
+	folds := &Folds{0: {Size: "21 rows", State: "● 2 failed", Grade: view.GradeFail}}
 	for width, want := range map[int]string{
 		60: "+ WAITING ON YOUR REVIEW · 21 rows · ● 2 failed ────────────",
 		47: "+ WAITING ON YOUR REVIEW · 21 rows · ● 2 failed",
@@ -132,7 +131,7 @@ func TestDrawMarksTheHeadingsOfAPageThatFolds(t *testing.T) {
 // A heading a person steers to carries the marker a row does where it is folded, and
 // where it is open the sign that says so, and takes no line and moves none.
 func TestTheHeadingAPersonIsOnIsMarkedFoldedOrOpen(t *testing.T) {
-	folds := &Folds{1: {Size: "2 rows", State: "all ok", Grade: theme.StatusGood}}
+	folds := &Folds{1: {Size: "2 rows", State: "all ok", Grade: view.GradeOK}}
 	for item, want := range map[int]string{
 		1: "▾ FACTS " + strings.Repeat("─", 42),
 		2: "▸ SENSORS · 2 rows · all ok " + strings.Repeat("─", 22),

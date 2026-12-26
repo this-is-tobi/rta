@@ -149,7 +149,7 @@ func TestADocumentIsWrittenAsItIsToAProgram(t *testing.T) {
 // language of its words.
 func TestAGradedLineIsNotADocument(t *testing.T) {
 	kv := view.KeyValue{Pairs: []view.Pair{{Key: "answer", Value: `{"error":"down"}`, Status: "fail"}}}
-	if got := shownAs(t, kv, Options{Screen: true, Width: 80}); !strings.Contains(got, theme.StatusStyle("fail").Render(`{"error":"down"}`)) {
+	if got := shownAs(t, kv, Options{Screen: true, Width: 80}); !strings.Contains(got, theme.Grade(view.GradeFail).Render(`{"error":"down"}`)) {
 		t.Errorf("a line that failed is drawn %q", got)
 	}
 }

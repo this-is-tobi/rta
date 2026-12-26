@@ -8,8 +8,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/this-is-tobi/rta/internal/grading"
 	"github.com/this-is-tobi/rta/internal/inorder"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -90,7 +90,7 @@ func (r *reading) worst() fact {
 var answersRead atomic.Int64
 
 // gradedFacts reads v for what it grades: each status or usage cell of a table,
-// by the words (view.Table.GradeWord) and the bands the table colours them by; each
+// by what the table colours them by (view.Table.Grade); each
 // line of a page whose word is one for trouble; the calls the agent tile says
 // are waiting; a warning that says the answer is partial; and everything inside a
 // composite.
@@ -263,7 +263,7 @@ func gradedColumns(columns []view.Column) []int {
 // say the same the first counts, and a status before a usage, since a disk that is
 // "ERROR >90%" beside its 93% has said it in a word already.
 //
-// How bad a status is comes from the word its producer declared for it, where there is
+// How bad a status is comes from the grade its producer declared for it, where there is
 // one, and what is said of it from its text alone: "action required" is what a person
 // finds on the row, and "warn" is written nowhere on it.
 func rowVerdict(t view.Table, graded []int, i int) (worst grade, word, says string) {
@@ -273,10 +273,7 @@ func rowVerdict(t view.Table, graded []int, i int) (worst grade, word, says stri
 			continue
 		}
 		cell, status := textclean.Terminal(row[col]), t.Columns[col].Kind == view.KindStatus
-		kind := theme.ClassifyUsage(cell)
-		if status {
-			kind = theme.ClassifyStatus(textclean.Terminal(t.GradeWord(i, col)))
-		}
+		kind := gradeAsDrawn(t.Columns[col].Kind, t.Declared(i, col), cell)
 		g := gradeOf(kind)
 		if g == gradeNone || g < worst || g == worst && (named || !status) {
 			continue
@@ -300,7 +297,7 @@ const usageWord = "high"
 
 // lines adds the facts of a key/value page, one a line. A page has no status
 // column, but the line that says its backend is down is drawn red by the word it is
-// graded by (view.KeyValue.GradeWord), and what is red on a tile is a fact of it. Only
+// graded by (view.KeyValue.Grade), and what is red on a tile is a fact of it. Only
 // the bad and the partial: "up 3 days" is a good word and a fact, and a page says it is
 // fine on the one line that is for saying so.
 func (w *factWalk) lines(kv view.KeyValue) {
@@ -310,7 +307,7 @@ func (w *factWalk) lines(kv view.KeyValue) {
 		key, value := textclean.Terminal(p.Key), textclean.Terminal(p.Value)
 		// The first such line is the page's summary; a second is a line like any other.
 		summary := key == view.StatusKey && at < 0
-		kind := theme.ClassifyStatus(textclean.Terminal(kv.GradeWord(i)))
+		kind := gradeAsDrawn(view.KindStatus, kv.Declared(i), value)
 		f := fact{grade: gradeOf(kind), count: 1}
 		if n, says := callsIn(value); key == waitingKey && n > 0 {
 			f.grade, f.count = gradeWarn, n
@@ -329,7 +326,7 @@ func (w *factWalk) lines(kv view.KeyValue) {
 		}
 		if summary {
 			at = len(w.facts)
-			status = statusLine{at: at, lo: lo, line: w.next + i, ok: f.grade == gradeGood && onlyOK(value)}
+			status = statusLine{at: at, lo: lo, line: w.next + i, ok: f.grade == gradeGood && saysOK("", value)}
 		}
 		w.facts = append(w.facts, f)
 	}
@@ -430,8 +427,28 @@ func onlyGrades(word string) bool {
 	return false
 }
 
-// onlyOK is whether a value says "ok" and nothing with it.
-func onlyOK(value string) bool { return strings.EqualFold(strings.TrimSpace(value), "ok") }
+// gradeAsDrawn is how what a cell of kind says is graded, text being it as it is drawn,
+// cleaned of what a terminal acts on: a word behind an escape sequence is the word a
+// person reads, and the raw text leads with none. declared is what its producer said of it,
+// which wins (view.Table.Grade).
+func gradeAsDrawn(kind view.ColumnKind, declared view.Grade, text string) view.Grade {
+	switch {
+	case declared != "":
+		return declared
+	case kind == view.KindStatus:
+		return view.GradeOf(text)
+	}
+	if percent, ok := grading.Percent(text); ok && kind == view.KindUsage {
+		return view.UsageGrade(percent)
+	}
+	return view.GradePlain
+}
+
+// saysOK is whether a cell or a line says "ok" and nothing with it, or its producer
+// declared that of it.
+func saysOK(declared view.Grade, text string) bool {
+	return declared == view.GradeOK || declared == "" && strings.EqualFold(strings.TrimSpace(text), "ok")
+}
 
 // maxVerdict is the most cells of a verdict that is said as one. It is also the
 // longest a title may be, which is what a verdict shares a tile's head with.
@@ -441,18 +458,18 @@ const maxVerdict = 24
 // it says after it.
 //
 // The verdict is the word the value is graded by, "unreachable" in "unreachable
-// since 14:02", or the whole of what theme.SplitVerdict cuts where no one word
-// grades: "could not be read", and a cell whose grade is a word its producer declared
+// since 14:02", or the whole of what grading.Split cuts where no one word
+// grades: "could not be read", and a cell whose grade its producer declared
 // and the text does not lead with, "action required". A word that only says how bad it
 // is gives way to the one word written after it, "soon" in "WARN soon · Dec 24"; not to
 // a figure or a sentence, "WARN >80%" and "WARN TLS 1.0", nor to the subject of a
 // reason, "fail brew: no such command", which are what it says of it.
-func verdictOf(value string, kind theme.StatusKind) (word, says string) {
+func verdictOf(value string, kind view.Grade) (word, says string) {
 	value = strings.TrimSpace(value)
-	verdict, rest := theme.SplitVerdict(value)
+	verdict, rest := grading.Split(value)
 	word, more := verdict, ""
 	if end := strings.IndexAny(verdict, " \t\r\n,;:()—·"); end > 0 &&
-		theme.ClassifyStatus(verdict[:end]) == kind {
+		view.GradeOf(verdict[:end]) == kind {
 		word, more = verdict[:end], verdict[end:]
 	}
 	if onlyGrades(word) {

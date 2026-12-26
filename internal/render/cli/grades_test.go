@@ -18,12 +18,12 @@ import (
 // escape sequence in front of it, and the table of what it must be is the
 // setting's definition (themetest.Drawn).
 var (
-	gradedWords = map[string]theme.StatusKind{
-		"ready": theme.StatusGood, "pending": theme.StatusWarn, "NotReady": theme.StatusBad,
-		"disabled": theme.StatusMuted, "zzz": theme.StatusNeutral,
+	gradedWords = map[string]view.Grade{
+		"ready": view.GradeOK, "pending": view.GradeWarn, "NotReady": view.GradeFail,
+		"disabled": view.GradeInfo, "zzz": view.GradePlain,
 	}
-	gradedUsage = map[string]theme.StatusKind{
-		"31%": theme.StatusGood, "84%": theme.StatusWarn, "96%": theme.StatusBad, "n/a": theme.StatusNeutral,
+	gradedUsage = map[string]view.Grade{
+		"31%": view.GradeOK, "84%": view.GradeWarn, "96%": view.GradeFail, "n/a": view.GradePlain,
 	}
 )
 
@@ -43,7 +43,7 @@ func gradedTable() view.Table {
 	}
 }
 
-func assertGraded(t *testing.T, out string, mode theme.Grades, cells map[string]theme.StatusKind) {
+func assertGraded(t *testing.T, out string, mode theme.Grades, cells map[string]view.Grade) {
 	t.Helper()
 	for cell, kind := range cells {
 		if cell == "n/a" {
@@ -75,7 +75,7 @@ func TestTheCommandLineDrawsEveryGradeAsTheSettingSays(t *testing.T) {
 			}
 			// Beside its label a muted word is drawn as any other value.
 			beside := maps.Clone(gradedWords)
-			beside["disabled"] = theme.StatusNeutral
+			beside["disabled"] = view.GradePlain
 			assertGraded(t, out, mode, beside)
 			assertGraded(t, out, mode, gradedUsage)
 		})
@@ -88,12 +88,12 @@ func TestTheCommandLineDrawsEveryGradeAsTheSettingSays(t *testing.T) {
 				{Key: "extra", Value: "disabled"},
 			}}
 			out := renderColoured(t, page, 100)
-			for value, kind := range map[string]theme.StatusKind{
-				"did not answer":    theme.StatusBad,
-				"could not be read": theme.StatusWarn,
-				"ready":             theme.StatusGood,
-				"disabled":          theme.StatusNeutral,
-				"lab":               theme.StatusNeutral,
+			for value, kind := range map[string]view.Grade{
+				"did not answer":    view.GradeFail,
+				"could not be read": view.GradeWarn,
+				"ready":             view.GradeOK,
+				"disabled":          view.GradePlain,
+				"lab":               view.GradePlain,
 			} {
 				if got, want := themetest.ColourBefore(t, out, value), themetest.Drawn(mode, kind); got != want {
 					t.Errorf("%q is drawn in %q under status: %s, want %q", value, got, mode, want)
@@ -109,9 +109,9 @@ func TestTheCommandLineDrawsEveryGradeAsTheSettingSays(t *testing.T) {
 // a `destructive` or an `untrusted` under every setting, in a grid, in the record
 // layout and in a key/value page.
 func TestASafetyOrTrustCueKeepsItsColourUnderEverySetting(t *testing.T) {
-	cues := map[string]theme.StatusKind{
-		"read": theme.StatusGood, "write": theme.StatusWarn, "destructive": theme.StatusBad,
-		"untrusted": theme.StatusWarn, "failed to start": theme.StatusBad,
+	cues := map[string]view.Grade{
+		"read": view.GradeOK, "write": view.GradeWarn, "destructive": view.GradeFail,
+		"untrusted": view.GradeWarn, "failed to start": view.GradeFail,
 	}
 	names := map[string]string{
 		"read": "alpha", "write": "bravo", "destructive": "charlie", "untrusted": "delta", "failed to start": "echo",
@@ -179,31 +179,32 @@ func TestNoColourWinsOverEverySetting(t *testing.T) {
 	})
 }
 
-// declaredStatuses is a status whose text and whose declared word disagree, each way
-// they can: a word where the text has none, a word against the text's, a word that is
-// no colour against a text that has one, and one that is no word of a status. Each
+// declaredStatuses is a status whose text and whose declared grade disagree, each way
+// they can: a grade where the text has none, a grade against the text's, no colour
+// against a text that has one, and what is no grade at all. Each
 // text is another, so that what is drawn of it is found by it.
 var declaredStatuses = []struct {
-	text, word string
+	text  string
+	grade view.Grade
 	// painted is the part of the text the colour is on, and rest what follows it plain.
 	painted, rest string
-	kind          theme.StatusKind
+	kind          view.Grade
 }{
-	{"success", "ok", "success", "", theme.StatusGood},
-	{"timed out", "fail", "timed out", "", theme.StatusBad},
-	{"rule of 2 · sends", "warn", "rule of 2", " · sends", theme.StatusWarn},
-	{"failed (allowed)", "warn", "failed", " (allowed)", theme.StatusWarn},
-	{"down for the night", "info", "down for the night", "", theme.StatusMuted},
-	{"untrusted · secret", "touched", "untrusted", " · secret", theme.StatusNeutral},
-	{"error 0", "idle", "error 0", "", theme.StatusNeutral},
-	{"expired", "Expired!", "expired", "", theme.StatusBad},
-	{"degraded", "", "degraded", "", theme.StatusWarn},
+	{"success", view.GradeOK, "success", "", view.GradeOK},
+	{"timed out", view.GradeFail, "timed out", "", view.GradeFail},
+	{"rule of 2 · sends", view.GradeWarn, "rule of 2", " · sends", view.GradeWarn},
+	{"failed (allowed)", view.GradeWarn, "failed", " (allowed)", view.GradeWarn},
+	{"down for the night", view.GradeInfo, "down for the night", "", view.GradeInfo},
+	{"untrusted · secret", view.GradePlain, "untrusted", " · secret", view.GradePlain},
+	{"error 0", view.GradeRunning, "error 0", "", view.GradePlain},
+	{"expired", "Expired!", "expired", "", view.GradeFail},
+	{"degraded", "", "degraded", "", view.GradeWarn},
 }
 
 func declaredTable() view.Table {
 	t := view.Table{Columns: []view.Column{{Name: "name"}, {Name: "state", Kind: view.KindStatus}, {Name: "class"}}}
 	for i, s := range declaredStatuses {
-		t.Add(view.Plain("row-"+string(rune('a'+i))), view.Cell{Text: s.text, Value: s.word}, view.Plain("longhorn-retain-replicated"))
+		t.Add(view.Plain("row-"+string(rune('a'+i))), view.Status(s.text, s.grade), view.Plain("longhorn-retain-replicated"))
 	}
 	return t
 }
@@ -234,8 +235,8 @@ func TestAStatusIsDrawnInTheColourOfTheWordDeclaredForIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			for row, s := range declaredStatuses {
 				kind := s.kind
-				if d.beside && kind == theme.StatusMuted {
-					kind = theme.StatusNeutral
+				if d.beside && kind == view.GradeInfo {
+					kind = view.GradePlain
 				}
 				out := d.out(row)
 				drawnAs(t, out, s.painted, theme.Grade(kind))
@@ -267,13 +268,13 @@ func TestAMaskedStatusIsDrawnInNoColour(t *testing.T) {
 func TestALineIsDrawnInTheColourOfTheWordDeclaredForIt(t *testing.T) {
 	page := view.KeyValue{}
 	for i, s := range declaredStatuses {
-		page.Pairs = append(page.Pairs, view.Pair{Key: "line-" + string(rune('a'+i)), Value: s.text, Status: s.word})
+		page.Pairs = append(page.Pairs, view.Pair{Key: "line-" + string(rune('a'+i)), Value: s.text, Status: s.grade})
 	}
 	out := renderColoured(t, page, 100)
 	for _, s := range declaredStatuses {
 		kind := s.kind
-		if kind == theme.StatusMuted {
-			kind = theme.StatusNeutral
+		if kind == view.GradeInfo {
+			kind = view.GradePlain
 		}
 		drawnAs(t, out, s.painted, theme.Grade(kind))
 		if s.rest != "" {
@@ -286,20 +287,18 @@ func TestALineIsDrawnInTheColourOfTheWordDeclaredForIt(t *testing.T) {
 	drawnAs(t, masked, view.Mask, theme.Plain)
 }
 
-// What a call may do is the word its producer declares for it, whatever the cell calls
-// it, so a `write` said as "hands it over" keeps the colour of a write under every
-// setting. A cell that reads as a cue and is declared something else is no cue: it is
-// graded, and quieted, by the word it was given.
-func TestADeclaredWordSaysWhetherACellIsACue(t *testing.T) {
+// What a call may do keeps its colour under every setting. A cell that reads as such a
+// cue and has a grade declared for it is none: it is graded, and quieted, by that grade.
+func TestADeclaredGradeSaysThatACellIsNoCue(t *testing.T) {
 	tbl := view.Table{Columns: []view.Column{{Name: "name"}, {Name: "can", Kind: view.KindStatus}, {Name: "summary"}}}
-	for _, c := range [][2]string{{"hands it over", "write"}, {"failed to start", "fail"}, {"untrusted", "touched"}} {
-		tbl.Add(view.Plain("alpha"), view.Status(c[0], c[1]), view.Plain("longhorn-retain-replicated"))
+	for _, can := range []view.Cell{view.Plain("reveal"), view.Status("failed to start", view.GradeFail), view.Status("untrusted", view.GradePlain)} {
+		tbl.Add(view.Plain("alpha"), can, view.Plain("longhorn-retain-replicated"))
 	}
 	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
 		for name, out := range map[string]string{"a table": renderColoured(t, tbl, 100), "the record layout": renderColoured(t, tbl, 30)} {
 			for text, want := range map[string]string{
-				"hands it over":   themetest.Drawn(theme.GradesAll, theme.StatusWarn),
-				"failed to start": themetest.Drawn(mode, theme.StatusBad),
+				"reveal":          themetest.Drawn(theme.GradesAll, view.GradeWarn),
+				"failed to start": themetest.Drawn(mode, view.GradeFail),
 				"untrusted":       "",
 			} {
 				if got := themetest.ColourBefore(t, out, text); got != want {

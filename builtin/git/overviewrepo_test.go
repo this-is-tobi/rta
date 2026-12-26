@@ -12,7 +12,6 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/storage/memory"
 
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -125,7 +124,7 @@ func TestARepositorysNameIsShownAsAName(t *testing.T) {
 	}
 	kv := v.(view.KeyValue)
 	at := slices.IndexFunc(kv.Pairs, func(p view.Pair) bool { return p.Key == "repo" })
-	if got := theme.ClassifyStatus(kv.GradeWord(at)); kv.Pairs[at].Value != "failover" || got != theme.StatusNeutral {
+	if got := kv.Grade(at); kv.Pairs[at].Value != "failover" || got != view.GradePlain {
 		t.Errorf("%q is drawn as %v", kv.Pairs[at].Value, got)
 	}
 	odd := checkoutAt(t, filepath.Join(parent, "red\x1b[31m\nstatus"))

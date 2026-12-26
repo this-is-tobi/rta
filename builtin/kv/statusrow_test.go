@@ -7,7 +7,6 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -30,20 +29,20 @@ func TestTheOverviewLeadsWithAVerdictInAWordTheThemeDraws(t *testing.T) {
 	for name, tc := range map[string]struct {
 		r      plugin.Request
 		want   string
-		colour theme.StatusKind
+		colour view.Grade
 	}{
-		"a store this call opens":     {req(nil, false), "ok", theme.StatusGood},
-		"a store no key is at hand":   {plugin.NewRequest(nil, false, false), "ok — locked", theme.StatusGood},
-		"a key the store refuses":     {req(map[string]any{"passphrase": "not the passphrase"}, false), "warn — locked", theme.StatusWarn},
-		"the same, as a tile":         {onTheTUI(plugin.NewRequest(nil, false, false)), "ok — locked", theme.StatusGood},
-		"a store opened, as a tile":   {onTheTUI(req(nil, false)), "ok", theme.StatusGood},
-		"a store opened, over an MCP": {req(nil, false).WithSurface(plugin.SurfaceMCP), "ok", theme.StatusGood},
+		"a store this call opens":     {req(nil, false), "ok", view.GradeOK},
+		"a store no key is at hand":   {plugin.NewRequest(nil, false, false), "ok — locked", view.GradeOK},
+		"a key the store refuses":     {req(map[string]any{"passphrase": "not the passphrase"}, false), "warn — locked", view.GradeWarn},
+		"the same, as a tile":         {onTheTUI(plugin.NewRequest(nil, false, false)), "ok — locked", view.GradeOK},
+		"a store opened, as a tile":   {onTheTUI(req(nil, false)), "ok", view.GradeOK},
+		"a store opened, over an MCP": {req(nil, false).WithSurface(plugin.SurfaceMCP), "ok", view.GradeOK},
 	} {
 		kv := overviewPairs(t, tc.r)
 		if kv.Pairs[0].Key != "status" || kv.Pairs[0].Value != tc.want {
 			t.Errorf("%s: first row = %v, want status %q", name, kv.Pairs[0], tc.want)
 		}
-		if got := theme.ClassifyStatus(kv.Pairs[0].Value); got != tc.colour {
+		if got := view.GradeOf(kv.Pairs[0].Value); got != tc.colour {
 			t.Errorf("%s: the theme draws %q as %v, want %v", name, kv.Pairs[0].Value, got, tc.colour)
 		}
 	}
@@ -79,7 +78,7 @@ func TestAStoreThatCannotBeLookedAtIsAFailOnTheVerdict(t *testing.T) {
 
 	for _, r := range []plugin.Request{req(nil, false), onTheTUI(req(nil, false))} {
 		kv := overviewPairs(t, r)
-		if got := pairValue(kv, "status"); got != "fail — unreadable store" || theme.ClassifyStatus(got) != theme.StatusBad {
+		if got := pairValue(kv, "status"); got != "fail — unreadable store" || view.GradeOf(got) != view.GradeFail {
 			t.Errorf("%v: status = %q", r.Surface(), got)
 		}
 		if got := pairValue(kv, "store"); !strings.HasPrefix(got, "could not be read — ") {
@@ -127,7 +126,7 @@ func TestOnATileTheLockIsOneWordAndTheSentenceStaysOnThePage(t *testing.T) {
 	// The count's place says the store is locked and what opens it here, not in
 	// the words of a failure — a passphrase store at rest is the store doing its
 	// job — and not in the sentence that tells the CLI how to supply the key.
-	if got := pairValue(tile, "inventory"); got != "locked — U unlocks it here" || theme.ClassifyStatus(got) == theme.StatusWarn {
+	if got := pairValue(tile, "inventory"); got != "locked — U unlocks it here" || view.GradeOf(got) == view.GradeWarn {
 		t.Errorf("tile: inventory = %q", got)
 	}
 	cli := overviewPairs(t, plugin.NewRequest(nil, false, false).WithSurface(plugin.SurfaceCLI))

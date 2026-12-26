@@ -349,17 +349,17 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 			continue // an empty field is not a fact worth a line
 		}
 		// Graded by the whole value and coloured after it is cut: a grade is
-		// read off its first word, which a cut never reaches, or off the word its
-		// producer declared for it (view.Table.GradeWord), and a cut measures
+		// read off its first word, which a cut never reaches, or declared by its
+		// producer (view.Table.Grade), and a cut measures
 		// text, not the escape sequences around it. A status is coloured on the
 		// verdict of its text alone (paintVerdict), a usage whole.
-		raw, word := row[i], t.GradeWord(n, i)
+		raw := row[i]
 		paint := func(s string) string {
 			switch {
-			case st.color && rs.status[i] && gradedBesideItsName(word):
-				return st.paintVerdict(st.verdictOf(raw), s, theme.StatusStyle(word))
+			case st.color && rs.status[i] && gradedBesideItsName(t.Grade(n, i)):
+				return st.paintVerdict(st.verdictOf(raw), s, theme.CellStyle(t, n, i))
 			case st.color && rs.usage[i]:
-				return theme.UsageStyle(raw).Render(s)
+				return theme.CellStyle(t, n, i).Render(s)
 			}
 			return s
 		}

@@ -62,7 +62,7 @@ func decodeRecords(t *testing.T, out string, f Format) []map[string]any {
 
 // A table read by a script is a row to a record, whichever of the two formats it
 // asked for: the same keys, a figure that is a figure in both, and the text a
-// person reads in a status's cell and not the word it grades by.
+// person reads in a status's cell and not its grade.
 func TestATableCarriesRecordsInJSONAndYAML(t *testing.T) {
 	var records [2][]map[string]any
 	for i, f := range []Format{JSON, YAML} {

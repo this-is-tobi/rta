@@ -17,6 +17,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // Each runs f once for every way of drawing status, with it in force, as a
@@ -47,15 +48,15 @@ func Each(t *testing.T, f func(t *testing.T, mode theme.Grades)) {
 //	bad         red     red     plain
 //	muted       grey    grey    grey      (it recedes; see theme.Coloured)
 //	neutral     plain   plain   plain
-func Drawn(mode theme.Grades, kind theme.StatusKind) string {
+func Drawn(mode theme.Grades, kind view.Grade) string {
 	switch {
-	case kind == theme.StatusMuted:
+	case kind == view.GradeInfo:
 		return ColourOf(theme.Subtle)
-	case kind == theme.StatusGood && mode == theme.GradesAll:
+	case kind == view.GradeOK && mode == theme.GradesAll:
 		return ColourOf(theme.GoodText)
-	case kind == theme.StatusWarn && mode != theme.GradesOff:
+	case kind == view.GradeWarn && mode != theme.GradesOff:
 		return ColourOf(theme.WarnText)
-	case kind == theme.StatusBad && mode != theme.GradesOff:
+	case kind == view.GradeFail && mode != theme.GradesOff:
 		return ColourOf(theme.BadText)
 	}
 	return ""

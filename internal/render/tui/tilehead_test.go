@@ -247,7 +247,7 @@ func TestTheHeadOfATileIsDrawnInTheColoursOfItsParts(t *testing.T) {
 		t.Errorf("the dot of an old answer that was fine is %s, want it muted", got)
 	}
 	if got, want := fgBefore(t, renderTile(tile{cap: sysTile.cap, view: pairsOf("status", "ok")}, 60, 6, false, false), "● "),
-		colourOf(t, theme.Grade(theme.StatusGood)); got != want {
+		colourOf(t, theme.Grade(view.GradeOK)); got != want {
 		t.Errorf("the dot of a tile that is fine is %s, want %s", got, want)
 	}
 }
@@ -270,13 +270,13 @@ func TestTheHeadOfATileFollowsTheSetting(t *testing.T) {
 		}
 		for _, tc := range []struct {
 			head, part string
-			kind       theme.StatusKind
+			kind       view.Grade
 		}{
-			{topOf(fine, false), "● ", theme.StatusGood},
-			{topOf(sysTile, false), "● ", theme.StatusWarn},
-			{topOf(sysTile, false), "memory pressure", theme.StatusWarn},
-			{topOf(bad, false), cross, theme.StatusBad},
-			{topOf(bad, false), "failed", theme.StatusBad},
+			{topOf(fine, false), "● ", view.GradeOK},
+			{topOf(sysTile, false), "● ", view.GradeWarn},
+			{topOf(sysTile, false), "memory pressure", view.GradeWarn},
+			{topOf(bad, false), cross, view.GradeFail},
+			{topOf(bad, false), "failed", view.GradeFail},
 		} {
 			if got, want := themetest.ColourBefore(t, tc.head, tc.part), themetest.Drawn(mode, tc.kind); got != want {
 				t.Errorf("%q is drawn in %q under status: %s, want %q: %s", tc.part, got, mode, want, plain(tc.head))

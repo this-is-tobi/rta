@@ -9,7 +9,6 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -784,8 +783,8 @@ func TestACardGradesOnlyWhatItsCapabilityDoes(t *testing.T) {
 	for _, c := range reg.Capabilities() {
 		kv := cardOf(reg, c)
 		for i, p := range kv.Pairs {
-			switch kind := theme.ClassifyStatus(kv.GradeWord(i)); {
-			case kind == theme.StatusNeutral, kind == theme.StatusMuted:
+			switch kind := kv.Grade(i); {
+			case kind == view.GradePlain, kind == view.GradeInfo:
 			case p.Key == "safety":
 				graded++
 			default:

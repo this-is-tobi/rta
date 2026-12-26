@@ -13,7 +13,6 @@ import (
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/paths"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -165,18 +164,18 @@ func TestSessionListSaysWhatEachSessionTouched(t *testing.T) {
 	touchedSession(t, "t0uch-nothing", at.Add(2*time.Minute), testCall)
 	touchedSession(t, "t0uch-send-first", at.Add(3*time.Minute), pushCall, webCall, envCall)
 	table := listSessions(t, nil)
-	got, graded, drawn := map[string]string{}, map[string]string{}, map[string]theme.StatusKind{}
+	got, graded, drawn := map[string]string{}, map[string]string{}, map[string]view.Grade{}
 	touched := slices.IndexFunc(table.Columns, func(c view.Column) bool { return c.Name == "Touched" })
 	for i := range table.Rows {
 		got[cellOf(t, table, i, "Session")] = cellOf(t, table, i, "Touched")
 		graded[cellOf(t, table, i, "Session")] = table.Value(i, touched)
-		drawn[cellOf(t, table, i, "Session")] = theme.ClassifyStatus(table.GradeWord(i, touched))
+		drawn[cellOf(t, table, i, "Session")] = table.Grade(i, touched)
 	}
-	if kind := table.Columns[touched].Kind; kind != view.KindStatus || graded["t0uch-in"] != "warn" || graded["t0uch-we"] != "touched" || graded["t0uch-se"] != "touched" {
+	if kind := table.Columns[touched].Kind; kind != view.KindStatus || graded["t0uch-in"] != "warn" || graded["t0uch-we"] != "" || graded["t0uch-se"] != "" {
 		t.Errorf("a %q column graded %v, want the rule of two warned of and nothing else", kind, graded)
 	}
 	for id, kind := range drawn {
-		if want := id == "t0uch-in"; (kind == theme.StatusWarn) != want || (kind == theme.StatusNeutral) == want {
+		if want := id == "t0uch-in"; (kind == view.GradeWarn) != want || (kind == view.GradePlain) == want {
 			t.Errorf("%s is drawn as %v, want a warning: %v", id, kind, want)
 		}
 	}

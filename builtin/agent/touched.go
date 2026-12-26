@@ -299,15 +299,15 @@ func reachOf(i int, e activity.Entry, part rtaPart, p hook.Place) hook.Reach {
 func (m touched) cell() view.Cell {
 	switch sent := len(m.sends) - m.tried; {
 	case m.asked > 0:
-		return view.Status("rule of two · asked", "warn")
+		return view.Status("rule of two · asked", view.GradeWarn)
 	case sent > 0:
-		return view.Status("rule of two · "+format.CountOf(sent, "send"), "warn")
+		return view.Status("rule of two · "+format.CountOf(sent, "send"), view.GradeWarn)
 	case m.inOrder:
-		return view.Status("rule of two · "+strconv.Itoa(m.tried)+" tried", "warn")
+		return view.Status("rule of two · "+strconv.Itoa(m.tried)+" tried", view.GradeWarn)
 	case m.legs == 0:
 		return view.Plain("—")
 	}
-	return view.Status(m.legs.String(), "touched")
+	return view.Status(m.legs.String(), view.GradePlain)
 }
 
 // citedWidth is how much of a cited call's subject the page shows: the

@@ -35,16 +35,16 @@ const (
 
 // word is what a row of grade g declares (view.Pair.Status): a fact that grades
 // nothing is drawn plain, whatever its text begins with.
-func (g grade) word() string {
+func (g grade) word() view.Grade {
 	switch g {
 	case gradeOK:
-		return "ok"
+		return view.GradeOK
 	case gradeWarn:
-		return "warn"
+		return view.GradeWarn
 	case gradeFail:
-		return "fail"
+		return view.GradeFail
 	}
-	return view.StatusPlain
+	return view.GradePlain
 }
 
 // overviewFacts is what the compact overview says, read once and kept apart from
@@ -452,7 +452,7 @@ func (f overviewFacts) diskRow(tile bool) row {
 			said = append(said, lost)
 		}
 	}
-	r.value = led(r.grade.word(), strings.Join(said, " · "))
+	r.value = led(string(r.grade.word()), strings.Join(said, " · "))
 	return r
 }
 

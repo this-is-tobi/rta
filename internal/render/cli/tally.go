@@ -3,8 +3,8 @@ package cli
 import (
 	"strings"
 
+	"github.com/this-is-tobi/rta/internal/grading"
 	"github.com/this-is-tobi/rta/internal/render/syntax"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -31,9 +31,9 @@ type Tally struct {
 
 // TallyOf counts what v grades.
 //
-// **By the functions that draw it, and never by a reading of its own.** A status is
-// theme.ClassifyStatus of the word view.Table.GradeWord gives, a usage is
-// theme.ClassifyUsage, and a line of a page is what prettyKeyValue colours. A second list
+// **By the functions that draw it, and never by a reading of its own.** A status and a
+// usage are what view.Table.Grade says of them, and a line of a page is what
+// prettyKeyValue colours. A second list
 // of the words for trouble would be one that a word is added to and the other is not, and
 // a job that passes over a row in red.
 //
@@ -52,7 +52,7 @@ func TallyOf(v view.View) Tally {
 // as bad (settled).
 type tallyWalk struct {
 	Tally
-	worst     theme.StatusKind
+	worst     view.Grade
 	summaries []verdict
 	// opened is whether a page's lines have been read, and spoken whether the first of
 	// them say how all of it stands.
@@ -61,7 +61,7 @@ type tallyWalk struct {
 
 // verdict is one thing an answer says, how bad it is and in what words.
 type verdict struct {
-	kind theme.StatusKind
+	kind view.Grade
 	said string
 }
 
@@ -83,7 +83,7 @@ func (w *tallyWalk) view(v view.View) {
 		// in red, and nobody has looked at what it says.
 		if v != nil {
 			w.Graded = true
-			w.add(verdict{theme.StatusBad, oneClean(v.Message, mostOfAReason)})
+			w.add(verdict{view.GradeFail, oneClean(v.Message, mostOfAReason)})
 		}
 	}
 	// A warning is drawn in amber, and what it says is that a part of the answer is
@@ -92,7 +92,7 @@ func (w *tallyWalk) view(v view.View) {
 	for _, e := range view.WarningsOf(v) {
 		if !e.Advisory {
 			w.Graded = true
-			w.add(verdict{theme.StatusWarn, "partial: " + oneClean(e.Message, mostOfAReason)})
+			w.add(verdict{view.GradeWarn, "partial: " + oneClean(e.Message, mostOfAReason)})
 		}
 	}
 }
@@ -141,10 +141,9 @@ func rowVerdict(t view.Table, graded []int, i int) verdict {
 			continue
 		}
 		cell := t.Rows[i][col]
-		kind, said := theme.ClassifyUsage(cell), cell
+		kind, said := t.Grade(i, col), cell
 		if t.Columns[col].Kind == view.KindStatus {
-			kind = theme.ClassifyStatus(t.GradeWord(i, col))
-			said, _ = theme.SplitVerdict(cell)
+			said, _ = grading.Split(cell)
 		}
 		if severity(kind) > severity(worst.kind) {
 			worst = verdict{kind, oneClean(said, mostOfAName)}
@@ -165,8 +164,8 @@ func (w *tallyWalk) lines(kv view.KeyValue) {
 		if kv.IsRedacted(p.Key) || syntax.Known(p.Syntax) {
 			continue // masked, or drawn in the colours of its language
 		}
-		kind := theme.ClassifyStatus(kv.GradeWord(i))
-		if kind == theme.StatusNeutral {
+		kind := kv.Grade(i)
+		if kind == view.GradePlain {
 			continue
 		}
 		summary := p.Key == view.StatusKey || p.Key == view.GradeKey
@@ -185,9 +184,9 @@ func (w *tallyWalk) lines(kv view.KeyValue) {
 
 func (w *tallyWalk) add(v verdict) {
 	switch v.kind {
-	case theme.StatusBad:
+	case view.GradeFail:
 		w.Bad++
-	case theme.StatusWarn:
+	case view.GradeWarn:
 		w.Warn++
 	default:
 		return
@@ -204,7 +203,7 @@ func (w *tallyWalk) add(v verdict) {
 func (w *tallyWalk) settled() Tally {
 	bad, warn := w.Bad, w.Warn
 	for _, s := range w.summaries {
-		if s.kind == theme.StatusBad && bad == 0 || s.kind == theme.StatusWarn && warn == 0 {
+		if s.kind == view.GradeFail && bad == 0 || s.kind == view.GradeWarn && warn == 0 {
 			w.add(s)
 		}
 	}
@@ -218,11 +217,11 @@ func (w *tallyWalk) settled() Tally {
 }
 
 // severity orders the two kinds that are trouble over the ones that are not.
-func severity(kind theme.StatusKind) int {
+func severity(kind view.Grade) int {
 	switch kind {
-	case theme.StatusBad:
+	case view.GradeFail:
 		return 2
-	case theme.StatusWarn:
+	case view.GradeWarn:
 		return 1
 	}
 	return 0

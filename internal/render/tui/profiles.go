@@ -21,6 +21,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // The profiles panes: the environments an operator has, which one is switched
@@ -1013,12 +1014,12 @@ func profileState(row profileRow) string {
 // machine has not made, ok.
 func profileStatus(row profileRow) string {
 	if !row.valid() {
-		return theme.Grade(theme.StatusBad).Render("invalid")
+		return theme.Grade(view.GradeFail).Render("invalid")
 	}
 	if row.note != "" {
-		return theme.Grade(theme.StatusWarn).Render("warn")
+		return theme.Grade(view.GradeWarn).Render("warn")
 	}
-	return theme.Grade(theme.StatusGood).Render("ok")
+	return theme.Grade(view.GradeOK).Render("ok")
 }
 
 // profileCovers is the second line: which plugins this environment reaches.
@@ -1172,13 +1173,13 @@ func (m Model) connsView() string {
 func connBands(row profileRow) []band {
 	bands := make([]band, 0, len(row.conns))
 	for _, c := range row.conns {
-		status := theme.Grade(theme.StatusGood).Render("ok")
+		status := theme.Grade(view.GradeOK).Render("ok")
 		note := ""
 		switch {
 		case !c.valid():
-			status = theme.Grade(theme.StatusBad).Render("invalid")
+			status = theme.Grade(view.GradeFail).Render("invalid")
 		case c.note != "":
-			status, note = theme.Grade(theme.StatusWarn).Render("warn"), c.note
+			status, note = theme.Grade(view.GradeWarn).Render("warn"), c.note
 		}
 		bands = append(bands, band{
 			name:   c.key,

@@ -7,7 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/internal/grading"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -25,7 +25,7 @@ const usageBarWidth = 10
 // column set flush right every bar starts at the same place and they compare
 // by length, which is what a bar is for: "7%" and "100%" would otherwise put
 // their bars two cells apart. A cell that holds no number, "-" for a pod with
-// no limit, keeps its text and draws no bar — theme.UsagePercent is the one
+// no limit, keeps its text and draws no bar — grading.Percent is the one
 // reading, so a cell that is not graded is not drawn either.
 func usageBars(t view.Table, g glyphs) ([][]string, bool) {
 	// Asked of every table a screen draws, and a dashboard draws a tile more
@@ -45,7 +45,7 @@ func usageBars(t view.Table, g glyphs) ([][]string, bool) {
 		}
 		widest := 0
 		for _, row := range rows {
-			if _, ok := theme.UsagePercent(row[col]); ok {
+			if _, ok := grading.Percent(row[col]); ok {
 				widest = max(widest, lipgloss.Width(strings.TrimSpace(row[col])))
 			}
 		}
@@ -62,7 +62,7 @@ func usageBars(t view.Table, g glyphs) ([][]string, bool) {
 // barred is a usage cell that holds a number drawn as its bar and the number,
 // the number padded to widest cells, and false for one that holds none.
 func barred(cell string, widest int, g glyphs) (string, bool) {
-	pct, ok := theme.UsagePercent(cell)
+	pct, ok := grading.Percent(cell)
 	if !ok {
 		return "", false
 	}

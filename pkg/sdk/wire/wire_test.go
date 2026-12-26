@@ -225,7 +225,7 @@ func everyViewType() map[string]view.View {
 		"table": view.Table{
 			Columns:  []view.Column{{Name: "A", Kind: view.KindBytes, Role: view.RoleID}, {Name: "B", Kind: view.KindStatus, Priority: 2, Role: view.RoleTitle, Whole: true}},
 			Rows:     [][]string{{"1", "ok"}, {"2", "bad"}},
-			Values:   [][]string{{"1024", "ok"}, {"2048", "bad"}},
+			Values:   [][]string{{"1024", "ok"}, {"2048", "fail"}},
 			Total:    99,
 			More:     true,
 			Page:     &view.Cursor{Next: "cursor-token", Input: "after"},

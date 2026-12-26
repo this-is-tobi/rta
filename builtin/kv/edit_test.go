@@ -414,7 +414,7 @@ func TestAKeysNameAndDescriptionAreNoVerdict(t *testing.T) {
 			continue
 		}
 		quoted++
-		if got := kv.GradeWord(i); got != view.StatusPlain {
+		if got := kv.Grade(i); got != view.GradePlain {
 			t.Errorf("%s %q is graded by %q", p.Key, p.Value, got)
 		}
 	}

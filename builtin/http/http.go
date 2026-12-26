@@ -732,7 +732,7 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 	if loc := resp.Header.Get("Location"); loc != "" {
 		// Not followed — see client's comment. Shown explicitly so a
 		// redirect is never silently invisible to whoever asked.
-		pairs = append(pairs, view.Pair{Key: "location (not followed)", Value: loc, Status: view.StatusPlain})
+		pairs = append(pairs, view.Pair{Key: "location (not followed)", Value: loc, Status: view.GradePlain})
 	}
 	if !dnsDone.IsZero() && !connectDone.IsZero() && !firstByte.IsZero() {
 		pairs = append(pairs, view.Pair{Key: "timing", Value: fmt.Sprintf(
@@ -753,7 +753,7 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 		sizeValue += " (truncated to the first 1 MiB)"
 	}
 	pairs = append(pairs,
-		view.Pair{Key: "content-type", Value: resp.Header.Get("Content-Type"), Status: view.StatusPlain},
+		view.Pair{Key: "content-type", Value: resp.Header.Get("Content-Type"), Status: view.GradePlain},
 		view.Pair{Key: "size", Value: sizeValue},
 	)
 	cutAtTheCap := false
@@ -781,7 +781,7 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 			pairs = append(pairs, view.Pair{Key: "body shown",
 				Value: fmt.Sprintf("the first %d B of %s", len(body), size)})
 		}
-		pairs = append(pairs, view.Pair{Key: "body", Value: body, Status: view.StatusPlain,
+		pairs = append(pairs, view.Pair{Key: "body", Value: body, Status: view.GradePlain,
 			Syntax: bodySyntax(bodyBytes, resp.Header.Get("Content-Type"))})
 	}
 	answer := view.KeyValue{Pairs: pairs}
@@ -950,13 +950,13 @@ func dryRunView(method, url string, httpReq *stdhttp.Request, data string, from 
 		if credname.Header(name) {
 			redacted = append(redacted, key)
 		}
-		pairs = append(pairs, view.Pair{Key: key, Value: value, Status: view.StatusPlain})
+		pairs = append(pairs, view.Pair{Key: key, Value: value, Status: view.GradePlain})
 	}
 	pairs = append(pairs, from...)
 	if data != "" {
 		pairs = append(pairs,
 			view.Pair{Key: "body size", Value: fmt.Sprintf("%d B", len(data))},
-			view.Pair{Key: "body", Value: data, Status: view.StatusPlain,
+			view.Pair{Key: "body", Value: data, Status: view.GradePlain,
 				Syntax: bodySyntax([]byte(data), httpReq.Header.Get("Content-Type"))})
 	}
 	return view.KeyValue{Pairs: pairs, Redacted: redacted}

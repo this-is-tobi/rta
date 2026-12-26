@@ -787,8 +787,9 @@ func TestStatusReferenceIsOfflineAndComplete(t *testing.T) {
 // a number, and a tile on a health check looked the same at 503 as at 200. What the
 // server wrote is never graded, whatever it begins with.
 func TestAResponseIsGradedByItsClassAndNotByItsBody(t *testing.T) {
-	for code, want := range map[int]string{
-		200: "ok", 204: "ok", 301: view.StatusPlain, 304: view.StatusPlain, 404: "warn", 429: "warn", 500: "fail", 503: "fail",
+	for code, want := range map[int]view.Grade{
+		200: view.GradeOK, 204: view.GradeOK, 301: view.GradePlain, 304: view.GradePlain,
+		404: view.GradeWarn, 429: view.GradeWarn, 500: view.GradeFail, 503: view.GradeFail,
 	} {
 		srv := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, _ *stdhttp.Request) {
 			w.Header().Set("Content-Type", "text/plain")
@@ -807,11 +808,11 @@ func TestAResponseIsGradedByItsClassAndNotByItsBody(t *testing.T) {
 		for i, p := range kv.Pairs {
 			switch p.Key {
 			case "status":
-				if got := kv.GradeWord(i); got != want {
+				if got := kv.Grade(i); got != want {
 					t.Errorf("%d is graded by %q, want %q", code, got, want)
 				}
 			case "body", "content-type", "location (not followed)":
-				if got := kv.GradeWord(i); p.Value != "" && got != view.StatusPlain {
+				if got := kv.Grade(i); p.Value != "" && got != view.GradePlain {
 					t.Errorf("%d: %s %q is graded by %q", code, p.Key, p.Value, got)
 				}
 			}
@@ -832,7 +833,7 @@ func TestADryRunGradesNothingItWouldSend(t *testing.T) {
 			continue
 		}
 		quoted++
-		if got := kv.GradeWord(i); got != view.StatusPlain {
+		if got := kv.Grade(i); got != view.GradePlain {
 			t.Errorf("%s %q is graded by %q", p.Key, p.Value, got)
 		}
 	}

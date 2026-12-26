@@ -539,10 +539,10 @@ func TestInspectDrawsTheBarAndTheStatusColour(t *testing.T) {
 
 	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
 		out := inspect(t, tbl, 0, InspectOptions{Width: 76, Cursor: true, Field: -1}).Text
-		if got, want := themetest.ColourBefore(t, out, "failed"), themetest.Drawn(mode, theme.StatusBad); got != want {
+		if got, want := themetest.ColourBefore(t, out, "failed"), themetest.Drawn(mode, view.GradeFail); got != want {
 			t.Errorf("the status is drawn in %q under status: %s, want %q", got, mode, want)
 		}
-		if got, want := themetest.ColourBefore(t, out, "━━━━━━━───"), themetest.Drawn(mode, theme.StatusGood); got != want {
+		if got, want := themetest.ColourBefore(t, out, "━━━━━━━───"), themetest.Drawn(mode, view.GradeOK); got != want {
 			t.Errorf("the usage is drawn in %q under status: %s, want %q", got, mode, want)
 		}
 	})

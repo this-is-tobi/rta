@@ -89,7 +89,7 @@ func figuresOf(kv view.KeyValue, keyCol int, st styles, series map[string][]floa
 	}
 	out := make(map[int]string, len(lines))
 	for _, f := range lines {
-		if drawn := f.draw(bar, trend, room, st, st.barStyle(kv.GradeWord(f.at))); drawn != "" {
+		if drawn := f.draw(bar, trend, room, st, st.barStyle(kv.Grade(f.at))); drawn != "" {
 			out[f.at] = drawn
 		}
 	}
@@ -123,12 +123,12 @@ func (f figureLine) draw(bar, trend, room int, st styles, style lipgloss.Style) 
 	return before + st.faint.Render(moved)
 }
 
-// barStyle is the colour of the bar of a line graded by word: of the grade when
+// barStyle is the colour of the bar of a line graded g: of the grade when
 // it is one to look at, and no colour of its own otherwise. A dashboard is green
 // all over when nothing is wrong, and a bar is a louder green than a word.
-func (st styles) barStyle(word string) lipgloss.Style {
-	if k := theme.ClassifyStatus(word); st.color && (k == theme.StatusWarn || k == theme.StatusBad) {
-		return theme.Grade(k)
+func (st styles) barStyle(g view.Grade) lipgloss.Style {
+	if st.color && (g == view.GradeWarn || g == view.GradeFail) {
+		return theme.Grade(g)
 	}
 	return *st.muted
 }

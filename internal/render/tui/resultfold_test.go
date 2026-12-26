@@ -11,7 +11,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/this-is-tobi/rta/internal/registry"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -36,12 +35,12 @@ func saying(t view.Table, i int, says string) view.Table {
 	return t
 }
 
-// declaring is t with row i, counted from 1, saying says and declared word.
-func declaring(t view.Table, i int, says, word string) view.Table {
+// declaring is t with row i, counted from 1, saying says and graded grade.
+func declaring(t view.Table, i int, says string, grade view.Grade) view.Table {
 	t = saying(t, i, says)
 	t.Values = append(slices.Clone(t.Values), make([][]string, len(t.Rows)-len(t.Values))...)
 	t.Values[i-1] = make([]string, len(t.Columns))
-	t.Values[i-1][1] = word
+	t.Values[i-1][1] = string(grade)
 	return t
 }
 
@@ -182,6 +181,9 @@ func TestOnlyAListThatIsFineToItsLastRowStartsFolded(t *testing.T) {
 		jobsDone = declaring(jobsDone, i+1, "success", "ok")
 	}
 
+	short := graded("core", 21, "ok")
+	short.Rows[20] = []string{"core21"}
+
 	filling := usage
 	filling.Rows = slices.Clone(usage.Rows)
 	filling.Rows[20] = []string{"core21", "ok", "60 C", "85%"}
@@ -201,51 +203,52 @@ func TestOnlyAListThatIsFineToItsLastRowStartsFolded(t *testing.T) {
 		beside []view.Section
 		folded bool
 	}{
-		"every row ok":                               {quiet, others, true},
-		"in capitals":                                {graded("core", 21, "OK"), others, true},
-		"as many rows as are worth a fold":           {graded("core", 8, "ok"), others, true},
-		"and room to spare in every disk":            {usage, others, true},
-		"one row fewer":                              {graded("core", 7, "ok"), others, false},
-		"one failed":                                 {saying(quiet, 21, "failed"), others, false},
-		"one to look at":                             {saying(quiet, 21, "degraded"), others, false},
-		"one done with":                              {saying(quiet, 21, "disabled"), others, false},
-		"one in a word nobody grades":                {saying(quiet, 21, "purple"), others, false},
-		"one that is only running":                   {saying(quiet, 21, "running"), others, false},
-		"one that says nothing":                      {saying(quiet, 21, "—"), others, false},
-		"one drawn green for being switched on":      {saying(quiet, 21, "active"), others, false},
-		"ok, and what is not":                        {saying(quiet, 21, "ok — 3 of 5 replicas missing"), others, false},
-		"ok, and what is not, in brackets":           {saying(quiet, 21, "ok (2 of 3)"), others, false},
-		"up, and unhealthy":                          {saying(quiet, 21, "Up 2 days (unhealthy)"), others, false},
-		"what a call may do and not how it is":       {graded("grant", 21, "read"), others, false},
-		"every row declared ok":                      {jobsDone, others, true},
-		"a word nobody declared ok":                  {graded("job", 21, "success"), others, false},
-		"one ok declared a warning":                  {declaring(quiet, 21, "ok", "warn"), others, false},
-		"one ok declared nothing to grade":           {declaring(quiet, 21, "ok", "touched"), others, false},
-		"declared ok, and what is not":               {declaring(quiet, 21, "ok — 3 of 5 replicas missing", "ok"), others, false},
-		"declared ok, and what is not, in brackets":  {declaring(quiet, 21, "Up 2 days (unhealthy)", "ok"), others, false},
-		"a disk that is full":                        {full, others, false},
-		"a disk that is filling":                     {filling, others, false},
-		"a disk nobody could read":                   {unread, others, false},
-		"no status at all":                           {ungraded, others, false},
-		"a status that is masked":                    {masked, others, false},
-		"the start of a longer list":                 {part, others, false},
-		"a warning under it":                         {warned, others, false},
-		"advice under it":                            {advised, others, false},
-		"nothing else on the page":                   {quiet, nil, false},
-		"nothing else to read":                       {quiet, []view.Section{gpus}, false},
-		"facts beside two that are fine":             {quiet, []view.Section{gpus, facts}, true},
-		"nothing beside two but an empty list":       {quiet, []view.Section{gpus, none}, false},
-		"nothing beside two but an empty note":       {quiet, []view.Section{gpus, {ID: "text", Title: "Text", View: view.Text{Body: "\n"}}}, false},
-		"nothing beside two but facts of none":       {quiet, []view.Section{gpus, {ID: "kv", Title: "KV", View: factsOf(0)}}, false},
-		"nothing beside two but an empty tree":       {quiet, []view.Section{gpus, {ID: "tree", Title: "Tree", View: view.Tree{Empty: "no folders"}}}, false},
-		"nothing beside two but an empty chart":      {quiet, []view.Section{gpus, {ID: "chart", Title: "Chart", View: view.Chart{Kind: view.ChartLine}}}, false},
-		"nothing beside two but an empty page":       {quiet, []view.Section{gpus, {ID: "more", Title: "More", View: view.Sections{Items: []view.Section{none}}}}, false},
-		"a page of facts beside two that are fine":   {quiet, []view.Section{gpus, {ID: "more", Title: "More", View: view.Sections{Items: []view.Section{facts}}}}, true},
-		"what was not read beside two that are fine": {quiet, []view.Section{gpus, unanswered}, true},
-		"the only list, under facts":                 {quiet, []view.Section{facts}, false},
-		"the only list with a row in it":             {quiet, []view.Section{facts, none}, false},
-		"the only list but for one further down":     {quiet, []view.Section{facts, inner}, false},
-		"facts":                                      {factsOf(30), others, false},
+		"every row ok":                                  {quiet, others, true},
+		"in capitals":                                   {graded("core", 21, "OK"), others, true},
+		"as many rows as are worth a fold":              {graded("core", 8, "ok"), others, true},
+		"and room to spare in every disk":               {usage, others, true},
+		"one row fewer":                                 {graded("core", 7, "ok"), others, false},
+		"one failed":                                    {saying(quiet, 21, "failed"), others, false},
+		"one to look at":                                {saying(quiet, 21, "degraded"), others, false},
+		"one done with":                                 {saying(quiet, 21, "disabled"), others, false},
+		"one in a word nobody grades":                   {saying(quiet, 21, "purple"), others, false},
+		"one that is only running":                      {saying(quiet, 21, "running"), others, false},
+		"one that says nothing":                         {saying(quiet, 21, "—"), others, false},
+		"one drawn green for being switched on":         {saying(quiet, 21, "active"), others, false},
+		"ok, and what is not":                           {saying(quiet, 21, "ok — 3 of 5 replicas missing"), others, false},
+		"ok, and what is not, in brackets":              {saying(quiet, 21, "ok (2 of 3)"), others, false},
+		"up, and unhealthy":                             {saying(quiet, 21, "Up 2 days (unhealthy)"), others, false},
+		"what a call may do and not how it is":          {graded("grant", 21, "read"), others, false},
+		"every row declared ok":                         {jobsDone, others, true},
+		"a word nobody declared ok":                     {graded("job", 21, "success"), others, false},
+		"one ok declared a warning":                     {declaring(quiet, 21, "ok", "warn"), others, false},
+		"one ok declared nothing to grade":              {declaring(quiet, 21, "ok", view.GradePlain), others, false},
+		"a row with fewer cells than there are columns": {short, others, false},
+		"declared ok, and what is not":                  {declaring(quiet, 21, "ok — 3 of 5 replicas missing", "ok"), others, false},
+		"declared ok, and what is not, in brackets":     {declaring(quiet, 21, "Up 2 days (unhealthy)", "ok"), others, false},
+		"a disk that is full":                           {full, others, false},
+		"a disk that is filling":                        {filling, others, false},
+		"a disk nobody could read":                      {unread, others, false},
+		"no status at all":                              {ungraded, others, false},
+		"a status that is masked":                       {masked, others, false},
+		"the start of a longer list":                    {part, others, false},
+		"a warning under it":                            {warned, others, false},
+		"advice under it":                               {advised, others, false},
+		"nothing else on the page":                      {quiet, nil, false},
+		"nothing else to read":                          {quiet, []view.Section{gpus}, false},
+		"facts beside two that are fine":                {quiet, []view.Section{gpus, facts}, true},
+		"nothing beside two but an empty list":          {quiet, []view.Section{gpus, none}, false},
+		"nothing beside two but an empty note":          {quiet, []view.Section{gpus, {ID: "text", Title: "Text", View: view.Text{Body: "\n"}}}, false},
+		"nothing beside two but facts of none":          {quiet, []view.Section{gpus, {ID: "kv", Title: "KV", View: factsOf(0)}}, false},
+		"nothing beside two but an empty tree":          {quiet, []view.Section{gpus, {ID: "tree", Title: "Tree", View: view.Tree{Empty: "no folders"}}}, false},
+		"nothing beside two but an empty chart":         {quiet, []view.Section{gpus, {ID: "chart", Title: "Chart", View: view.Chart{Kind: view.ChartLine}}}, false},
+		"nothing beside two but an empty page":          {quiet, []view.Section{gpus, {ID: "more", Title: "More", View: view.Sections{Items: []view.Section{none}}}}, false},
+		"a page of facts beside two that are fine":      {quiet, []view.Section{gpus, {ID: "more", Title: "More", View: view.Sections{Items: []view.Section{facts}}}}, true},
+		"what was not read beside two that are fine":    {quiet, []view.Section{gpus, unanswered}, true},
+		"the only list, under facts":                    {quiet, []view.Section{facts}, false},
+		"the only list with a row in it":                {quiet, []view.Section{facts, none}, false},
+		"the only list but for one further down":        {quiet, []view.Section{facts, inner}, false},
+		"facts":                                         {factsOf(30), others, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			page := view.Sections{Items: append([]view.Section{{ID: "list", Title: "List", View: tc.list}}, tc.beside...)}
@@ -257,19 +260,19 @@ func TestOnlyAListThatIsFineToItsLastRowStartsFolded(t *testing.T) {
 	}
 }
 
-// A folded heading has the colour of the word declared for its worst row and says what
+// A folded heading has the colour of the grade declared for its worst row and says what
 // that row says.
-func TestAFoldedHeadingSaysTheTextOfARowGradedByItsDeclaredWord(t *testing.T) {
+func TestAFoldedHeadingSaysTheTextOfARowGradedAsDeclared(t *testing.T) {
 	quiet := graded("job", 9, "ok")
 	for name, tc := range map[string]struct {
 		list  view.Table
 		state string
-		grade theme.StatusKind
+		grade view.Grade
 	}{
-		"a declared warning":  {declaring(quiet, 4, "action required", "warn"), "● job4 action required", theme.StatusWarn},
-		"a declared failure":  {declaring(quiet, 4, "timed out", "fail"), "● job4 timed out", theme.StatusBad},
-		"a failure let be":    {declaring(quiet, 4, "failed", "info"), "", theme.StatusNeutral},
-		"every row but by ok": {declaring(quiet, 4, "success", "ok"), "all ok", theme.StatusGood},
+		"a declared warning":  {declaring(quiet, 4, "action required", "warn"), "● job4 action required", view.GradeWarn},
+		"a declared failure":  {declaring(quiet, 4, "timed out", "fail"), "● job4 timed out", view.GradeFail},
+		"a failure let be":    {declaring(quiet, 4, "failed", "info"), "", ""},
+		"every row but by ok": {declaring(quiet, 4, "success", "ok"), "all ok", view.GradeOK},
 	} {
 		if f := foldedSaid(tc.list); f.State != tc.state || f.Grade != tc.grade {
 			t.Errorf("%s: the heading says %q graded %v, want %q graded %v", name, f.State, f.Grade, tc.state, tc.grade)

@@ -387,10 +387,10 @@ func TestACutVerdictKeepsItsFirstWordsColour(t *testing.T) {
 	if !strings.HasSuffix(cut, "…") {
 		t.Fatalf("the reason was not cut, so this proves nothing: %q", cut)
 	}
-	if want := theme.StatusStyle(tbl.Rows[2][3]).Render("ERROR") + strings.TrimPrefix(cut, "ERROR"); !strings.Contains(lines[3], want) {
+	if want := theme.CellStyle(tbl, 2, 3).Render("ERROR") + strings.TrimPrefix(cut, "ERROR"); !strings.Contains(lines[3], want) {
 		t.Errorf("the cut reason %q is not drawn in the colour of its verdict:\n%q", cut, lines[3])
 	}
-	if theme.StatusStyle(tbl.Rows[2][3]).Render("x") == theme.Plain.Render("x") {
+	if theme.CellStyle(tbl, 2, 3).Render("x") == theme.Plain.Render("x") {
 		t.Fatal("the fixture's verdict has no colour, so the check says nothing")
 	}
 }

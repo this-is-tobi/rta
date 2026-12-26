@@ -107,10 +107,10 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	var pairs []view.Pair
 	var counted *inventory
 	var lock []view.Pair
-	status := view.StatusLine("ok", "")
+	status := view.StatusLine(view.GradeOK, "")
 	switch facts.mode {
 	case "":
-		status = view.StatusLine("ok", "no store yet")
+		status = view.StatusLine(view.GradeOK, "no store yet")
 	default:
 		s, lerr := load(ctx, unattended(req))
 		switch {
@@ -120,7 +120,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 			counted = &inv
 			pairs = append(pairs, inv.pairs(req.Surface(), tile)...)
 		case heldBySession(req, facts.mode, lerr):
-			status = view.StatusLine("ok", "unlocked in this session")
+			status = view.StatusLine(view.GradeOK, "unlocked in this session")
 			pairs = append(pairs, view.Pair{Key: "inventory", Value: "unlocked in this session — enter to see"})
 		default:
 			status = notOpened(req, lerr)
@@ -181,7 +181,7 @@ func unreadableStore(verr *view.Error) []view.Pair {
 		why += "; " + verr.Hint
 	}
 	return []view.Pair{
-		view.StatusLine("fail", "unreadable store"),
+		view.StatusLine(view.GradeFail, "unreadable store"),
 		{Key: "store", Value: view.CouldNotRead(why)},
 	}
 }
@@ -199,11 +199,11 @@ func unreadableStore(verr *view.Error) []view.Pair {
 func notOpened(req plugin.Request, lerr *view.Error) view.Pair {
 	switch {
 	case keyMissing(req, lerr) && atRest():
-		return view.StatusLine("ok", "locked")
+		return view.StatusLine(view.GradeOK, "locked")
 	case keyMissing(req, lerr) || keyRefused(req, lerr):
-		return view.StatusLine("warn", "locked")
+		return view.StatusLine(view.GradeWarn, "locked")
 	}
-	return view.StatusLine("warn", "not opened")
+	return view.StatusLine(view.GradeWarn, "not opened")
 }
 
 // atRest is a store locked by what a person holds: a passphrase, or a key file

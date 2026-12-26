@@ -284,7 +284,7 @@ func (r *Report) Table(summary bool) view.Table {
 	add := func(f Finding) {
 		cells := view.PlainRow(f.Check, f.Status, oneLine(f.Detail), f.Ref.String())
 		if f.Unchecked {
-			cells[1] = view.Plain(Unchecked)
+			cells[1] = view.Status(Unchecked, view.GradeInfo)
 		}
 		if links {
 			cells = append(cells, view.Plain(f.Link))

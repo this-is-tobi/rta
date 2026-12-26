@@ -475,7 +475,7 @@ func TestACutLineIsDrawnInTheGradeOfWhatItHides(t *testing.T) {
 		return tbl
 	}
 	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
-		for state, kind := range map[string]theme.StatusKind{"failed": theme.StatusBad, "pending": theme.StatusWarn} {
+		for state, kind := range map[string]view.Grade{"failed": view.GradeFail, "pending": view.GradeWarn} {
 			panel := renderTile(tileOf(rows(state)), 60, 8, false, false)
 			_, cut, _ := strings.Cut(panel, "deploy-03")
 			if got, want := themetest.ColourBefore(t, cut, "1 "+state), themetest.Drawn(mode, kind); got != want {
