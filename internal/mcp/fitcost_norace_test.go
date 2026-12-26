@@ -1,3 +1,8 @@
+//go:build !race
+
+// The race detector makes these encodings some fifteen times as long, and has
+// nothing to find in them: one goroutine cuts one page.
+
 package mcp
 
 import (
