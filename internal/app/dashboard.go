@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/tui"
@@ -401,7 +402,7 @@ func runDashboardAdd(cmd *cobra.Command, id string, reg *registry.Registry, dryR
 	}
 	ref := strings.TrimSpace(mustString(cmd, "profile"))
 	pairs, _ := cmd.Flags().GetStringArray("with")
-	with, verr := parseTileInputs(pairs, c)
+	with, verr := parseTileInputs(reg, pairs, c)
 	if verr != nil {
 		return nil, verr
 	}
@@ -692,7 +693,7 @@ func tilesPinnedTo(cfg config.Config, name string) []string {
 // parseSetFlags gives for a profile's `set:`, applied to a tile's inputs,
 // which are keyed by input name rather than by config key because a tile
 // fills the run directly.
-func parseTileInputs(pairs []string, c plugin.Capability) (map[string]any, *view.Error) {
+func parseTileInputs(reg *registry.Registry, pairs []string, c plugin.Capability) (map[string]any, *view.Error) {
 	byName := make(map[string]plugin.Field, len(c.Inputs))
 	for _, f := range c.Inputs {
 		byName[f.Name] = f
@@ -714,9 +715,7 @@ func parseTileInputs(pairs []string, c plugin.Capability) (map[string]any, *view
 		}
 		f, declared := byName[k]
 		if !declared {
-			return nil, view.Errorf("core.dashboard.with.unknown",
-				"%s has no input named %q", c.ID, k).
-				WithHint("`rta explain " + c.ID + "` lists the inputs it declares")
+			return nil, pluginconf.TileWith(c, pluginconf.RenamedIn(reg.Plugins(), plugin.Namespace(c.ID)), map[string]any{k: v})
 		}
 		if f.Type.Sensitive() {
 			return nil, credentialInTile(c, f, config.Path())

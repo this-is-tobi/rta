@@ -286,7 +286,7 @@ func TestDashboardAddRefusesWhatATileCannotBe(t *testing.T) {
 		{"an unknown capability", []string{"nope.here"}, "core.dashboard.unknown"},
 		{"a mutation", []string{"grant.allow"}, "core.dashboard.notread"},
 		{"a profile nobody configured", []string{"db.status", "--profile", "ghost"}, "core.profile.unknown"},
-		{"an input it does not declare", []string{"db.status", "--with", "colour=red"}, "core.dashboard.with.unknown"},
+		{"an input it does not declare", []string{"db.status", "--with", "colour=red"}, "core.dashboard.input.unknown"},
 		{"a credential in plaintext", []string{"db.status", "--with", "password=hunter2"}, "core.dashboard.with.secret"},
 		{"the profile as an input", []string{"db.status", "--with", "profile=prod"}, "core.dashboard.with.profile"},
 		{"a value of the wrong type", []string{"db.status", "--with", "port=many"}, "core.dashboard.with.type"},
