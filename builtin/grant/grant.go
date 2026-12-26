@@ -636,11 +636,16 @@ func checkProfile(target, ref string) (string, string, *view.Error) {
 // connectionNamed is the one connection ref names for target's plugin, and the key it
 // has in the profile, or the refusal of a reference that names none or several.
 func connectionNamed(target, ref string) (string, config.Connection, *view.Error) {
-	none := config.Connection{}
 	cfg, err := config.Load()
 	if err != nil {
-		return "", none, view.AsError(err, "grant.config")
+		return "", config.Connection{}, view.AsError(err, "grant.config")
 	}
+	return connectionIn(cfg, target, ref)
+}
+
+// connectionIn is connectionNamed asked of cfg.
+func connectionIn(cfg config.Config, target, ref string) (string, config.Connection, *view.Error) {
+	none := config.Connection{}
 	name, instance := config.SplitRef(ref)
 	p, verr := configuredEnvironment(cfg, name, core.Namespace(target))
 	if verr != nil {

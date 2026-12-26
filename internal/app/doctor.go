@@ -381,7 +381,7 @@ func doctorTable(reg *registry.Registry, detail bool) view.Table {
 	doctorTheme(add)
 	doctorShadowedPlugins(add)
 	doctorPolicy(add)
-	doctorRoles(add)
+	doctorRoles(reg, add)
 	doctorGrants(reg, add)
 	doctorLocks(add)
 	doctorTrustedServers(add)
@@ -1159,13 +1159,13 @@ func ceilingLimits(c policy.Ceiling) string {
 	return strings.Join(limits, "; ")
 }
 
-// The roles `grant issue` can issue, whether every line of each one
-// parses, and how long each will really stand under the ceiling — a
+// The roles `grant issue` can issue, whether it would refuse one for what
+// it says, and how long each will really stand under the ceiling — a
 // role that fails at issue fails when somebody is in a hurry, and a
 // role whose eight hours are one under the starter policy's cap is a
 // morning of re-issuing; both are findings this row moves out of that
 // moment.
-func doctorRoles(add func(check, status, detail string)) {
+func doctorRoles(reg *registry.Registry, add func(check, status, detail string)) {
 	if roles, verr := role.Available(); verr != nil {
 		detail := verr.Message
 		if _, err := config.Load(); err != nil && view.AsError(err, verr.Code).Message == detail {
@@ -1177,12 +1177,13 @@ func doctorRoles(add func(check, status, detail string)) {
 	} else {
 		names := make([]string, 0, len(roles))
 		var broken []string
+		cfg, _ := config.Load()
 		seen := map[string]int{}
 		for _, r := range roles {
 			seen[r.Name]++
 			names = append(names, r.Name+" ("+rtagrant.EffectiveWindow(r)+")")
-			if _, err := r.Lines(); err != nil {
-				broken = append(broken, err.Error())
+			for _, f := range rtagrant.RoleFaults(r, cfg, reg.Capabilities, reg.Artifact, reg.RefusedBy) {
+				broken = append(broken, f.Err.Message)
 			}
 		}
 		// By name, not in the map's order: a row that changes between two runs

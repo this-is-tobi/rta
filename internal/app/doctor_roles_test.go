@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/internal/registry"
 )
 
 // The starter policy caps grants at one hour a few lines above a commented
@@ -48,7 +50,7 @@ func TestDoctorNamesRolesDefinedTwiceInTheSameOrderEveryTime(t *testing.T) {
 	want := `"alpha" is defined in 2 files, and ` + "`grant issue`" + ` refuses to pick; "bravo"`
 	for range 20 {
 		var said string
-		doctorRoles(func(check, status, detail string) {
+		doctorRoles(registry.New(), func(check, status, detail string) {
 			if check == "roles" {
 				said = status + ": " + detail
 			}
