@@ -206,10 +206,36 @@ type shellFront struct {
 // frontOf is what front says, split where a blank is.
 func frontOf(front string, openCode bool) shellFront {
 	f := shellFront{words: strings.Split(front, " "), openCode: openCode}
+	if !openCode {
+		f.words = shellWordsOf(front)
+	}
 	last := len(f.words) - 1
 	f.words, f.begun = f.words[:last], f.words[last]
 	f.words = slices.DeleteFunc(f.words, func(w string) bool { return w == "" })
 	return f
+}
+
+// shellWordsOf splits front as a shell does, where a blank in quotes or behind a backslash is
+// one of its word: the exec of `kubectl --context="a b" exec *` is the word behind the flag. A
+// quote that nothing closes goes on to the wildcard, and past it.
+func shellWordsOf(front string) []string {
+	var words []string
+	begin, quote := 0, byte(0)
+	for i := 0; i < len(front); i++ {
+		switch c := front[i]; {
+		case c == '\\' && quote != '\'':
+			i++
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == ' ':
+			words, begin = append(words, front[begin:i]), i+1
+		}
+	}
+	return append(words, front[begin:])
 }
 
 // isPlain reports whether f has nothing in it but words, the first of which can be a program.
@@ -275,10 +301,12 @@ func (f shellFront) leaves() reach {
 
 // behind are the ways to go on from way behind the word w, none where that says what runs.
 func (f shellFront) behind(way commandWay, w string) []commandWay {
+	plain := f.unquoted(w)
 	switch {
 	case way.valued && !isAWord(w):
 		if way.how == goesOn {
-			return []commandWay{way} // a text, which goes on or ends with any word behind it
+			way.valued = false
+			return []commandWay{way} // the flag's, whatever is in it
 		}
 		return []commandWay{{how: runsALine}} // code, and nobody here says where it ends
 	case way.twice:
@@ -287,32 +315,38 @@ func (f shellFront) behind(way commandWay, w string) []commandWay {
 	case way.valued:
 		way.valued = false
 		return append(f.behind(way, w), way)
-	case way.name != "" && w == "--":
+	case way.name != "" && plain == "--":
 		if way.how == runsBehindDashes {
 			way.how = runsAProgram
 		}
 		return []commandWay{way}
-	case way.name != "" && f.isFlag(w):
-		return f.flagged(way, strings.TrimLeft(w, "/"))
+	case way.name != "" && f.isFlag(plain):
+		return f.flagged(way, strings.TrimLeft(plain, "/"))
 	case way.how == runsBehindDashes:
 		return []commandWay{way}
 	case way.how == runsBehindOne:
 		return []commandWay{{how: runsAProgram, name: way.name + " …"}}
 	case strings.Contains(w, "=") && slices.Contains([]string{"env", "sudo", "cross-env"}, way.name):
 		return []commandWay{way}
-	case way.how == runsAFile && whatIsGiven().MatchString(strings.ToLower(strings.ReplaceAll(w, "/", ""))):
+	case way.how == runsAFile && whatIsGiven().MatchString(strings.ToLower(strings.ReplaceAll(plain, "/", ""))):
 		return []commandWay{{how: runsALine}}
 	case way.how == runsAFile || way.how == goesOn:
 		return f.named(way.name, w)
 	case way.name == "" && f.openCode && slices.Contains(shellWords, w):
 		return []commandWay{{how: runsALine}}
-	case !namesAProgram(f.unquoted(w)):
+	case !namesAProgram(plain) && (plain == w || !isOneText(w)):
 		if w == "{}" || way.name == "" && !strings.ContainsAny(w, "$`") {
 			return nil // no name, so the flag before it takes it
 		}
 		return []commandWay{{how: runsALine}}
 	}
 	return append(f.named(way.name, w), f.named("", w)...)
+}
+
+// isOneText reports whether w is a text in quotes from its first letter to its last with nothing
+// in it that a shell puts something else for, as the path of a program with a blank in it is.
+func isOneText(w string) bool {
+	return len(w) > 1 && strings.IndexByte(`"'`, w[0]) >= 0 && strings.IndexByte(w[1:], w[0]) == len(w)-2 && !strings.ContainsAny(w, "$`\\")
 }
 
 // whatIsGiven is the path of what a program is given to read, which is no file of its own,
@@ -328,7 +362,7 @@ func (f shellFront) flagged(way commandWay, flag string) []commandWay {
 	switch {
 	case way.name == "command" && (flag == "-v" || flag == "-V"):
 		return nil // which says where a program is, and runs none
-	case (way.name == "python" || way.name == "uv run") && strings.HasSuffix(flag, "m") && !strings.HasPrefix(flag, "--"):
+	case (way.name == "python" || way.name == "uv run") && strings.HasSuffix(flag, "m") && !strings.HasPrefix(flag, "--") && !strings.ContainsAny(flag, "cWX"):
 		return []commandWay{{how: runsAProgram, name: "-m"}}
 	case takesAlone(way.name, flag):
 		return []commandWay{way}
@@ -340,7 +374,14 @@ func (f shellFront) flagged(way commandWay, flag string) []commandWay {
 // named is the program that w is, or that it is with the name before it, if it is a runner.
 func (f shellFront) named(before, w string) []commandWay {
 	var ways []commandWay
-	for _, name := range f.names(w) {
+	names := f.names(w)
+	if before != "" {
+		names = names[len(names)-1:] // the whole word, as `bun ./x` runs a file where `bun x` runs a package
+		if !f.openCode && strings.Contains(w, "/") {
+			return nil
+		}
+	}
+	for _, name := range names {
 		if before != "" {
 			name = before + " " + name
 		}
@@ -353,17 +394,22 @@ func (f shellFront) named(before, w string) []commandWay {
 
 // leftBy is what is left of the command where way has come to the wildcard.
 func (f shellFront) leftBy(way commandWay) reach {
+	begun := f.unquoted(f.begun)
 	switch {
+	case way.name != "" && begun != "" && slices.ContainsFunc(f.named(way.name, begun), func(is commandWay) bool { return is.how != goesOn }):
+		return reachAny // the wildcard is at the end of the word that runs something: `docker exec*`
 	case way.how == goesOn:
 		// Whether or not a flag takes the next word, there is no more in it than in a rule for the
 		// program with nothing behind it: `git -C *` leaves what `git *` does.
 		return reachNamed
-	case way.name == "" && f.begun != "":
+	case strings.ContainsAny(begun, "$`") && way.how != runsAFile:
+		return reachAny // a name that the shell puts there
+	case way.name == "" && begun != "":
 		return reachProgram
-	case f.begun == "" || way.valued || way.how == runsBehindOne || way.how == runsBehindDashes || f.isFlag(f.begun):
+	case begun == "" || way.valued || way.how == runsBehindOne || way.how == runsBehindDashes || f.isFlag(begun):
 		return reachAny
 	case way.how == runsAFile:
-		dir := f.begun[:strings.LastIndexByte(f.begun, '/')+1]
+		dir := begun[:strings.LastIndexByte(begun, '/')+1]
 		if (strings.HasPrefix(dir, "/") || strings.Contains(dir, "..")) && namesOfThose().MatchString(strings.ToLower(strings.ReplaceAll(dir, "/", ""))) {
 			return reachAny
 		}
@@ -375,7 +421,7 @@ func (f shellFront) leftBy(way commandWay) reach {
 // unquoted is w as the shell has it, where what holds the rule against a command has it so too.
 // Where it does not, f has no mark in it that would have to be taken away (isPlain).
 func (f shellFront) unquoted(w string) string {
-	if f.openCode {
+	if f.openCode || !strings.ContainsAny(w, `"'\`) {
 		return w
 	}
 	return strings.NewReplacer(`"`, "", `'`, "", `\`, "").Replace(w)
@@ -482,7 +528,7 @@ func shellRule(rule string) int {
 		return shellScoped
 	}
 	switch left := f.leaves(); {
-	case left == reachAny, left == reachProgram && beginsRunner(f.begun):
+	case left == reachAny, left == reachProgram && beginsRunner(f.unquoted(f.begun)):
 		return shellInterpreter
 	case left != reachNamed && strings.HasSuffix(f.begun, "/"):
 		return shellAnyPath

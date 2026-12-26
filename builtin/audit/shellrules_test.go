@@ -41,6 +41,9 @@ func TestARuleForCommandsSaysWhatRunsOrIsForAny(t *testing.T) {
 			"oc rsh web *", "oc -n x exec web -- *", "podman compose exec web *", "gnome-terminal --tab -- *", "gcloud beta compute ssh *", "aws --profile x ecs execute-command *",
 			// Whatever is in a directory, and from there wherever a path leads.
 			"./*", ".venv/bin/*", "scripts/*", "/opt/*", "~/bin/*", "../*", "sudo ./*", "bash scripts/*", "node src/*.js", "npx @x/*",
+			// One whose second word is whole, and the wildcard is joined to it.
+			"docker exec*", "docker run*", "docker compose exec*", "docker --context x exec*", "kubectl exec*", "kubectl -n x exec*", "uv run*", "npm exec*", "go run*",
+			"git bisect run*", "python3 -m pdb*", "sudo docker exec*",
 			// A name that can be finished as one of these.
 			"b*", "bas?*", "ba?h *", "/usr/bin/p* *", ".venv/bin/py* *", "sudo ba* *", "npx ts* *", "pyth*", "sudo  ba* *",
 			"?=1 *", "A?=1 *", "A_*=1 make *", "sudo A?=1 *", "?>x *", "gi*$x *", "gi?\"t *",
@@ -53,6 +56,7 @@ func TestARuleForCommandsSaysWhatRunsOrIsForAny(t *testing.T) {
 			"gtimeout 5 make *", "genv A=1 make *", "gosu ada make *", "taskset -c 0,1 make *", "taskset 0x3 make *", "rustup run stable cargo test *", "xcrun simctl list *",
 			"doppler run -- npm test *", "chamber exec a b -- make *", "rtx x node@20 -- npm test *", "oc exec web -- ls *", "podman compose up *", "rta kv exec A=a -- make *",
 			"g* status *", "nodenv *", "gitk *", "attach *", "batches *",
+			"docker compose*", "docker execute *", "git bisect*", "kubectl exec-x *", "python3 -m pytest*", "bun ./x *", "bun ./x*", "mise ./x *", "npm --prefix ./x *",
 			"git *", "git status *", "git  status *", "git log*", "git*", "ls*", "npm *", "npm*", "npm run *", "npm run test:*", "npm test -- --x=y *", "pnpm test *", "yarn *",
 			"go test *", "go test -run=X *", "go build ./... *", "make *", "make CC=gcc *", "cargo test *", "cargo run *", "terraform plan*", "kubectl get *", "docker ps *", "docker compose up *",
 			"kubectl -n x get *", "g?t status *", "g*t@2 status *", "n?m test *", "go* test *", "docke? ps *", "b?sh x.sh *", "python3.1? -m pytest *", "?it *", "shred *", "bashful *", "pythonic *", "perldoc *", "timeouts *", "pg_dump *", "tsc *", "phpunit *", "task *",
@@ -89,12 +93,19 @@ func TestARuleOfClaudeCodesSaysWhatRunsOrIsForAny(t *testing.T) {
 			"timeout:*", "timeout 5:*", "nice -n 10 *", "sudo -u root:*", "xargs -n 1 sh:*", "docker run:*", "docker exec -it web:*", "npm exec:*", "npx tsx:*", "uv run *", "ssh:*",
 			"BASH:*", "zsh-5.9:*", `"bash":*`, `b''ash:*`, `b\ash:*`, "$SHELL:*", "A=1 *", "A=1 bash:*", "source:*", "python3 -m:*", "bash /dev/stdin:*",
 			"python3 -c 'import json:*", `node -e "x:*`, "sudo * status", "ba*", ".venv/bin/py*",
+			"docker exec*", "kubectl exec*", `kubectl -n "$NS" exec*`, "uv run*", "go run*", "npm exec*", "python3 -m pdb*",
+			`kubectl --context="a b" exec:*`, `kubectl --context='a "b' exec:*`, `kubectl --context=a\ b exec:*`, `kubectl --context='a\' exec:*`, `kubectl --context="a\" b" exec:*`, `kubectl "-n" x exec:*`, `kubectl "--context=x" ex"ec":*`,
+			`env A="x y" bash:*`, `A="x y" bash:*`, `sudo "-u" root *`, `sudo "--" *`, `bash "-c":*`, `python3 "-c" *`, `python3 -c"import m" *`, `python3 -c"import m" x *`, `bash "/dev/stdin" *`,
+			`bash "/dev/s*`, `docker exec "my web" *`, `docker exec "my web" sh:*`, `timeout 5 "/my x/bash":*`, `sudo "$X" *`, `sudo "a$X" *`, `sudo "a"'$X' *`, `sudo "a"&"b" *`,
+			`"bash*`, `"/bin/ba*`, `nice "ba*`, `$SHELL*`, `"$SHELL*`, `sudo $S*`, "`x*",
 			"gtimeout:*", "gtimeout*", "gosu*", "gosu ada:*", "git bisect run:*", `kubectl -n "$NS" exec:*`, `kubectl -n "a b" exec:*`,
 		},
 		shellAnyPath: {"./scripts/*", ".venv/bin/*", "bash scripts/*", "sudo ./*"},
 		shellScoped: {
 			"A=1 make:*", "A=$X psql *", `A="x y" psql *`, "timeout 5 make:*", "sudo -u root apt:*", "xargs -n 1 grep:*", "npx -y prettier:*", "npm:*", "npm run:*", "git * main", "docker compose up:*",
 			"for f in:*", "do echo:*", "if:*", `git commit -m "x:*`, "curl -H 'A: b' *", "[ -f x ] *", "bas/h:*", "command -v:*", "./gradlew:*", "source venv/bin/activate && python *", "uv run pytest:*",
+			"docker compose*", "docker ./exec *", "mise ./x *", "bun ./x*", `docker "my exec" *`, `kubectl --context="a exec b" get:*`, `kubectl --context="a b" get:*`, `kubectl -n "a exec *`, `kubectl -n "$NS" get exec:*`, `mise exec x "--" make:*`,
+			`env A="x y" make:*`, `env A="x sh" make:*`, `A="x bash" make:*`, `sudo "/my x/make" *`, `docker exec "my web" ls:*`, `"/my x/make" *`, `"make*`, `git commit -m "bash *`,
 			"git -C:*", `git -C "$DIR":*`, `git -C "$DIR" status:*`, `git -c "core.pager=less -R" log:*`, `kubectl -n "$NS" get:*`, "g* status", "go*", "git*", "gosu ada make:*",
 		},
 	} {
