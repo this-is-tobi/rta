@@ -401,6 +401,7 @@ var secretShapes = sync.OnceValue(func() secretPatterns {
 			// a command for a shell, which has words of its own.
 			{needs: `=`, at: re(`(?:\s-[A-Za-z]*c|\beval|\bssh\b[^|;&\n"']*)[ \t]+["']` + assignment), value: word, named: assignedName},
 			{needs: `=`, at: re(`["']` + assignment), value: quoted, named: assignedName, refuses: maskedAlready},
+			{needs: `=`, at: re(`[A-Za-z0-9_]=` + assignment), value: word, named: assignedName},
 			{needs: `=`, at: re("(?:^|[\\s;&|(,`]|\\\\n|\\$env:|\\s--?[A-Za-z][A-Za-z0-9_\\-]*=|\\s-[eD])" + assignment), value: word, named: assignedName},
 		}, passwordRules(re)...),
 		// Whoever has the address can post to it, so the service gives it out as it does

@@ -432,3 +432,21 @@ func BenchmarkSecretsOnALargeCommand(b *testing.B) {
 		})
 	}
 }
+
+// What a variable is given may be another one with its value, for a program that takes them
+// in a word, and the name that counts is the one next to that.
+func TestAnAssignmentInTheValueOfAnotherIsMasked(t *testing.T) {
+	for in, want := range map[string]string{
+		"export EXTRA_ENV=API_TOKEN=hunter":  "export EXTRA_ENV=API_TOKEN=***",
+		"EXTRA_ENV=API_TOKEN=hunter make":    "EXTRA_ENV=API_TOKEN=*** make",
+		"make ARGS=--set=API_TOKEN=hunter x": "make ARGS=--set=API_TOKEN=*** x",
+		"helm --set env=API_TOKEN=hunter":    "helm --set env=API_TOKEN=***",
+		"A=B=C=DB_PASSWORD=hunter x":         "A=B=C=DB_PASSWORD=*** x",
+		"make ARGS=NAME=value x":             "make ARGS=NAME=value x",
+		"test \"$a\"==token=b":               "test \"$a\"==token=b",
+	} {
+		if got := Secrets(in); got != want {
+			t.Errorf("Secrets(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
