@@ -13,7 +13,6 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/config"
-	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
@@ -237,23 +236,9 @@ func (w withTrust) Untrusted(namespace string) bool {
 	return false
 }
 
-// MissingHint is what a profile or a config section naming a plugin that is not
-// registered is told to do: install it when it is one rta ships or an attached
-// index carries, read why it did not start when it is installed and failed. A
-// name that is none of these is asked whether it is a slip for one that is here,
-// or that rta ships: "" when it is near nothing either.
+// MissingHint is plugindist.MissingHint over what discovery found this run.
 func (w withTrust) MissingHint(namespace string) string {
-	if hint, ok := missingPluginHint(w.Capabilities(), namespace); ok {
-		return hint
-	}
-	var names []string
-	for _, p := range w.Plugins() {
-		names = append(names, p.Name)
-	}
-	if guess := near.Word(namespace, append(names, plugindist.FirstPartyNames()...)); guess != "" {
-		return "did you mean `" + guess + "`?"
-	}
-	return ""
+	return plugindist.MissingHint(namespace, w.Plugins(), untrustedPluginsFound, failedPluginsFound)
 }
 
 // noProfile reports whether the command line leaves the environment that is

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -271,5 +272,30 @@ func repoRootOf(t *testing.T) string {
 			t.Fatal("no go.mod above the test's working directory")
 		}
 		dir = parent
+	}
+}
+
+// Every surface asks this one function what to do about a plugin that is named and
+// not here, so what it leaves out is left out everywhere.
+func TestAPluginNamedAndNotHereIsSaidTheOneWay(t *testing.T) {
+	testData(t)
+	writeManifests(t, filepath.Join(paths.Indexes(), "lab"), map[string]string{
+		"weather": strings.ReplaceAll(goodManifest, "pg", "weather"),
+	})
+	running := []plugin.Plugin{{Name: "clusters"}, {Name: "kube"}}
+	untrusted := []pluginhost.Untrusted{{Name: "qdrant", Path: "/opt/bin/rta-plugin-qdrant"}}
+	failed := []pluginhost.Failed{{Name: "redis", Path: "/opt/bin/rta-plugin-redis", Reason: "exited 3"}}
+	for name, want := range map[string]string{
+		"pg":       "pg is a first-party plugin — `rta plugin install pg` installs it",
+		"weather":  "weather is a plugin in the lab index — `rta plugin install weather` installs it",
+		"qdrant":   "qdrant has not been approved to run — `rta plugin trust qdrant` approves the build installed at /opt/bin/rta-plugin-qdrant",
+		"redis":    "redis is installed and failed to start — `rta plugin list` says why",
+		"cluster":  "did you mean `clusters`?",
+		"mongo-db": "",
+		"kube":     "",
+	} {
+		if got := MissingHint(name, running, untrusted, failed); got != want {
+			t.Errorf("MissingHint(%s) = %q, want %q", name, got, want)
+		}
 	}
 }

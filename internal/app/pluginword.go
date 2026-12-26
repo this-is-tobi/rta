@@ -40,17 +40,7 @@ func missingPluginHint(registered []plugin.Capability, target string) (hint stri
 	if loaded(ns) {
 		return "", false
 	}
-	return indexedPluginHint(ns)
-}
-
-// indexedPluginHint is the answer for a word an attached index has a plugin of. It
-// reads the manifests on this machine and reaches no network.
-func indexedPluginHint(word string) (hint string, ok bool) {
-	listed, verr := plugindist.Resolve(word)
-	if verr != nil {
-		return "", false
-	}
-	return word + " is a plugin in the " + listed.Index + " index — `rta plugin install " + word + "` installs it", true
+	return plugindist.IndexedHint(ns)
 }
 
 // loadedIn is the loaded test for a caller that holds the capabilities

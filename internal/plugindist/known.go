@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -148,6 +149,47 @@ func WordHint(word string, loaded func(namespace string) bool,
 		return hint, true
 	}
 	return "", false
+}
+
+// IndexedHint is the answer for a word an attached index has a plugin of. It
+// reads the manifests on this machine and reaches no network.
+func IndexedHint(word string) (hint string, ok bool) {
+	listed, verr := Resolve(word)
+	if verr != nil {
+		return "", false
+	}
+	return word + " is a plugin in the " + listed.Index + " index — `rta plugin install " + word + "` installs it", true
+}
+
+// MissingHint is what a profile or a config section naming a plugin that is not
+// registered is told to do: install it when it is one rta ships or an attached
+// index carries, read why it did not start when it is installed and failed. A
+// name that is none of these is asked whether it is a slip for one that is here,
+// or that rta ships: "" when it is near nothing either.
+//
+// Here and not on each surface, because the dashboard's profiles pane had a copy
+// that ended at the first-party names: for an entry `rta profile show` answered
+// with the install or with "did you mean", the pane pointed at `rta plugin list`.
+func MissingHint(namespace string, running []plugin.Plugin,
+	untrusted []pluginhost.Untrusted, failed []pluginhost.Failed) string {
+	names := make([]string, 0, len(running))
+	for _, p := range running {
+		names = append(names, p.Name)
+	}
+	loaded := func(name string) bool { return slices.Contains(names, name) }
+	if loaded(namespace) {
+		return ""
+	}
+	if hint, ok := WordHint(namespace, loaded, untrusted, failed); ok {
+		return hint
+	}
+	if hint, ok := IndexedHint(namespace); ok {
+		return hint
+	}
+	if guess := near.Word(namespace, append(names, FirstPartyNames()...)); guess != "" {
+		return "did you mean `" + guess + "`?"
+	}
+	return ""
 }
 
 // FirstPartyHintFor is FirstPartyHint for a capability ID or a target that may
