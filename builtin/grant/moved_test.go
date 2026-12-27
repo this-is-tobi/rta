@@ -321,3 +321,41 @@ func TestAGrantThatStandsOnTheBuildBeforeIsNotTheAnswer(t *testing.T) {
 		}
 	}
 }
+
+// The bar of a screen holds one line, and an answer of several is said there as "grant.allow
+// done": what the receipt notes is a warning on a screen, which opens the answer as a page.
+func TestAGrantTypedOnAScreenSaysWhatItsReceiptNotes(t *testing.T) {
+	envSetup(t)
+	typed := func(target string) view.Text {
+		t.Helper()
+		if verr := core.Save(nil); verr != nil {
+			t.Fatal(verr)
+		}
+		v, err := runApprove(context.Background(), plugin.NewRequest(map[string]any{"target": target, "agent": "test"}, false, false).WithSurface(plugin.SurfaceTUI),
+			callCatalog, vaultHere, noneRefused)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.(view.Text)
+	}
+	vaultIs(t, installedNow)
+	for target, want := range map[string][]string{
+		"kv.rename": nil,
+		"kv.get":    {"kv.get reveals the stored value itself"},
+		"vault.get": {"vault.get reveals the stored value itself", "vault has 1 profile", "vault was replaced since this rta started"},
+	} {
+		got := typed(target)
+		if strings.Contains(got.Body, "\n") || !strings.HasPrefix(got.Body, "test may call "+target+" for 15m") {
+			t.Errorf("%s: the bar is given %q", target, got.Body)
+		}
+		if len(got.Warnings) != len(want) {
+			t.Errorf("%s: it warns %+v, want %q", target, got.Warnings, want)
+			continue
+		}
+		for i, w := range got.Warnings {
+			if !strings.HasPrefix(w.Message, want[i]) || w.Code == "" || !w.Advisory {
+				t.Errorf("%s: warning %d is %+v, want an advisory %q", target, i, w, want[i])
+			}
+		}
+	}
+}

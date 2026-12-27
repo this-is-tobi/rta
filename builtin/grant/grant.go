@@ -884,13 +884,19 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	// grant wasted. Said on a dry run too: finding this out is what the dry
 	// run was for.
 	capped, beside := cappedNote(notes), reg.notesOn(seen, g)
-	if req.Surface() == plugin.SurfaceTUI && !req.DryRun && len(beside) == 0 {
+	if req.Surface() == plugin.SurfaceTUI && !req.DryRun {
+		// The bar holds a line, and an answer that warns is opened as a page: as more lines
+		// these were "grant.allow done", a credential that the grant hands over among them.
+		for _, n := range beside {
+			warnings = append(warnings, view.Error{Code: "grant.note", Message: strings.TrimPrefix(n, "note: "), Advisory: true})
+		}
+		warnings = append(warnings, IssuedOn(g)...)
 		return view.Text{Body: barReceipt([]string{nowMay(g, ttl)}, []core.Grant{g}, capped != "", req.String("ttl"), goesOn), Warnings: warnings}, nil
 	}
 	if capped != "" {
 		msg += "\n" + capped
 	}
-	for _, n := range beside {
+	for _, n := range append(beside, issuedOnNotes(g)...) {
 		msg += "\n" + n
 	}
 	return view.Text{Body: msg, Warnings: warnings}, nil

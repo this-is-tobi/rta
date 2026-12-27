@@ -1337,7 +1337,6 @@ func (r registryView) notesOn(seen []string, grants ...core.Grant) []string {
 			profilelessNote(r.catalog, g), unknownAgentNote(seen, g.Agent), lockedNote(g.Agent))
 	}
 	add(olderServerNote())
-	add(issuedOnNotes(grants...)...)
 	return notes
 }
 

@@ -2,14 +2,12 @@ package grant
 
 import (
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	core "github.com/this-is-tobi/rta/internal/grant"
-	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -190,12 +188,6 @@ func TestTheReceiptNamesAServerOnAnotherBuildOfThePlugin(t *testing.T) {
 			}
 			if got := strings.Join(issuedOnNotes(tc.grants...), "\n"); got != tc.want {
 				t.Errorf("note:\n got %q\nwant %q", got, tc.want)
-			}
-			// And where the notes of a receipt are put together.
-			view := registryView{catalog: func() []plugin.Capability { return nil }, artifact: builtIn,
-				refused: func(string) []registry.Refused { return nil }}
-			if notes := view.notesOn(nil, tc.grants...); slices.Contains(notes, tc.want) != (tc.want != "") {
-				t.Errorf("notes = %q, want %q among them", notes, tc.want)
 			}
 		})
 	}
