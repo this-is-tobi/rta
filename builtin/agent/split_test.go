@@ -68,6 +68,66 @@ func TestTheCostIsCutByCallerPromptAndKindOfToken(t *testing.T) {
 	}
 }
 
+// inProjects is a call for each of dollars, each in a project of its own: a costs the first
+// of them, b the second.
+func inProjects(dollars ...int64) []usage.Row {
+	var rows []usage.Row
+	for i, d := range dollars {
+		r := twentyAndEighty()[0]
+		r.Project, r.Counts = "/work/"+string(rune('a'+i)), usage.Counts{Calls: 1, Input: d * 100_000}
+		rows = append(rows, r)
+	}
+	return rows
+}
+
+// ofCut is the part, the cost and the share of each row that cuts by by.
+func ofCut(rows [][]string, by string) []string {
+	var out []string
+	for _, r := range rows {
+		if r[0] == by {
+			out = append(out, r[1]+" "+r[4]+" "+r[5])
+		}
+	}
+	return out
+}
+
+// Which project the cost went to stands first, since it is what --project takes. The names are
+// not known beforehand as the other cuts' parts are, so these go by cost, and what the first five
+// leave is one row: a sixth is shown and not said to be "1 other".
+func TestTheCostIsCutByProject(t *testing.T) {
+	elsewhere := inProjects(10, 30)
+	elsewhere[0].Project = "/other/b"
+	unnamed := inProjects(10, 20, 70)
+	unnamed[2].Project = ""
+	for name, c := range map[string]struct {
+		rows   []usage.Row
+		detail bool
+		want   []string
+	}{
+		"dearest first":           {inProjects(20, 80), false, []string{"b $80.00 80%", "a $20.00 20%"}},
+		"as dear, by name":        {inProjects(50, 50), false, []string{"a $50.00 50%", "b $50.00 50%"}},
+		"six":                     {inProjects(30, 25, 20, 15, 6, 4), false, []string{"a $30.00 30%", "b $25.00 25%", "c $20.00 20%", "d $15.00 15%", "e $6.00 6%", "f $4.00 4%"}},
+		"seven":                   {inProjects(30, 25, 20, 10, 8, 4, 3), false, []string{"a $30.00 30%", "b $25.00 25%", "c $20.00 20%", "d $10.00 10%", "e $8.00 8%", "2 others $7.00 7%"}},
+		"seven, in detail":        {inProjects(30, 25, 20, 10, 8, 4, 3), true, []string{"a $30.00 30%", "b $25.00 25%", "c $20.00 20%", "d $10.00 10%", "e $8.00 8%", "2 others $7.00 7%"}},
+		"one":                     {inProjects(100), false, nil},
+		"two of one name are one": {elsewhere, false, nil},
+		"some in none":            {unnamed, false, []string{"b $20.00 20%", "a $10.00 10%", "not recorded $70.00 70%"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, title := splitRows(roundPrices(), c.rows, c.detail)
+			if cut := ofCut(got, "project"); !slices.Equal(cut, c.want) {
+				t.Errorf("by project:\n got %q\nwant %q", cut, c.want)
+			}
+			if len(c.want) > 0 && got[0][0] != "project" {
+				t.Errorf("the first cut is by %s", got[0][0])
+			}
+			if says := strings.HasPrefix(title, "What it went on — by project, caller, "); says != (len(c.want) > 0) {
+				t.Errorf("the title is %q", title)
+			}
+		})
+	}
+}
+
 // A program reads the figures and not their drawing.
 func TestTheCutsCarryTheirFigures(t *testing.T) {
 	s, ok := splitSection(spendFigures{prices: roundPrices()}, twentyAndEighty(), false)

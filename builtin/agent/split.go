@@ -3,28 +3,32 @@ package agent
 import (
 	"cmp"
 	"slices"
+	"strconv"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/usage"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// splitSection is what the cost of rows went on, cut three ways: who made the calls, how
-// large their prompts were, and what kind of token they were for. Spend says what each model
-// cost; this says why, in the terms a person can do something about: fewer agents or a
-// cheaper model for them, a conversation started again before it has grown long.
+// splitSection is what the cost of rows went on, cut four ways: which project the calls were
+// made in, who made them, how large their prompts were, and what kind of token they were for.
+// Spend says what each model cost; this says why, in the terms a person can do something about:
+// fewer agents or a cheaper model for them, a conversation started again before it has grown
+// long. The projects stand first, by the names --project takes, which narrows the page to one.
 //
 // **Each cut adds up to the whole, and the cuts are never added to each other.** An agent's
 // call with a long prompt is in a part of each. They stand in one table under a column that
 // says which cut a row is of, and the shares of one cut come to 100.
 //
 // The whole is Spend's total: a model that table shows "—" for is out of both (pricedRows). A
-// cut with nothing known of any call is left out, and with none left, or nothing spent, there
-// is no section.
+// cut with nothing known of any call is left out, as is the one by project where there is only
+// one, and with none left, or nothing spent, there is no section.
 func splitSection(fig spendFigures, rows []usage.Row, detail bool) (view.Section, bool) {
 	rows, without := pricedRows(fig, rows, detail)
 	var total float64
 	var callers, prompts, kinds splitCut
+	projects := map[string]splitPart{}
 	callers.parts = []splitPart{{word: usage.CallerSession, name: "the session itself"}, {word: usage.CallerSubagent, name: "subagents"}}
 	for _, size := range []string{usage.PromptTo100K, usage.PromptTo200K, usage.PromptTo500K, usage.PromptOver500K} {
 		prompts.parts = append(prompts.parts, splitPart{word: size, name: size + " tokens"})
@@ -38,6 +42,9 @@ func splitSection(fig spendFigures, rows []usage.Row, detail bool) (view.Section
 			continue
 		}
 		total += usd
+		in := projects[projectName(r.Project)]
+		in.calls, in.tokens, in.usd = in.calls+r.Calls, in.tokens+r.Tokens(), in.usd+usd
+		projects[projectName(r.Project)] = in
 		callers.add(r.Caller, r.Calls, r.Tokens(), usd)
 		prompts.add(r.Prompt, r.Calls, r.Tokens(), usd)
 		// A figure of the CLI's own is of the calls and not of their tokens.
@@ -77,11 +84,18 @@ func splitSection(fig spendFigures, rows []usage.Row, detail bool) (view.Section
 		// four fifths of a cost is no fault for a page to paint red.
 		{Name: "Share", Kind: view.KindPercent},
 	}}
+	title := "What it went on — by "
+	byProject := projectCut(projects).known()
+	if len(byProject) > 1 {
+		title += "project, "
+	} else {
+		byProject = nil
+	}
 	for _, cut := range []struct {
-		by string
-		splitCut
-	}{{"caller", callers}, {"prompt", prompts}, {"tokens", kinds}} {
-		for _, p := range cut.known() {
+		by    string
+		parts []splitPart
+	}{{"project", byProject}, {"caller", callers.known()}, {"prompt", prompts.known()}, {"tokens", kinds.known()}} {
+		for _, p := range cut.parts {
 			// A kind of token is in every call and has none of its own, and a
 			// search has no tokens.
 			calls, spent := view.Plain("—"), view.Plain("—")
@@ -98,7 +112,7 @@ func splitSection(fig spendFigures, rows []usage.Row, detail bool) (view.Section
 	if len(tbl.Rows) == 0 {
 		return view.Section{}, false
 	}
-	return view.Section{ID: "split", Title: "What it went on — by caller, size of prompt and kind of token" + withoutPrice(without), View: tbl}, true
+	return view.Section{ID: "split", Title: title + "caller, size of prompt and kind of token" + withoutPrice(without), View: tbl}, true
 }
 
 // splitPart is one part of a cut of the cost: the tally's word for it, the page's, and what
@@ -109,13 +123,42 @@ type splitPart struct {
 	usd           float64
 }
 
-// splitCut is one way of cutting the cost: its parts in the order they are shown, which is
-// not by cost, so that a part keeps its place from one look at the page to the next; and what
-// is left of it, whose calls say nothing of it. A CLI does not write it or hands its cost over
+// splitCut is one way of cutting the cost: its parts in the order they are shown, which is not
+// by cost but for the projects, so that a part keeps its place from one look at the page to the
+// next; and what is left of it, whose calls say nothing of it. A CLI does not write it or hands its cost over
 // whole, or the calls were counted before rta kept it.
 type splitCut struct {
 	parts []splitPart
 	rest  splitPart
+}
+
+// projectsShown is how many projects are named before the rest of them are one row.
+const projectsShown = 5
+
+// projectCut is the cost by project, the dearest first: the names are not known beforehand, so
+// there is no order for them to keep, and which one it went to is what the cut is read for. What
+// the first few leave is one row, in detail too, where Spend names each of them, unless that is a
+// single project, whose name takes no more room.
+func projectCut(by map[string]splitPart) *splitCut {
+	c := &splitCut{rest: by[""]}
+	for name, p := range by {
+		if name != "" {
+			p.name = name
+			c.parts = append(c.parts, p)
+		}
+	}
+	inorder.By(c.parts, func(a, b splitPart) int {
+		return cmp.Or(cmp.Compare(b.usd, a.usd), cmp.Compare(a.name, b.name))
+	})
+	if len(c.parts) <= projectsShown+1 {
+		return c
+	}
+	others := splitPart{name: strconv.Itoa(len(c.parts)-projectsShown) + " others"}
+	for _, p := range c.parts[projectsShown:] {
+		others.calls, others.tokens, others.usd = others.calls+p.calls, others.tokens+p.tokens, others.usd+p.usd
+	}
+	c.parts = append(c.parts[:projectsShown], others)
+	return c
 }
 
 // add counts calls to the part the tally's word names. A word there is no part for, written by
