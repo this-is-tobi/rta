@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/pluginhost"
@@ -66,32 +67,34 @@ func TestEachConnectionTheScaffoldWritesWorksAsItStands(t *testing.T) {
 		t.Skip("compiles a binary")
 	}
 	root := repoRoot(t)
-	for _, r := range reaches {
+	mades := make([]madeScaffold, len(reaches))
+	var wg sync.WaitGroup
+	for i, r := range reaches {
+		dir := filepath.Join(t.TempDir(), "rta-plugin-probe")
+		s := connectionScaffold(r.role, "probe")
+		s.RtaPath = root
+		if _, err := s.write(dir, false); err != nil {
+			t.Fatal(err)
+		}
+		wg.Go(func() { mades[i] = scaffoldMade(dir, s) })
+	}
+	wg.Wait()
+	for i, r := range reaches {
+		made := mades[i]
 		t.Run(string(r.role), func(t *testing.T) {
-			dir := filepath.Join(t.TempDir(), "rta-plugin-probe")
-			s := connectionScaffold(r.role, "probe")
-			s.RtaPath = root
-			if _, err := s.write(dir, false); err != nil {
-				t.Fatal(err)
+			// A status gives the other end a moment to hang up, which adds up over the
+			// services below. The url's is asked with the environment changed, which a
+			// test that runs beside others may not.
+			if r.role != plugin.EndpointURL {
+				t.Parallel()
 			}
-			if out, err := goFromCache(dir, "mod", "tidy").CombinedOutput(); err != nil {
-				t.Fatalf("go mod tidy on a fresh scaffold failed:\n%s", out)
-			}
-			binary := filepath.Join(dir, s.Binary)
-			if out, err := goFromCache(dir, "build", "-o", binary, ".").CombinedOutput(); err != nil {
-				t.Fatalf("the scaffold does not compile:\n%s", out)
-			}
-			if out, err := goFromCache(dir, "vet", "./...").CombinedOutput(); err != nil {
-				t.Errorf("go vet has something to say about the scaffold:\n%s", out)
-			}
-			out, err := goFromCache(dir, "test", "-v", "./...").CombinedOutput()
-			if err != nil {
-				t.Fatalf("the scaffold fails its own tests:\n%s", out)
+			if made.err != nil {
+				t.Fatal(made.err)
 			}
 			// The one line the suite prints is the waiver the scaffold wrote: no
 			// capability left out, and no advice about code its author has not
 			// touched yet.
-			for _, line := range strings.Split(string(out), "\n") {
+			for _, line := range strings.Split(made.tested, "\n") {
 				if strings.Contains(line, "sdktest:") && !strings.Contains(line, "redaction: probe.status skipped") {
 					t.Errorf("the conformance suite has something to say about the scaffold: %s", line)
 				}
@@ -99,7 +102,7 @@ func TestEachConnectionTheScaffoldWritesWorksAsItStands(t *testing.T) {
 
 			h := pluginhost.New()
 			t.Cleanup(h.CloseAll)
-			c, err := h.Open(context.Background(), binary)
+			c, err := h.Open(context.Background(), made.binary)
 			if err != nil {
 				t.Fatalf("the scaffolded plugin did not load: %v", err)
 			}
@@ -108,7 +111,7 @@ func TestEachConnectionTheScaffoldWritesWorksAsItStands(t *testing.T) {
 			}
 			asksAService(t, r.role, c.Declared.Capabilities[0])
 			if r.role == plugin.EndpointURL {
-				asksThroughAProxy(t, binary)
+				asksThroughAProxy(t, made.binary)
 			}
 		})
 	}
