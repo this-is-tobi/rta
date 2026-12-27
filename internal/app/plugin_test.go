@@ -14,6 +14,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/this-is-tobi/rta/builtin/all"
@@ -61,14 +62,9 @@ func TestTheScaffoldBuildsAndLoads(t *testing.T) {
 		}
 	}
 
-	tidy := goFromCache(dir, "mod", "tidy")
-	if out, err := tidy.CombinedOutput(); err != nil {
-		t.Fatalf("go mod tidy on a fresh scaffold failed:\n%s", out)
-	}
-	binary := filepath.Join(dir, s.Binary)
-	build := goFromCache(dir, "build", "-o", binary, ".")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("the scaffold does not compile:\n%s", out)
+	made := scaffoldMade(dir, s)
+	if made.err != nil {
+		t.Fatal(made.err)
 	}
 
 	// The scaffold ships a conformance test, so it had better pass. An author
@@ -78,19 +74,14 @@ func TestTheScaffoldBuildsAndLoads(t *testing.T) {
 	// a required input, so a scaffold that left conformanceInputs empty passed
 	// with the greeting "not run": green, and checking nothing, which is the
 	// outcome the test's own comment warns an author against.
-	suite := goFromCache(dir, "test", "-v", "./...")
-	out, err := suite.CombinedOutput()
-	if err != nil {
-		t.Fatalf("the scaffold fails its own conformance suite:\n%s", out)
-	}
-	if strings.Contains(string(out), "not run") {
-		t.Errorf("the scaffold's own capability is not driven by its conformance suite:\n%s", out)
+	if strings.Contains(made.tested, "not run") {
+		t.Errorf("the scaffold's own capability is not driven by its conformance suite:\n%s", made.tested)
 	}
 
 	// And it is a plugin rta accepts, not merely a program that builds.
 	h := pluginhost.New()
 	t.Cleanup(h.CloseAll)
-	c, err := h.Open(context.Background(), binary)
+	c, err := h.Open(context.Background(), made.binary)
 	if err != nil {
 		t.Fatalf("the scaffolded plugin did not load: %v", err)
 	}
@@ -617,6 +608,39 @@ func goFromCache(dir string, args ...string) *exec.Cmd {
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOSUMDB=off")
 	return cmd
+}
+
+// madeScaffold is a scaffold as its author has it a minute after `rta plugin new`.
+type madeScaffold struct {
+	binary string
+	tested string // what `go test -v` said
+	err    error  // what any of the commands had to say against it
+}
+
+// scaffoldMade puts the scaffold written to dir through what its author runs first: tidied,
+// then built, vetted and tested. The last three at the same time, since none needs another's
+// result: a go command is one step after another for most of its time, and a scaffold of
+// each kind put through four of them in turn was the longest test of the suite.
+func scaffoldMade(dir string, s scaffold) madeScaffold {
+	made := madeScaffold{binary: filepath.Join(dir, s.Binary)}
+	run := func(failed string, args ...string) (string, error) {
+		out, err := goFromCache(dir, args...).CombinedOutput()
+		if err != nil {
+			return "", fmt.Errorf("%s: %w\n%s", failed, err, out)
+		}
+		return string(out), nil
+	}
+	if _, made.err = run("go mod tidy on a fresh scaffold failed", "mod", "tidy"); made.err != nil {
+		return made
+	}
+	var compiles, vetted, passes error
+	var wg sync.WaitGroup
+	wg.Go(func() { _, compiles = run("the scaffold does not compile", "build", "-o", made.binary, ".") })
+	wg.Go(func() { _, vetted = run("go vet has something to say about the scaffold", "vet", "./...") })
+	wg.Go(func() { made.tested, passes = run("the scaffold fails its own tests", "test", "-v", "./...") })
+	wg.Wait()
+	made.err = errors.Join(compiles, vetted, passes)
+	return made
 }
 
 // An error a command returns without printing it must reach the user.
