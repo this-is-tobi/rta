@@ -1043,7 +1043,7 @@ func (cf *capForm) boxes() []formBox {
 	out := make([]formBox, len(cf.fields))
 	for i, f := range cf.fields {
 		out[i] = formBox{
-			widget: bare(cf.widgets[i]), name: fieldTitle(f.Name), head: cf.heads[f.Name],
+			widget: bare(cf.widgets[i]), typed: cf.syncs[f.Name], name: fieldTitle(f.Name), head: cf.heads[f.Name],
 			required: requiredHere(f), masked: f.Type.Sensitive(), choices: cf.choices[f.Name],
 			help:    func() string { return cf.help(f) },
 			hint:    func() string { return cf.hint(f) },
