@@ -181,6 +181,7 @@ func findManifests(fsys fs.FS, recursive bool) (found []string, cov coverage, er
 		found, withheld := manifestsIn(fsys, ".")
 		return found, coverage{withheld: withheld}, nil
 	}
+	fsys = &listings{FS: fsys}
 	err = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			// An unreadable subdirectory is not a reason to abandon the
@@ -223,8 +224,19 @@ func findManifests(fsys fs.FS, recursive bool) (found []string, cov coverage, er
 // manifestNames declares, and those the call's bounds refused. A refusal
 // from the bounds is the one *view.Error a stat here gives: the filesystem
 // on this machine and a clone's answer with the platform's own errors.
+//
+// **Only a name the directory lists is asked for.** Under a root a question is
+// the whole path judged again, from the root down, and one for each name in
+// every directory was nearly all that a recursive scan did. A directory that
+// cannot be listed is asked for every name, since it can still hold one that
+// opens; and a volume that does not tell capitals from small letters lists
+// GO.MOD and answers to go.mod.
 func manifestsIn(fsys fs.FS, dir string) (found []string, withheld []withheldManifest) {
+	listed, unlisted := fs.ReadDir(fsys, dir)
 	for _, name := range manifestNames {
+		if unlisted == nil && !slices.ContainsFunc(listed, func(e fs.DirEntry) bool { return strings.EqualFold(e.Name(), name) }) {
+			continue
+		}
 		full := path.Join(dir, name)
 		st, err := fs.Stat(fsys, full)
 		var refused *view.Error
@@ -237,6 +249,25 @@ func manifestsIn(fsys fs.FS, dir string) (found []string, withheld []withheldMan
 	}
 	return found, withheld
 }
+
+// listings is a tree that keeps its last listing, which a walk asks for right after
+// manifestsIn did.
+type listings struct {
+	fs.FS
+	of      string
+	entries []fs.DirEntry
+	err     error
+}
+
+func (l *listings) ReadDir(name string) ([]fs.DirEntry, error) {
+	if l.of != name {
+		l.entries, l.err = fs.ReadDir(l.FS, name)
+		l.of = name
+	}
+	return l.entries, l.err
+}
+
+func (l *listings) Stat(name string) (fs.FileInfo, error) { return fs.Stat(l.FS, name) }
 
 // depthOf counts directory levels below the root. fs paths are already
 // relative to it, so this is a separator count and not a filepath.Rel.
