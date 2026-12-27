@@ -1,8 +1,11 @@
 package tui
 
 import (
+	"context"
+	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"charm.land/bubbles/v2/spinner"
@@ -19,13 +22,43 @@ import (
 // capabilities it names — which is exactly the kind of agreement that rots
 // silently when one side is edited.
 
+// realRegistry is the built-in plugins. The tiles that watch this machine for a moment before
+// they answer, half a second of it for net.overview, are asked once for the whole suite: a test
+// that has them on a screen is about the screen.
 func realRegistry(t *testing.T) *registry.Registry {
 	t.Helper()
-	reg, err := all.Registry(nil)
+	built, err := all.Registry(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	reg := registry.New()
+	for _, p := range built.Plugins() {
+		p.Capabilities = slices.Clone(p.Capabilities)
+		for i, c := range p.Capabilities {
+			if c.ID == "net.overview" || c.ID == "sys.overview" {
+				p.Capabilities[i].Run = measuredOnce(c)
+			}
+		}
+		if err := reg.RegisterHeld(p); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return reg
+}
+
+type measurement func() (view.View, error)
+
+// measurements is what each question put to those tiles was answered.
+var measurements sync.Map
+
+// measuredOnce lets the first to ask have its answer whole, whatever deadline it asked under:
+// one that gave up would be the answer of every test after it.
+func measuredOnce(c plugin.Capability) plugin.Handler {
+	return func(ctx context.Context, req plugin.Request) (view.View, error) {
+		ask, _ := measurements.LoadOrStore(fmt.Sprint(c.ID, req.Surface(), req.Values()),
+			measurement(sync.OnceValues(func() (view.View, error) { return c.Run(context.WithoutCancel(ctx), req) })))
+		return ask.(measurement)()
+	}
 }
 
 func TestTheConsentQueueCanBeAnsweredFromTheTUI(t *testing.T) {

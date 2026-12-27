@@ -211,7 +211,8 @@ func TestTheConfigIsAskedAboutAsTheSessionOpens(t *testing.T) {
 		if cmd == nil {
 			continue
 		}
-		if batch, is := cmd().(configMsg); is {
+		msg, _ := resolveCmd(cmd)
+		if batch, is := msg.(configMsg); is {
 			found = batch.found.Idle == 2
 		}
 	}

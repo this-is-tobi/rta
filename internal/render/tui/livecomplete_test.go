@@ -13,6 +13,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -198,17 +199,7 @@ func TestALiveAnswerThatWouldDisplayAsSomethingElseIsDropped(t *testing.T) {
 // log.
 func poisonKubectl(t *testing.T) string {
 	t.Helper()
-	poison := filepath.Join(t.TempDir(), "bin")
-	if err := os.MkdirAll(poison, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	ran := filepath.Join(poison, "kubectl-ran")
-	if err := os.WriteFile(filepath.Join(poison, "kubectl"),
-		[]byte("#!/bin/sh\ntouch "+ran+"\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", poison+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return ran
+	return filepath.Join(testenv.ProgramsFirst(t, map[string]string{"kubectl": `touch "$dir/ran"; exit 1`}), "ran")
 }
 
 // A live fetch under a cluster connection is refused with the reason — for

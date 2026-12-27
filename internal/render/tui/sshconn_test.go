@@ -11,6 +11,7 @@ import (
 	huh "charm.land/huh/v2"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/testenv"
 )
 
 // The editor and run-form rules about a forward were written under `kube:`
@@ -195,16 +196,7 @@ func TestTheCredentialEditorUnderAnSSHTunnel(t *testing.T) {
 // the scheme. The poisoned ssh proves no keypress ever launches one.
 func TestALiveFetchUnderAnSSHTargetIsRefused(t *testing.T) {
 	noHistory(t)
-	poison := filepath.Join(t.TempDir(), "bin")
-	if err := os.MkdirAll(poison, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	ran := filepath.Join(poison, "ssh-ran")
-	if err := os.WriteFile(filepath.Join(poison, "ssh"),
-		[]byte("#!/bin/sh\ntouch "+ran+"\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", poison+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ran := filepath.Join(testenv.ProgramsFirst(t, map[string]string{"ssh": `touch "$dir/ran"; exit 1`}), "ran")
 
 	lr := &liveRecorder{}
 	m, c := liveModel(t, lr, map[string]config.Profile{
