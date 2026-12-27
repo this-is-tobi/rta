@@ -493,8 +493,8 @@ func TestAGrantOnAnUnusableProfileSaysWhyEveryCallIsRefused(t *testing.T) {
 		t.Errorf("the draft for an operator carries %q (%v), want %q", prepared.Notes, verr, cannot)
 	}
 
-	if got := pair(receipt(bundleIssue(t, map[string]any{"profile": "stale", "agent": "test"})), "note"); !strings.Contains(got, cannot) {
-		t.Errorf("the receipt of a bundle on an unusable profile carries %q, want %q", got, cannot)
+	if got := pair(receipt(bundleIssue(t, map[string]any{"profile": "stale", "agent": "test"})), "note"); !strings.HasPrefix(got, strings.TrimPrefix(cannot, "note: ")) {
+		t.Errorf("the receipt of a bundle on an unusable profile carries %q, want %q", got, strings.TrimPrefix(cannot, "note: "))
 	}
 }
 
