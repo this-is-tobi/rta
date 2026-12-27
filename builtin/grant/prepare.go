@@ -1068,6 +1068,8 @@ func olderServersNamed() (string, int) {
 // keeps it byte-identical to an ungranted call, so an agent cannot enumerate
 // the operator's profiles), and that is exactly why the person reading the
 // roster has to be able to find it here.
+//
+// And on what issues a role or an environment (issuedTogether), whose grants the answer lists.
 func olderServerWarning() *view.Error {
 	named, n := olderServersNamed()
 	if n == 0 {
@@ -1333,9 +1335,22 @@ func otherGuardWarning(grants []core.Grant) *view.Error {
 	}
 }
 
-// issuedOnNotes is IssuedOn as the lines of a receipt.
-func issuedOnNotes(grants ...core.Grant) []string {
+// issuedTogether is IssuedOn for the grants of a role or an environment, with what notesOn says
+// last beside one that is typed: that a server which is open runs another build of rta. Once, since
+// it is said of the server and not of a line. A warning on every surface, since the footer of the
+// TUI holds a line and opens an answer that has one as a page.
+func issuedTogether(grants ...core.Grant) []view.Error {
 	said := IssuedOn(grants...)
+	if w := olderServerWarning(); w != nil {
+		said = append(said, *w)
+	}
+	return said
+}
+
+// issuedOnNotes is IssuedOn as the lines of a receipt.
+func issuedOnNotes(grants ...core.Grant) []string { return asNotes(IssuedOn(grants...)) }
+
+func asNotes(said []view.Error) []string {
 	notes := make([]string, len(said))
 	for i, e := range said {
 		notes[i] = "note: " + e.Message + " — " + e.Hint

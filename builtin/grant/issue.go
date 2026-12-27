@@ -226,7 +226,7 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 	wouldGo := reg.goOn(answered, prepared...).said
 	if req.DryRun {
 		would := iss.dryRun(sf, prepared, plan, notes, replacing, wouldGo)
-		would.Warnings = IssuedOn(prepared...)
+		would.Warnings = issuedTogether(prepared...)
 		return would, nil
 	}
 	if guard.Enabled() {
@@ -235,7 +235,7 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 			// records in it are whoever's wrote that.
 			var listed strings.Builder
 			iss.listBeforeSigning(&listed, sf, prepared, replaces, notes, replacing)
-			for _, n := range issuedOnNotes(prepared...) {
+			for _, n := range asNotes(issuedTogether(prepared...)) {
 				fmt.Fprintln(&listed, "  "+n)
 			}
 			BeforePassphrase(os.Stderr, strings.TrimSuffix(listed.String(), "\n"))
@@ -260,7 +260,7 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 	}
 	// Asked now, and not with the notes on the lines: a plugin can be replaced for as long as the
 	// passphrase took. Before anything is held, since it reads what others write.
-	issuedOn := IssuedOn(prepared...)
+	issuedOn := issuedTogether(prepared...)
 	grants, release, verr := hold(prepared)
 	if verr != nil {
 		return nil, verr
