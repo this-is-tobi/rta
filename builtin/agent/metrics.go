@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	rtagrant "github.com/this-is-tobi/rta/builtin/grant"
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/grant"
@@ -19,6 +20,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/plans"
+	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/internal/usage"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -487,7 +489,8 @@ func callSamples(counts map[callKey]int) []sample {
 // each one — a dashboard's reach flat across an upgrade that had taken all
 // of it away. Judged by Grant.ArtifactFrom against artifact, the registry's
 // lookup, which is how grant list marks such a grant and how the gate
-// refuses its calls; nil judges nothing, as the listing's boundBy does.
+// refuses its calls; nil judges nothing, as the listing's boundBy does. One that
+// a server open since before the upgrade honours still is reach, and is counted.
 func grantSamples(artifact func(string) (string, bool)) []sample {
 	grants, verr := grant.Load()
 	if verr != nil {
@@ -495,12 +498,13 @@ func grantSamples(artifact func(string) (string, bool)) []sample {
 	}
 	type key struct{ target, agent string }
 	counts := map[key]int{}
+	open, _ := session.List()
 	now := time.Now()
 	for _, g := range grants {
 		if !g.Active(now) {
 			continue
 		}
-		if artifact != nil && g.ArtifactFrom(artifact) != grant.ArtifactCurrent {
+		if artifact != nil && g.ArtifactFrom(artifact) != grant.ArtifactCurrent && len(rtagrant.HonouredStill(open, g)) == 0 {
 			continue
 		}
 		counts[key{g.Target, g.Agent}]++
