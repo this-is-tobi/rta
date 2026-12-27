@@ -189,7 +189,8 @@ func costCell(s sessionSpend) view.Cell {
 // usageSections are what a session spent, for its page: what it came to,
 // how much of its input was read from the cache, Copilot's credits, and the
 // plan's windows when this session is the one that last moved them; then its
-// tokens by model. A session with nothing counted has neither.
+// tokens by model, and what its cost went on. A session with nothing counted
+// has none of them.
 func usageSections(s activity.Session, rows []usage.Row, p usage.Prices, snaps []plans.Snapshot, now time.Time) []view.Section {
 	mine := slices.DeleteFunc(slices.Clone(rows), func(r usage.Row) bool { return r.CLI != s.CLI || r.Session != s.ID })
 	byModel := spendRows(mine, p, func(k usage.Key) usage.Key {
@@ -249,10 +250,14 @@ func usageSections(s activity.Session, rows []usage.Row, p usage.Prices, snaps [
 		tbl.Add(view.Plain(model), tokenCell(m.Input), tokenCell(m.Write5m+m.Write1h), tokenCell(m.Read), tokenCell(m.Output), cost)
 	}
 	tbl.Total = len(tbl.Rows)
-	return []view.Section{
+	out := []view.Section{
 		{ID: "usage", Title: "Usage", View: kv},
 		{ID: "usage-models", Title: "Usage by model", View: tbl},
 	}
+	if split, ok := splitSection(spendFigures{prices: p}, mine, false); ok {
+		out = append(out, split)
+	}
+	return out
 }
 
 // sessionPlan is the plan's windows as the CLI's newest figures say them,
