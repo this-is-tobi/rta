@@ -715,6 +715,11 @@ func (cf *capForm) asSeeded(f plugin.Field, v any) any {
 		return v
 	}
 	if t, one := seed.(string); one {
+		if f.Type == plugin.Text && *cf.bindings[f.Name] == cf.opened[f.Name] {
+			// With the space at its ends, which is the last line's end and how far in
+			// the first line begins.
+			return t
+		}
 		if disp := textclean.Terminal(t); disp != t && seedString(disp) == seedString(v) {
 			return strings.TrimSpace(t)
 		}
@@ -971,14 +976,17 @@ func newCapForm(c plugin.Capability, fs []plugin.Field, defaults map[string]any,
 			// lines with $EDITOR behind it is not a field anybody completes.
 			// Capability.validate refuses Suggest on a Text input, so nothing
 			// is being dropped here — see pkg/plugin.
-			fields = append(fields, undrawn{huh.NewText().
+			typed := cf.bind(f.Name, "")
+			typed.tabbed = true
+			typed.hold(defaultString(f))
+			fields = append(fields, textBox{undrawn{huh.NewText().
 				// ctrl+e opens $EDITOR on the body, which is how a note gets
 				// written in the tool you write in; the bar says so (fieldHints).
 				ExternalEditor(true).
 				Lines(textRows).
 				ShowLineNumbers(false).
-				Accessor(cf.bind(f.Name, defaultString(f))).
-				Validate(cf.validator(f))})
+				Accessor(typed).
+				Validate(cf.validator(f))}, typed})
 		case plugin.StringSlice:
 			// A []string default (from a declared Field.Default or a
 			// Prefill result, e.g. a task's current tags) must render as
@@ -1099,10 +1107,23 @@ func (cf *capForm) record(name string, in *huh.Input) *huh.Input {
 // form is submitted, and huh's own change detection, both on the event loop
 // goroutine that writes it. Only Get crosses a goroutine boundary, and only it
 // needs the lock on the read side.
+//
+// tabbed is a text whose widget holds spaces for its tabs, put what is being pasted into it,
+// "" for nothing, and beyond the end of it that the widget has no room for (formtext.go).
 type syncString struct {
 	mu     sync.Mutex
 	value  string
 	mirror *string
+	tabbed bool
+	put    string
+	beyond string
+}
+
+// putting says what the message the widget is given next puts into the text.
+func (s *syncString) putting(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.put = text
 }
 
 func (s *syncString) Get() string {
@@ -1113,9 +1134,12 @@ func (s *syncString) Get() string {
 
 func (s *syncString) Set(value string) {
 	s.mu.Lock()
+	if s.tabbed {
+		value = retabbed(s.value, value, s.put)
+	}
 	s.value = value
 	s.mu.Unlock()
-	*s.mirror = value
+	*s.mirror = value + s.beyond
 }
 
 // defaultString renders a field's default the way its widget shows it.
@@ -2014,7 +2038,8 @@ func (cf *capForm) answer(f plugin.Field) (any, bool) {
 // another secret than the same command stored, and a store whose passphrase was
 // chosen at the prompt with a space at an end could never be unlocked from the
 // TUI. A list of secrets is the list grammar's to read (typedValue), which
-// decides about the space at an element's ends as the CLI's list flag does.
+// decides about the space at an element's ends as the CLI's list flag does. And a
+// text of several lines keeps how far in its first one begins (withoutEmptyEnds).
 func boxAnswer(f plugin.Field, text string) (any, bool) {
 	raw := strings.TrimSpace(text)
 	switch {
@@ -2022,6 +2047,8 @@ func boxAnswer(f plugin.Field, text string) (any, bool) {
 		return nil, false
 	case f.Type == plugin.Secret:
 		return text, true
+	case f.Type == plugin.Text:
+		return withoutEmptyEnds(text), true
 	}
 	return typedValue(f, raw), true
 }

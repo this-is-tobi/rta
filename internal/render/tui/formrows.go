@@ -78,9 +78,12 @@ func (u undrawn) Update(msg tea.Msg) (huh.Model, tea.Cmd) {
 	return u, cmd
 }
 
-// bare is the widget of a field, out of what huh was given of it (undrawn).
+// bare is the widget of a field, out of what huh was given of it (undrawn, textBox).
 func bare(f huh.Field) huh.Field {
-	if u, ok := f.(undrawn); ok {
+	switch u := f.(type) {
+	case undrawn:
+		return u.Field
+	case textBox:
 		return u.Field
 	}
 	return f
