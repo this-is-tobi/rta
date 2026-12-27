@@ -220,6 +220,15 @@ func TestAnApprovalWarnsOfACallThatStays(t *testing.T) {
 // the only one that the grant is an answer to, and each of the others runs as well.
 func TestAnAnswerThatCouldNotBeWrittenSaysWhatBecameOfTheCall(t *testing.T) {
 	const line = "\n  claude's kv.get db-password (request "
+	// What kept the answer from being written can keep another in the queue as well, so the client is
+	// to be connected again only where its server is known to be the reason.
+	stuck := func(_ string, others []string) string {
+		return "\n1 call should have gone on with this and still waits: claude's kv.get db-password (request " + others[0] + ")"
+	}
+	behind := func(id string, others []string) string {
+		return stuck(id, others) + " — reconnect the client that asked: " +
+			"its server goes by the plugins and the guard it started with. `rta doctor` names a server that runs another build of rta"
+	}
 	for path, c := range map[string]struct {
 		answer map[string]any
 		stands string
@@ -234,26 +243,35 @@ func TestAnAnswerThatCouldNotBeWrittenSaysWhatBecameOfTheCall(t *testing.T) {
 			stays, stay         bool
 			others, times, uses int
 			want                func(id string, others []string) string
+			// server is one that is open, no Agent for none.
+			server presence.Record
 		}{
-			"alone": {false, false, 0, 1, 0, func(string, []string) string { return "" }},
+			"alone": {false, false, 0, 1, 0, func(string, []string) string { return "" }, presence.Record{}},
 			"another beside it": {false, false, 1, 1, 0, func(id string, others []string) string {
 				return "\n2 calls that this covers no longer wait:" + line + id + ")" + line + others[0] + ")"
-			}},
+			}, presence.Record{}},
 			"identical ones": {false, false, 0, 3, 0, func(id string, _ []string) string {
 				return "\n3 calls that this covers no longer wait:" + line + id + ", 3 identical calls)"
-			}},
+			}, presence.Record{}},
 			"identical ones, and a use for one": {false, false, 0, 3, 1, func(id string, _ []string) string {
 				return "\n3 calls that this covers no longer wait; there was room for 1 of them:" + line + id + ", 3 identical calls)"
-			}},
-			"it stays": {true, false, 0, 1, 0, func(string, []string) string { return "" }},
+			}, presence.Record{}},
+			"it stays": {true, false, 0, 1, 0, func(string, []string) string { return "" }, presence.Record{}},
 			"it stays, and another goes": {true, false, 1, 1, 0, func(_ string, others []string) string {
 				return "\n1 of 2 calls that this covers no longer waits:" + line + others[0] + ")"
-			}},
-			"it goes, and another stays": {false, true, 1, 1, 0, func(string, []string) string { return "" }},
+			}, presence.Record{}},
+			"it goes, and another stays":                           {false, true, 1, 1, 0, stuck, presence.Record{}},
+			"it stays, and so does another":                        {true, true, 1, 1, 0, stuck, presence.Record{}},
+			"another stays, with a server on another build of rta": {false, true, 1, 1, 0, behind, presence.Record{Agent: "claude", Version: "v0.21.1"}},
+			"another stays, with one on another build of the plugin": {false, true, 1, 1, 0, behind, presence.Record{Agent: "claude", Version: "v0.22.0",
+				Plugins: map[string]string{"kv": strings.Repeat("a", 64)}}},
+			"another stays, with one that has another guard":         {false, true, 1, 1, 0, behind, presence.Record{Agent: "claude", Version: "v0.22.0", Guard: "0badc0de"}},
+			"another stays, with one that is as this rta is":         {false, true, 1, 1, 0, stuck, presence.Record{Agent: "claude", Version: "v0.22.0"}},
+			"another stays, and another agent's is on another build": {false, true, 1, 1, 0, stuck, presence.Record{Agent: "cursor", Version: "v0.21.1"}},
 			"as many as one agent has": {false, false, consent.MaxEach - 1, 1, 0, func(id string, others []string) string {
 				return fmt.Sprintf("\n%d calls that this covers no longer wait:", consent.MaxEach) + line + id + ")" + line + others[0] + ")" + line + others[1] +
 					fmt.Sprintf(")\n  and %d more", consent.MaxEach-3)
-			}},
+			}, presence.Record{}},
 		} {
 			if waits.uses > 0 && c.answer["role"] == nil {
 				continue
@@ -265,6 +283,14 @@ func TestAnAnswerThatCouldNotBeWrittenSaysWhatBecameOfTheCall(t *testing.T) {
 						entry += " --max-uses " + strconv.Itoa(waits.uses)
 					}
 					ownRole(t, roleSetup(t), "  dev:\n    grants:\n      - "+entry+"\n")
+					if open := waits.server; open.Agent != "" {
+						presence.SetSelf("v0.22.0")
+						t.Cleanup(func() { presence.SetSelf("") })
+						open.ID, open.Since, open.PID = presence.NewID(), time.Now(), 17188
+						if err := presence.Start(open); err != nil {
+							t.Fatal(err)
+						}
+					}
 					var id string
 					if waits.stays {
 						id = parkFor(t, "claude").ID
@@ -275,7 +301,7 @@ func TestAnAnswerThatCouldNotBeWrittenSaysWhatBecameOfTheCall(t *testing.T) {
 					var others []string
 					for range waits.others {
 						if waits.stay {
-							parkFor(t, "claude")
+							others = append(others, parkedAs(t, "claude", "", "kv.get", "db-password"))
 							continue
 						}
 						other, _ := servedAs(t, "claude", "kv.get", "db-password")
@@ -299,6 +325,58 @@ func TestAnAnswerThatCouldNotBeWrittenSaysWhatBecameOfTheCall(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A queue that nothing can be written in holds the answer and the other calls up alike, whose
+// servers are fine: they go on by themselves once it can be.
+func TestACallHeldUpByWhatHeldTheAnswerUpHasNoFaultyServer(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes in any directory")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		ownRole(t, roleSetup(t), "  dev:\n    grants:\n      - kv.get\n")
+		id := parkedAs(t, "claude", "", "kv.get", "db-password")
+		other, answered := servedAs(t, "claude", "kv.get", "token")
+		if err := os.Chmod(consent.Dir(), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		writable := func() { _ = os.Chmod(consent.Dir(), 0o700) }
+		t.Cleanup(writable)
+		_, err := run(t, "agent.approve", map[string]any{"id": id, "role": "dev"})
+		ve := view.AsError(err, "")
+		if ve.Code != "agent.approve.unreleased" || !strings.HasSuffix(ve.Message, "\n1 call should have gone on with this and still waits: claude's kv.get token (request "+other+")") {
+			t.Errorf("it says %s: %s\nwant that the other call still waits, and nothing of its server", ve.Code, ve.Message)
+		}
+		writable()
+		if a := <-answered; !a.Allowed || !a.Granted {
+			t.Errorf("the other call came to %+v, want that it went on by the grant", a)
+		}
+	})
+}
+
+// Where the answer was refused for the call being gone, everything can be written and what keeps
+// another is its server, as on a receipt.
+func TestACallThatStaysWhereTheAnswerCameTooLateHasItsRemedy(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ownRole(t, roleSetup(t), "  dev:\n    grants:\n      - kv.get\n")
+		id, other := parkedAs(t, "claude", "", "kv.get", "db-password"), parkedAs(t, "claude", "", "kv.get", "token")
+		decided := decide
+		t.Cleanup(func() { decide = decided })
+		decide = func(held *consent.Held, id string, allow bool, by string) error {
+			files, err := filepath.Glob(filepath.Join(consent.Dir(), id+".*"))
+			if err != nil || len(files) != 1 {
+				t.Fatalf("the call waits as %v, %v", files, err)
+			}
+			if err := os.Remove(files[0]); err != nil {
+				t.Fatal(err)
+			}
+			return decided(held, id, allow, by)
+		}
+		_, err := run(t, "agent.approve", map[string]any{"id": id, "role": "dev"})
+		if ve := view.AsError(err, ""); !strings.Contains(ve.Message, "kv.get token (request "+other+") — reconnect the client that asked: ") {
+			t.Errorf("it says %s: %s\nwant what to do about the other call", ve.Code, ve.Message)
+		}
+	})
 }
 
 // laterGate is onAnyGrant of a server that is held up until from.

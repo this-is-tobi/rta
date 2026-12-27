@@ -1303,6 +1303,15 @@ func IssuedOn(grants ...core.Grant) []view.Error {
 	return said
 }
 
+// behind reports whether a server that is open under a name one of grants is for is known to go
+// by something else than they were issued by: the guard, the build of a plugin, or that of rta.
+func behind(grants []core.Grant) bool {
+	return otherGuardWarning(grants) != nil || len(otherPluginServers(movedUnder(grants), grants...)) > 0 ||
+		slices.ContainsFunc(session.OtherBuilds(session.Self()), func(s session.Record) bool {
+			return slices.ContainsFunc(grants, func(g core.Grant) bool { return g.Agent == s.Agent })
+		})
+}
+
 // otherGuardWarning names the servers under a name that one of grants is for that refuse every
 // grant, having started under another guard than the one now (guard.Pin).
 //

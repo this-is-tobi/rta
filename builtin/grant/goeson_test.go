@@ -198,15 +198,17 @@ func TestACallThatDoesNotGoOnIsSaidToWait(t *testing.T) {
 	for name, c := range map[string]struct {
 		goes, stays int
 		uses        int
+		rate        string
 		receipt     string
 		warns       string
 		most        time.Duration
 	}{
-		"all go on":              {2, 0, 0, "2 calls that this covers no longer wait:", "", 2 * consent.PollEvery},
-		"all there are uses for": {1, 2, 1, "1 of 3 calls that this covers no longer waits, which is all there are uses for:", "", 2 * consent.PollEvery},
-		"one stays":              {1, 1, 0, "1 of 2 calls that this covers no longer waits:", "1 call should have gone on with this and still waits: claude's kv.get stays0 (request ", lookFor},
-		"none goes on":           {0, 1, 0, "", "1 call should have gone on with this and still waits: claude's kv.get stays0 (request ", lookFor},
-		"one of those that stay": {0, 2, 1, "", "1 call should have gone on with this and still waits, among claude's kv.get stays", lookFor},
+		"all go on":              {2, 0, 0, "", "2 calls that this covers no longer wait:", "", 2 * consent.PollEvery},
+		"all there are uses for": {1, 2, 1, "", "1 of 3 calls that this covers no longer waits, which is all there are uses for:", "", 2 * consent.PollEvery},
+		"one stays":              {1, 1, 0, "", "1 of 2 calls that this covers no longer waits:", "1 call should have gone on with this and still waits: claude's kv.get stays0 (request ", lookFor},
+		"one stays, at a pace":   {1, 1, 0, "5/1h", "1 of 2 calls that this covers no longer waits:", "1 call should have gone on with this and still waits: claude's kv.get stays0 (request ", lookFor},
+		"none goes on":           {0, 1, 0, "", "", "1 call should have gone on with this and still waits: claude's kv.get stays0 (request ", lookFor},
+		"one of those that stay": {0, 2, 1, "", "", "1 call should have gone on with this and still waits, among claude's kv.get stays", lookFor},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -218,7 +220,7 @@ func TestACallThatDoesNotGoOnIsSaidToWait(t *testing.T) {
 					served(t, waitingFor("claude", "kv.get", fmt.Sprintf("goes%d", i)))
 				}
 				began := time.Now()
-				v := run(t, allowH, map[string]any{"target": "kv.get", "agent": "claude", "max-uses": c.uses})
+				v := run(t, allowH, map[string]any{"target": "kv.get", "agent": "claude", "max-uses": c.uses, "rate": c.rate})
 				if took := time.Since(began); took > c.most || c.warns != "" && took < c.most {
 					t.Errorf("answered after %s, want %s at most, and all of it only for a call that stays", took, c.most)
 				}

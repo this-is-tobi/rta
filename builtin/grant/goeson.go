@@ -34,6 +34,9 @@ type GoingOn struct {
 	// but is the request of the call that is answered with the grants, which they wait beside,
 	// "" for none.
 	but string
+	// told is the request of the call whose waiting whoever asks tells of by itself, looking for
+	// it once more, "" for none: said here as well, it could be gone by that look.
+	told string
 	// total is how many calls that is, and more whether it is only as many as are counted.
 	total int
 	more  bool
@@ -417,7 +420,7 @@ func (g GoingOn) After(ctx context.Context) (GoingOn, []view.Error) {
 			others = fmt.Sprintf("; there was room for %d of them", room)
 			g.bar += fmt.Sprintf(", room for %d", room)
 		}
-		if stuck == nil && (room == gone || room < g.uses) {
+		if len(stay) == 0 && (room == gone || room < g.uses) {
 			others += g.others(room)
 		}
 		g.said = lines(g.count(gone, "call")+" that this covers "+no+others, left)
@@ -461,12 +464,29 @@ func (g GoingOn) ofIssued(ctx context.Context, issued []core.Grant) string {
 //
 // With that call among them otherwise, and not as the others beside it: it takes a use as each of
 // them does, and of identical calls with a use for one nobody knows which of them had it.
-func (g GoingOn) Unanswered(ctx context.Context) string {
-	went, _ := g.from.goOn("", g.issuing).After(ctx)
+//
+// The others that should have gone on and still wait are named here, as on the receipt: every
+// grant that was asked for stands, so nothing is issued again whose receipt would name them.
+//
+// unwritten says that the call was there to be answered and that writing the answer is what failed.
+// What was in the way of that can be in theirs, since each of them is taken off the same queue, and
+// they go on by themselves once it is not. So the client is to be connected again only where a
+// server is known to be the reason (behind): with one that is fine, that only ends the calls.
+func (g GoingOn) Unanswered(ctx context.Context, unwritten bool) string {
+	all := g.from.goOn("", g.issuing)
+	all.told = g.but
+	went, stuck := all.After(ctx)
+	said := went.under()
 	if len(went.calls) == 1 && went.calls[0].id == g.but && went.calls[0].calls == 1 {
-		return ""
+		said = ""
 	}
-	return went.under()
+	for _, w := range stuck {
+		said += "\n" + w.Message
+		if !unwritten || behind(g.issuing) {
+			said += " — " + w.Hint
+		}
+	}
+	return said
 }
 
 // under is Said for under a message.
@@ -504,6 +524,8 @@ func haveRoom(calls []waits) []waits {
 // A warning and not a line of the receipt: the TUI opens an answer that has one as a page, and
 // its footer has room for one line.
 func (g GoingOn) stuck(stay, still []waits) []view.Error {
+	told := func(c waits) bool { return c.id == g.told }
+	stay, still = slices.DeleteFunc(slices.Clone(stay), told), slices.DeleteFunc(slices.Clone(still), told)
 	if len(stay) == 0 {
 		return nil
 	}
