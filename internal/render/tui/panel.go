@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
@@ -178,7 +179,7 @@ func panel(h panelHead, body string, width, height int, focus bool) string {
 	var b strings.Builder
 	b.WriteString(top)
 	for _, line := range lines {
-		line = measure.Truncate(line, inner, "…")
+		line = framedLine(line, inner)
 		pad := strings.Repeat(" ", max(inner-h.cells(line), 0))
 		b.WriteString("\n" + side + " " + line + pad + " " + side)
 	}
@@ -192,6 +193,19 @@ func panel(h panelHead, body string, width, height int, focus bool) string {
 	}
 	b.WriteString("\n" + border.Render(box.bottomLeft+strings.Repeat(box.across, width-2)+box.bottomRight))
 	return b.String()
+}
+
+// framedLine is line cut to inner cells, with a mark where that takes words. lipgloss fills
+// the lines of a text in one style up to the longest of them, so what is past the edge may
+// be blanks alone, and nothing of what the line says is missing then.
+func framedLine(line string, inner int) string {
+	if measure.Width(line) <= inner {
+		return line
+	}
+	if strings.TrimSpace(ansi.Strip(measure.TruncateLeft(line, inner, ""))) == "" {
+		return measure.Truncate(line, inner, "")
+	}
+	return measure.Truncate(line, inner, "…")
 }
 
 // footRoom is the cells a panel width cells wide has in its bottom border for the foot:

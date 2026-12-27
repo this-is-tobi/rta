@@ -17,6 +17,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/measure"
+	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -269,6 +270,30 @@ func TestEveryBoxIsClosedOnBothTerminals(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A line that has room for all it says is not marked as cut. lipgloss fills the lines of a
+// text in one style up to the longest of them, by its own count, and the blanks that were
+// then past the edge of the frame were cut off with the mark that words are.
+func TestBlanksAreCutWithoutAMark(t *testing.T) {
+	onEach(t, func(t *testing.T, _ func(Model) Model, method ansi.Method) {
+		measure.By(method)
+		for _, name := range []string{twoCounts[1], twoCounts[3], twoCounts[4], twoCounts[6]} {
+			body := theme.Subtle.Render("as wide as the whole frame\n" + name + "\nas wide as the whole frame and wider")
+			rows := strings.Split(plain(panel(panelHead{Title: "t"}, body, len("as wide as the whole frame")+4, 0, false)), "\n")
+			if strings.Contains(rows[1], "…") || strings.Contains(rows[2], "…") || !strings.Contains(rows[2], name) {
+				t.Errorf("%q is framed as %q", name, rows[2])
+			}
+			if !strings.Contains(rows[3], "…") {
+				t.Errorf("words are cut off with no mark: %q", rows[3])
+			}
+			for _, row := range rows {
+				if got, want := measure.Width(row), measure.Width(rows[0]); got != want {
+					t.Errorf("%q is %d cells wide, want %d", row, got, want)
+				}
+			}
+		}
+	})
 }
 
 // The frames are laid out by the count the renderer draws them by: the older one until the
