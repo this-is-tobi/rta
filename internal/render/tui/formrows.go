@@ -36,6 +36,8 @@ import (
 // formBox is one box of a form: the widget huh drives, and what is drawn around it.
 type formBox struct {
 	widget huh.Field
+	// typed is what a box of one line writes its value to (line).
+	typed huh.Accessor[string]
 	// name is the words on the left of the row.
 	name string
 	// head is the section the box opens, "" for none (withSection).
@@ -128,6 +130,9 @@ type formLayout struct {
 	walking bool
 	// drawn is how many rows the multi-line box the cursor is in was last drawn at.
 	drawn int
+	// scrolled is the box of one line that shows the part of its value its cursor is in, at
+	// the width it has now, and -1 for none yet (line).
+	scrolled int
 }
 
 const (
@@ -329,7 +334,7 @@ func (l *formLayout) size(cols boxColumns) {
 	if l.sized {
 		return
 	}
-	l.sized = true
+	l.sized, l.scrolled = true, -1
 	for _, b := range l.boxes {
 		if _, line := b.widget.(*huh.Input); line {
 			continue
@@ -376,7 +381,7 @@ func (l *formLayout) open(f *huh.Form, i int, cols boxColumns, spare, above int)
 	switch w := b.widget.(type) {
 	case *huh.Input:
 		w.Placeholder(b.hint())
-		line, credited = b.typing(strings.Split(w.View(), "\n")[0], cols.input)
+		line, credited = b.typing(l.line(w, i, cols.input), cols.input)
 	case *huh.Text:
 		// Of a text that holds something nothing says here who gave it, and the
 		// whole of it is not read for that: it can be thousands of lines.
@@ -438,6 +443,85 @@ func (l *formLayout) open(f *huh.Form, i int, cols boxColumns, spare, above int)
 		under = under[:max(room, 0)]
 	}
 	return l.beside(b, cols, i, slices.Concat(answer, under), true)
+}
+
+// line is the row of the box of one line that the cursor is in, as its widget draws it.
+//
+// Of a value longer than its box the widget shows a part, and it takes another part when
+// its cursor leaves the one it showed: not when it is given its width, which is after its
+// value. So a form opened on a long value, or in a window made narrower, had a part to
+// draw that its box has no room for. huh wraps what it draws, and the row that is taken
+// of it was empty, or held the words the value begins with and no cursor.
+//
+// A part of the right width can be too wide even so. The widget counts a character at a
+// time, and a sign with the mark that makes a picture of it is one cell to it and two on
+// most screens. It is given less room then, by as much as it took too much.
+//
+// The last cell of the row is left free. The widget draws its cursor after the text or on
+// it, and a text that ends there says nothing of a cursor after it that was cut off.
+func (l *formLayout) line(w *huh.Input, i, width int) string {
+	draw := func() (string, int) {
+		row, _, _ := strings.Cut(w.View(), "\n")
+		over := measure.Width(strings.TrimRight(ansi.Strip(row), " ")) - (width - 1)
+		return measure.Truncate(row, width, ""), over
+	}
+	row, over := draw()
+	if over <= 0 && l.scrolled == i {
+		return row
+	}
+	l.scrolled = i
+	for room := width - leadWidth - 2; room > 0; room -= over {
+		// Drawn on twice the width, which leaves huh nothing to wrap. The text is given what
+		// the prompt leaves, less a cell for the cursor: so a long one while that is worked out.
+		w.Prompt(strings.Repeat(" ", 2*width-1-room)).WithWidth(2 * width)
+		w.Prompt(textLead)
+		aroundItsCursor(w, l.boxes[i].typed, room)
+		if row, over = draw(); over <= 0 {
+			break
+		}
+	}
+	return row
+}
+
+// aroundItsCursor has a box of one line take the part of its value to show again, with room
+// cells for it: the cursor where it was, and what stands on both sides of it in sight.
+//
+// The widget says of its cursor only what its keys do. So it deletes what is after the
+// cursor, in a copy: completions read the value itself meanwhile, on another goroutine
+// (syncString). It keeps its cursor as it is given the whole value back, and is walked
+// from there. A cursor at the end needs no walk, and most are: every step begins its
+// blinking anew, and nobody here can return the command that goes on with it.
+func aroundItsCursor(w *huh.Input, value huh.Accessor[string], room int) {
+	refused := w.Error() != nil
+	press := func(k tea.KeyPressMsg, times int) {
+		for range times {
+			w.Update(k)
+		}
+	}
+	text := value.Get()
+	w.Value(&text)
+	w.Update(nil)
+	// As the widget holds it, which is without what a line cannot: a line break, half a letter.
+	held := text
+	if measure.Width(held) <= room {
+		w.Accessor(value)
+		return
+	}
+	press(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl}, 1)
+	before := text
+	w.Accessor(value)
+	if measure.Width(before) <= room/2 {
+		press(tea.KeyPressMsg{Code: tea.KeyHome}, 1)
+		press(tea.KeyPressMsg{Code: tea.KeyRight}, len([]rune(before)))
+	} else {
+		after := len([]rune(measure.Truncate(held[len(before):], room/2, "")))
+		press(tea.KeyPressMsg{Code: tea.KeyRight}, after)
+		press(tea.KeyPressMsg{Code: tea.KeyLeft}, after)
+	}
+	if refused {
+		// Any key makes it forget what it refuses, and this one asks it again.
+		press(tea.KeyPressMsg{Code: tea.KeyEnter}, 1)
+	}
 }
 
 // toItsCursor scrolls a list to the option its cursor is on. huh does it for a list of one

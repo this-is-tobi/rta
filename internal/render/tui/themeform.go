@@ -264,7 +264,7 @@ func newThemeForm(target themeTarget) *themeForm {
 		tf.inputs[key] = in
 		fields = append(fields, in)
 		tf.layout.boxes = append(tf.layout.boxes, formBox{
-			widget: in, name: key,
+			widget: in, typed: huh.NewPointerAccessor(&v), name: key,
 			help:    func() string { return fieldHelp(key) },
 			hint:    func() string { return "(currently " + live[key] + ")" },
 			from:    func() string { return "" },
