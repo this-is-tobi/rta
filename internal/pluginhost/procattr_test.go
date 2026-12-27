@@ -2,6 +2,7 @@ package pluginhost
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -112,11 +113,11 @@ func alive(pid int) bool {
 }
 
 // A launch under way holds off a forced exit until it ends, and the exit then
-// closes what it produced. A launch runs outside the host's lock and waits out
-// the handshake whatever its context says, so the process it is starting is in
-// no map CloseAll reads until it ends: an exit that closed the host meanwhile
-// closed everything but that one, which then outlived rta in a process group
-// of its own.
+// closes what it produced. A launch runs outside the host's lock, so the process
+// it is starting is in no map CloseAll reads until it ends: an exit that closed
+// the host meanwhile closed everything but that one, which then outlived rta in a
+// process group of its own. Here for a launch nobody cancelled, which is the one
+// that takes its time to end.
 func TestALaunchUnderWayHoldsOffAForcedExit(t *testing.T) {
 	giveUpAfter(t, 2*time.Second)
 	dir := t.TempDir()
@@ -126,7 +127,7 @@ func TestALaunchUnderWayHoldsOffAForcedExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := New()
-	pid, opened := launchUnderWay(t, h, p, pidFile)
+	pid, opened := launchUnderWay(context.Background(), t, h, p, pidFile)
 	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
 
 	// The exit's order: settle, close the host, run the hooks.
@@ -176,6 +177,106 @@ func TestNoLaunchStartsOnceAForcedExitHasBegun(t *testing.T) {
 	<-opened
 }
 
+// A command cancelled while a plugin it started has yet to answer ends that plugin, and
+// what the plugin had started, there and then. go-plugin's wait for a handshake reads no
+// context, so ^C at a command whose plugin hung on its way up was kept waiting for the
+// rest of the start limit and answered with a timeout nobody had waited out.
+func TestACancelledCommandEndsAPluginThatIsStillStarting(t *testing.T) {
+	was := startTimeout
+	startTimeout = time.Hour
+	t.Cleanup(func() { startTimeout = was })
+	dir := t.TempDir()
+	pidFile, childFile := filepath.Join(dir, "pid"), filepath.Join(dir, "child")
+	p := filepath.Join(dir, "rta-plugin-silent")
+	script := "#!/bin/sh\nsleep 60 &\necho $! > " + childFile + "\necho $$ > " + pidFile + "\nwait\n"
+	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := New()
+	t.Cleanup(h.CloseAll)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	pid, opened := launchUnderWay(ctx, t, h, p, pidFile)
+	child, err := pidWritten(t, childFile, opened)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		_ = syscall.Kill(child, syscall.SIGKILL)
+	})
+
+	cancel()
+	select {
+	case err := <-opened:
+		if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), p) {
+			t.Errorf("the launch ended with %v, want the plugin and that its command was cancelled", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the launch went on for a command that had been cancelled")
+	}
+	for name, pid := range map[string]int{"the plugin": pid, "what it had started": child} {
+		for deadline := time.Now().Add(2 * time.Second); alive(pid); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Errorf("%s was still running once the launch had ended", name)
+				break
+			}
+		}
+	}
+}
+
+// Nor is a plugin started for a command that was cancelled before it came to it: a
+// load under way when the signal arrives has the rest of the plugins still to start.
+func TestACancelledCommandStartsNoPlugin(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "rta-plugin-late")
+	// A build of its own, so that no other test has had it started.
+	if err := os.WriteFile(p, []byte("#!/bin/sh\n# "+p+"\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	id, err := Identify(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New()
+	t.Cleanup(h.CloseAll)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := h.Open(ctx, p); !errors.Is(err, context.Canceled) {
+		t.Errorf("the launch ended with %v, want that its command was cancelled", err)
+	}
+	// Read off the copy a launch runs, made before the process: a process started
+	// and killed at once rarely gets as far as leaving a mark of its own.
+	if _, err := os.Stat(id.execPath()); err == nil {
+		t.Error("a launch was begun for a command that had been cancelled")
+	}
+}
+
+// One that has answered is the host's, and not the call's that happened to start it:
+// the calls after it are served by the same process.
+func TestAPluginThatAnsweredOutlivesTheCallThatStartedIt(t *testing.T) {
+	h := New()
+	t.Cleanup(h.CloseAll)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c, err := h.Open(ctx, hello(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A declaration read from the cache starts no process, so start one.
+	if _, err := c.live(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	for deadline := time.Now().Add(100 * time.Millisecond); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		c.mu.Lock()
+		exited := c.client.Exited()
+		c.mu.Unlock()
+		if exited {
+			t.Fatal("the plugin ended with the call that had started it")
+		}
+	}
+}
+
 // launchUnderWay opens the plugin at p, which writes its pid to pidFile and never
 // answers, and returns once it runs, with what the launch will say.
 //
@@ -183,7 +284,7 @@ func TestNoLaunchStartsOnceAForcedExitHasBegun(t *testing.T) {
 // first run of a new file can take on a loaded machine, is asked for again: waiting
 // on for its pid was waiting for a process already killed, and the test failed with
 // "never started" and without the error that said so.
-func launchUnderWay(t *testing.T, h *Host, p, pidFile string) (pid int, opened <-chan error) {
+func launchUnderWay(ctx context.Context, t *testing.T, h *Host, p, pidFile string) (pid int, opened <-chan error) {
 	t.Helper()
 	var err error
 	for range 4 {
@@ -192,7 +293,7 @@ func launchUnderWay(t *testing.T, h *Host, p, pidFile string) (pid int, opened <
 		}
 		done := make(chan error, 1)
 		go func() {
-			_, err := h.Open(context.Background(), p)
+			_, err := h.Open(ctx, p)
 			done <- err
 		}()
 		if pid, err = pidWritten(t, pidFile, done); err == nil {

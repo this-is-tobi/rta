@@ -520,17 +520,16 @@ func (h *Host) openIdentified(ctx context.Context, id Identity, deny DenySet, ar
 	//
 	// Held off a forced exit instead (internal/shutdown), until the process is
 	// in h.running for CloseAll to find. Outside the lock, the process being
-	// started is in no map CloseAll reads until the launch ends, and go-plugin
-	// waits out a plugin's handshake whatever the context says (startTimeout):
-	// an exit that closed the host meanwhile closed everything but that one,
-	// which outlived rta in a process group of its own — measured with a
-	// plugin that never answers its handshake, an install's verification
-	// launch. Held, the exit waits for the launch to end and then closes what
-	// it produced, and a launch asked for once the exit has begun never
-	// starts, since its Hold waits for good. The wait is bounded by
-	// startTimeout and by describeTimeout, which the cancelled context a
-	// forced exit follows cuts short, so it is the rest of one handshake at
-	// most: the trade shutdown.Settle already makes for a write under way.
+	// started is in no map CloseAll reads until the launch ends: an exit that
+	// closed the host meanwhile closed everything but that one, which outlived
+	// rta in a process group of its own — measured with a plugin that never
+	// answers its handshake, an install's verification launch. Held, the exit
+	// waits for the launch to end and then closes what it produced, and a
+	// launch asked for once the exit has begun never starts, since its Hold
+	// waits for good. The wait is short: a forced exit follows a cancelled
+	// context, which ends the launch (start), and one launched for a context
+	// nobody cancels is bounded by startTimeout and describeTimeout, the trade
+	// shutdown.Settle already makes for a write under way.
 	defer shutdown.Hold()()
 	c, err := h.describeOnly(ctx, id, deny, args)
 	if err != nil {
@@ -640,13 +639,18 @@ func (h *Host) CloseAll() {
 // environment allowlist, the process group — is applied here, and a test that
 // asserted about a ClientConfig it cannot read back would be asserting about
 // its own copy of the code rather than about what runs.
-func buildCmd(id Identity, deny DenySet, args []string) *exec.Cmd {
+func buildCmd(starting context.Context, id Identity, deny DenySet, args []string) *exec.Cmd {
 	name, argv := wrap(deny, id.execPath(), args)
-	cmd := exec.Command(name, argv...) //nolint:noctx,gosec // see below: the process outlives any one call; the path is a plugin whose digest was checked
-	// Not exec.CommandContext: the process outlives one call by design, and
-	// binding its lifetime to the ctx of whichever call happened to spawn it
-	// would kill it the moment that call returned.
-	//
+	cmd := exec.CommandContext(starting, name, argv...) //nolint:gosec // see below: the path is a plugin whose digest was checked
+	// starting is the launch's own context (launch) and never the call's: the
+	// process outlives one call by design, and binding its lifetime to the ctx
+	// of whichever call happened to spawn it would kill it the moment that call
+	// returned. Cancelled, it takes the process group and not the process alone,
+	// for the reason harden gives.
+	cmd.Cancel = func() error {
+		reap(cmd)
+		return nil
+	}
 	// Not a command built from input either, whatever a taint analysis makes of
 	// a path that came from a file: the name is the executable Identify hashed
 	// against the digest the operator trusted (id.execPath is the private copy
@@ -661,17 +665,39 @@ func buildCmd(id Identity, deny DenySet, args []string) *exec.Cmd {
 }
 
 func (h *Host) launch(ctx context.Context, id Identity, deny DenySet, args []string) (*Client, error) {
+	// Before a process is paid for, and a stranger's code run, on behalf of
+	// nobody: a load whose command was cancelled has the rest of the installed
+	// plugins still to start.
+	if err := ctx.Err(); err != nil {
+		return nil, notWaitedFor(id, err)
+	}
 	if _, err := stage(id); err != nil {
 		return nil, err
 	}
-	return h.start(ctx, id, deny, args, buildCmd(id, deny, args))
+	starting, giveUp := context.WithCancel(context.Background())
+	return h.start(ctx, id, deny, args, buildCmd(starting, id, deny, args), giveUp)
+}
+
+// notWaitedFor is the error of a launch whose caller stopped waiting for it,
+// which says nothing about the plugin.
+func notWaitedFor(id Identity, err error) error {
+	return fmt.Errorf("starting plugin %s: stopped before it answered: %w", id.Path, err)
 }
 
 // start launches cmd as the plugin id, the command buildCmd assembled for it
 // wherever a plugin is launched. Taken as an argument so a test can start a
 // plugin as it is on every platform, outside the macOS sandbox wrapper, and
 // read what is said about it beside what is said about it wrapped.
-func (h *Host) start(ctx context.Context, id Identity, deny DenySet, args []string, cmd *exec.Cmd) (*Client, error) {
+//
+// giveUp ends the process cmd started, by the context cmd was built with. It is
+// called when ctx is cancelled while the handshake is awaited and never after:
+// go-plugin waits for a handshake whatever a caller's context says, so ^C at a
+// command whose plugin hung on its way up waited for the rest of startTimeout,
+// past the grace a signal gives, and was then told of a timeout. A process that
+// has answered is the host's, and what cancels a call to it is the call's own
+// context.
+func (h *Host) start(ctx context.Context, id Identity, deny DenySet, args []string,
+	cmd *exec.Cmd, giveUp context.CancelFunc) (*Client, error) {
 	sockDir, err := socketDir()
 	if err != nil {
 		return nil, err
@@ -770,7 +796,17 @@ func (h *Host) start(ctx context.Context, id Identity, deny DenySet, args []stri
 		return nil, failure
 	}
 
-	if _, err := client.Start(); err != nil {
+	waiting := context.AfterFunc(ctx, giveUp)
+	_, err = client.Start()
+	if !waiting() {
+		// Whatever go-plugin made of a process that was killed under it, and
+		// one that answered as it was: this launch is over either way.
+		reap(cmd)
+		stopped(client)
+		removeSocketDir(sockDir)
+		return nil, notWaitedFor(id, ctx.Err())
+	}
+	if err != nil {
 		return abandon("starting plugin", err, true)
 	}
 	proto, err := client.Client()

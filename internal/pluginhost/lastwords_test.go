@@ -319,7 +319,7 @@ func TestAPluginThatExitsBeforeItsHandshakeIsSaidToHave(t *testing.T) {
 			cmd := exec.Command(id.Path)
 			cmd.Env = Environ()
 			harden(cmd)
-			_, err := h.start(context.Background(), id, DenySet{}, nil, cmd)
+			_, err := h.start(context.Background(), id, DenySet{}, nil, cmd, func() {})
 			saidAbout(t, err)
 		})
 	}
@@ -363,7 +363,7 @@ func TestAPluginThatSaysSomethingElseIsNotDescribedAsTheWrapper(t *testing.T) {
 		cmd := exec.Command(id.Path)
 		cmd.Env = Environ()
 		harden(cmd)
-		_, err := h.start(context.Background(), id, DenySet{}, nil, cmd)
+		_, err := h.start(context.Background(), id, DenySet{}, nil, cmd, func() {})
 		saidAbout(t, err)
 	})
 }
@@ -437,7 +437,7 @@ func TestAPluginKilledOverTheLineItPrintedIsNotSaidToHaveExited(t *testing.T) {
 		cmd := exec.Command(id.Path)
 		cmd.Env = Environ()
 		harden(cmd)
-		_, err := h.start(context.Background(), id, DenySet{}, nil, cmd)
+		_, err := h.start(context.Background(), id, DenySet{}, nil, cmd, func() {})
 		saidAbout(t, err)
 	})
 }

@@ -340,6 +340,11 @@ func describe(ctx context.Context, path string) (declaration, *view.Error) {
 		// `rta plugin manifest`, and a code naming the wrong one of those is
 		// a code that misleads whoever pastes it into a search.
 		verr := view.Errorf("plugin.declaration.unreadable", "%v", err)
+		// Nothing was learned of a plugin nobody waited for, so there is nothing
+		// to say about it: the hint below would call it one rta cannot use.
+		if ctx.Err() != nil {
+			return declaration{}, verr
+		}
 		// No file at all is the commonest way to get here from the command line,
 		// and for a person who has installed a plugin the commonest argument is
 		// its name — `rta plugin doc pg` — which is a plugin and not the program
