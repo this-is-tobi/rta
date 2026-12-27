@@ -31,15 +31,9 @@ import (
 // not one per key" is a claim about invocations that no return value shows.
 func fakeKubectl(t *testing.T, body string) (calls func() []string) {
 	t.Helper()
-	dir := t.TempDir()
-	log := filepath.Join(dir, "calls")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + log + "\n" + body
-	if err := os.WriteFile(filepath.Join(dir, "kubectl"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	dir := testenv.ProgramsFirst(t, map[string]string{"kubectl": `printf '%s\n' "$*" >> "$dir/calls"` + "\n" + body})
 	return func() []string {
-		raw, err := os.ReadFile(log)
+		raw, err := os.ReadFile(filepath.Join(dir, "calls"))
 		if err != nil {
 			return nil
 		}
@@ -340,7 +334,7 @@ func TestDialFillsFromAForwardThatAnswers(t *testing.T) {
 	defer ln.Close()
 	port := ln.Addr().(*net.TCPAddr).Port
 	fakeKubectl(t, fmt.Sprintf(
-		"echo 'Forwarding from 127.0.0.1:%d -> 5432'\nwhile true; do sleep 1; done\n", port))
+		"echo 'Forwarding from 127.0.0.1:%d -> 5432'\nexec sleep 60\n", port))
 
 	conn := config.Connection{Kube: kubeCoord}
 	got, via, closeTunnel, verr := Dial(context.Background(), "homelab", conn, tunnelCap(), nil, plugin.SurfaceCLI)
@@ -602,7 +596,7 @@ func TestATLSSwitchTheForwardAgreesWithStillGoesThroughIt(t *testing.T) {
 	defer ln.Close()
 	port := ln.Addr().(*net.TCPAddr).Port
 	fakeKubectl(t, fmt.Sprintf(
-		"echo 'Forwarding from 127.0.0.1:%d -> 5432'\nwhile true; do sleep 1; done\n", port))
+		"echo 'Forwarding from 127.0.0.1:%d -> 5432'\nexec sleep 60\n", port))
 
 	for _, sh := range tlsShapes() {
 		given := []any{sh.off}

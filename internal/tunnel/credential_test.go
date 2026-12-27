@@ -117,7 +117,7 @@ func TestCancellingTheContextTerminatesTheForwardGracefully(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "terminated")
 	fakeKubectl(t, "trap 'echo yes > "+marker+"; exit 0' TERM\n"+
 		"echo 'Forwarding from 127.0.0.1:54321 -> 5432'\n"+
-		"while :; do sleep 1; done\n")
+		"while :; do sleep 0.05; done\n")
 	ctx, cancel := context.WithCancel(context.Background())
 	tun, verr := Open(ctx, "homelab-pg", Target{Kube: homelab})
 	if verr != nil {

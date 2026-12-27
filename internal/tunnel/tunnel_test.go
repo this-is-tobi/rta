@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -22,16 +23,14 @@ import (
 // failure, does it reap the process — and none of that is about Kubernetes.
 // The parts that are about Kubernetes are the ones only a real cluster can
 // answer, and they are listed at the bottom of this file.
+//
+// A body that goes on until it is ended is `exec sleep`, one process, and not a loop
+// around one: a SIGTERM to the group can miss the sleep the shell is just starting, which
+// then holds the pipes and keeps a Close waiting until it is over.
 func fakeKubectl(t *testing.T, body string) {
 	t.Helper()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "kubectl")
-	script := "#!/bin/sh\n" + body
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	saved := kubectl
-	kubectl = path
+	kubectl = filepath.Join(testenv.ProgramsFirst(t, map[string]string{"kubectl": body}), "kubectl")
 	t.Cleanup(func() { kubectl = saved })
 }
 
@@ -49,7 +48,7 @@ func TestOpenReturnsAnAddressThatAnswers(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 
 	fakeKubectl(t, fmt.Sprintf(
-		"echo 'Forwarding from 127.0.0.1:%d -> 5432'\nwhile true; do sleep 1; done\n", port))
+		"echo 'Forwarding from 127.0.0.1:%d -> 5432'\nexec sleep 60\n", port))
 
 	tun, verr := Open(context.Background(), "homelab-pg", Target{Kube: homelab})
 	if verr != nil {
@@ -164,7 +163,7 @@ func awaitMarker(path string, want bool) bool {
 }
 
 func TestCloseIsIdempotent(t *testing.T) {
-	fakeKubectl(t, "echo 'Forwarding from 127.0.0.1:1 -> 5432'\nwhile true; do sleep 1; done\n")
+	fakeKubectl(t, "echo 'Forwarding from 127.0.0.1:1 -> 5432'\nexec sleep 60\n")
 	tun, verr := Open(context.Background(), "x", Target{Kube: homelab})
 	if verr != nil {
 		t.Fatal(verr)
@@ -446,7 +445,7 @@ const giveUpWithin = 20 * time.Second
 
 // A kubectl that starts and never forwards must not hang the call forever.
 func TestAForwardThatNeverComesUpTimesOut(t *testing.T) {
-	fakeKubectl(t, "while true; do sleep 1; done\n")
+	fakeKubectl(t, "exec sleep 60\n")
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 
@@ -466,8 +465,8 @@ func TestAForwardThatNeverComesUpTimesOut(t *testing.T) {
 // read as the program failing to start — and the test above failed that way
 // whenever a stall before the start used up its 300 ms.
 func TestADeadlineSpentBeforeTheStartIsTheTimeout(t *testing.T) {
-	fakeKubectl(t, "while true; do sleep 1; done\n")
-	fakeSSH(t, "while true; do sleep 1; done\n")
+	fakeKubectl(t, "exec sleep 60\n")
+	fakeSSH(t, "exec sleep 60\n")
 	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
 	for _, tgt := range []Target{{Kube: homelab}, {SSH: bastion}} {
@@ -486,7 +485,7 @@ func TestADeadlineSpentBeforeTheStartIsTheTimeout(t *testing.T) {
 // to a small value here, the same way kubectl itself is swapped for a
 // fixture, so proving this does not itself take openCeiling's real minute.
 func TestOpenNeverHangsForeverWithNoCallerDeadline(t *testing.T) {
-	fakeKubectl(t, "while true; do sleep 1; done\n")
+	fakeKubectl(t, "exec sleep 60\n")
 	saved := openCeiling
 	openCeiling = 200 * time.Millisecond
 	t.Cleanup(func() { openCeiling = saved })
@@ -551,13 +550,12 @@ func TestSetupOverheadIsReported(t *testing.T) {
 	defer ln.Close()
 	port := ln.Addr().(*net.TCPAddr).Port
 	fakeKubectl(t, fmt.Sprintf(
-		"echo 'Forwarding from 127.0.0.1:%d -> 5432'\nwhile true; do sleep 1; done\n", port))
+		"echo 'Forwarding from 127.0.0.1:%d -> 5432'\nexec sleep 60\n", port))
 
 	// Split, because open and close are paid at different moments and a
 	// single figure cannot say which one is expensive. The first version
 	// measured them together, reported ~1s, and that number was mostly the
-	// stub: a `while true; do sleep 1; done` shell does not die until its
-	// current sleep returns, so it was timing SIGTERM latency in a fake.
+	// stub's (fakeKubectl).
 	const n = 5
 	var opening, closing time.Duration
 	for range n {
@@ -574,8 +572,7 @@ func TestSetupOverheadIsReported(t *testing.T) {
 			t.Fatal("a wait fell through to its timeout")
 		}
 	}
-	t.Logf("stubbed: open %v, close %v (close includes the stub's own SIGTERM latency, "+
-		"not rta's; open excludes the cluster round-trip)", opening/n, closing/n)
+	t.Logf("stubbed: open %v, close %v (open excludes the cluster round-trip)", opening/n, closing/n)
 }
 
 // --- What a stub cannot answer -------------------------------------------
