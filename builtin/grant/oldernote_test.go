@@ -2,12 +2,14 @@ package grant
 
 import (
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	core "github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -235,5 +237,64 @@ func TestTheRosterNamesAServerOnAnotherBuildOfAPlugin(t *testing.T) {
 		if got := warnings(digest); len(got) != 1 || got[0].Code != code {
 			t.Errorf("a grant on the build %.1s… is warned of as %+v, want %s alone", digest, got, code)
 		}
+	}
+}
+
+// A server holds to the guard it started under and refuses every grant once that is gone or has
+// another key, so a grant issued after a new passphrase was listed as good and let nothing
+// through, with nothing beside it that said so.
+func TestAGrantNamesTheServersThatRefuseEveryGrant(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	was := guard.ScryptWorkFactor
+	guard.ScryptWorkFactor = 10
+	t.Cleanup(func() { guard.ScryptWorkFactor = was })
+	now := time.Now()
+	for pid, r := range map[int]session.Record{
+		17188: {Agent: "claude", Guard: "0a1b2c3d"},
+		22451: {Agent: "cursor", Guard: "0a1b2c3d"},
+		30001: {Agent: "claude", Guard: guard.Off},
+		30002: {Agent: "claude"},
+	} {
+		r.ID, r.Since, r.PID = session.NewID(), now, pid
+		if err := session.Start(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	grant := core.Grant{Target: "kv.get", Agent: "claude", Issued: now, Expires: now.Add(time.Hour)}
+	want := view.Error{
+		Code: "core.grant.other.guard",
+		Message: "1 server is open that started under another grant guard than the one now, and it refuses every call " +
+			"that needs a grant",
+		Hint: "if you changed the guard, reconnect the client: claude (pid 17188); if you did not, something else did, " +
+			"and `rta agent log` is where to look first",
+		Advisory: true,
+	}
+	said := func(when string) {
+		t.Helper()
+		if got := IssuedOn(grant); !reflect.DeepEqual(got, []view.Error{want}) {
+			t.Errorf("%s, a receipt says\n%+v, want\n%+v", when, got, want)
+		}
+	}
+	said("with the guard off")
+	if verr := core.Save([]core.Grant{grant}); verr != nil {
+		t.Fatal(verr)
+	}
+	held, verr := heldTable(plugin.SurfaceCLI, rosterOpts{}, builtIn)
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	if got := held.(view.Table).Warnings; len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+		t.Errorf("the roster says\n%+v, want\n%+v", got, want)
+	}
+	if _, verr := guard.Enable("another horse"); verr != nil {
+		t.Fatal(verr)
+	}
+	said("under another key")
+	// The guard's own answer has the way out of this one, and reconnecting before it changes nothing.
+	if err := os.WriteFile(guard.Path(), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := IssuedOn(grant); len(got) != 0 {
+		t.Errorf("with a guard that does not read, a receipt says %+v, want nothing of the servers", got)
 	}
 }

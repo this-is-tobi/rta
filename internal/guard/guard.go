@@ -364,6 +364,16 @@ func Standing() string {
 	return Off
 }
 
+// Refuses is whether a server that started while the guard stood at started refuses every
+// grant with the guard as it stands at now: what its Pin.Check answers, read from what Standing
+// said at both times, which is all another process has of it.
+//
+// Not so of a state that does not read. No server honours a grant then, and the way out of it
+// ends in another key, so there is nothing to start again before that.
+func Refuses(started, now string) bool {
+	return started != "" && started != Off && started != now && now != Unreadable
+}
+
 // trustMaterial is the byte string that identifies what this guard trusts:
 // the local verification key, or in remote mode the sorted enrolled set
 // plus the bound server. One definition feeds both the display fingerprint

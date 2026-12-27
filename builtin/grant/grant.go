@@ -1586,6 +1586,9 @@ func heldRoster(sf plugin.Surface, opts rosterOpts, artifact func(string) (strin
 	if w := olderServerWarning(); w != nil {
 		t.Warnings = append(t.Warnings, *w)
 	}
+	if w := otherGuardWarning(grants); w != nil {
+		t.Warnings = append(t.Warnings, *w)
+	}
 	if w := otherPluginWarning(grants, states); w != nil {
 		t.Warnings = append(t.Warnings, *w)
 	}
