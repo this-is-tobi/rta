@@ -211,6 +211,15 @@ func ledTo(c plugin.Capability, e agentlog.Entry, conn config.Connection, pin st
 		alone, _ = e.Pinned(pin)
 	}
 	same, err := e.Pinned(now)
+	if err == nil && !same && s.held == "" {
+		same, err = asGiven(e, profiles.Either(c, s.says, args), func(given ...string) string {
+			if e.Profile != "" {
+				return profiles.CallStamp(pin, c, conn, s.says, args, given...)
+			}
+			as, _ := profiles.SectionStamp(c, s.says, args, given...)
+			return as
+		})
+	}
 	switch {
 	case err != nil:
 		return stamp, unrecorded
@@ -224,6 +233,33 @@ func ledTo(c plugin.Capability, e agentlog.Entry, conn config.Connection, pin st
 		return stamp, unrecorded
 	}
 	return stamp, anotherPlace
+}
+
+// mostEither is how many inputs asGiven tries the givers of. The capabilities of rta and of its
+// plugins have four at the most that a file fills and an agent gives, and each one more is twice
+// the work. Beyond it a call is said to have moved that may not have.
+const mostEither = 6
+
+// asGiven reports whether e holds the stamp of the same call with some of either, the inputs that
+// the configuration states now as the call had them, given by the agent (profile.Either).
+//
+// **A stamp that leaves an input out is proof that the agent gave it**: the server had the
+// section and the call in front of it, and leaves out only what the call had otherwise than the
+// section would have given it. So no edit that moved the call is taken for one that did not.
+func asGiven(e agentlog.Entry, either []string, stamp func(given ...string) string) (bool, error) {
+	either = either[:min(len(either), mostEither)]
+	for some := 1; some < 1<<len(either); some++ {
+		var given []string
+		for i, name := range either {
+			if some&(1<<i) != 0 {
+				given = append(given, name)
+			}
+		}
+		if same, err := e.Pinned(stamp(given...)); same || err != nil {
+			return same, err
+		}
+	}
+	return false, nil
 }
 
 // configured reports whether the configuration may state anything of a call of c but the

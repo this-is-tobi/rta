@@ -223,7 +223,24 @@ func ValuesStamp(heading string, values map[string]any) string {
 // and whoever compares it with the files later, for the reason Stamp and ConnStamp share
 // theirs. unsaid reports that args alone does not say what the section decided: what is
 // left to go by for a call written down before there was a stamp.
-func SectionStamp(c plugin.Capability, says, args map[string]any) (stamp string, unsaid bool) {
+//
+// given names inputs of Either that are taken for the caller's, for whoever compares.
+func SectionStamp(c plugin.Capability, says, args map[string]any, given ...string) (stamp string, unsaid bool) {
+	decided, _, unsaid := decides(c, says, args, given)
+	return ValuesStamp(c.ID, decided), unsaid
+}
+
+// Either is the inputs of that call which args holds with the value the section would give them,
+// so that nobody can tell from the two who gave it. A stamp holds them as the section's. Where
+// the caller gave one, and the section has come to state the same or to leave its default, which
+// is the same, the call runs as it did, and its stamp is the one with that input left out.
+func Either(c plugin.Capability, says, args map[string]any) []string {
+	_, either, _ := decides(c, says, args, nil)
+	return either
+}
+
+// decides is what SectionStamp is a stamp of, with what it says beside it, and Either.
+func decides(c plugin.Capability, says, args map[string]any, given []string) (decided map[string]any, either []string, unsaid bool) {
 	bare := c
 	bare.Inputs = slices.Clone(c.Inputs)
 	for i := range bare.Inputs {
@@ -231,19 +248,29 @@ func SectionStamp(c plugin.Capability, says, args map[string]any) (stamp string,
 		bare.Inputs[i].Checkout, bare.Inputs[i].EnvFallback = plugin.CheckoutNone, false
 	}
 	now := plugin.Resolve(bare, plugin.Inputs{Config: says})
-	decided := map[string]any{}
+	decided = map[string]any{}
 	for _, f := range c.Inputs {
 		if f.Config == "" || plugin.IsScope(c, f) {
 			continue
 		}
 		was, held := args[f.Name]
-		same := recordedAs(was, now[f.Name])
+		v, has := now[f.Name]
+		same := recordedAs(was, v)
 		unsaid = unsaid || f.Local || !same
-		if v, has := now[f.Name]; has && (f.Local || !held || same) {
+		if !has {
+			continue
+		}
+		if same && !f.Local {
+			either = append(either, f.Name)
+			if slices.Contains(given, f.Name) {
+				continue
+			}
+		}
+		if f.Local || !held || same {
 			decided[f.Name] = v
 		}
 	}
-	return ValuesStamp(c.ID, decided), unsaid
+	return decided, either, unsaid
 }
 
 // Beside is what of says, the values of a plugin's own section, fills in a call of c that
@@ -272,11 +299,11 @@ func Beside(c plugin.Capability, conn config.Connection, says map[string]any) ma
 // Of the section what it decides of this call (SectionStamp), and not whether it says anything
 // at all: the server has the whole of it at hand and whoever compares has what c reads of it,
 // so a line for another capability made the two differ with no edit between them.
-func CallStamp(pin string, c plugin.Capability, conn config.Connection, says, args map[string]any) string {
+func CallStamp(pin string, c plugin.Capability, conn config.Connection, says, args map[string]any, given ...string) string {
 	if pin == "" {
 		return ""
 	}
-	section, _ := SectionStamp(c, Beside(c, conn, says), args)
+	section, _ := SectionStamp(c, Beside(c, conn, says), args, given...)
 	return ValuesStamp(pin, map[string]any{"section": section})
 }
 
