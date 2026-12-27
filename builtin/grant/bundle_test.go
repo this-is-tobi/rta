@@ -714,6 +714,7 @@ func TestOnePassphraseSignsTheWholeBundle(t *testing.T) {
 	}
 
 	stderr := captureStderr(t, func() { bundleIssue(t, map[string]any{"profile": "staging", "safety": "write"}) })
+	stderr = strings.ReplaceAll(stderr, "\n  │ ", " ")
 	if asked != 1 {
 		t.Errorf("the passphrase was asked for %d times, want once for 8 grants", asked)
 	}
