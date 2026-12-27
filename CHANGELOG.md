@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.87.2](https://github.com/this-is-tobi/rta/compare/v0.87.1...v0.87.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **grant:** a config that states what the agent gave is not said to have moved ([834f5b9](https://github.com/this-is-tobi/rta/commit/834f5b995206c39dac7a06401f17faba2711b128))
+* **grant:** a grant an open server still honours is not said to cover nothing ([ad7de38](https://github.com/this-is-tobi/rta/commit/ad7de385be0cff927f4fe4897468811bcf07e787))
+* **grant:** a grant typed on a screen says what its receipt notes ([5df14bc](https://github.com/this-is-tobi/rta/commit/5df14bcb672d3c9646956d15cde695787a724438))
+* **grant:** a plugin replaced under the question is not granted ([895de18](https://github.com/this-is-tobi/rta/commit/895de18863d3f114a726ea84c5ea154fc5f66a49))
+* **grant:** the note of an environment is named once ([611ff11](https://github.com/this-is-tobi/rta/commit/611ff11cefe5df8d3eca5fe64c576bbb4a0881e6))
+* **grant:** what is listed before the passphrase is on rows of its own ([5a0e4f9](https://github.com/this-is-tobi/rta/commit/5a0e4f9a3bc4e902176b7c9c8415f9be650d231f))
+* **plugin:** a plugin's page names the keys a profile does not take ([b84a63f](https://github.com/this-is-tobi/rta/commit/b84a63fde0db172497a3f984dd78243abbb40971))
+* **render:** a title longer than the window begins no row of the terminal ([299c231](https://github.com/this-is-tobi/rta/commit/299c231dfb24eed927e5718fc1da80809027fe63))
+* **render:** a value of an answer begins no row of the terminal ([a70fa41](https://github.com/this-is-tobi/rta/commit/a70fa41ff25e3dab97a6b279e112e554047f0fc1))
+* **tui:** a form box shows the part of a long value its cursor is in ([4c3e64e](https://github.com/this-is-tobi/rta/commit/4c3e64e87ab9e558401ae41b1343e362cf88a385))
+* **tui:** blanks cut off a line are not marked as words ([d91a872](https://github.com/this-is-tobi/rta/commit/d91a8725bf3ae7dc03280d685a1e7acd502c442c))
+* **tui:** text is measured as the terminal draws it ([661ccc6](https://github.com/this-is-tobi/rta/commit/661ccc64c32fe45ed7b701597ec73e7d06b9a2e0))
+
 ## [0.87.1](https://github.com/this-is-tobi/rta/compare/v0.87.0...v0.87.1) (2026-12-27)
 
 
