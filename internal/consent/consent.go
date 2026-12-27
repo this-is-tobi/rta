@@ -79,14 +79,18 @@ import (
 	"github.com/this-is-tobi/rta/pkg/format"
 )
 
+// LookEvery is PollEvery, and shorter in a test loop: a suite that parks a call in dozens of
+// its tests spent a quarter of its time between two looks. Exported because what serves the
+// calls that wait is tested in its own package. It shapes how soon an answer is seen and never
+// what it is, and only in *this* process.
+var LookEvery = PollEvery
+
 const (
 	dir     = "agent-requests"
 	keyFile = "agent-consent.key"
-	// pollEvery is how often a parked call looks for its answer. Fast
+	// PollEvery is how often a parked call looks for its answer. Fast
 	// enough that saying yes feels immediate, slow enough to be free.
-	pollEvery = 200 * time.Millisecond
-	// PollEvery is pollEvery for who waits for a call to be gone from the queue.
-	PollEvery = pollEvery
+	PollEvery = 200 * time.Millisecond
 	// DefaultWait is how long a parked call waits by default. Under most
 	// MCP clients' own timeouts, and long enough to switch windows and read
 	// a line.
@@ -792,7 +796,7 @@ func (p *Parked) Wait(ctx context.Context) Answer {
 	if _, err := seal.Key(keyFile, false); err != nil && !errors.Is(err, seal.ErrMissing) {
 		return Answer{}
 	}
-	ticker := time.NewTicker(pollEvery)
+	ticker := time.NewTicker(LookEvery)
 	defer ticker.Stop()
 	for {
 		if a, done := p.collect(ctx); done {
@@ -833,7 +837,7 @@ func (p *Parked) count() {
 	defer sharedMu.Unlock()
 	q := p.question
 	n := min(len(q.callers), mostCalls+1)
-	if q.spent || n == q.said || time.Since(q.counted) < pollEvery/2 {
+	if q.spent || n == q.said || time.Since(q.counted) < LookEvery/2 {
 		return
 	}
 	q.counted = time.Now()

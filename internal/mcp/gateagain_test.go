@@ -44,7 +44,7 @@ func stillWaits(t *testing.T, question consent.Request) {
 	t.Helper()
 	before, _ := grant.Load()
 	for range 7 {
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(consent.LookEvery / 2)
 		if _, waiting := consent.Find(question.ID); !waiting {
 			t.Fatal("the call no longer waits for an answer")
 		}
