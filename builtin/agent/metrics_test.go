@@ -13,6 +13,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/grant"
+	presence "github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/internal/usage"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -216,6 +217,16 @@ func TestAGrantOnAReplacedPluginIsNotInForce(t *testing.T) {
 		if got := strings.Contains(body, `rta_grants_active{capability="hello.wipe",agent="claude"} 1`); got != c.counted {
 			t.Errorf("with %s the hello.wipe grant counted = %v, want %v:\n%s", c.name, got, c.counted, body)
 		}
+	}
+	// Reach is what a server lets through, and one that was open through the upgrade has the build
+	// before it.
+	if err := presence.Start(presence.Record{ID: presence.NewID(), Agent: "claude", Since: now, PID: 4242,
+		Plugins: map[string]string{"hello": "5dae737f8845"}}); err != nil {
+		t.Fatal(err)
+	}
+	body, err := Exposition(answering("9f1c2e3d4b5a"))
+	if err != nil || !strings.Contains(body, `rta_grants_active{capability="hello.wipe",agent="claude"} 1`) {
+		t.Errorf("a grant that an open server honours is not counted: %v\n%s", err, body)
 	}
 }
 

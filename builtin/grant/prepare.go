@@ -1195,21 +1195,56 @@ func otherPluginServers(moved map[string]string, grants ...core.Grant) []string 
 	if err != nil {
 		return nil
 	}
+	return serversWith(open, grants, func(has string, g core.Grant) bool {
+		return has != g.Digest && has != moved[core.Namespace(g.Target)]
+	})
+}
+
+// serversWith names each server in open that is under the name one of grants is for and has a
+// build of its plugin that is asked for, with the plugins it is so of.
+func serversWith(open []session.Record, grants []core.Grant, asked func(has string, g core.Grant) bool) []string {
 	var named []string
 	for _, s := range open {
-		var other []string
+		var of []string
 		for _, g := range grants {
 			ns := core.Namespace(g.Target)
 			has := s.Plugins[ns]
-			if s.Agent == g.Agent && has != "" && has != g.Digest && has != moved[ns] && !slices.Contains(other, ns) {
-				other = append(other, ns)
+			if s.Agent == g.Agent && has != "" && asked(has, g) && !slices.Contains(of, ns) {
+				of = append(of, ns)
 			}
 		}
-		if len(other) > 0 {
-			named = append(named, s.Named(other...))
+		if len(of) > 0 {
+			named = append(named, s.Named(of...))
 		}
 	}
 	return named
+}
+
+// HonouredStill names the servers in open that go on letting calls through on grants whose build
+// no longer answers here, by having started with it.
+//
+// **What this machine would run now does not say what a server that is open runs.** An upgrade,
+// and a removal just as well, leaves it the plugin it started with, whose build is the one its
+// gate compares a grant with. A grant that is listed as covering nothing is one nobody takes back.
+func HonouredStill(open []session.Record, grants ...core.Grant) []string {
+	return serversWith(open, grants, func(has string, g core.Grant) bool { return has == g.Digest })
+}
+
+// StillHonoured is that said of grants, which servers honour.
+func StillHonoured(sf plugin.Surface, servers []string, grants ...core.Grant) view.Error {
+	named := make([]string, len(grants))
+	for i, g := range grants {
+		named[i] = g.Named()
+	}
+	n := len(grants)
+	return view.Error{
+		Code: "grant.artifact.open",
+		Message: fmt.Sprintf("%s bound to a plugin build that no longer answers here, and still %s calls through in a server that started with it: %s",
+			format.Count(n, "grant is", "grants are"), format.Plural(n, "lets", "let"), strings.Join(named, ", ")),
+		Hint: fmt.Sprintf("reconnect the client to end that: %s; %s takes %s back now", strings.Join(servers, ", "),
+			sf.CapabilityName("grant.revoke"), format.Plural(n, "it", "them")),
+		Advisory: true,
+	}
 }
 
 // IssuedOn is what a person who has just issued grants, or is about to, is told of the builds of

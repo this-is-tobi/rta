@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/grant"
+	agentsession "github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -98,5 +99,35 @@ func TestDoctorWarnsOfAGrantOnABuildThatNoLongerAnswers(t *testing.T) {
 	}
 	if strings.Contains(rows, "demo.item.list —") || strings.Contains(rows, "nothing: demo.item.list") {
 		t.Errorf("doctor warned of a built-in grant whose build answers:\n%s", rows)
+	}
+}
+
+// One that a server still open has the build for is not dead, and said to authorize nothing it was
+// left standing.
+func TestDoctorSaysWhichServerStillHonoursAGrantOnABuildThatWasReplaced(t *testing.T) {
+	isolate(t)
+	now := time.Now()
+	if verr := grant.Save([]grant.Grant{
+		{Target: "demo.item.rm", Agent: "claude", Digest: "5dae737f8845c0ffee", Issued: now, Expires: now.Add(15 * time.Minute)},
+		{Target: "gone.wipe", Agent: "claude", Digest: "9f1c2e3d4b5a", Issued: now, Expires: now.Add(15 * time.Minute)},
+	}); verr != nil {
+		t.Fatal(verr)
+	}
+	if err := agentsession.Start(agentsession.Record{ID: agentsession.NewID(), Agent: "claude", Since: now, PID: 4242,
+		Plugins: map[string]string{"demo": "5dae737f8845c0ffee"}}); err != nil {
+		t.Fatal(err)
+	}
+	rows := strings.Join(grantRows(t), "\n")
+	for _, want := range []string{
+		"1 grant is bound to a plugin build that no longer answers here, and still lets calls through in a server that started with it: demo.item.rm — ",
+		"claude (pid 4242, demo)",
+		"so it authorizes nothing: gone.wipe — ",
+	} {
+		if !strings.Contains(rows, want) {
+			t.Errorf("doctor's grant rows do not say %q:\n%s", want, rows)
+		}
+	}
+	if strings.Contains(rows, "nothing: demo.item.rm") {
+		t.Errorf("doctor says that a grant an open server honours authorizes nothing:\n%s", rows)
 	}
 }

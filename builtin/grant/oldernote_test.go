@@ -193,8 +193,9 @@ func TestTheReceiptNamesAServerOnAnotherBuildOfThePlugin(t *testing.T) {
 	}
 }
 
-// The roster says it too, of the grants it lists as good. One it marks replaced is on the
-// build the old server has, or on neither, and has a warning of its own.
+// The roster says it too, of the grants it lists as good. One it marks replaced has a
+// warning of its own: on the build the old server has it still lets calls through there, and
+// on neither build it covers nothing.
 func TestTheRosterNamesAServerOnAnotherBuildOfAPlugin(t *testing.T) {
 	was, is := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
@@ -227,9 +228,12 @@ func TestTheRosterNamesAServerOnAnotherBuildOfAPlugin(t *testing.T) {
 	if want := "reconnect the client: claude (pid 17188, weather)"; got[0].Hint != want {
 		t.Errorf("hint = %q, want %q", got[0].Hint, want)
 	}
-	for _, digest := range []string{was, strings.Repeat("c", 64)} {
-		if got := warnings(digest); len(got) != 1 || got[0].Code != "grant.artifact.replaced" {
-			t.Errorf("a grant on the build %.1s… is warned of as %+v, want as replaced alone", digest, got)
+	for digest, code := range map[string]string{
+		was:                     "grant.artifact.open",
+		strings.Repeat("c", 64): "grant.artifact.replaced",
+	} {
+		if got := warnings(digest); len(got) != 1 || got[0].Code != code {
+			t.Errorf("a grant on the build %.1s… is warned of as %+v, want %s alone", digest, got, code)
 		}
 	}
 }

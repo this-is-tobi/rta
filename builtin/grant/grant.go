@@ -25,6 +25,7 @@ import (
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
 	profiles "github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/session"
 	"golang.org/x/term"
 
 	"github.com/this-is-tobi/rta/internal/stdio"
@@ -1162,7 +1163,7 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 	now := time.Now()
 	var renewed, kept []string
 	var stale, unbound, waits []string
-	var again []core.Grant
+	var again, honoured []core.Grant
 	// The renewed grants on a changed connection, counted apart from the
 	// connections stale names once each: the note is about the grants.
 	var staleGrants int
@@ -1190,7 +1191,7 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 	}
 	if verr := core.Mutate(func(stored []core.Grant) ([]core.Grant, bool) {
 		renewed, kept = nil, nil
-		stale, unbound, waits, again = nil, nil, nil, nil
+		stale, unbound, waits, again, honoured = nil, nil, nil, nil, nil
 		staleGrants = 0
 		clear(seenStale)
 		capped = false
@@ -1280,6 +1281,8 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 			// fresh deadline on a grant that covers no call.
 			switch {
 			case here == nil || here.state(g) == core.ArtifactCurrent:
+			case here.honoured(g):
+				honoured = append(honoured, g)
 			case refusedTarget(refused, g.Target) != nil:
 				waits = append(waits, g.Named())
 			default:
@@ -1324,6 +1327,15 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 			n, format.Plural(n, "names", "name"), format.Plural(n, "it was", "they were"),
 			strings.Join(stale, ", "), format.Plural(n, "it still authorizes", "they still authorize"),
 			req.Surface().CapabilityName("grant.allow"))
+	}
+	if n := len(honoured); n > 0 {
+		named := make([]string, n)
+		for i, g := range honoured {
+			named[i] = g.Named()
+		}
+		body += fmt.Sprintf("\nnote: %d of these %s bound to a plugin build that no longer answers here (%s), "+
+			"so the time was added where a server that started with it is open, and nowhere else: %s",
+			n, format.Plural(n, "is", "are"), strings.Join(named, ", "), strings.Join(HonouredStill(here.open, honoured...), ", "))
 	}
 	if n := len(unbound); n > 0 {
 		body += fmt.Sprintf("\nnote: %d of these %s bound to a plugin build that no longer answers (%s), "+
@@ -1906,6 +1918,8 @@ func rosterCell(c view.Column, text string, g core.Grant, now time.Time) view.Ce
 type bound struct {
 	artifact func(string) (string, bool)
 	asked    map[string]pluginBuild
+	// open is the servers that are, which go by the builds they started with.
+	open []session.Record
 }
 
 // pluginBuild is what answers for a namespace now, and whether this rta is behind it.
@@ -1919,7 +1933,8 @@ func boundBy(artifact func(string) (string, bool)) *bound {
 	if artifact == nil {
 		return nil
 	}
-	return &bound{artifact: artifact, asked: map[string]pluginBuild{}}
+	open, _ := session.List()
+	return &bound{artifact: artifact, asked: map[string]pluginBuild{}, open: open}
 }
 
 func (b *bound) now(ns string) pluginBuild {
@@ -1937,6 +1952,10 @@ func (b *bound) now(ns string) pluginBuild {
 func (b *bound) state(g core.Grant) core.ArtifactState {
 	return g.ArtifactFrom(func(ns string) (string, bool) { is := b.now(ns); return is.digest, is.known })
 }
+
+// honoured is whether a server that is open still lets calls through on g, though its build is
+// not the one that answers here. Never said of a server's roster, which has none.
+func (b *bound) honoured(g core.Grant) bool { return b != nil && len(HonouredStill(b.open, g)) > 0 }
 
 // startAgain is what goes before issuing a grant again for the build installed now, where this rta
 // is behind on the plugin of one of the grants and would issue it for the build before once more.
@@ -2082,10 +2101,14 @@ func artifactWarnings(sf plugin.Surface, grants []core.Grant, states []core.Arti
 		return nil
 	}
 	var replaced, waits, gone []string
-	var again []core.Grant
+	var again, honoured []core.Grant
 	unknown := 0
 	unbound := false
 	for i, g := range grants {
+		if (states[i] == core.ArtifactReplaced || states[i] == core.ArtifactGone) && here.honoured(g) {
+			honoured = append(honoured, g)
+			continue
+		}
 		switch states[i] {
 		case core.ArtifactReplaced:
 			if refusedTarget(refused, g.Target) != nil {
@@ -2107,6 +2130,9 @@ func artifactWarnings(sf plugin.Surface, grants []core.Grant, states []core.Arti
 		on, there = " on "+server, " there"
 	}
 	var out []view.Error
+	if len(honoured) > 0 {
+		out = append(out, StillHonoured(sf, HonouredStill(here.open, honoured...), honoured...))
+	}
 	if n := len(replaced); n > 0 {
 		hint := fmt.Sprintf("a grant is bound to the plugin build it was issued against, and an upgrade or a "+
 			"rebuild is another build — %sissue %s again after the upgrade with %s; %s moves a deadline "+

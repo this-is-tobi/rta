@@ -16,6 +16,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/registry"
+	agentsession "github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/wire"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -598,6 +599,25 @@ func TestAGrantOnWhatIsRefusedNowIsSaidToWait(t *testing.T) {
 		strings.Contains(rows[1], "grant allow") {
 		t.Errorf("of the refused ones doctor says %q", rows[1])
 	}
+
+	// A server that was open through it goes on by the build before, and what it lets through is not
+	// nothing.
+	server := agentsession.Record{ID: agentsession.NewID(), Agent: "claude", Since: now, PID: 4242, Plugins: map[string]string{"demo": old}}
+	if err := agentsession.Start(server); err != nil {
+		t.Fatal(err)
+	}
+	stand("demo.thing.show")
+	for dryRun, want := range map[bool]string{
+		false: "1 grant issued against demo@aaaaaaaaaaaa still lets calls through in a server that started with that build: demo.thing.show — " +
+			"reconnect the client to end that: claude (pid 4242, demo); then `rta grant allow` issues it again for demo@dddddddddddd",
+		true: "1 grant issued against demo@aaaaaaaaaaaa will still let calls through after the upgrade in a server that started with that build: demo.thing.show — " +
+			"reconnect the client to end that: claude (pid 4242, demo); then `rta grant allow` issues it again for demo@dddddddddddd",
+	} {
+		if got := pairText(leftBehind(up, dryRun)); !strings.Contains(got, want) || strings.Contains(got, "nothing") {
+			t.Errorf("dry run %v: with a server open the receipt says %q, want %q", dryRun, got, want)
+		}
+	}
+	agentsession.End(server.ID)
 
 	// With none left to issue, nothing says to.
 	stand("demo.burn")

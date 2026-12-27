@@ -359,3 +359,60 @@ func TestAGrantTypedOnAScreenSaysWhatItsReceiptNotes(t *testing.T) {
 		}
 	}
 }
+
+// A server that was open through an upgrade has the build before, and goes on letting calls through
+// on the grants for it: said to authorize nothing, one was left standing, or renewed, by somebody
+// who took it for dead.
+func TestAGrantThatAnOpenServerStillHonoursIsNotSaidToAuthorizeNothing(t *testing.T) {
+	now := time.Now()
+	for name, tc := range map[string]struct {
+		installed string
+		server    session.Record
+		honoured  bool
+	}{
+		"replaced, and a server has the build":     {installedNow, session.Record{Agent: "claude", Plugins: map[string]string{"vault": startedWith}}, true},
+		"removed, and a server has it still":       {"", session.Record{Agent: "claude", Plugins: map[string]string{"vault": startedWith}}, true},
+		"the server is another agent's":            {installedNow, session.Record{Agent: "cursor", Plugins: map[string]string{"vault": startedWith}}, false},
+		"the server has the build installed now":   {installedNow, session.Record{Agent: "claude", Plugins: map[string]string{"vault": installedNow}}, false},
+		"the server says nothing of its plugins":   {installedNow, session.Record{Agent: "claude"}, false},
+		"the server offers another plugin's build": {installedNow, session.Record{Agent: "claude", Plugins: map[string]string{"db": startedWith}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			envSetup(t)
+			vaultIs(t, tc.installed)
+			tc.server.ID, tc.server.Since, tc.server.PID = session.NewID(), now, 4242
+			if err := session.Start(tc.server); err != nil {
+				t.Fatal(err)
+			}
+			if verr := core.Save([]core.Grant{{Target: "vault.get", Agent: "claude", Digest: startedWith, Issued: now, Expires: now.Add(time.Hour), TTL: "1h"}}); verr != nil {
+				t.Fatal(verr)
+			}
+			r, verr := heldRoster(plugin.SurfaceCLI, rosterOpts{}, vaultHere, noneRefused)
+			if verr != nil {
+				t.Fatal(verr)
+			}
+			var said, hint string
+			for _, w := range r.table.Warnings {
+				if strings.HasPrefix(w.Code, "grant.artifact.") {
+					said, hint = said+w.Code+" "+w.Message, hint+w.Hint
+				}
+			}
+			if tc.honoured != strings.HasPrefix(said, "grant.artifact.open 1 grant is bound to a plugin build that no longer answers here, and still lets calls through "+
+				"in a server that started with it: vault.get") || tc.honoured == strings.Contains(said, "nothing") {
+				t.Errorf("the roster says %q, want it honoured: %v", said, tc.honoured)
+			}
+			if tc.honoured && (!strings.Contains(hint, "claude (pid 4242, vault)") || !strings.Contains(hint, "rta grant revoke")) {
+				t.Errorf("the hint is %q, want the server and how to take the grant back", hint)
+			}
+			v, err := runRenew(context.Background(), req(map[string]any{"target": "vault.get", "ttl": "3h"}), vaultHere, noneRefused)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := v.(view.Text).Body
+			if tc.honoured != strings.Contains(body, "note: 1 of these is bound to a plugin build that no longer answers here (vault.get), so the time was added "+
+				"where a server that started with it is open, and nowhere else: claude (pid 4242, vault)") || tc.honoured == strings.Contains(body, "authorizes nothing") {
+				t.Errorf("a renewal says %q, want it honoured: %v", body, tc.honoured)
+			}
+		})
+	}
+}

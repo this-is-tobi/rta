@@ -1212,6 +1212,8 @@ func doctorGrants(reg *registry.Registry, add func(check, status, detail string)
 		// below simply does not appear. Every other reader of the file has
 		// already said so by the time this runs.
 		grantCfg, grantCfgErr := config.Load()
+		open, _ := agentsession.List()
+		var honoured []grant.Grant
 		for _, g := range grants {
 			if g.Role != "" {
 				k := g.Role + " for " + g.Agent
@@ -1238,14 +1240,21 @@ func doctorGrants(reg *registry.Registry, add func(check, status, detail string)
 			// gets says only what an ungranted call is told, so this is
 			// where the fix has to be found. Judged against the registry
 			// this process loaded, the lookup the gate compares against.
-			switch g.ArtifactNow(reg.Artifact(grant.Namespace(g.Target))) {
-			case grant.ArtifactReplaced:
+			//
+			// But for a server that is open and started with that build, which
+			// goes on honouring the grant: said to authorize nothing, it was
+			// left standing.
+			switch state := g.ArtifactNow(reg.Artifact(grant.Namespace(g.Target))); {
+			case state == grant.ArtifactCurrent:
+			case len(rtagrant.HonouredStill(open, g)) > 0:
+				honoured = append(honoured, g)
+			case state == grant.ArtifactReplaced:
 				if _, waits := reg.RefusedCapability(g.Target); waits {
 					refused = append(refused, g.Named())
 				} else {
 					replaced = append(replaced, g.Named())
 				}
-			case grant.ArtifactGone:
+			case state == grant.ArtifactGone:
 				gone = append(gone, g.Named())
 			}
 			// A grant issued against a connection that has since been
@@ -1286,6 +1295,10 @@ func doctorGrants(reg *registry.Registry, add func(check, status, detail string)
 					"(`rta grant renew` moves the deadline and deliberately does not)",
 				format.Count(n, "grant names", "grants name"), format.Plural(n, "it was", "they were"),
 				format.Plural(n, "it authorizes", "they authorize"), strings.Join(stale, ", ")))
+		}
+		if len(honoured) > 0 {
+			still := rtagrant.StillHonoured(plugin.SurfaceCLI, rtagrant.HonouredStill(open, honoured...), honoured...)
+			add("agent grants", "warn", still.Message+" — "+still.Hint)
 		}
 		if n := len(replaced); n > 0 {
 			add("agent grants", "warn", fmt.Sprintf(

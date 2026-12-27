@@ -11,12 +11,14 @@ import (
 
 	"github.com/spf13/cobra"
 
+	rtagrant "github.com/this-is-tobi/rta/builtin/grant"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/plugintrust"
 	"github.com/this-is-tobi/rta/internal/registry"
+	agentsession "github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/internal/shellquote"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -681,6 +683,10 @@ func lostAccessPairs(up plugindist.Upgraded, dryRun bool, move string) []view.Pa
 // in the words an ungranted call gets. `rta grant list` marks them and rta
 // doctor warns of them; this is where they became so.
 //
+// But for a server that is open and started with the old build, which goes on
+// honouring them. Those are said apart, with the server: the upgrade may be the
+// one that fixes what the old build does wrong.
+//
 // The ones on what this rta refuses of the new build are a line of their own.
 // `rta grant allow` answers for them with the refusal, so naming it there sends the
 // operator to a command that cannot do what the line says.
@@ -702,16 +708,15 @@ func replacedGrantPairs(up plugindist.Upgraded, dryRun bool, move string) []view
 		}
 	}
 	var pairs []view.Pair
-	say := func(grants []grant.Grant, fix string) {
+	open, _ := agentsession.List()
+	line := func(grants []grant.Grant, now, then, fix string) {
 		n := len(grants)
 		if n == 0 {
 			return
 		}
-		note := format.Count(n, "grant", "grants") + " issued against " + from
+		note := format.Count(n, "grant", "grants") + " issued against " + from + " " + now + ": "
 		if dryRun {
-			note += " will authorize nothing after the " + move + ": "
-		} else {
-			note += " " + format.Plural(n, "authorizes", "authorize") + " nothing now: "
+			note = format.Count(n, "grant", "grants") + " issued against " + from + " will " + then + ": "
 		}
 		var named []string
 		for _, g := range grants {
@@ -720,6 +725,14 @@ func replacedGrantPairs(up plugindist.Upgraded, dryRun bool, move string) []view
 			}
 		}
 		pairs = append(pairs, view.Pair{Key: "your grants", Value: note + strings.Join(named, ", ") + " — " + fix})
+	}
+	say := func(grants []grant.Grant, fix string) {
+		honoured := slices.DeleteFunc(slices.Clone(grants), func(g grant.Grant) bool { return len(rtagrant.HonouredStill(open, g)) == 0 })
+		dead := slices.DeleteFunc(slices.Clone(grants), func(g grant.Grant) bool { return len(rtagrant.HonouredStill(open, g)) > 0 })
+		const where = " in a server that started with that build"
+		line(honoured, "still "+format.Plural(len(honoured), "lets", "let")+" calls through"+where, "still let calls through after the "+move+where,
+			"reconnect the client to end that: "+strings.Join(rtagrant.HonouredStill(open, honoured...), ", ")+"; then "+fix)
+		line(dead, format.Plural(len(dead), "authorizes", "authorize")+" nothing now", "authorize nothing after the "+move, fix)
 	}
 	say(again, "`rta grant allow` issues "+format.Plural(len(again), "it", "each")+" again for "+to)
 	say(waits, grant.RefusedFix(len(waits)))
