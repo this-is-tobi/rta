@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -72,6 +73,19 @@ type OperatorConfig struct {
 	// Answer act on its parked calls.
 	Prepare func(spec operator.IssueSpec, label string) (operator.Prepared, *view.Error)
 	Revoke  func(spec operator.RevokeSpec, write bool) (operator.RevokeOutcome, *view.Error)
+	// LetsOn says which of the calls that wait for an answer a grant lets on:
+	// the lines that name them while it is not issued, and by after, once it
+	// is, which of them no longer wait. In two steps because a call is off the
+	// queue a moment after the grant that covers it is written, so what waits
+	// has to be read before that. Wired like Prepare, whose drafts it is asked
+	// about; nil leaves both verbs saying nothing of the queue.
+	//
+	// Asked only with Consent (letsOn): what it answers is the queue, down to
+	// the arguments an agent sent. locked is whether this server holds the calls
+	// of an agent, or of the credential one came with, to a lock: it knows of
+	// locks whose file is gone (lockdown.Pin), and a call that one holds goes on
+	// by no grant.
+	LetsOn func(g grant.Grant, locked func(agent, credential string) bool) (would string, after func(context.Context) (string, []view.Error))
 	// Pending and Answer implement the consent verbs, wired the same way
 	// from builtin/agent: listing the queue and answering one parked call,
 	// each attributed to the enrolled operator the envelope verified.
@@ -197,7 +211,30 @@ func (h *operatorHandler) call(w http.ResponseWriter, r *http.Request) {
 	if rec != nil {
 		record(rec.Entry)
 	}
+	// After the row and not in the verb: the look takes up to two seconds, and
+	// in the verb the row of a grant that stands came behind those of the calls
+	// it let on, or not at all from a server that stopped in between. For as
+	// long as whoever asked is there, and beside every other call: nothing is
+	// held here.
+	if out, ok := answer.(issuedGrant); ok {
+		answer = out.looked(r.Context())
+	}
 	writeJSON(w, status, answer)
+}
+
+// issuedGrant is VerbGrantIssue's answer up to the look at the queue, which call
+// takes once the grant is on the record. after is nil where nothing is said of it.
+type issuedGrant struct {
+	grant grant.Grant
+	after func(context.Context) (string, []view.Error)
+}
+
+func (g issuedGrant) looked(ctx context.Context) operator.IssueOutcome {
+	out := operator.IssueOutcome{Grant: g.grant}
+	if g.after != nil {
+		out.GoesOn, out.Warnings = g.after(ctx)
+	}
+	return out
 }
 
 // answer runs one verified call, classifying the outcome into the wire
@@ -591,7 +628,12 @@ func (h *operatorHandler) dispatch(env operator.Envelope, label string, role ope
 		if err := json.Unmarshal(env.Payload, &spec); err != nil {
 			return nil, badPayload(env.Verb, err)
 		}
-		return h.cfg.Prepare(spec, label)
+		draft, verr := h.cfg.Prepare(spec, label)
+		if verr != nil {
+			return nil, verr
+		}
+		draft.GoesOn, _ = h.letsOn(draft.Grant)
+		return draft, nil
 	case operator.VerbGrantIssue:
 		// The same precheck as prepare, for the same message-quality reason:
 		// a caller who skipped prepare on a never-provisioned server should
@@ -613,10 +655,14 @@ func (h *operatorHandler) dispatch(env operator.Envelope, label string, role ope
 		// under an enrolled key, inside the store's lock, whoever the network
 		// caller was — the checks above exist for better error messages and
 		// tighter invariants, not as the enforcement.
+		//
+		// What waits is read ahead of it: the calls the grant lets on are off
+		// the queue a moment after it is written.
+		_, after := h.letsOn(g)
 		if verr := grant.Issue(g, true); verr != nil {
 			return nil, verr
 		}
-		return g, nil
+		return issuedGrant{g, after}, nil
 	case operator.VerbConsentList:
 		if verr := h.consentOffered(); verr != nil {
 			return nil, verr
@@ -856,6 +902,23 @@ func (h *operatorHandler) consentOffered() *view.Error {
 	return view.Errorf("core.operator.consent",
 		"this server was started without --consent, so nothing parks here and there is nothing to answer").
 		WithHint("`rta mcp serve --http --operators <roster> --consent` is the shape that parks and answers")
+}
+
+// letsOn is OperatorConfig.LetsOn for an operator who is shown the queue, and
+// nothing for one who is not. The queue is the machine's, so a server that parks
+// nothing would name through a grant the calls that consentOffered keeps from
+// its operators, with what each was called with.
+func (h *operatorHandler) letsOn(g grant.Grant) (string, func(context.Context) (string, []view.Error)) {
+	if h.cfg.LetsOn == nil || h.consentOffered() != nil {
+		return "", nil
+	}
+	return h.cfg.LetsOn(g, func(agent, credential string) bool {
+		locks, alarm := h.locks.Covering(agent, credential)
+		if alarm != "" {
+			h.logf("%s", alarm)
+		}
+		return len(locks) > 0
+	})
 }
 
 func verbUnoffered(verb string) *view.Error {

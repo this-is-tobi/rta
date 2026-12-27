@@ -520,6 +520,7 @@ func TestTheReceiptPromisesNothingTheGateWouldRefuse(t *testing.T) {
 	}
 	call := waitingFor("claude", "kv.get", "db-password")
 	call.Profile, call.Pin = "staging", profile.ConnStampFor(cfg, "staging", "kv")
+	call.Credential = "laptop"
 	parked(t, call)
 	if got := reg.goOn("", on(call.Pin)).said; !strings.Contains(got, "would go on") {
 		t.Fatalf("on the connection asked about: %q", got)
@@ -536,15 +537,20 @@ func TestTheReceiptPromisesNothingTheGateWouldRefuse(t *testing.T) {
 	if verr := profile.SaveSelection(profile.Selection{Active: "staging"}); verr != nil {
 		t.Fatal(verr)
 	}
-	l, verr := lockdown.Build("agent", "claude", "", "", "terminal")
-	if verr == nil {
-		verr = lockdown.Add(l)
-	}
-	if verr != nil {
-		t.Fatal(verr)
-	}
-	if got := reg.goOn("", on(call.Pin)).said; got != "" {
-		t.Errorf("of a locked agent: %q", got)
+	for kind, name := range map[string]string{"agent": "claude", "credential": "laptop"} {
+		l, verr := lockdown.Build(kind, name, "", "", "terminal")
+		if verr == nil {
+			verr = lockdown.Add(l)
+		}
+		if verr != nil {
+			t.Fatal(verr)
+		}
+		if got := reg.goOn("", on(call.Pin)).said; got != "" {
+			t.Errorf("under a lock on the %s: %q", kind, got)
+		}
+		if err := os.Remove(lockdown.Path()); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

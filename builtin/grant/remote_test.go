@@ -418,7 +418,8 @@ func remoteLab(t *testing.T, agent string) {
 	remoteLabAs(t, mcp.OperatorConfig{Agent: agent, Revoke: RevokeRemote(agent, catalog)})
 }
 
-// remoteLabAs is remoteLab serving cfg, its roster and URL filled in.
+// remoteLabAs is remoteLab serving cfg, its roster and URL filled in, and one that
+// prepares grants behind the guard that honours its operators' signatures.
 func remoteLabAs(t *testing.T, cfg mcp.OperatorConfig) {
 	t.Helper()
 	operatorid.ScryptWorkFactor = 10
@@ -443,6 +444,11 @@ func remoteLabAs(t *testing.T, cfg mcp.OperatorConfig) {
 	}
 	base := "http://" + ln.Addr().String()
 	cfg.Roster, cfg.URL = roster, base
+	if cfg.Prepare != nil {
+		if verr := guard.EnableRemote(roster.Entries(), base); verr != nil {
+			t.Fatal(verr)
+		}
+	}
 	srv := httptest.NewUnstartedServer(mcp.NewOperatorHandler(cfg))
 	srv.Listener.Close()
 	srv.Listener = ln

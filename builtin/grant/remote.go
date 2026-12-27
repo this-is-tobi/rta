@@ -188,19 +188,38 @@ func remoteAllow(ctx context.Context, req plugin.Request, server string, catalog
 	}
 	g := prepared.Grant
 	core.SignWith(signer.GrantSigner(), &g)
-	var issued core.Grant
+	var issued operatorid.IssueOutcome
 	if verr := client.Call(ctx, operatorid.VerbGrantIssue, g, &issued); verr != nil {
 		return nil, verr
 	}
+	return issuedText(req.Surface(), server, issued, prepared.Notes), nil
+}
+
+// issuedText is the receipt of a grant issued on a server: draftBody's sentence once the grant
+// stands, what became of the calls that waited for it, as the receipt of a local grant has it,
+// and notes, which are the server's own of its draft — a clamped TTL, an environment that is not
+// switched on — worded by the machine that knows. So are the calls, since the queue is there.
+func issuedText(sf plugin.Surface, server string, out operatorid.IssueOutcome, notes []string) view.Text {
+	g := out.Grant
 	msg := fmt.Sprintf("%s on %s may %s for %s (until %s)%s%s",
-		subject(issued), server, describe(issued), format.Duration(issued.Expires.Sub(issued.Issued)),
-		format.Clock(issued.Expires), usesSuffix(issued.MaxUses), rateSuffix(issued))
-	// The server's own notes — a clamped TTL, an environment that is not
-	// switched on — worded by the machine that knows.
-	for _, n := range prepared.Notes {
+		subject(g), server, describe(g), format.Duration(g.Expires.Sub(g.Issued)),
+		format.Clock(g.Expires), usesSuffix(g.MaxUses), rateSuffix(g))
+	switch head, _, _ := strings.Cut(out.GoesOn, "\n"); {
+	case out.GoesOn == "":
+	case sf == plugin.SurfaceTUI && len(out.Warnings) == 0:
+		// The footer holds a line, and a receipt of several is "grant.allow done" there. One that
+		// warns is opened as a page, which has the room. The server is named beside the agent for
+		// where the sentence is too long: it is what tells a grant sent to the wrong one.
+		to := g
+		to.Agent += " on " + server
+		msg = barReceipt([]string{msg}, []core.Grant{to}, false, "", GoingOn{bar: " · " + strings.TrimSuffix(head, ":")})
+	default:
+		msg += "\n" + out.GoesOn
+	}
+	for _, n := range notes {
 		msg += "\n" + n
 	}
-	return view.Text{Body: msg}, nil
+	return view.Text{Body: msg, Warnings: out.Warnings}
 }
 
 // draftBody is the server's draft, for a dry run, which prepares for real and
@@ -211,6 +230,10 @@ func remoteAllow(ctx context.Context, req plugin.Request, server string, catalog
 // where the operator can read them first: a server whose plugin was swapped
 // drafts the swapped build's digest honestly, and the dry run is the one
 // place that says so before the key blesses it.
+//
+// The calls that wait on the server and would go on come last, and are said
+// before the key signs nowhere but here: the server is asked with the key the
+// passphrase unlocks, so the question before it knows nothing of the queue.
 func draftBody(server string, p operatorid.Prepared) string {
 	g := p.Grant
 	msg := fmt.Sprintf("would let %s on %s %s for %s%s%s — nothing is signed on a dry run",
@@ -221,6 +244,9 @@ func draftBody(server string, p operatorid.Prepared) string {
 	}
 	for _, n := range p.Notes {
 		msg += "\n" + n
+	}
+	if p.GoesOn != "" {
+		msg += "\n" + p.GoesOn
 	}
 	return msg
 }

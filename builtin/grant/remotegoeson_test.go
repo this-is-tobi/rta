@@ -1,0 +1,218 @@
+package grant
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/this-is-tobi/rta/internal/consent"
+	core "github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/internal/lockdown"
+	"github.com/this-is-tobi/rta/internal/mcp"
+	operatorid "github.com/this-is-tobi/rta/internal/operator"
+	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+// issuingLab is remoteLab as one that issues grants for lab-agent and shows its operators the
+// queue, saying what those let on as letsOn has it.
+func issuingLab(t *testing.T, letsOn func(core.Grant, func(string, string) bool) (string, func(context.Context) (string, []view.Error))) {
+	t.Helper()
+	remoteLabAs(t, mcp.OperatorConfig{Agent: "lab-agent", Consent: true,
+		Prepare: PrepareRemote("lab-agent", catalog, builtIn, noneRefused), LetsOn: letsOn})
+}
+
+func allowOnLab(t *testing.T, dry bool) view.Text {
+	t.Helper()
+	v, err := guardCap(t, "grant.allow").Run(context.Background(), plugin.NewRequest(map[string]any{
+		"target": "kv.get", "scope": "db-password", "agent": "lab-agent", "server": "lab", "passphrase": "correct horse",
+	}, dry, true).WithSurface(plugin.SurfaceTUI))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v.(view.Text)
+}
+
+func noLock(string, string) bool { return false }
+
+// Issuing a grant on a server is the answer to the call that waits there, as it is here, and
+// nobody was told: neither before they signed nor after. Only the calls the grant covers are
+// named, whatever else waits on that machine.
+func TestAServerSaysWhichWaitingCallsTheGrantLetsOn(t *testing.T) {
+	setup(t)
+	issuingLab(t, LetsOnRemote(catalog, builtIn, noneRefused))
+	name := "lab-agent's kv.get db-password (request " + served(t, waitingFor("lab-agent", "kv.get", "db-password")) + ")"
+	others := []string{
+		parked(t, waitingFor("prod-agent", "kv.get", "db-password")),
+		parked(t, waitingFor("lab-agent", "kv.get", "api-token")),
+	}
+	draft, receipt := allowOnLab(t, true), allowOnLab(t, false)
+	if want := "\nplugin build: built in\n"; !strings.Contains(draft.Body, want) || !strings.HasSuffix(draft.Body, "\n1 waiting call would go on:\n  "+name) {
+		t.Errorf("a dry run says\n%s\nwant the call that waits under the rest", draft.Body)
+	}
+	if !strings.HasPrefix(receipt.Body, "lab-agent on lab may call kv.get on db-password for 15m") || !strings.Contains(receipt.Body, "1 call that this covers no longer waits") || len(receipt.Warnings) != 0 {
+		t.Errorf("the receipt says\n%s\n%+v", receipt.Body, receipt.Warnings)
+	}
+	for _, id := range others {
+		if strings.Contains(draft.Body+receipt.Body, id) {
+			t.Errorf("a call that the grant does not cover is named:\n%s\n%s", draft.Body, receipt.Body)
+		}
+		if _, waits := consent.Find(id); !waits {
+			t.Errorf("request %s, which the grant does not cover, no longer waits", id)
+		}
+	}
+}
+
+// Under the sentence, as the receipt of a grant issued here has them, and a call that is stuck
+// is a warning of the answer there too. The footer of the interface holds a line: what became
+// of the calls follows the sentence on it, and a page has the whole.
+func TestTheReceiptOfAServerSaysItWhereTheLocalOneDoes(t *testing.T) {
+	const head, call = "1 of 2 calls that this covers no longer waits", "\n  lab-agent's kv.get db-password (request 1)"
+	stays := []view.Error{{Code: "grant.still.waiting", Message: "1 call should have gone on", Hint: "start it again", Advisory: true}}
+	now := time.Now()
+	g := core.Grant{Target: "kv.get", Scope: "db-password", Agent: "lab-agent", Issued: now, Expires: now.Add(15 * time.Minute)}
+	for name, c := range map[string]struct {
+		on     plugin.Surface
+		said   string
+		warned []view.Error
+		notes  []string
+		ends   string
+	}{
+		"nothing waited":           {plugin.SurfaceCLI, "", nil, []string{"note: one"}, ")\nnote: one"},
+		"at a terminal":            {plugin.SurfaceCLI, head + ":" + call, nil, []string{"note: one"}, ")\n" + head + ":" + call + "\nnote: one"},
+		"with one left":            {plugin.SurfaceCLI, head + ":" + call, stays, nil, ")\n" + head + ":" + call},
+		"in the footer":            {plugin.SurfaceTUI, head + ":" + call, nil, nil, ") · " + head},
+		"on the page of a warning": {plugin.SurfaceTUI, head + ":" + call, stays, nil, ")\n" + head + ":" + call},
+	} {
+		got := issuedText(c.on, "lab", operatorid.IssueOutcome{Grant: g, GoesOn: c.said, Warnings: c.warned}, c.notes)
+		if !strings.HasPrefix(got.Body, "lab-agent on lab may call kv.get on db-password for 15m (until ") || !strings.HasSuffix(got.Body, c.ends) {
+			t.Errorf("%s it says\n%s\nwant it to end with\n%s", name, got.Body, c.ends)
+		}
+		if !reflect.DeepEqual(got.Warnings, c.warned) {
+			t.Errorf("%s it warns %+v, want %+v", name, got.Warnings, c.warned)
+		}
+	}
+	g.Scope = strings.Repeat("long/", 30) + "key"
+	got := issuedText(plugin.SurfaceTUI, "lab", operatorid.IssueOutcome{Grant: g, GoesOn: head + ":" + call}, nil).Body
+	if !strings.HasPrefix(got, "1 grant issued to lab-agent on lab for 15m (until ") || !strings.HasSuffix(got, ") · "+head) || len(got) > barHolds {
+		t.Errorf("of a long record the footer says %q", got)
+	}
+}
+
+// What a server says of its queue is another machine's text, and in it are the records and the
+// arguments an agent chose. On a terminal it is drawn as everything a server sends is.
+func TestWhatAServerSaysOfItsQueueCarriesNoControlSequence(t *testing.T) {
+	setup(t)
+	const says, ctrl = "1 call no longer waits:\n  lab-agent's kv.get ", "\x1b]52;c;aGk=\x07\x1b[2A\r"
+	issuingLab(t, func(core.Grant, func(string, string) bool) (string, func(context.Context) (string, []view.Error)) {
+		return says + ctrl + "drafted", func(context.Context) (string, []view.Error) {
+			return says + ctrl + "issued", []view.Error{{Code: "grant.still.waiting", Message: "it waits " + ctrl + "still", Hint: "start " + ctrl + "it again", Advisory: true}}
+		}
+	})
+	for word, v := range map[string]view.Text{"drafted": allowOnLab(t, true), "issued": allowOnLab(t, false)} {
+		var drawn bytes.Buffer
+		if err := cli.Render(&drawn, v, cli.Options{Format: cli.Pretty, NoColor: true}); err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range v.Warnings {
+			if err := cli.RenderWarning(&drawn, &w, cli.Options{NoColor: true}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := drawn.String(); !strings.Contains(got, word) || strings.ContainsAny(got, "\x1b\a\r") {
+			t.Errorf("%s is drawn as %q", word, got)
+		}
+	}
+}
+
+// A call that should have gone on and is stuck: what to do about it is on that machine, where
+// connecting the client again leaves a server that listens as it was.
+func TestAServerSaysWhatIsStuckOnIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		setup(t)
+		id := parked(t, waitingFor("lab-agent", "kv.get", "db-password"))
+		g := core.Grant{Target: "kv.get", Agent: "lab-agent", Issued: time.Now(), Expires: time.Now().Add(time.Hour)}
+		would, after := LetsOnRemote(catalog, builtIn, noneRefused)(g, noLock)
+		if want := "1 waiting call would go on:\n  lab-agent's kv.get db-password (request " + id + ")"; would != want {
+			t.Errorf("before the grant it says %q, want %q", would, want)
+		}
+		if verr := core.Issue(g, true); verr != nil {
+			t.Fatal(verr)
+		}
+		began := time.Now()
+		said, stuck := after(context.Background())
+		if said != "" || len(stuck) != 1 || stuck[0].Code != "grant.still.waiting" || !strings.Contains(stuck[0].Message, id) || !stuck[0].Advisory ||
+			!strings.Contains(stuck[0].Hint, "start that server again") || !strings.Contains(stuck[0].Hint, "on that machine") {
+			t.Errorf("of a call that stays it says %q and warns %+v", said, stuck)
+		}
+		if took := time.Since(began); took != lookFor {
+			t.Errorf("it looked for %s, want %s", took, lookFor)
+		}
+	})
+}
+
+// A draft is not held to the team's ceiling, and submitting it is: a grant that would be
+// refused lets nothing on.
+func TestAServerPromisesNothingOfAGrantItWouldRefuse(t *testing.T) {
+	setup(t)
+	parked(t, waitingFor("lab-agent", "kv.get", "db-password"))
+	g := core.Grant{Target: "kv.get", Agent: "lab-agent", Issued: time.Now(), Expires: time.Now().Add(time.Hour)}
+	letsOn := LetsOnRemote(catalog, builtIn, noneRefused)
+	if would, _ := letsOn(g, noLock); would == "" {
+		t.Error("nothing is said of the call that waits")
+	}
+	withPolicy(t, "never: [kv.get]\n")
+	would, after := letsOn(g, noLock)
+	said, stuck := after(context.Background())
+	if would != "" || said != "" || len(stuck) != 0 {
+		t.Errorf("of a grant the policy forbids it says %q, then %q and %+v", would, said, stuck)
+	}
+}
+
+// A server goes on holding a lock whose file somebody deleted, which is what a lock is kept in
+// memory for. A call it holds was said to go on by the file alone, and then to be stuck, with
+// starting the server again as what to do: that is what forgets the lock.
+func TestACallThatTheServerHoldsLockedIsNotSaidToGoOn(t *testing.T) {
+	setup(t)
+	issuingLab(t, LetsOnRemote(catalog, builtIn, noneRefused))
+	parked(t, waitingFor("lab-agent", "kv.get", "db-password"))
+	base, verr := operatorid.ServerURL("lab")
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	signer, verr := operatorid.Unlock("correct horse")
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	client := operatorid.Client{URL: base, Signer: signer}
+	if draft := allowOnLab(t, true); !strings.Contains(draft.Body, "would go on") {
+		t.Fatalf("with no lock a dry run says\n%s", draft.Body)
+	}
+	lock := operatorid.LockSpec{Kind: string(lockdown.KindAgent), Name: "lab-agent"}
+	if verr := client.Call(t.Context(), operatorid.VerbLockAdd, lock, nil); verr != nil {
+		t.Fatal(verr)
+	}
+	for _, file := range []string{"there", "gone"} {
+		if file == "gone" {
+			// The server has read the lock by now, as it does at every call it is asked for.
+			if draft := allowOnLab(t, true); strings.Contains(draft.Body, "would go on") {
+				t.Fatalf("under a lock a dry run says\n%s", draft.Body)
+			}
+			if err := os.Remove(lockdown.Path()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if draft := allowOnLab(t, true); strings.Contains(draft.Body, "would go on") {
+			t.Errorf("with the lock file %s a dry run says\n%s", file, draft.Body)
+		}
+		if receipt := allowOnLab(t, false); strings.Contains(receipt.Body, "waits") || len(receipt.Warnings) != 0 {
+			t.Errorf("with the lock file %s the receipt says\n%s\n%+v", file, receipt.Body, receipt.Warnings)
+		}
+	}
+}

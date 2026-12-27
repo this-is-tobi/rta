@@ -58,6 +58,8 @@ type queue struct {
 	at       time.Time
 	waiting  []consent.Request
 	standing []core.Grant
+	// locked is whether a lock holds the calls of an agent, or of the credential one came with.
+	locked func(agent, credential string) bool
 }
 
 // waits is one request of them, and the call as a line names it.
@@ -181,6 +183,36 @@ func RoleWouldGoOn(req plugin.Request, catalog func() []plugin.Capability, artif
 	return WouldGoOn(catalog, artifact, refused, answered, grants)
 }
 
+// LetsOnRemote is GoingOn for the operator channel, wired like PrepareRemote and with what that
+// is given: Said of the calls that wait on this machine for a grant that is not issued yet, and
+// what After makes of them once it is.
+//
+// None for a grant the team's ceiling forbids, as in AllowWouldGoOn: a draft of one is not
+// refused, and submitting it is.
+//
+// locked is the server's own word on whether it holds a call to a lock, and not the lock file's:
+// a server remembers one whose file is gone. By the file such a call was said to go on and then
+// to be stuck, and starting the server again, which is what is said to do about that, is what
+// makes it forget the lock.
+func LetsOnRemote(catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy) func(core.Grant, func(string, string) bool) (string, func(context.Context) (string, []view.Error)) {
+	return func(g core.Grant, locked func(string, string) bool) (string, func(context.Context) (string, []view.Error)) {
+		var goesOn GoingOn
+		if core.CheckCeiling(g.Target, g.Scope, g.Profile) == nil {
+			goesOn = registryView{catalog, artifact, refused}.goOnBut(locked, "", g)
+		}
+		return goesOn.Said(), func(ctx context.Context) (string, []view.Error) {
+			went, stuck := goesOn.After(ctx)
+			// Read at another machine, whose `rta doctor` knows nothing of this one. And a server
+			// that listens is the one it was when a client connects to it again.
+			for i := range stuck {
+				stuck[i].Hint = "the server that holds it goes by the plugins and the guard it started with: start that server again, " +
+					"or reconnect the client where that is what starts it. `rta doctor` on that machine names a server that runs another build of rta"
+			}
+			return went.Said(), stuck
+		}
+	}
+}
+
 // goOn says which of the calls that wait for an answer are let through by grants. A server
 // asks its gate again for a call that waits as soon as a grant is written (internal/mcp), so
 // for that call issuing the grant is the answer, and whoever issues it has to be told so
@@ -193,6 +225,15 @@ func RoleWouldGoOn(req plugin.Request, catalog func() []plugin.Capability, artif
 //
 // but is the request the grants are issued beside the answer to, which lets one call on.
 func (r registryView) goOn(but string, issuing ...core.Grant) GoingOn {
+	locks := lockdown.NewPin()
+	return r.goOnBut(func(agent, credential string) bool {
+		held, _ := locks.Covering(agent, credential)
+		return len(held) > 0
+	}, but, issuing...)
+}
+
+// goOnBut is goOn, and locked says which of the calls a lock holds: none of those goes on.
+func (r registryView) goOnBut(locked func(agent, credential string) bool, but string, issuing ...core.Grant) GoingOn {
 	waiting, err := consent.Pending()
 	if err != nil || len(waiting) == 0 {
 		return GoingOn{}
@@ -201,7 +242,7 @@ func (r registryView) goOn(but string, issuing ...core.Grant) GoingOn {
 	if verr != nil {
 		return GoingOn{}
 	}
-	return queue{r, time.Now(), waiting, standing}.goOn(but, issuing)
+	return queue{r, time.Now(), waiting, standing, locked}.goOn(but, issuing)
 }
 
 func (r queue) goOn(but string, issuing []core.Grant) GoingOn {
@@ -212,12 +253,12 @@ func (r queue) goOn(but string, issuing []core.Grant) GoingOn {
 	// What issuing them leaves: each takes the place of the one it is equivalent to.
 	grants := slices.Concat(slices.DeleteFunc(slices.Clone(r.standing), func(o core.Grant) bool { return among(issuing, o) }), issuing)
 	g.grants = grants
-	left, unpaced, active, locks := grants, withoutPace(grants), profiles.Fence(), lockdown.NewPin()
+	left, unpaced, active := grants, withoutPace(grants), profiles.Fence()
 	var paces []string
 	for _, q := range r.waiting {
 		c := r.reg.capability(q.Cap)
 		w, more := waitsAs(q, c, q.ID == but)
-		if held, _ := locks.Covering(q.Agent, q.Credential); w.calls == 0 || c.ID == "" || len(held) > 0 || !r.at.Before(q.Deadline) {
+		if w.calls == 0 || c.ID == "" || r.locked(q.Agent, q.Credential) || !r.at.Before(q.Deadline) {
 			continue
 		}
 		digest, _ := r.reg.artifact(core.Namespace(q.Cap))
