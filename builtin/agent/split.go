@@ -11,11 +11,12 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// splitSection is what the cost of rows went on, cut four ways: which project the calls were
-// made in, who made them, how large their prompts were, and what kind of token they were for.
-// Spend says what each model cost; this says why, in the terms a person can do something about:
-// fewer agents or a cheaper model for them, a conversation started again before it has grown
-// long. The projects stand first, by the names --project takes, which narrows the page to one.
+// splitSection is what the cost of rows went on, cut five ways: which project the calls were
+// made in, who made them, how large their prompts were, what kind of token they were for, and
+// what had them sent (causeCut). Spend says what each model cost; this says why, in the terms
+// a person can do something about: fewer agents or a cheaper model for them, a conversation
+// started again before it has grown long, or before a break. The projects stand first, by the
+// names --project takes, which narrows the page to one.
 //
 // **Each cut adds up to the whole, and the cuts are never added to each other.** An agent's
 // call with a long prompt is in a part of each. They stand in one table under a column that
@@ -28,6 +29,7 @@ func splitSection(fig spendFigures, rows []usage.Row, detail bool) (view.Section
 	rows, without := pricedRows(fig, rows, detail)
 	var total float64
 	var callers, prompts, kinds splitCut
+	causes := newCauseCut()
 	projects := map[string]splitPart{}
 	callers.parts = []splitPart{{word: usage.CallerSession, name: "the session itself"}, {word: usage.CallerSubagent, name: "subagents"}}
 	for _, size := range []string{usage.PromptTo100K, usage.PromptTo200K, usage.PromptTo500K, usage.PromptOver500K} {
@@ -50,8 +52,10 @@ func splitSection(fig spendFigures, rows []usage.Row, detail bool) (view.Section
 		// A figure of the CLI's own is of the calls and not of their tokens.
 		if applied.Rates == (usage.Rates{}) {
 			kinds.add("", 0, r.Tokens(), usd)
+			causes.add("", 0, r.Tokens(), usd)
 			continue
 		}
+		causes.addRow(r, usd, applied.Rates)
 		left := usd
 		for _, k := range []struct {
 			name   string
@@ -91,10 +95,17 @@ func splitSection(fig spendFigures, rows []usage.Row, detail bool) (view.Section
 	} else {
 		byProject = nil
 	}
+	title += "caller, size of prompt"
+	byCause := causes.known()
+	if len(byCause) > 0 {
+		title += ", kind of token and cause"
+	} else {
+		title += " and kind of token"
+	}
 	for _, cut := range []struct {
 		by    string
 		parts []splitPart
-	}{{"project", byProject}, {"caller", callers.known()}, {"prompt", prompts.known()}, {"tokens", kinds.known()}} {
+	}{{"project", byProject}, {"caller", callers.known()}, {"prompt", prompts.known()}, {"tokens", kinds.known()}, {"cause", byCause}} {
 		for _, p := range cut.parts {
 			// A kind of token is in every call and has none of its own, and a
 			// search has no tokens.
@@ -112,7 +123,7 @@ func splitSection(fig spendFigures, rows []usage.Row, detail bool) (view.Section
 	if len(tbl.Rows) == 0 {
 		return view.Section{}, false
 	}
-	return view.Section{ID: "split", Title: title + "caller, size of prompt and kind of token" + withoutPrice(without), View: tbl}, true
+	return view.Section{ID: "split", Title: title + withoutPrice(without), View: tbl}, true
 }
 
 // splitPart is one part of a cut of the cost: the tally's word for it, the page's, and what
