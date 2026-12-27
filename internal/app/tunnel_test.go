@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -226,20 +225,7 @@ profiles:
 // the call. Nothing for a call no profile touched, and no tunnel for a
 // profile that names no coordinate.
 func TestAHandlerIsToldTheProfileItsCallCameThrough(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	// A kubectl of this test's own, first on PATH, that reports a forward to
-	// the listener above: no cluster, and no kubeconfig, is ever read.
-	bin := t.TempDir()
-	script := fmt.Sprintf("#!/bin/sh\necho 'Forwarding from 127.0.0.1:%d -> 5432'\nwhile true; do sleep 1; done\n",
-		ln.Addr().(*net.TCPAddr).Port)
-	if err := os.WriteFile(filepath.Join(bin, "kubectl"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	kubectlForwarding(t)
 
 	reg := connRegistry(t)
 	c, _ := reg.Capability("db.status")
@@ -285,18 +271,7 @@ profiles:
 // refused before a handler runs. Both used to open no forward and hand the
 // handler the plugin's own default, localhost, with the profile's password.
 func TestATLSFlagBesideAClusterProfileNeverReachesAnotherServer(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	bin := t.TempDir()
-	script := fmt.Sprintf("#!/bin/sh\necho 'Forwarding from 127.0.0.1:%d -> 5432'\nwhile true; do sleep 1; done\n",
-		ln.Addr().(*net.TCPAddr).Port)
-	if err := os.WriteFile(filepath.Join(bin, "kubectl"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	kubectlForwarding(t)
 
 	reg := registry.New()
 	if err := reg.Register(plugin.Plugin{Name: "db", Summary: "db plugin", Capabilities: []plugin.Capability{{

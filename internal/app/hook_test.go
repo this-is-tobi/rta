@@ -17,6 +17,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -27,14 +28,12 @@ func hookMachine(t *testing.T, onPath ...string) (home, dataDir string) {
 	t.Helper()
 	dataDir, _ = isolate(t)
 	home = t.TempDir()
-	bin := t.TempDir()
+	bodies := make(map[string]string, len(onPath))
 	for _, name := range onPath {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		bodies[name] = "exit 0"
 	}
+	testenv.Programs(t, bodies)
 	t.Setenv("HOME", home)
-	t.Setenv("PATH", bin)
 	t.Setenv("RTA_OUTPUT", "")
 	saved := confirmTerminal
 	t.Cleanup(func() { confirmTerminal = saved })

@@ -17,6 +17,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/shutdown"
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -24,16 +25,10 @@ import (
 // call per line, to a log, and then runs body. calls reads the log back.
 func loggingClient(t *testing.T, bin, body string) (calls func() []string) {
 	t.Helper()
-	dir := t.TempDir()
-	log := filepath.Join(dir, "calls")
-	script := "#!/bin/sh\necho \"$*\" >> " + log + "\n" + body + "\n"
-	if err := os.WriteFile(filepath.Join(dir, bin), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	dir := testenv.ProgramsFirst(t, map[string]string{bin: `echo "$*" >> "$dir/calls"` + "\n" + body})
 	t.Setenv("HOME", t.TempDir())
 	return func() []string {
-		data, err := os.ReadFile(log)
+		data, err := os.ReadFile(filepath.Join(dir, "calls"))
 		if err != nil {
 			return nil
 		}
