@@ -183,6 +183,10 @@ func (f spendFilter) keeps(k usage.Key) bool {
 	return f.project == "" || strings.EqualFold(projectName(k.Project), f.project)
 }
 
+// spentSince says some of r's hour is in the window that starts at since. The hour that ends
+// as it starts has none of it there.
+func spentSince(r usage.Row, since time.Time) bool { return r.Hour.Add(time.Hour).After(since) }
+
 // projectName is a project as the page names it: the last element of its
 // root, as the session list does.
 func projectName(root string) string {

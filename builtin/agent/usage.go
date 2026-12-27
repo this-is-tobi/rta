@@ -244,7 +244,7 @@ func runUsage(_ context.Context, req plugin.Request) (view.View, error) {
 		// read as the room left.
 		rows = withTallyRows(rows, fig, all, only.Name, env, now)
 		spent = slices.DeleteFunc(all, func(r usage.Row) bool {
-			return !filter.keeps(r.Key) || r.Hour.Add(time.Hour).Before(since)
+			return !filter.keeps(r.Key) || !spentSince(r, since)
 		})
 	}
 	if only.Name != "" {
