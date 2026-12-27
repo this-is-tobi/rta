@@ -330,9 +330,20 @@ func TestRunBeginsWithTheCountOfTheRenderer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stdout := os.Stdout
-	os.Stdout = nowhere
-	defer func() { os.Stdout = stdout; _ = nowhere.Close() }()
+	// A pipe that says nothing: a test's own input is the null device, which Linux has no way
+	// to wait on, and a session that cannot wait for a key ends before its first frame.
+	keys, unpressed, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdin, stdout := os.Stdin, os.Stdout
+	os.Stdin, os.Stdout = keys, nowhere
+	defer func() {
+		os.Stdin, os.Stdout = stdin, stdout
+		for _, f := range []*os.File{keys, unpressed, nowhere} {
+			_ = f.Close()
+		}
+	}()
 
 	ctx, stop := context.WithTimeout(context.Background(), 20*time.Second)
 	defer stop()
@@ -350,14 +361,14 @@ func TestRunBeginsWithTheCountOfTheRenderer(t *testing.T) {
 		}}}}); err != nil {
 		t.Fatal(err)
 	}
-	_ = Run(ctx, reg, config.Dashboard{Tiles: []config.Tile{{ID: "two.count"}}}, nil)
+	ended := Run(ctx, reg, config.Dashboard{Tiles: []config.Tile{{ID: "two.count"}}}, nil)
 	select {
 	case got := <-seen:
 		if got != ansi.WcWidth {
 			t.Errorf("a tile of the first frame is laid out by %v, and the renderer draws it by %v", got, ansi.WcWidth)
 		}
 	default:
-		t.Fatal("the session ended before a tile ran")
+		t.Fatalf("the session ended before a tile ran: %v", ended)
 	}
 	if got := measure.Method(); got != ansi.GraphemeWidth {
 		t.Errorf("after the session the count is %v, want %v", got, ansi.GraphemeWidth)
