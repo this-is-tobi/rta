@@ -105,6 +105,7 @@ func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 		"stars of code":          {"python3 <<'E'\n", "from os import*;a();", "\nE\n"},
 		"modules used at once":   {"python3 <<'E'\n", "__import__(", "\nE\n"},
 		"options of a call":      {"python3 <<'E'\n", "subprocess.run({", "\nE\n"},
+		"choices of code":        {"perl <<'E'\nsystem('a'", "?\\`", ")\nE\n"},
 		"patterns of code":       {"node <<'E'\n", "(/[", "\nE\n"},
 		"strings in each other":  {"node <<'E'\n`", "${", "`\nE\n"},
 		"strings filled in":      {"python3 <<'E'\n", "f'{f\"{a}\"}';", "\nE\n"},
