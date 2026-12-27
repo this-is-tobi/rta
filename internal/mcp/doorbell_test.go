@@ -29,8 +29,27 @@ func notifier(t *testing.T, body string) string {
 	}
 	dir := testenv.Programs(t, map[string]string{name: body})
 	// Not the rest of PATH: a machine with terminal-notifier would ring for real.
-	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	onPath(t, dir)
 	return dir
+}
+
+// onPath has the notifiers in dir be the ones a bell finds for as long as one rings.
+//
+// A bell ends by taking its notification away, by a program it looks up then, and that can be
+// after the test is over: it found the next test's, which took away what that one still
+// waited for, or the one of the machine the tests run on.
+func onPath(t *testing.T, dir string) {
+	t.Helper()
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	t.Cleanup(func() {
+		done := make(chan struct{})
+		go func() { ringing.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(30 * time.Second):
+			t.Error("a bell still rang 30s after its test ended")
+		}
+	})
 }
 
 // recordingNotifier is one that writes what it was asked to show, one argument per line, and
@@ -162,7 +181,7 @@ func TestTheDoorbellIsTakenAwayOnceNobodyWaits(t *testing.T) {
 -remove) echo "$2" > "$dir/part"; mv "$dir/part" "$dir/removed" ;;
 *) while [ "$1" != -group ]; do shift; done; echo "$2" > "$dir/part"; mv "$dir/part" "$dir/sent"; ` + then + ` ;;
 esac`})
-			t.Setenv("PATH", dir+":/usr/bin:/bin")
+			onPath(t, dir)
 			s := connect(t, Options{Consent: true, ConsentNotify: true, ConsentWait: 25 * time.Second})
 			answered := identicalCalls(t, s, 1)
 			waiting := theQuestion(t)

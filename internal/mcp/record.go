@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -738,7 +739,7 @@ func propose(ctx context.Context, c plugin.Capability, opts Options,
 // those that wait on it: an agent that gives up on a call and sends it again has one that waits,
 // for which nobody would have been rung.
 func ringDoorbell(ctx context.Context, capID string, r consent.Request) {
-	go func() {
+	ringing.Go(func() {
 		group := "rta-" + r.ID
 		by, err := notify.Send(ctx, notify.Note{
 			Title: "rta — an agent is waiting",
@@ -755,8 +756,12 @@ func ringDoorbell(ctx context.Context, capID string, r consent.Request) {
 			<-ctx.Done()
 			notify.Withdraw(context.WithoutCancel(ctx), group)
 		}
-	}()
+	})
 }
+
+// ringing is the bells that are not done with their notification. A server waits for none of
+// them. A test does, before it gives back the PATH they look the notifier up on.
+var ringing sync.WaitGroup
 
 // approvedWords is how the record says who let a parked call run, from the
 // origin the answer carried (grant.Origin). The origin is one word for where
