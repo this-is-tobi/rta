@@ -118,6 +118,17 @@ type capAction struct {
 	unread bool
 }
 
+// place is the input of a's target that what a line is called fills, or none: the first it
+// takes by its place that the page does not give (plugin.FromPage).
+func (a capAction) place() []plugin.Field {
+	for _, f := range a.cap.Inputs {
+		if f.Positional && a.seed[f.Name] != plugin.FromPage {
+			return []plugin.Field{f}
+		}
+	}
+	return nil
+}
+
 // pressed is the key that a person pressed for a, and named is that key and its word.
 func (a capAction) pressed() string { return cmp.Or(a.as, a.key) }
 func (a capAction) named() string   { return a.pressed() + " " + a.label }

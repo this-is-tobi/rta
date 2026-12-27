@@ -657,12 +657,15 @@ func TestExplainCardSaysAKeyReadsANodeAndWhatItIsBeneath(t *testing.T) {
 		{ID: "demo.file.tree", Summary: "files", Safety: plugin.Read, Run: answer,
 			Inputs: []plugin.Field{{Name: "root", Type: plugin.Path, Help: "the folder", Default: "."}},
 			Actions: []plugin.Action{
+				{Key: "p", Label: "part", Target: "demo.file.part", Source: plugin.ActionNode, Seed: map[string]string{"root": plugin.FromPage}},
 				{Key: "enter", Label: "open", Target: "demo.file.show", Source: plugin.ActionNode, Under: "root"},
 				{Key: "x", Label: "remove", Target: "demo.file.show", Source: plugin.ActionNode},
 				{Key: "x", Label: "remove", Target: "demo.file.show", Source: plugin.ActionNode, Section: "files"},
 			}},
 		{ID: "demo.file.show", Summary: "one", Safety: plugin.Read, Run: answer,
 			Inputs: []plugin.Field{{Name: "file", Type: plugin.Path, Positional: true, Required: true, Help: "f"}}},
+		{ID: "demo.file.part", Summary: "one", Safety: plugin.Read, Run: answer,
+			Inputs: []plugin.Field{{Name: "root", Type: plugin.Path, Positional: true, Help: "r"}, {Name: "file", Type: plugin.Path, Positional: true, Help: "f"}}},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -672,6 +675,7 @@ func TestExplainCardSaysAKeyReadsANodeAndWhatItIsBeneath(t *testing.T) {
 	}
 	for _, want := range []string{
 		"open → demo.file.show, from the node, beneath root",
+		"part → demo.file.part, from the node, root as this page was given it",
 		"remove → demo.file.show, from a node of the answer's only tree, outside section files",
 		"action:x (files)", "remove → demo.file.show, from a node of section files",
 	} {

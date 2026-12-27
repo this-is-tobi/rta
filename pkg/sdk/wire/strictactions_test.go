@@ -29,15 +29,24 @@ func treed() plugin.Capability {
 		}}
 }
 
+// parted is a key that takes half of its record from the page and half from the row.
+func parted() plugin.Action {
+	return plugin.Action{Key: "p", Label: "part", Target: "demo.file.part", Source: plugin.ActionRow,
+		Seed: map[string]string{"root": plugin.FromPage, "part": "Part"}}
+}
+
 // A host drops a field it was built without, and an action read in part is another
 // action: enter on a source it does not know is refused with the whole plugin, and a
 // row's path without the folder it is beneath opens the file of that name in the
-// folder rta runs in, and one that asks first would run on one press. So none of them is
-// where such a host looks.
+// folder rta runs in, one that asks first would run on one press, and one that takes part
+// of its record from the page would look for it in a column. So none of them is where such
+// a host looks.
 func TestAnOlderHostIsNotSentAnActionItWouldReadInPart(t *testing.T) {
-	sent := CapabilityToProto(treed())
+	declared := treed()
+	declared.Actions = append(declared.Actions, parted())
+	sent := CapabilityToProto(declared)
 	for _, a := range sent.GetActions() {
-		if a.GetUnder() != "" || a.GetConfirm() || a.GetSource() == rtav1.ActionSource_ACTION_SOURCE_NODE {
+		if a.GetUnder() != "" || a.GetConfirm() || len(a.GetFromPage()) > 0 || a.GetSource() == rtav1.ActionSource_ACTION_SOURCE_NODE {
 			t.Errorf("%s %s is sent where a host that cannot read it whole reads it", a.GetKey(), a.GetLabel())
 		}
 	}
@@ -122,5 +131,22 @@ func TestANodeIsCalledOnlyWhatAValueMayBe(t *testing.T) {
 	long := &rtav1.View{Kind: &rtav1.View_Tree{Tree: &rtav1.Tree{Roots: []*rtav1.Node{{Label: "drawn", Ref: strings.Repeat("a", 5000)}}}}}
 	if n := ViewFromProto(long).(view.Tree).Roots[0]; n.Ref != "" {
 		t.Errorf("a name past the longest one a value may be was read, %d bytes of it", len(n.Ref))
+	}
+}
+
+// What a key takes from the page crosses in a field of its own and never as the name of a
+// column: a host that reads actions whole and does not know the word would look for that
+// column, find none and refuse every press of a key it had offered.
+func TestWhatAKeyTakesFromThePageIsNotSentAsAColumn(t *testing.T) {
+	sent := ActionToProto(parted())
+	if got := sent.GetSeed(); !reflect.DeepEqual(got, map[string]string{"part": "Part"}) || !slices.Equal(sent.GetFromPage(), []string{"root"}) {
+		t.Errorf("sent with the columns %v and from the page %v", got, sent.GetFromPage())
+	}
+	only := plugin.Action{Key: "o", Label: "open", Target: "demo.file.show", Source: plugin.ActionNode,
+		Seed: map[string]string{"root": plugin.FromPage}}
+	for _, a := range []plugin.Action{parted(), only} {
+		if got := ActionFromProto(ActionToProto(a)); !reflect.DeepEqual(got, a) {
+			t.Errorf("%+v came back as %+v", a, got)
+		}
 	}
 }

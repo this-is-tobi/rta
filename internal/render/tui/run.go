@@ -615,7 +615,7 @@ func runWithRows(ctx context.Context, seq int, c plugin.Capability, values map[s
 		recent.Record(plugin.SurfaceTUI, c, profileName, collected)
 		return resultMsg{
 			cap: c, view: v, pictures: picture.ReadAll(v), elapsed: elapsed, seq: seq, via: via,
-			folders: foldersOf(c, req), checkout: checkoutGave(c, inputs),
+			pageOf: pageOf(c, req), checkout: checkoutGave(c, inputs),
 		}
 	}
 }

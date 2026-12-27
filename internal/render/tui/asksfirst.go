@@ -53,6 +53,9 @@ type askedLine struct {
 // every other input the call goes out with. Not set apart by the dot between two keys of a
 // bar, which this is one of.
 //
+// The record is what the line under the cursor is called. What the page gave of it
+// (plugin.FromPage) is said with the others: every line of the page has that.
+//
 // Every one of them, since what goes along with a key was read by nobody (goesAlong), and
 // this is where it is. Not the value of a secret, which is said to be given and no more,
 // nor a switch that is off or a box that is empty, which are what the call is without.
@@ -86,7 +89,7 @@ func (m *Model) lineFor(a capAction, c plugin.Capability, values map[string]any)
 		}
 		line.boxed[f.Name] = v
 		switch {
-		case f.Positional && !named:
+		case f.Positional && !named && a.seed[f.Name] != plugin.FromPage:
 			line.record, named = valueSaid(text), true
 		case v == true:
 			line.rest = append(line.rest, f.Name)

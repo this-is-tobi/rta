@@ -123,6 +123,90 @@ func TestWhatAValueIsBeneathIsAPathTheCallAlwaysHas(t *testing.T) {
 	}
 }
 
+// boxed is a plugin whose listing and whose tree are of what one file holds, and whose
+// page is known by that file and by what a line of them is called.
+func boxed() Plugin {
+	file := Field{Name: "file", Type: Path, Help: "the box", Required: true, Positional: true}
+	open := func(source ActionSource) []Action {
+		return []Action{{Key: "enter", Label: "open", Target: "demo.box.show", Source: source, Bare: true,
+			Seed: map[string]string{"file": FromPage}}}
+	}
+	return Plugin{
+		Name:    "demo",
+		Summary: "demo plugin",
+		Capabilities: []Capability{
+			{ID: "demo.box.list", Summary: "what a box holds", Safety: Read, Run: noop, Actions: open(ActionRow), Inputs: []Field{file,
+				{Name: "prefix", Type: String, Help: "names that start so"},
+				{Name: "pass", Type: Secret, Help: "what opens it", Default: "x"},
+				{Name: "mine", Type: Path, Help: "a folder of this machine", Default: ".", Local: true},
+				{Name: "deep", Type: Bool, Help: "at any depth", Default: true},
+				{Name: "part", Type: String, Help: "which part of it", Default: "a"}}},
+			{ID: "demo.box.tree", Summary: "what a box holds", Safety: Read, Run: noop, Actions: open(ActionNode), Inputs: []Field{file}},
+			{ID: "demo.box.show", Summary: "one thing in a box", Safety: Read, Run: noop, Inputs: []Field{file,
+				{Name: "entry", Type: String, Help: "what it is called", Required: true, Positional: true},
+				{Name: "prefix", Type: String, Help: "names that start so"},
+				{Name: "pass", Type: Secret, Help: "what opens it"},
+				{Name: "mine", Type: Path, Help: "a folder of this machine"},
+				{Name: "deep", Type: Bool, Help: "at any depth"},
+				{Name: "part", Type: Int, Help: "which part of it"}}},
+			{ID: "demo.box.empty", Summary: "empty a box", Safety: Write, Run: noop, Inputs: []Field{file}},
+		},
+	}
+}
+
+// What a record is known by can be half on the page and half on its line, and the key says
+// which half it reads where. The line's goes to the next place the target has.
+func TestAKeyCanTakePartOfItsRecordFromThePage(t *testing.T) {
+	if err := boxed().Validate(); err != nil {
+		t.Fatalf("a key that hands on the file its list is of was refused: %v", err)
+	}
+	// A required flag is given by the page as one is by a column, whatever its type.
+	flagged := boxed()
+	flagged.Capabilities[2].Inputs[0].Positional = false
+	if err := flagged.Validate(); err != nil {
+		t.Errorf("a required flag the page gives was refused: %v", err)
+	}
+	// What the row has no column for is left alone in the place that is the row's.
+	alone := boxed()
+	alone.Capabilities[2].Inputs[1].Required = false
+	alone.Capabilities[0].Actions[0].Bare = false
+	alone.Capabilities[0].Actions[0].Seed["entry"] = NoColumn
+	if err := alone.Validate(); err != nil {
+		t.Errorf("a key that leaves the row's own place alone was refused: %v", err)
+	}
+
+	listed := func(p *Plugin) *Action { return &p.Capabilities[0].Actions[0] }
+	instead := func(input string) func(*Plugin) {
+		return func(p *Plugin) { listed(p).Seed = map[string]string{input: FromPage, "file": "File"} }
+	}
+	for _, tc := range []struct {
+		name    string
+		mutate  func(*Plugin)
+		wantSub string
+	}{
+		{"one the page does not take", instead("entry"), `"demo.box.list" does not declare it`},
+		{"one of another type", instead("part"), "of type string there and int here"},
+		{"a secret", instead("pass"), "a secret names no record"},
+		{"one only a person gives", instead("mine"), "Local"},
+		{"a switch", instead("deep"), "names no record"},
+		{"one a call may leave out", instead("prefix"), "neither required nor given a default"},
+		{"a key on the record's page", func(p *Plugin) { listed(p).Key, listed(p).Source = "o", ActionSelf }, "only a key on a row or a node"},
+		{"a key on nothing", func(p *Plugin) { listed(p).Key, listed(p).Source, listed(p).Bare = "o", ActionNone, false }, "from a source it does not have"},
+		{"another plugin's capability", func(p *Plugin) { listed(p).Target, listed(p).Bare = "fs.show", false }, "another plugin's capability"},
+		{"nothing left for the row to say", func(p *Plugin) { listed(p).Target = "demo.box.empty" }, "takes nothing a row can fill"},
+		{"nothing left for the node to say", func(p *Plugin) { p.Capabilities[1].Actions[0].Target = "demo.box.empty" }, "takes no positional input"},
+		{"a column beside it on a node", func(p *Plugin) { p.Capabilities[1].Actions[0].Seed["entry"] = "Name" }, "a node has its Ref and no columns"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { refused(t, boxed(), tc.mutate, tc.wantSub) })
+	}
+}
+
+// A node gives one name, so a key that asks for nothing cannot open what needs two: it was
+// admitted, and every press of it was refused for the input nobody was shown a box for.
+func TestAKeyOnANodeThatRunsAtOnceHasEveryPlaceFilled(t *testing.T) {
+	refused(t, boxed(), func(p *Plugin) { p.Capabilities[1].Actions[0].Seed = nil }, `requires "entry"`)
+}
+
 func refused(t *testing.T, p Plugin, mutate func(*Plugin), wantSub string) {
 	t.Helper()
 	mutate(&p)

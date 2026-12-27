@@ -13,22 +13,33 @@ import (
 // Where the value a key takes off a row or a node is, for an action that says it is
 // beneath a path of the capability on screen (plugin.Action.Under).
 
-// foldersOf are the paths req ran c with for the inputs that what its keys take is
-// beneath, by the name of each.
+// pageOf is what req ran c with for the inputs its keys take from the page, by the name of
+// each: the folder that a value is beneath, and what is part of the record a key opens
+// (plugin.FromPage).
 //
 // Kept with the answer, and not asked again when a key is pressed: a default, the
-// configuration and a profile each give a path nobody typed, and any of them may have
+// configuration and a profile each give a value nobody typed, and any of them may have
 // changed since the listing on screen was read from the one it was.
-func foldersOf(c plugin.Capability, req plugin.Request) map[string]string {
-	var out map[string]string
+func pageOf(c plugin.Capability, req plugin.Request) map[string]any {
+	var out map[string]any
+	values := req.Values()
+	keep := func(input string) {
+		if v, given := values[input]; given {
+			if out == nil {
+				out = map[string]any{}
+			}
+			out[input] = v
+		}
+	}
 	for _, a := range c.Actions {
-		if a.Under == "" {
-			continue
+		if a.Under != "" {
+			keep(a.Under)
 		}
-		if out == nil {
-			out = map[string]string{}
+		for input, column := range a.Seed {
+			if column == plugin.FromPage {
+				keep(input)
+			}
 		}
-		out[a.Under] = req.String(a.Under)
 	}
 	return out
 }
@@ -43,7 +54,7 @@ func foldersOf(c plugin.Capability, req plugin.Request) map[string]string {
 // listing may well mean, and is asked about (capAction.boxed): it leaves base for the box
 // of the form, since whoever wrote the row is not who chooses where the key goes.
 func (m Model) putBeneath(a capAction, base map[string]any) (_ capAction, outside string) {
-	keys := firstPositional(a.cap)
+	keys := a.place()
 	if a.under == "" || len(keys) == 0 {
 		return a, ""
 	}
@@ -57,7 +68,8 @@ func (m Model) putBeneath(a capAction, base map[string]any) (_ capAction, outsid
 		a.boxed = map[string]any{name: value}
 		return a, ""
 	}
-	folder := cmp.Or(m.result.folders[a.under], ".")
+	folder, _ := m.result.pageOf[a.under].(string)
+	folder = cmp.Or(folder, ".")
 	at, within := beneath(folder, value)
 	if !within {
 		listed := "the folder listed here"

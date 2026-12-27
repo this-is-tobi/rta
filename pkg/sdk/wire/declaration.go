@@ -181,25 +181,44 @@ func ActionSourceFromProto(s rtav1.ActionSource) plugin.ActionSource {
 
 // ActionToProto encodes one key a result offers.
 func ActionToProto(a plugin.Action) *rtav1.Action {
-	return &rtav1.Action{
-		Key:     a.Key,
-		Label:   a.Label,
-		Target:  a.Target,
-		Source:  ActionSourceToProto(a.Source),
-		Bare:    a.Bare,
-		Seed:    a.Seed,
-		Section: a.Section,
-		Under:   a.Under,
-		Confirm: a.Confirm,
+	seed, fromPage := a.Seed, seededFromPage(a)
+	if len(fromPage) > 0 {
+		seed = maps.Clone(seed)
+		maps.DeleteFunc(seed, func(_, column string) bool { return column == plugin.FromPage })
 	}
+	return &rtav1.Action{
+		Key:      a.Key,
+		Label:    a.Label,
+		Target:   a.Target,
+		Source:   ActionSourceToProto(a.Source),
+		Bare:     a.Bare,
+		Seed:     seed,
+		Section:  a.Section,
+		Under:    a.Under,
+		Confirm:  a.Confirm,
+		FromPage: fromPage,
+	}
+}
+
+// seededFromPage are the inputs a takes from the page (plugin.FromPage), in a field of
+// their own on the wire: a host that reads an action whole or not at all takes a word it
+// does not know for the name of a column, and offers a key no row can answer.
+func seededFromPage(a plugin.Action) []string {
+	var out []string
+	for _, input := range slices.Sorted(maps.Keys(a.Seed)) {
+		if a.Seed[input] == plugin.FromPage {
+			out = append(out, input)
+		}
+	}
+	return out
 }
 
 // strict reports whether a says something an rta built before it was sayable would
 // read past, and offer another key for: a source it has no name for, a folder its value
-// is beneath, or a question before it runs. What an action says that changes what it
-// opens or when joins this, and what is only drawn does not.
+// is beneath, a question before it runs, or a part of its record that the page has. What an
+// action says that changes what it opens or when joins this, and what is only drawn does not.
 func strict(a plugin.Action) bool {
-	return a.Source == plugin.ActionNode || a.Under != "" || a.Confirm
+	return a.Source == plugin.ActionNode || a.Under != "" || a.Confirm || len(seededFromPage(a)) > 0
 }
 
 // actionsToProto sorts a capability's actions into those any rta may read and those
@@ -239,8 +258,12 @@ func actionsFromProto(actions, whole []*rtav1.Action, places []uint32) []plugin.
 // declaration round-trips equal to what its author wrote.
 func ActionFromProto(a *rtav1.Action) plugin.Action {
 	var seed map[string]string
-	if len(a.GetSeed()) > 0 {
-		seed = a.GetSeed()
+	if len(a.GetSeed())+len(a.GetFromPage()) > 0 {
+		seed = make(map[string]string, len(a.GetSeed())+len(a.GetFromPage()))
+		maps.Copy(seed, a.GetSeed())
+		for _, input := range a.GetFromPage() {
+			seed[input] = plugin.FromPage
+		}
 	}
 	return plugin.Action{
 		Key:     a.GetKey(),

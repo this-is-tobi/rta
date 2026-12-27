@@ -97,9 +97,9 @@ type resultMsg struct {
 	lens     lens
 	rows     map[string]arrangement
 	hidden   hiddenRow
-	// folders are the paths the run had for the inputs that what a key of cap takes is
-	// beneath (foldersOf), by the name of each.
-	folders map[string]string
+	// pageOf is what the run had for the inputs that a key of cap takes from the page
+	// (pageOf), by the name of each.
+	pageOf map[string]any
 	// checkout is what the git checkout rta works in gave the run (checkoutGave), by the
 	// name of each input.
 	checkout map[string]any
@@ -1195,6 +1195,18 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 	tbl := at.table
 	base = map[string]any{}
 	keys, _ := keyFields(a.cap)
+	// What the page gives of the record is no line's to say.
+	for _, f := range a.cap.Inputs {
+		if a.seed[f.Name] != plugin.FromPage {
+			continue
+		}
+		keys = slices.DeleteFunc(keys, func(k plugin.Field) bool { return k.Name == f.Name })
+		if v := m.result.pageOf[f.Name]; says(v) {
+			base[f.Name] = v
+		} else if a.bare {
+			return nil, seedGap{column: f.Name, page: true}, false
+		}
+	}
 	switch a.src {
 	case srcRow:
 		// A row names one record, so the first positional identifies it even
@@ -1202,7 +1214,7 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		// --all instead of a target, which does not make the target any less
 		// the thing a row is about.
 		if len(keys) == 0 {
-			keys = firstPositional(a.cap)
+			keys = a.place()
 		}
 		keys = append(keys, seededFlags(a)...)
 		if len(tbl.Rows) == 0 || len(keys) == 0 {
@@ -1302,7 +1314,7 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		// What the tree's capability calls the node, for the input its target takes
 		// by its place, whether the target insists on one or not: a node has one
 		// name and nothing else to read (plugin.ActionNode).
-		keys := firstPositional(a.cap)
+		keys := a.place()
 		if ref := at.ref(); ref != "" && len(keys) > 0 {
 			v, err := rowKey(keys[0], ref)
 			if err != nil {
@@ -1440,7 +1452,7 @@ func (a capAction) columnFor(f plugin.Field, tbl view.Table, row []string) (colu
 func seededFlags(a capAction) []plugin.Field {
 	var out []plugin.Field
 	for _, f := range a.cap.Inputs {
-		if f.Required && !f.Positional && a.seed[f.Name] != "" && f.Seedable() {
+		if column := a.seed[f.Name]; f.Required && !f.Positional && column != "" && column != plugin.FromPage && f.Seedable() {
 			out = append(out, f)
 		}
 	}

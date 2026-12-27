@@ -993,7 +993,7 @@ func checkSections(t reporter, c plugin.Capability, page view.Sections) {
 				break
 			}
 			for _, column := range slices.Sorted(maps.Values(a.Seed)) {
-				if column == plugin.NoColumn {
+				if column == plugin.NoColumn || column == plugin.FromPage {
 					continue
 				}
 				if !slices.ContainsFunc(tbl.Columns, func(col view.Column) bool { return strings.EqualFold(col.Name, column) }) {
