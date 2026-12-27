@@ -588,9 +588,10 @@ func (i issuance) build(sf plugin.Surface, catalog func() []plugin.Capability, a
 			if s == "" {
 				continue
 			}
+			s = strings.TrimPrefix(s, "note: ")
 			switch {
 			case i.role != nil:
-				notes = append(notes, l.Raw+": "+strings.TrimPrefix(s, "note: "))
+				notes = append(notes, l.Raw+": "+s)
 			// Said once for a bundle: the window, the ceiling and the
 			// environment are the same on every row, and the same sentence
 			// a hundred times is a sentence nobody reads.
