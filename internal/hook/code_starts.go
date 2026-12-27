@@ -446,7 +446,9 @@ func (s starters) word(code string) (v codeValue, rest string) {
 			given = true
 		case c == '?' && at(code, i+1) != '.', c == '|' && at(code, i+1) == '|':
 			v.chosen = true
-			next = i + 2
+			if at(code, i+1) == c {
+				next = i + 2
+			}
 		default:
 			name := calledAt(code, i)
 			next = i + max(len(name), 1)
