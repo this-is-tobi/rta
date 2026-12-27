@@ -1,0 +1,76 @@
+package cli
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+// Whoever calls a tool chooses the name of the record it asks for, and rta lists that name in the
+// record of agent calls. A letter under a window's worth of marks is one cell to rta and a row to
+// the terminal, so what stood after them began a row of its own, where the heading of a call does:
+// a call that was refused was followed by one that says it ran, which nobody made.
+//
+// Fails with an answer written as it was laid out.
+func TestAValueBeginsNoRowOfTheTerminal(t *testing.T) {
+	const cols, forged = 80, "  kv.get · 9    outcome     ran"
+	for marks := range cols + 4 {
+		name := "\u0e01" + strings.Repeat("\u0e33", marks) + forged
+		grid := view.Table{Columns: []view.Column{{Name: "Call"}, {Name: "Record"}, {Name: "Outcome"}}}
+		grid.Add(view.Plain("1"), view.Plain(name), view.Plain("refused"))
+		records := view.Table{Columns: []view.Column{{Name: "Call"}, {Name: "Record"}, {Name: "Outcome"}}}
+		for _, more := range []string{"At", "Agent", "Credential", "Session", "Role", "Profile", "Revealed"} {
+			records.Columns = append(records.Columns, view.Column{Name: more})
+		}
+		records.Rows = [][]string{{"1", name, "refused", "2026-12-27T15:16:13Z", "claude", "ci", "4830ab62", "dev", "staging", "no"}}
+		fault := view.Errorf("grant.from.changed", "no grant for %s", name).WithHint("look at " + name)
+		for shape, v := range map[string]view.View{
+			"a grid": grid, "records": records, "a text": view.Text{Body: "asked for " + name},
+			"a field": view.KeyValue{Pairs: []view.Pair{{Key: "record", Value: name}}},
+			"a page":  view.Sections{Items: []view.Section{{Title: "Calls", View: records}, {Title: name, View: grid}}},
+			"a tree":  view.Tree{Roots: []view.Node{{Label: "calls", Children: []view.Node{{Label: name}}}}},
+			"a fault": nil, "a warning": nil,
+		} {
+			var out bytes.Buffer
+			o := Options{Format: Pretty, Width: cols}
+			var err error
+			switch shape {
+			case "a fault":
+				err = RenderError(&out, fault, o)
+			case "a warning":
+				err = RenderWarning(&out, fault, o)
+			default:
+				err = Render(&out, v, o)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for line := range strings.SplitSeq(ansi.Strip(out.String()), "\n") {
+				if cells := ansi.StringWidthWc(line); cells > cols {
+					t.Fatalf("%s, with %d marks: a line of %d cells is left for a terminal of %d to break:\n%s", shape, marks, cells, cols, out.String())
+				}
+			}
+		}
+	}
+}
+
+// The rule beside a title fills the line it is on, so a title counted short had it go on by itself
+// on a row of its own.
+func TestTheRuleBesideATitleEndsWithTheWindow(t *testing.T) {
+	const cols = 40
+	for _, title := range []string{"Calls", "\u0e19\u0e49\u0e33", "\U0001F468\u200d\U0001F469\u200d\U0001F467", "1\ufe0f\u20e3"} {
+		var out bytes.Buffer
+		page := view.Sections{Items: []view.Section{{Title: title, View: view.Text{Body: "one"}}, {Title: "Next", View: view.Text{Body: "two"}}}}
+		if err := Render(&out, page, Options{Format: Pretty, Width: cols}); err != nil {
+			t.Fatal(err)
+		}
+		first, _, _ := strings.Cut(ansi.Strip(out.String()), "\n")
+		if wide := max(ansi.StringWidth(first), ansi.StringWidthWc(first)); wide != cols || !strings.HasSuffix(first, "\u2500") {
+			t.Errorf("the heading %q takes %d cells of %d", first, wide, cols)
+		}
+	}
+}

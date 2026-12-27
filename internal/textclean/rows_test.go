@@ -93,6 +93,36 @@ func TestARowThatCarriesALineOnSaysSo(t *testing.T) {
 	}
 }
 
+// What a terminal would break by itself is broken with a mark, and nothing else of an answer is
+// touched: not a line in the same script that has room, nor one with accents of its own as wide as
+// the window, nor one that was left longer than it to be copied whole.
+func TestAnAnswerIsLaidOutAgainWhereATerminalWouldBreakIt(t *testing.T) {
+	const cols = 20
+	thai := "\u0e19\u0e49\u0e33"
+	for name, tc := range map[string]struct{ text, want string }{
+		"a line that fits":          {"kv.get  refused", "kv.get  refused"},
+		"one as wide as the window": {strings.Repeat("a", cols), strings.Repeat("a", cols)},
+		"one that was left longer":  {strings.Repeat("a", cols) + thai, strings.Repeat("a", cols) + thai},
+		"accents of their own":      {strings.Repeat("e\u0301", cols), strings.Repeat("e\u0301", cols)},
+		"the script, with room":     {strings.Repeat(thai, cols/2), strings.Repeat(thai, cols/2)},
+		"the script, with none":     {strings.Repeat(thai, cols/2) + " a", strings.Repeat(thai, 6) + "\n" + rowMark + strings.Repeat(thai, 4) + " a"},
+		"a name, and what follows it": {
+			"one\n\u0e01" + strings.Repeat("\u0e33", 23) + "two\nthree",
+			"one\n\u0e01" + strings.Repeat("\u0e33", 19) + "\n" + rowMark + strings.Repeat("\u0e33", 4) + "two\nthree",
+		},
+	} {
+		if got := Held(tc.text, cols, false); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+		if got := Held(tc.text, 0, false); got != tc.text {
+			t.Errorf("%s, with no width: %q", name, got)
+		}
+	}
+	if got := Held("\u0e01"+strings.Repeat("\u0e33", 20), cols, true); !strings.Contains(got, "\n"+rowMarkASCII) {
+		t.Errorf("a terminal without the line of a box is drawn %q", got)
+	}
+}
+
 func TestALineIsBrokenBetweenItsWordsAndALongWordWhereItIs(t *testing.T) {
 	for name, c := range map[string]struct {
 		text, want string

@@ -362,6 +362,8 @@ func Render(w io.Writer, v view.View, opts Options) error {
 	drawn, err := Draw(v, opts)
 	if opts.Question {
 		drawn.Text = textclean.Rows(drawn.Text, opts.Width, opts.ASCII)
+	} else {
+		drawn.Text = textclean.Held(drawn.Text, opts.Width, opts.ASCII)
 	}
 	if _, werr := io.WriteString(out, drawn.Text); err == nil {
 		err = werr
@@ -1451,7 +1453,7 @@ func refusalBlock(w io.Writer, e *view.Error, says string, style lipgloss.Style,
 		if opts.Question {
 			line = textclean.Rows(line, opts.Width, opts.ASCII)
 		} else {
-			line = wrap(line, st.width, indent(badge))
+			line = textclean.Held(wrap(line, st.width, indent(badge)), st.width, opts.ASCII)
 		}
 		_, err := fmt.Fprintln(w, line)
 		return err
