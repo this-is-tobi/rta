@@ -2,6 +2,7 @@ package textclean
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -111,28 +112,52 @@ func FuzzRecord(f *testing.F) {
 }
 
 // Address, held against arbitrary text: one that a client calls is said with the host the
-// client calls, whoever wrote the rest of it, and saying it twice is saying it once.
+// client calls, whoever wrote the rest of it, and saying it twice is saying it once. A box
+// that holds it shows as many characters as it has, each its own or a mark.
 func FuzzAddress(f *testing.F) {
 	for _, seed := range []string{
 		"https://ana:s3cret@git.example/x", "http://evil.example:80/@api.example/x", "ssh://git@evil.example:22/a@api.example/x",
 		"https://evil.example:443/x?mail=me@api.example#@c", "git@evil.example:a@api.example/x", "ana:s3cret@git.example:x", "//a:b@c/x",
-		" https://a:b%40c/x", "https:/a:b@c", "https//a:b@c", "https://[::1]:x/@y", "https://h/x?a=b;token=c)d&e=f", "/srv/a:b@c", "",
+		" https://a:b%40c/x", "https:/a:b@c", "https//a:b@c", "https://[::1]:x/@y", "https://h/x?a=b;token=c)d&e=f", "/srv/a:b@c", "http://h:/a#@b\x17", "",
 	} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
+		if box := Covered(s); utf8.RuneCountInString(box) != utf8.RuneCountInString(s) {
+			t.Fatalf("a box shows %q as %q, which is not as long", s, box)
+		} else if at := unlike(s, box); at != "" {
+			t.Fatalf("a box shows %q as %q, whose %q is neither its own nor a mark", s, box, at)
+		}
 		out := Address(s)
 		called, err := url.Parse(s)
 		if err != nil || called.Host == "" || called.Scheme == "" {
 			return
 		}
-		if shown, err := url.Parse(out); err != nil || shown.Host != called.Host {
+		// A fragment may hold a control character and nothing before it may, and the # can be
+		// in what was left out. What is said then parses for nobody, and is guessed about.
+		plain := string(slices.DeleteFunc([]byte(out), func(b byte) bool { return b < ' ' || b == 0x7f }))
+		if shown, err := url.Parse(plain); err != nil || shown.Host != called.Host {
 			t.Fatalf("a call to %q is said as %q, whose host is not %q (%v)", s, out, called.Host, err)
+		}
+		if _, err := url.Parse(out); err != nil {
+			return
 		}
 		if again := Address(out); again != out {
 			t.Fatalf("Address is not idempotent: %q -> %q -> %q", s, out, again)
 		}
 	})
+}
+
+// unlike is the first character of box that is not the one s has there and no mark.
+func unlike(s, box string) string {
+	held, i := []rune(s), 0
+	for _, shown := range box {
+		if shown != held[i] && shown != '*' {
+			return string(shown)
+		}
+		i++
+	}
+	return ""
 }
 
 // Secrets, held against arbitrary text: masking twice is masking once, so a

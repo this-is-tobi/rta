@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Address is an address somebody gave, as a message or an answer says it back: without
@@ -69,6 +70,39 @@ func Input(value string) string {
 		return Kept(value)
 	}
 	return value
+}
+
+// Covered is Input for a box that holds value while somebody types in it: with one mark for
+// each character that Input leaves out, so that the rest stands where it stands in value and
+// the cursor of the box is on the character it is on.
+func Covered(value string) string { return coveredAs(value, Input(value)) }
+
+// coveredAs is value with a mark for each character that shown has none of, where shown is
+// value with parts of it left out (Masked). Of one that is no such thing nothing is shown.
+func coveredAs(value, shown string) string {
+	if shown == value {
+		return value
+	}
+	marks := func(left string) string { return strings.Repeat("*", utf8.RuneCountInString(left)) }
+	parts := strings.Split(shown, Masked)
+	last := len(parts) - 1
+	rest, opens := strings.CutPrefix(value, parts[0])
+	middle, ends := strings.CutSuffix(rest, parts[last])
+	if last == 0 || !opens || !ends {
+		return marks(value)
+	}
+	var b strings.Builder
+	b.WriteString(parts[0])
+	for _, part := range parts[1:last] {
+		left, after, found := strings.Cut(middle, part)
+		if !found {
+			return marks(value)
+		}
+		b.WriteString(marks(left) + part)
+		middle = after
+	}
+	b.WriteString(marks(middle) + parts[last])
+	return b.String()
 }
 
 // Kept is the value of an input as what is kept of a call holds it: the agent record, the

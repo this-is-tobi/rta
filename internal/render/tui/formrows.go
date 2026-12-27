@@ -464,7 +464,7 @@ func (l *formLayout) open(f *huh.Form, i int, cols boxColumns, spare, above int)
 // it, and a text that ends there says nothing of a cursor after it that was cut off.
 func (l *formLayout) line(w *huh.Input, i, width int) string {
 	draw := func() (string, int) {
-		row, _, _ := strings.Cut(w.View(), "\n")
+		row, _, _ := strings.Cut(l.boxes[i].picture(w), "\n")
 		over := measure.Width(strings.TrimRight(ansi.Strip(row), " ")) - (width - 1)
 		return measure.Truncate(row, width, ""), over
 	}
@@ -484,6 +484,24 @@ func (l *formLayout) line(w *huh.Input, i, width int) string {
 		}
 	}
 	return row
+}
+
+// picture is a box of one line as its widget draws it, with what signs in to an address in it
+// covered: a password typed into a url is as much on the screen as one in a box that asks for
+// it, and stays there for as long as the form is open.
+//
+// Drawn by a copy that holds the value covered. The widget has one way to hide what it holds,
+// which is to hide all of it, and a character stands for each that is covered, so the cursor
+// and the part that is shown of a long value are where they were.
+func (b formBox) picture(w *huh.Input) string {
+	held, _ := w.GetValue().(string)
+	shown := textclean.Covered(held)
+	if b.masked || shown == held {
+		return w.View()
+	}
+	drawn := *w
+	drawn.Value(&shown)
+	return drawn.View()
 }
 
 // aroundItsCursor has a box of one line take the part of its value to show again, with room
@@ -596,7 +614,7 @@ func (b formBox) typing(line string, width int) (string, bool) {
 	if b.from() == "" {
 		return line, true
 	}
-	cells := measure.Width(held)
+	cells := measure.Width(textclean.Covered(held))
 	if b.masked {
 		cells = len([]rune(held))
 	}
@@ -669,7 +687,7 @@ func (b formBox) answer() string {
 			// a stop of its own, and the row would be longer than it was measured.
 			return strings.TrimRight(strings.ReplaceAll(textclean.Terminal(v), "\t", "    "), "\n")
 		}
-		return strings.TrimSpace(oneLine(textclean.Terminal(v)))
+		return strings.TrimSpace(oneLine(textclean.Terminal(textclean.Covered(v))))
 	}
 	return ""
 }
