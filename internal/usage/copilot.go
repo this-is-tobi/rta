@@ -111,11 +111,13 @@ type copilotState struct {
 	Seen    []string `json:"seen,omitempty"`
 	NanoAIU float64  `json:"aiu,omitempty"`
 	Premium float64  `json:"premium,omitempty"`
+	conversation
 }
 
 func (copilotReader) read(f *os.File, st *File, s sink, deadline time.Time) (int64, int, json.RawMessage, error) {
 	var state copilotState
 	_ = json.Unmarshal(st.State, &state) // a cursor that does not read is one with nothing remembered
+	state.readFrom(st.Offset)
 	seen := make(map[string]bool, len(state.Seen))
 	for _, id := range state.Seen {
 		seen[id] = true
@@ -178,6 +180,9 @@ func (copilotReader) read(f *os.File, st *File, s sink, deadline time.Time) (int
 			switch u.Initiator {
 			case "user", "agent":
 				k.Caller = CallerSession
+				// An agent's calls stand among the session's with nothing to
+				// say which agent made one, so only the session's start is known.
+				c.Causes = state.called(u.Input, read)
 			case "sub-agent":
 				k.Caller = CallerSubagent
 			}
