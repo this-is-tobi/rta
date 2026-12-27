@@ -10,6 +10,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -116,6 +117,9 @@ func configKeysView(reg *registry.Registry, p plugin.Plugin) view.View {
 	}
 	byKey := map[string][]*use{}
 	var fromCheckout []string
+	// The keys some capability takes from a profile, which is what
+	// `rta config check` holds a profile's `set:` to.
+	inProfile := map[string]bool{}
 	for _, c := range reg.Capabilities() {
 		for _, f := range c.Inputs {
 			if f.Config == "" {
@@ -123,6 +127,9 @@ func configKeysView(reg *registry.Registry, p plugin.Plugin) view.View {
 			}
 			if plugin.CheckoutFills(c, f) && !slices.Contains(fromCheckout, f.Config) {
 				fromCheckout = append(fromCheckout, f.Config)
+			}
+			if plugin.ProfileFillable(c, f) {
+				inProfile[f.Config] = true
 			}
 			var u *use
 			for _, seen := range byKey[f.Config] {
@@ -157,11 +164,29 @@ func configKeysView(reg *registry.Registry, p plugin.Plugin) view.View {
 		}
 	}
 	t.Total = len(t.Rows)
-	note := "Under `plugins: " + p.Name + "@<digest>:` in rta's configuration, or in a profile's `set:`. " +
-		"An installed plugin's section is pinned to the artifact it is for, and `rta doctor` prints the " +
-		"exact line. The caller always wins, so a configured value is a " +
-		"default, never a lock. A profile can state a lock where it matters: its `only:` list fences " +
-		"an input to the values that connection reaches, and a call outside it is refused."
+	// A path, or the record a grant names: offered with the others, it was a line
+	// that `rta config check` refuses.
+	var notInProfile []string
+	for _, k := range keys {
+		if !inProfile[k] {
+			notInProfile = append(notInProfile, "`"+k+"`")
+		}
+	}
+	note := "Under `plugins: " + p.Name + "@<digest>:` in rta's configuration"
+	switch {
+	case len(inProfile) == 0:
+		note += ". A profile may neither set nor fence what is here. "
+	case len(notInProfile) > 0:
+		note += ", or in a profile's `set:` but for " + format.And(notInProfile) + ", which a profile may neither set nor fence. "
+	default:
+		note += ", or in a profile's `set:`. "
+	}
+	note += "An installed plugin's section is pinned to the artifact it is for, and `rta doctor` prints the " +
+		"exact line. The caller always wins, so a configured value is a default, never a lock."
+	if len(inProfile) > 0 {
+		note += " A profile can state a lock where it matters: its `only:` list fences " +
+			"an input to the values that connection reaches, and a call outside it is refused."
+	}
 	// The one value a section can lose without anybody typing anything: run
 	// inside a clone, its repository is read instead. Said where the operator
 	// writes the key, since a section that seems to be ignored is otherwise
