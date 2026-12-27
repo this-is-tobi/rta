@@ -13,6 +13,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -46,13 +47,8 @@ func kubectlForwarding(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ln.Close() })
-	bin := t.TempDir()
-	script := fmt.Sprintf("#!/bin/sh\necho 'Forwarding from 127.0.0.1:%d -> 5432'\nwhile true; do sleep 1; done\n",
-		ln.Addr().(*net.TCPAddr).Port)
-	if err := os.WriteFile(filepath.Join(bin, "kubectl"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	testenv.ProgramsFirst(t, map[string]string{"kubectl": fmt.Sprintf(
+		"echo 'Forwarding from 127.0.0.1:%d -> 5432'\nexec sleep 60", ln.Addr().(*net.TCPAddr).Port)})
 }
 
 func TestAServiceNamedOnTheCommandLineIsReachedThroughAForwardForThatCall(t *testing.T) {

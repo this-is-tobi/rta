@@ -12,6 +12,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/mcp"
+	"github.com/this-is-tobi/rta/internal/testenv"
 )
 
 // The kube audits run kubectl on whichever context the operator has current,
@@ -26,13 +27,8 @@ import (
 // cluster this machine happens to be pointed at.
 func TestTheKubeAuditsRunOnlyUnderAGrantThatCoversTheNamespace(t *testing.T) {
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
-	bin := t.TempDir()
-	started := filepath.Join(bin, "started")
-	stub := "#!/bin/sh\necho \"$@\" >> " + started + "\necho '{\"items\":[]}'\n"
-	if err := os.WriteFile(filepath.Join(bin, "kubectl"), []byte(stub), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	started := filepath.Join(testenv.ProgramsFirst(t, map[string]string{
+		"kubectl": `echo "$@" >> "$dir/started"` + "\n" + `echo '{"items":[]}'`}), "started")
 
 	reg, err := NewRegistry()
 	if err != nil {

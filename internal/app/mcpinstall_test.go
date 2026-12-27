@@ -11,6 +11,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -19,20 +20,14 @@ import (
 // exec, so this is the seam where "what does rta actually run" is answerable.
 func fakeClient(t *testing.T, bin string, code int) (argvFile string) {
 	t.Helper()
-	dir := t.TempDir()
-	argvFile = filepath.Join(dir, "argv")
-	script := "#!/bin/sh\n: > " + argvFile + "\nfor a in \"$@\"; do echo \"$a\" >> " +
-		argvFile + "; done\nexit " + strconv.Itoa(code) + "\n"
-	path := filepath.Join(dir, bin)
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	dir := testenv.ProgramsFirst(t, map[string]string{bin: `: > "$dir/argv"
+for a in "$@"; do echo "$a" >> "$dir/argv"; done
+exit ` + strconv.Itoa(code)})
 	// A registration reads the client's own configuration in the home
 	// directory to compare it with what it is about to make, so a test that
 	// registers gets a home of its own rather than the developer's.
 	t.Setenv("HOME", t.TempDir())
-	return argvFile
+	return filepath.Join(dir, "argv")
 }
 
 func argvOf(t *testing.T, file string) []string {
@@ -156,13 +151,13 @@ func TestInstallRunsTheClientsOwnCommand(t *testing.T) {
 func TestMCPInstallAnswersWithAViewInTheFormatAskedFor(t *testing.T) {
 	argv := fakeClient(t, "claude", 0)
 	// The client says something of its own, as `claude mcp add` does.
-	chatty := filepath.Join(filepath.Dir(argv), "claude")
+	chatty := filepath.Join(filepath.Dir(argv), "claude.body")
 	script, err := os.ReadFile(chatty)
 	if err != nil {
 		t.Fatal(err)
 	}
 	script = []byte(strings.Replace(string(script), "exit 0", "echo 'Added stdio MCP server rta'\nexit 0", 1))
-	if err := os.WriteFile(chatty, script, 0o755); err != nil {
+	if err := os.WriteFile(chatty, script, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -390,12 +385,8 @@ func TestInstallGlobalPassesClaudesScopeFlag(t *testing.T) {
 // registration asked for is not the one that is there, and that is an error
 // with the exact line that takes the old one out.
 func TestARegistrationRtaCannotCompareIsRefusedWithTheLineThatTakesItOut(t *testing.T) {
-	dir := t.TempDir()
-	script := "#!/bin/sh\necho 'MCP server rta already exists in local config' >&2\nexit 1\n"
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	testenv.ProgramsFirst(t, map[string]string{
+		"claude": "echo 'MCP server rta already exists in local config' >&2\nexit 1"})
 	t.Setenv("HOME", t.TempDir())
 
 	for global, remove := range map[bool]string{false: "claude mcp remove rta --scope local", true: "claude mcp remove rta --scope user"} {

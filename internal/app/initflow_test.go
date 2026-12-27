@@ -14,6 +14,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -24,19 +25,15 @@ import (
 // machine running the suite would otherwise be offered, and run, under --yes.
 func initMachine(t *testing.T, clients map[string]string) (calls func() []string) {
 	t.Helper()
-	dir := t.TempDir()
-	log := filepath.Join(dir, "calls")
+	bodies := make(map[string]string, len(clients))
 	for bin, body := range clients {
-		script := "#!/bin/sh\necho \"" + bin + " $*\" >> " + log + "\n" + body + "\n"
-		if err := os.WriteFile(filepath.Join(dir, bin), []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		bodies[bin] = `echo "` + bin + ` $*" >> "$dir/calls"` + "\n" + body
 	}
-	t.Setenv("PATH", dir)
+	dir := testenv.Programs(t, bodies)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("SHELL", "")
 	return func() []string {
-		data, err := os.ReadFile(log)
+		data, err := os.ReadFile(filepath.Join(dir, "calls"))
 		if err != nil {
 			return nil
 		}
