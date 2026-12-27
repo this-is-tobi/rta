@@ -145,6 +145,13 @@ func (s *syncString) hold(text string) {
 	*s.mirror = text
 }
 
+// whole is all of the text, with what the box has no room for.
+func (s *syncString) whole() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.value + s.beyond
+}
+
 // textBox is the widget of a text of several lines, as huh holds it.
 type textBox struct {
 	undrawn
@@ -156,7 +163,10 @@ type textBox struct {
 func (b textBox) Update(msg tea.Msg) (huh.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.KeyPressMsg:
-		if m.String() == "ctrl+v" {
+		switch m.String() {
+		case "ctrl+e":
+			return b, (&textEdit{box: b}).open()
+		case "ctrl+v":
 			return b, pasteClipboard
 		}
 	case tea.PasteMsg:

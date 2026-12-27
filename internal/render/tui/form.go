@@ -980,9 +980,10 @@ func newCapForm(c plugin.Capability, fs []plugin.Field, defaults map[string]any,
 			typed.tabbed = true
 			typed.hold(defaultString(f))
 			fields = append(fields, textBox{undrawn{huh.NewText().
-				// ctrl+e opens $EDITOR on the body, which is how a note gets
+				// ctrl+e opens an editor on the body, which is how a note gets
 				// written in the tool you write in; the bar says so (fieldHints).
-				ExternalEditor(true).
+				// rta opens it and not the widget (formeditor.go).
+				ExternalEditor(false).
 				Lines(textRows).
 				ShowLineNumbers(false).
 				Accessor(typed).

@@ -20,38 +20,6 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// shmDir is Linux's RAM-backed temporary filesystem. A secret written there
-// is never handed to a block device, so no amount of undeleting or reading
-// raw sectors afterwards recovers it — which is the only mitigation that
-// actually works, since overwriting a file before removing it proves nothing
-// on a copy-on-write or journalling filesystem. pass prefers it for the same
-// reason. macOS has no equivalent; its per-user $TMPDIR is already mode 0700,
-// which is the next best thing.
-const shmDir = "/dev/shm"
-
-// editDir makes a directory only this user can enter, preferring one that
-// never reaches a disk.
-//
-// A directory rather than a bare temporary file, because editors do not write
-// only the file you named: vim leaves .swp and ~ files, emacs leaves #autosave#
-// files, and each is a full copy of the plaintext sitting wherever the edited
-// file was. Removing the directory removes all of them without having to know
-// what any particular editor is called.
-func editDir() (string, *view.Error) {
-	if fi, err := os.Stat(shmDir); err == nil && fi.IsDir() {
-		if dir, err := os.MkdirTemp(shmDir, "rta-kv-"); err == nil {
-			return dir, nil
-		}
-		// Present but not writable — a container with a read-only /dev/shm,
-		// say. The ordinary temporary directory is still mode 0700 per user.
-	}
-	dir, err := os.MkdirTemp("", "rta-kv-")
-	if err != nil {
-		return "", view.Errorf("kv.edit.notemp", "making a private directory to edit in: %v", err)
-	}
-	return dir, nil
-}
-
 // editFilename names the buffer after the key, sanitised.
 //
 // The name is cosmetic — it is what the editor puts in its status line, and
@@ -189,9 +157,9 @@ func runEdit(ctx context.Context, req plugin.Request) (view.View, error) {
 	// edit end before it exits rather than leaving the plaintext on disk
 	// (internal/shutdown). A second signal still exits at once.
 	defer shutdown.Hold()()
-	dir, verr := editDir()
-	if verr != nil {
-		return nil, verr
+	dir, err := editor.PrivateDir("rta-kv-")
+	if err != nil {
+		return nil, view.Errorf("kv.edit.notemp", "making a private directory to edit in: %v", err)
 	}
 	// Whatever happens next — the editor crashing, the store refusing to
 	// save, a panic on the way out — the plaintext and every backup file
