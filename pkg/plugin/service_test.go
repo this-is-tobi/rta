@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -737,6 +738,30 @@ func TestAPortNothingListensOnNamesEverySettingThatChoseIt(t *testing.T) {
 	} {
 		if verr == nil || !strings.HasSuffix(verr.Hint, want) {
 			t.Errorf("%+v, want a hint that ends %q", verr, want)
+		}
+	}
+}
+
+// Through a forward the address is the forward's own end, which the host filled in:
+// the forward and what it leads to are the reader's to look at, and no setting that
+// they never typed.
+func TestAPortNothingListensOnThroughAForwardIsTheForwards(t *testing.T) {
+	refused := &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+	for ns, tc := range map[string]struct {
+		svc    Service
+		filled map[string]any
+	}{
+		"vault": {vaultService, map[string]any{"url": "http://127.0.0.1:5000"}},
+		"redis": {redisService, map[string]any{"address": "127.0.0.1:5000"}},
+		"pg":    {pgService, map[string]any{"host": "127.0.0.1", "port": 5000}},
+	} {
+		verr := tc.svc.Refusal(forwarded(tc.filled), refused)
+		if codeOf(verr) != ns+".conn.refused" || !strings.HasPrefix(verr.Hint, "the forward the profile opened ended") ||
+			!strings.HasSuffix(verr.Hint, tc.svc.Product+" listens on "+strconv.Itoa(tc.svc.Port)+" by default") {
+			t.Errorf("%s: %+v, want the forward asked about, and the port it has to lead to", ns, verr)
+		}
+		if strings.Contains(verr.Hint, "--") {
+			t.Errorf("%s: the hint %q asks about a setting the host filled in", ns, verr.Hint)
 		}
 	}
 }
