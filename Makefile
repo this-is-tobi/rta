@@ -341,6 +341,22 @@ plain-app: ## `test-plain` over the command tree's package (SHARD=i/n for a slic
 plain-rest: ## `test-plain` over every other package (PART=internal or others for half)
 	$(call test_rest,$(PLAIN_FLAGS))
 
+# The tests `hard` never builds. A bound on time or on allocations means nothing
+# under the detector, so the files that hold one are tagged !race, and on a
+# machine that makes the race pass alone nothing would run them. They are found
+# by asking go for the test files with the detector and without, so a new one
+# is in this pass by itself, and finding none is an error and not a pass.
+TEST_FILES := {{range .TestGoFiles}}{{$$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .XTestGoFiles}}{{$$.Dir}}/{{.}}{{"\n"}}{{end}}
+
+plain-unraced: ## `test-plain` over the tests that `hard` leaves out (files tagged !race)
+	@raced=$$(go list -e -race -f '$(TEST_FILES)' ./...); \
+	files=$$(go list -e -tags slowhost -f '$(TEST_FILES)' ./... | grep -v -x -F "$$raced"); \
+	test -n "$$files" || { echo "no test file is left out of the race pass"; exit 1; }; \
+	names=$$(grep -h -E '^func (Test|Fuzz|Example)[A-Za-z0-9_]*[(]' $$files | \
+	  sed -E 's/^func ([A-Za-z0-9_]+).*/\1/' | sort -u | paste -sd'|' -); \
+	test -n "$$names" || { echo "the files tagged !race hold no test"; exit 1; }; \
+	go test $(PLAIN_FLAGS) -run "^($$names)$$" $$(for f in $$files; do dirname "$$f"; done | sort -u)
+
 # What CI's Go jobs compile, compiled and nothing run, for cache.yml to save on
 # main: a pull request restores what main saved, and nothing another pull
 # request did. One target for each set of flags, because go keeps a build for
@@ -624,7 +640,7 @@ clean: ## Remove build output and coverage artifacts
 # answer with the last run's schema.
 .PHONY: help setup download tidy fmt build install \
 	cross snapshot size size-check bump-index test hard hard-tui hard-app hard-rest \
-	test-plain plain-tui plain-app plain-rest cache-race cache-plain cache-builds vet lint check \
+	test-plain plain-tui plain-app plain-rest plain-unraced cache-race cache-plain cache-builds vet lint check \
 	fmt-check coverage coverage-html ci proto proto-lint proto-check \
 	chart-schema chart-schema-check chart-lint chart-docs \
 	$(CONFIG_SCHEMA) \
