@@ -157,21 +157,18 @@ func TestAServerSaysWhatIsStuckOnIt(t *testing.T) {
 	})
 }
 
-// A draft is not held to the team's ceiling, and submitting it is: a grant that would be
-// refused lets nothing on.
-func TestAServerPromisesNothingOfAGrantItWouldRefuse(t *testing.T) {
+// A grant that the team's policy forbids is refused as a draft, as it is here before the
+// passphrase: a dry run showed one that would be issued, and a run signed it to be refused.
+func TestAServerDraftsNoGrantThatItsPolicyForbids(t *testing.T) {
 	setup(t)
-	parked(t, waitingFor("lab-agent", "kv.get", "db-password"))
-	g := core.Grant{Target: "kv.get", Agent: "lab-agent", Issued: time.Now(), Expires: time.Now().Add(time.Hour)}
-	letsOn := LetsOnRemote(catalog, builtIn, noneRefused)
-	if would, _ := letsOn(g, noLock); would == "" {
-		t.Error("nothing is said of the call that waits")
+	prepare := PrepareRemote("lab-agent", catalog, builtIn, noneRefused)
+	spec := operatorid.IssueSpec{Target: "kv.get", Agent: "lab-agent"}
+	if _, verr := prepare(spec, "alice"); verr != nil {
+		t.Fatalf("with no policy: %v", verr)
 	}
 	withPolicy(t, "never: [kv.get]\n")
-	would, after := letsOn(g, noLock)
-	said, stuck := after(context.Background())
-	if would != "" || said != "" || len(stuck) != 0 {
-		t.Errorf("of a grant the policy forbids it says %q, then %q and %+v", would, said, stuck)
+	if p, verr := prepare(spec, "alice"); verr == nil || verr.Code != "grant.policy.refused" {
+		t.Errorf("it drafts %+v, %v, want grant.policy.refused", p.Grant, verr)
 	}
 }
 

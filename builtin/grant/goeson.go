@@ -185,10 +185,8 @@ func RoleWouldGoOn(req plugin.Request, catalog func() []plugin.Capability, artif
 
 // LetsOnRemote is GoingOn for the operator channel, wired like PrepareRemote and with what that
 // is given: Said of the calls that wait on this machine for a grant that is not issued yet, and
-// what After makes of them once it is.
-//
-// None for a grant the team's ceiling forbids, as in AllowWouldGoOn: a draft of one is not
-// refused, and submitting it is.
+// what After makes of them once it is. Of a grant that is within the team's ceiling, which both
+// verbs that ask have held it to by then.
 //
 // locked is the server's own word on whether it holds a call to a lock, and not the lock file's:
 // a server remembers one whose file is gone. By the file such a call was said to go on and then
@@ -196,10 +194,7 @@ func RoleWouldGoOn(req plugin.Request, catalog func() []plugin.Capability, artif
 // makes it forget the lock.
 func LetsOnRemote(catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy) func(core.Grant, func(string, string) bool) (string, func(context.Context) (string, []view.Error)) {
 	return func(g core.Grant, locked func(string, string) bool) (string, func(context.Context) (string, []view.Error)) {
-		var goesOn GoingOn
-		if core.CheckCeiling(g.Target, g.Scope, g.Profile) == nil {
-			goesOn = registryView{catalog, artifact, refused}.goOnBut(locked, "", g)
-		}
+		goesOn := registryView{catalog, artifact, refused}.goOnBut(locked, "", g)
 		return goesOn.Said(), func(ctx context.Context) (string, []view.Error) {
 			went, stuck := goesOn.After(ctx)
 			// Read at another machine, whose `rta doctor` knows nothing of this one. And a server
