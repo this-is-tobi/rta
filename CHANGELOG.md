@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.87.1](https://github.com/this-is-tobi/rta/compare/v0.87.0...v0.87.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **hook:** a choice before an escaped quote in some code is read once ([2109e1a](https://github.com/this-is-tobi/rta/commit/2109e1aa0058b641aa8b40c4ceac0dd4ae20bb1c))
+* **hook:** a command that the code of an interpreter starts is read ([65990ae](https://github.com/this-is-tobi/rta/commit/65990aec3ccb687aa7a99aab7bf37fb4be76b5e8))
+* **hook:** a credential in the value of another variable is masked ([53c4b98](https://github.com/this-is-tobi/rta/commit/53c4b98e25ddba08a44dfc120f76d330b9401056))
+* **hook:** a file of versions is no credential's ([b53e8fc](https://github.com/this-is-tobi/rta/commit/b53e8fcccc37b6ea5ca965ad501647bf6af2c74b))
+* **hook:** a line of open braces or of defaults never closed is read in time ([9ae35c3](https://github.com/this-is-tobi/rta/commit/9ae35c340f9aaa803bd4e44b410fc849658c0ef8))
+* **hook:** a made-up password and what a search looks for mark no secret ([d164c0a](https://github.com/this-is-tobi/rta/commit/d164c0adc44717792bcd478a4cc58b38580cb4e3))
+* **hook:** a name that only sounds like a credential's marks no secret ([82d7a11](https://github.com/this-is-tobi/rta/commit/82d7a114c2f15cf8225f729cce26651688fd82ec))
+* **hook:** a request that the code of an interpreter makes is judged as curl's ([055fa96](https://github.com/this-is-tobi/rta/commit/055fa96b29891c4f0f7780ba7a390d476f9a0274))
+* **hook:** a script that the line writes is read where it runs ([98d022f](https://github.com/this-is-tobi/rta/commit/98d022fd8c2054b5c0d92cb31bfac418371100a1))
+* **hook:** a variable stands for what the line put in it ([a55fe9d](https://github.com/this-is-tobi/rta/commit/a55fe9dc8feae788e744dde1f8a075f064f3bf53))
+* **hook:** how many tokens there are is no credential ([05e6016](https://github.com/this-is-tobi/rta/commit/05e601680dbb455215d71bc704553ec6e8b64341))
+* **hook:** the rules that a make reads from its standard input say read in part ([6206659](https://github.com/this-is-tobi/rta/commit/6206659a5eda7a17851fb08c49174a5126c52e21))
+* rtk runs the command behind it ([1cbd3a9](https://github.com/this-is-tobi/rta/commit/1cbd3a9e4972c20d75f5746d3fa93761159092b1))
+
 ## [0.87.0](https://github.com/this-is-tobi/rta/compare/v0.86.0...v0.87.0) (2026-12-26)
 
 
