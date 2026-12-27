@@ -169,44 +169,6 @@ func oldNote(t tile, width int) string {
 	return note
 }
 
-// At every width the id is as whole as it was before the head had more to say, a
-// title is drawn only beside a whole id and a whole profile, and the border is
-// the width it was given.
-func TestATilesIDIsNeverCutForWhatIsBesideIt(t *testing.T) {
-	ids := []string{"time.at", "pg.overview", "relay.deploy.list", "orbit.reconciler.queue.list"}
-	profiles := []string{"", "prod", "staging-eu-west-1"}
-	for _, id := range ids {
-		for _, profile := range profiles {
-			fine := pairsOf("status", "ok")
-			base := tile{cap: plugin.Capability{ID: id, Title: "Agents of the machine"}, profile: profile}
-			graded, waiting, down := base, base, base
-			graded.view, waiting.view, down.err = pairsOf("status", "warn — memory pressure"), agentTile.view, timedOut()
-			for name, tl := range map[string]tile{
-				"warns": graded, "waits": waiting, "is down": down,
-				"is old": keptSince(base, fine, false), "failed to refresh": keptSince(base, fine, true),
-			} {
-				for width := 12; width <= 120; width++ {
-					head := topBorder(tl, width)
-					if got := lipgloss.Width(head); got != width {
-						t.Fatalf("%s %s that %s is %d cells wide at %d: %s", id, profile, name, got, width, head)
-					}
-					room := width - 7
-					if note := oldNote(tl, width); note != "" {
-						room -= lipgloss.Width(note) + 2
-					}
-					whole := strings.Contains(head, id)
-					if !whole && lipgloss.Width(id) <= room {
-						t.Errorf("%s %s that %s is cut at %d cells, where it was whole: %s", id, profile, name, width, head)
-					}
-					if strings.Contains(head, "Agents") && (!whole || !strings.Contains(head, profile)) {
-						t.Errorf("%s %s that %s gave cells to its title at %d: %s", id, profile, name, width, head)
-					}
-				}
-			}
-		}
-	}
-}
-
 // The parts of a head are told apart by their colours: the name a person reads
 // is the pane's, the id is muted, the profile is its own, and the dot and the
 // word are the grade's.

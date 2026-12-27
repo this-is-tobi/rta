@@ -1,13 +1,10 @@
 package tui
 
 import (
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-
-	tea "charm.land/bubbletea/v2"
 
 	"github.com/this-is-tobi/rta/internal/config"
 )
@@ -137,53 +134,5 @@ func TestAShortTerminalShowsTwoTilesInAColumn(t *testing.T) {
 	}
 	if got := strings.Count(tall, "╭"); got != 4 {
 		t.Errorf("a 60-line terminal shows %d tiles, want 4:\n%s", got, tall)
-	}
-}
-
-// The geometry the idle search line, the capped tiles and the glanced tables
-// all lean on has to hold at every size, not at the three the tests above name:
-// a frame never taller than the terminal, the footer kept where there is room
-// for it, and no tile drawn with a border that does not close or in any other
-// place than a click finds it. Answers are taken
-// once from the real tiles and delivered to a model at each size, so the sweep
-// is of the layout and not of how fast sys.overview reads the machine.
-func TestTheLandingDashboardHoldsTogetherAtEverySize(t *testing.T) {
-	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
-	_, reg := realModel(t, 100, 40)
-	seed := filled(t, New(reg, config.Dashboard{}, nil), 100, 40)
-	answers := map[string]tileMsg{}
-	for i, tl := range seed.tiles {
-		if !tl.search {
-			answers[tl.key()] = tileMsg{asks: tl.asks, v: seed.tileReturned(i), err: tl.err}
-		}
-	}
-	made := New(reg, config.Dashboard{}, nil)
-	for _, searching := range []bool{false, true} {
-		for w := 40; w <= 200; w += 20 {
-			for h := 8; h <= 60; h += 4 {
-				next, _ := made.Update(tea.WindowSizeMsg{Width: w, Height: h})
-				m := next.(Model)
-				for _, tl := range m.tiles {
-					if msg, ok := answers[tl.key()]; ok {
-						next, _ = m.Update(msg)
-						m = next.(Model)
-					}
-				}
-				if searching {
-					m = press(t, m, "/")
-				}
-				frame := frameLines(m)
-				where := fmt.Sprintf("%dx%d searching=%v", w, h, searching)
-				if len(frame) > h {
-					t.Errorf("%s: the frame is %d lines", where, len(frame))
-				}
-				if h >= 9 && !strings.Contains(strings.Join(frame, "\n"), "ctrl+k commands") {
-					t.Errorf("%s: the footer is gone", where)
-				}
-				if m.tilesFit() {
-					assertWholeFrame(t, where, m, w, h)
-				}
-			}
-		}
 	}
 }

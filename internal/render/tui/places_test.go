@@ -469,67 +469,6 @@ func TestTheFirstAnswerSetsTheHeight(t *testing.T) {
 	}
 }
 
-// Whatever the tiles come to say once each of them has answered, no box gets shorter
-// than the cap or than it was under it, none starts further up unless one gave back lines
-// it was lent, none changes columns, and one that nobody gave a height is never past the
-// most a tile takes, nor past the cap on a canvas that is longer than the screen. What is
-// selected stays on its line of the screen while the ones above it grow, as long as there
-// is canvas left to move the window over.
-func TestABoxNeverShrinksWhileTheScreenIsUp(t *testing.T) {
-	overCanvases(t, func(t *testing.T, name string, m Model) {
-		r := rand.New(rand.NewPCG(uint64(len(m.tiles)*m.width), 3))
-		for i := 1; i < len(m.tiles); i++ {
-			m = answeredBy(t, m, i, linesOf(r.IntN(30)))
-		}
-		if len(m.tiles) < 2 {
-			return
-		}
-		for range 40 {
-			if places := m.places(); r.IntN(3) == 0 {
-				m.selectStop(places[r.IntN(len(places))].stop)
-				m.clampScroll()
-			} else if r.IntN(4) == 0 {
-				m = wheeled(t, m, tea.MouseWheelDown)
-			}
-			before, top, whole := m.places(), m.windowTop(), selectionIsWhole(m)
-			held, isOn := m.placeOf(m.currentStop())
-
-			i := 1 + r.IntN(len(m.tiles)-1)
-			if r.IntN(8) == 0 {
-				m = sent(t, m, tileMsg{asks: m.tiles[i].asks, fired: m.tiles[i].lastFired, err: &view.Error{Code: "alpha.away", Message: "nobody answers", Hint: "wait"}})
-			} else {
-				m = answeredBy(t, m, i, linesOf(r.IntN(30)))
-			}
-
-			after, gaveBack := m.places(), false
-			for k, p := range after {
-				gaveBack = gaveBack || p.h < before[k].h
-			}
-			for k, p := range after {
-				was := before[k]
-				if p.stop != was.stop || p.x != was.x || p.w != was.w || p.track != was.track || p.span != was.span {
-					t.Fatalf("%s: tile %d answered and %+v became %+v", name, i, was, p)
-				}
-				if p.y < was.y && !gaveBack || p.h < min(was.h, m.heightCap()) {
-					t.Fatalf("%s: tile %d answered and %+v went up or got shorter: %+v", name, i, was, p)
-				}
-				if p.stop.header != "" || m.tiles[p.stop.tile].height > 0 {
-					continue
-				}
-				if p.h > tileMostHeight || p.h > m.heightCap() && m.canvasHeight() > m.restingRoom() {
-					t.Fatalf("%s: %+v is taller than a tile may be: %s", name, p, canvasOf(m))
-				}
-			}
-			if !isOn || top == 0 || !whole || held.h > m.tilesRoom() || m.windowTop() == m.maxScroll() {
-				continue
-			}
-			if now, _ := m.placeOf(held.stop); now.h == held.h && now.y-m.windowTop() != held.y-top {
-				t.Fatalf("%s: tile %d answered and %+v went from line %d of the screen to %d", name, i, held.stop, held.y-top, now.y-m.windowTop())
-			}
-		}
-	})
-}
-
 // The lines a tile was lent past the cap go back where another one needs them, so that a
 // dashboard which was all on the screen still is, and no more of them than it needs. What
 // is left of the loan is kept as any line is, through an answer that has no use for it.

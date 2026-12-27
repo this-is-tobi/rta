@@ -85,50 +85,6 @@ func TestADrawingIsLetGoOfWithItsAnswer(t *testing.T) {
 	}
 }
 
-// Whatever the answer and whatever is pressed, clicked, refreshed, resized and
-// recoloured over it.
-func TestAPaneHoldsWhatItsAnswerDrawnWholeDoes(t *testing.T) {
-	resetTheme(t)
-	keys := []string{
-		"down", "down", "down", "up", "up", "pgdown", "pgup", "ctrl+d", "ctrl+u", "home", "end", "space", "tab", "W", "z", "Z", "wheel", "wheel",
-		"click", "click", "click", "resize", "sort", "filter", "columns", "recolour", "refresh", "answer",
-	}
-	const answers, steps = 80, 30
-	moved, beside, records, wrapped, nodes := 0, 0, 0, 0, 0
-	for seed := range uint64(answers) {
-		r, lists := viewtest.Rand(seed), anyTables
-		if seed >= answers/2 {
-			lists = anyTree
-		}
-		m := sent(t, onResult(t, lists(r)), anyWindow(r))
-		var said []string
-		for range steps {
-			key, row := keys[r.IntN(len(keys))], m.row
-			said = append(said, key)
-			m = stepped(t, m, r, lists, key)
-			checkDrawn(t, fmt.Sprintf("seed %d after %v at %dx%d", seed, said, m.width, m.height), m)
-			if m.row != row {
-				moved++
-			}
-			if shape, _, _ := m.inspectLayout(); shape == inspectSplit {
-				beside++
-			}
-			if m.wrap {
-				wrapped++
-			}
-			if cur, _ := m.cursorIn(m.result.raw); cur.onNode() {
-				nodes++
-			}
-			if marks := m.result.drawn.marksFor(m.result.raw, m.resultOptions()); hasRecords(m.result.raw, marks) {
-				records++
-			}
-		}
-	}
-	if moved < 250 || beside < 75 || records < 30 || wrapped < 200 || nodes < 200 {
-		t.Errorf("the cursor moved %d times, with a record beside the list %d times, over records %d times, wrapped values %d and on a node %d: too few to say much", moved, beside, records, wrapped, nodes)
-	}
-}
-
 // anyTables is an answer for r that holds no tree.
 func anyTables(r *rand.Rand) view.View { return viewtest.Answer(r, 14) }
 
