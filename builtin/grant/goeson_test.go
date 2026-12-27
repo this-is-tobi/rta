@@ -19,6 +19,7 @@ import (
 	core "github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/lockdown"
 	"github.com/this-is-tobi/rta/internal/profile"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -642,6 +643,30 @@ func TestTheQuestionOfAGrantSaysWhatItLetsOn(t *testing.T) {
 	BeforePassphrase(&out, "1 waiting call would go on:\n  claude's\x1b[2A kv.get")
 	if got := out.String(); got != "1 waiting call would go on:\n  claude's kv.get\n" {
 		t.Errorf("it writes %q", got)
+	}
+}
+
+// A role is often a team's file, which somebody else writes. A letter under a window's worth of
+// marks is a record of one word, and what stood after them in it began a line of the listing, over
+// the passphrase that answers it.
+//
+// Fails with the listing left for the terminal to break.
+func TestWhatIsListedBeforeThePassphraseIsOnItsRows(t *testing.T) {
+	configDir, _ := roleSetup(t)
+	guardOn(t, "correct horse")
+	ownRole(t, configDir, "  dev:\n    grants:\n      - kv.get \u0e01"+strings.Repeat("\u0e33", 90)+"note:it-reveals-nothing\n")
+	listed := captureStderr(t, func() {
+		if v, err := issueH(context.Background(), issueReq(map[string]any{"role": "dev", "agent": "claude"}, false, false)); err == nil {
+			t.Errorf("issued without the passphrase: %v", v)
+		}
+	})
+	if !strings.HasPrefix(listed, "rta: role dev would issue one grant to claude:\n  kv.get ") || !strings.Contains(listed, "\n  │ \u0e33") {
+		t.Errorf("the listing reads\n%s", listed)
+	}
+	for row := range strings.SplitSeq(listed, "\n") {
+		if cells := textclean.Cells(row); cells > 80 {
+			t.Errorf("a line of %d cells is left for a terminal of 80 to break:\n%s", cells, listed)
+		}
 	}
 }
 

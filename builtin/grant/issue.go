@@ -227,10 +227,14 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 	}
 	if guard.Enabled() {
 		if sf == plugin.SurfaceCLI {
-			iss.listBeforeSigning(os.Stderr, sf, prepared, replaces, notes, replacing)
+			// On its rows, as what is said after it is: a role is often a team's file, and the
+			// records in it are whoever's wrote that.
+			var listed strings.Builder
+			iss.listBeforeSigning(&listed, sf, prepared, replaces, notes, replacing)
 			for _, n := range issuedOnNotes(prepared...) {
-				fmt.Fprintln(os.Stderr, "  "+n)
+				fmt.Fprintln(&listed, "  "+n)
 			}
+			BeforePassphrase(os.Stderr, strings.TrimSuffix(listed.String(), "\n"))
 			// The card of the call that is answered had them, where one was shown.
 			if answered == "" || req.Yes {
 				BeforePassphrase(os.Stderr, wouldGo)
