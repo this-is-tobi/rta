@@ -40,7 +40,7 @@ func TestAPageReadOnceSaysHowOldItIsOnceItIsNotFresh(t *testing.T) {
 		for _, tc := range []struct {
 			after time.Duration
 			want  string
-		}{{10 * time.Second, "1m ago"}, {2 * time.Minute, "3m ago"}, {2 * time.Hour, "2h ago"}} {
+		}{{10 * time.Second, "1m ago"}, {2 * time.Minute, "3m ago"}, {time.Hour, "1h ago"}} {
 			sc.passes(tc.after)
 			if got, want := lineOver(sc.m), "1 of 1 row · row 1/1 · "+tc.want; got != want {
 				t.Errorf("%s later the line reads %q, want %q", tc.after, got, want)

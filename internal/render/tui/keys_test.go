@@ -486,12 +486,8 @@ func TestEveryKeyAScreenAnswersToIsAdvertised(t *testing.T) {
 				if advertised[key] || (typed && len([]rune(key)) == 1) {
 					continue
 				}
-				// Rebuilt per key: `d` deletes a profile, and a screen that
-				// carried the last press's side effects into the next one would
-				// be testing something else by the third letter.
-				fresh, _ := build(t)
-				before := fingerprint(fresh)
-				after, cmd := fresh.Update(pressFor(key))
+				before := fingerprint(base)
+				after, cmd := base.Update(pressFor(key))
 				// A refusal is a key that did nothing and said why — H on a section's
 				// header, where it would take several entries down at once — so it is
 				// not an action that has to be taught in the footer.
@@ -502,6 +498,10 @@ func TestEveryKeyAScreenAnswersToIsAdvertised(t *testing.T) {
 				if fingerprint(done) == before && cmd == nil {
 					continue
 				}
+				// Every key is pressed on the same screen, since one that does nothing
+				// leaves nothing of itself for the next. This one did: `d` deletes a
+				// profile, and the keys after it would be pressed on another screen.
+				base, _ = build(t)
 				t.Errorf("%s answers to %q but its footer never says so:\n  %s",
 					name, key, plain(fitHintBar(0, footerMaxLines, base.footerItems(screen)...)))
 			}

@@ -31,11 +31,12 @@ func TestWithNoWidthStatedTheTerminalMakesTheColumns(t *testing.T) {
 // however the tracks divide into cells, and tiles of one width differ by no more than
 // a cell: the remainder falls at the right edge and not in the middle of the row.
 func TestEveryRowIsExactlyTheScreenWideAtEveryWidth(t *testing.T) {
+	made := sectioned(t, config.Dashboard{Width: 4, Tiles: []config.Tile{
+		{ID: "alpha.status"}, {ID: "beta.status"}, {ID: "gamma.status", Width: 8},
+		{ID: "delta.status", Width: 3}, {ID: "epsilon.status", Width: 9}, {ID: "zeta.status", Width: 12},
+	}}, 80, 60)
 	for width := 40; width <= 250; width++ {
-		m := sectioned(t, config.Dashboard{Width: 4, Tiles: []config.Tile{
-			{ID: "alpha.status"}, {ID: "beta.status"}, {ID: "gamma.status", Width: 8},
-			{ID: "delta.status", Width: 3}, {ID: "epsilon.status", Width: 9}, {ID: "zeta.status", Width: 12},
-		}}, width, 60)
+		m := sizedModel(t, made, width, 60)
 		for r, row := range m.tileRows() {
 			total := len(row.cells) - 1
 			for _, i := range row.cells {
