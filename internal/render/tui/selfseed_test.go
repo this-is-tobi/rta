@@ -3,7 +3,6 @@ package tui
 import (
 	"testing"
 
-	"github.com/this-is-tobi/rta/builtin/all"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -37,10 +36,7 @@ func sampleOf(f plugin.Field) (any, bool) {
 // person who pressed it. So every seed a page gives is held to what the target
 // accepts, which no fixture declaring the two inputs alike can show.
 func TestEveryOneKeyActionFromARecordsPageSeedsWhatItsTargetAccepts(t *testing.T) {
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	seen := 0
 	for _, from := range reg.Capabilities() {
 		for _, a := range capActions(reg, from.ID) {

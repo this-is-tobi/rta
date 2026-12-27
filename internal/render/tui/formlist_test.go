@@ -9,7 +9,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/this-is-tobi/rta/builtin/all"
 	"github.com/this-is-tobi/rta/internal/boxlist"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -223,10 +222,7 @@ func TestAPathBoxStillBrowsesFromAnEmptyBoxOnly(t *testing.T) {
 // takes several, so the walk is the way to name them.
 func TestArrowsBrowseTheNoteIdsOfNoteRm(t *testing.T) {
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	add, _ := reg.Capability("note.add")
 	for _, title := range []string{"one", "two", "three", "four", "five"} {
 		if _, err := add.Run(context.Background(), plugin.NewRequest(map[string]any{"title": title}, false, false)); err != nil {
@@ -257,10 +253,7 @@ func TestArrowsBrowseTheHostnamesOfNetHostsRm(t *testing.T) {
 	if err := os.WriteFile(file, []byte(hosts), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	rm, ok := reg.Capability("net.hosts.rm")
 	if !ok {
 		t.Fatal("net.hosts.rm is not registered")

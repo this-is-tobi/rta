@@ -444,7 +444,8 @@ func pressKey(t *testing.T, m Model, k tea.KeyPressMsg) Model {
 	if cmd == nil {
 		return nm
 	}
-	if msg := cmd(); msg != nil {
+	// Not the blink a letter typed in a box restarts, which is half a second each.
+	if msg, ok := resolveCmd(cmd); ok && msg != nil {
 		next, _ = nm.Update(msg)
 		nm = next.(Model)
 	}

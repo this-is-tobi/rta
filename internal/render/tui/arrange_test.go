@@ -11,7 +11,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/this-is-tobi/rta/builtin/all"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/plugintrust"
@@ -153,10 +152,7 @@ func TestNoPreviewKeepsACapabilityOffTheAutomaticDashboard(t *testing.T) {
 // The rule, applied to the real catalogue: nothing that reaches off this
 // machine may run because somebody opened the dashboard.
 func TestNoBuiltinTileReachesOffTheMachineUnasked(t *testing.T) {
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	for _, ti := range buildTiles(reg, config.Dashboard{}) {
 		if ti.search {
 			continue
@@ -254,10 +250,7 @@ func TestAnOverviewThatDeclinesPreviewDoesNotTakeTheTile(t *testing.T) {
 // plugin quietly taking either back, or gen.password taking gen's place as
 // the next previewable capability, fails this test by name.
 func TestTheShippedDashboardIsTheOneWeThinkItIs(t *testing.T) {
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	want := []string{
 		// What the machine is doing, then what the agents asked of it under the
 		// standing policy: agent beside grant because a parked call has a clock
@@ -290,10 +283,7 @@ func TestTheShippedDashboardIsTheOneWeThinkItIs(t *testing.T) {
 // the plugin inventory and `rta plugin dev` ask TileFor, `rta explain` asks
 // Unasked.
 func TestWhatTheLandingScreenLeavesOffIsStillAddable(t *testing.T) {
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	for id := range leftOff {
 		c, ok := reg.Capability(id)
 		if !ok {
@@ -1119,10 +1109,7 @@ func TestEveryTileIsReachableByMovingDownAndRight(t *testing.T) {
 
 func wideRowModel(t *testing.T) Model {
 	t.Helper()
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	m := New(reg, config.Dashboard{}, nil)
 	um, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 44})
 	m = um.(Model)
@@ -1202,10 +1189,7 @@ func TestConfiguredTilesRefuseAnythingThatWrites(t *testing.T) {
 // A future tile with genuinely nothing more to show is a legitimate answer.
 // It just has to be written down here rather than discovered by opening it.
 func TestEveryBuiltinTileHasAFullScreenView(t *testing.T) {
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	// Capabilities whose compact view is already the whole answer. Add an
 	// entry with the reason, do not delete the test. None today: time.at was
 	// the one, until its tile became a three-row clock and the relative row and
@@ -1360,10 +1344,7 @@ func TestThePluginPaneShowsWhatEachPluginCanDo(t *testing.T) {
 	// three safety classes — multiRegistry is Read throughout, so asserting
 	// against it would have proved the pane renders one word.
 	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	m := New(reg, config.Dashboard{}, nil)
 	m.plugins = pluginRows(reg, m.dash, nil)
 	m.width, m.height = 200, 60
@@ -1400,10 +1381,7 @@ func TestThePluginPaneShowsWhatEachPluginCanDo(t *testing.T) {
 // see reads as the app being broken rather than as the pane being short.
 func TestThePluginPaneScrollsToTheSelection(t *testing.T) {
 	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	m := New(reg, config.Dashboard{}, nil)
 	m.plugins = pluginRows(reg, m.dash, nil)
 	sized, _ := m.Update(tea.WindowSizeMsg{Width: 96, Height: 24})
@@ -1443,10 +1421,7 @@ func TestThePluginPaneScrollsToTheSelection(t *testing.T) {
 // list ends where the panel does.
 func TestThePluginPaneSaysWhenThereIsMore(t *testing.T) {
 	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	m := New(reg, config.Dashboard{}, nil)
 	m.plugins = pluginRows(reg, m.dash, nil)
 	sized, _ := m.Update(tea.WindowSizeMsg{Width: 96, Height: 24})
@@ -1730,10 +1705,7 @@ func TestNoTileReasonTellsTheThreeApartFromEachOther(t *testing.T) {
 // alone. It is evidence that the buckets occur in practice, not coverage of the
 // plugins the wrong sentence was actually being shown for.
 func TestTheRealPluginSetExercisesMoreThanOneReason(t *testing.T) {
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	by := map[string][]string{}
 	for _, p := range reg.Plugins() {
 		if _, ok := TileFor(reg, p); ok {

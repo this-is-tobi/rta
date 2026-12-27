@@ -246,3 +246,15 @@ func TestIsolateForgetsWhereAnAICLIKeepsItsFiles(t *testing.T) {
 		}
 	}
 }
+
+// A stand-in is found before the machine's program of that name, and what the machine has
+// under any other name is still there, for the stand-in itself and for what runs it.
+func TestAProgramPutFirstLeavesTheRestOfPathBehindIt(t *testing.T) {
+	dir := ProgramsFirst(t, map[string]string{"ls": `cat "$dir/said"`})
+	if err := os.WriteFile(filepath.Join(dir, "said"), []byte("the stand-in"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("ls").CombinedOutput(); err != nil || string(out) != "the stand-in" {
+		t.Errorf("ls answered %q and %v, want the stand-in's words by way of the machine's cat", out, err)
+	}
+}

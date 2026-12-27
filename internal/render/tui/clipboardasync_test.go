@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -19,14 +17,7 @@ import (
 // is how long the screen used to stop answering keys while it waited.
 func slowClipboard(t *testing.T) {
 	t.Helper()
-	dir := t.TempDir()
-	script := "#!/bin/sh\nsleep 4\ncat > /dev/null\n"
-	for _, name := range []string{"pbcopy", "xclip", "xsel", "wl-copy", "clip.exe", "termux-clipboard-set"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	clipboardPrograms(t, "sleep 4; cat > /dev/null")
 }
 
 // settleCopy runs what a key press returned until the copy reports back, and

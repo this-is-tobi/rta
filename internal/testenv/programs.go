@@ -17,6 +17,22 @@ import (
 // that writes one for each of its cases waits for that each time.
 func Programs(t testing.TB, bodies map[string]string) (dir string) {
 	t.Helper()
+	dir = programs(t, bodies)
+	t.Setenv("PATH", dir)
+	return dir
+}
+
+// ProgramsFirst is Programs with the rest of PATH still behind them, for a body that runs a
+// program of the machine's, or a test that needs one.
+func ProgramsFirst(t testing.TB, bodies map[string]string) (dir string) {
+	t.Helper()
+	dir = programs(t, bodies)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return dir
+}
+
+func programs(t testing.TB, bodies map[string]string) (dir string) {
+	t.Helper()
 	dir, script := t.TempDir(), programScript(t)
 	for name, body := range bodies {
 		if err := atomicfile.Write(filepath.Join(dir, name+".body"), []byte(body+"\n"), 0o600); err != nil {
@@ -26,7 +42,6 @@ func Programs(t testing.TB, bodies map[string]string) (dir string) {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("PATH", dir)
 	return dir
 }
 

@@ -179,7 +179,8 @@ func PNG(w, h int) []byte {
 		}
 	}
 	var b bytes.Buffer
-	if err := png.Encode(&b, img); err != nil {
+	// Not packed tighter: that is most of what a picture costs a test, and noise gives nothing for it.
+	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&b, img); err != nil {
 		panic(err)
 	}
 	return b.Bytes()

@@ -2,8 +2,6 @@ package tui
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -279,12 +278,7 @@ func TestAPreviewCarriesNoDeadlineEither(t *testing.T) {
 // check sits above both error branches, and this is the Dial one. A kubectl
 // that never reports a forward is what makes Dial wait out the deadline.
 func TestATileWhoseForwardNeverComesUpNamesTheDashboardsDeadline(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "kubectl"),
-		[]byte("#!/bin/sh\nwhile true; do sleep 1; done\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	testenv.ProgramsFirst(t, map[string]string{"kubectl": "exec sleep 60"})
 	saved := refreshTimeout
 	refreshTimeout = 150 * time.Millisecond
 	t.Cleanup(func() { refreshTimeout = saved })

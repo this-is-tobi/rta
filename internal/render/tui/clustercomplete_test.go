@@ -12,6 +12,7 @@ import (
 	huh "charm.land/huh/v2"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/testenv"
 )
 
 // Cluster completion, driven the way a person drives it: tab — the app's one
@@ -24,21 +25,14 @@ import (
 // clusterFake answers the listings completion makes and records each argv.
 func clusterFake(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	log := filepath.Join(dir, "argv.log")
-	script := `#!/bin/sh
-printf '%s ' "$@" >> ` + log + `; printf '\n' >> ` + log + `
+	return filepath.Join(testenv.ProgramsFirst(t, map[string]string{"kubectl": `
+printf '%s ' "$@" >> "$dir/argv.log"; printf '\n' >> "$dir/argv.log"
 case "$*" in
   *"config get-contexts"*) printf 'kind-kind\nhomelab\n' ;;
   *"get namespaces"*) printf 'namespace/monitoring\nnamespace/databases\n' ;;
   *"get secrets"*) printf 'secret/pg-creds\nsecret/api-token\n' ;;
 esac
-`
-	if err := os.WriteFile(filepath.Join(dir, "kubectl"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return log
+`}), "argv.log")
 }
 
 func askedFake(t *testing.T, log string) string {
@@ -286,16 +280,10 @@ func TestNeedsFetchTellsAcceptFromFetch(t *testing.T) {
 // which kubectl hands on as its first line of stderr.
 func hostileKubectl(t *testing.T, contexts, stderr string) {
 	t.Helper()
-	dir := t.TempDir()
-	script := "#!/bin/sh\n" +
-		"case \"$*\" in\n" +
+	testenv.ProgramsFirst(t, map[string]string{"kubectl": "case \"$*\" in\n" +
 		"  *\"config get-contexts\"*) printf '%s' '" + contexts + "' ;;\n" +
 		"  *) printf '%s\\n' '" + stderr + "' >&2; exit 1 ;;\n" +
-		"esac\n"
-	if err := os.WriteFile(filepath.Join(dir, "kubectl"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		"esac"})
 }
 
 // What a cluster says is held to the rule every other completion keeps. A

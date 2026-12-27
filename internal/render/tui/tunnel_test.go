@@ -4,13 +4,12 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -30,12 +29,10 @@ func fakeForward(t *testing.T) int {
 	t.Cleanup(func() { _ = ln.Close() })
 	port := ln.Addr().(*net.TCPAddr).Port
 
-	dir := t.TempDir()
-	script := fmt.Sprintf("#!/bin/sh\necho 'Forwarding from 127.0.0.1:%d -> 5432'\nwhile true; do sleep 1; done\n", port)
-	if err := os.WriteFile(filepath.Join(dir, "kubectl"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// One process, as kubectl is: a sleep the shell starts and waits for can miss the signal
+	// that ends the forward, and the end then waits for the sleep.
+	testenv.ProgramsFirst(t, map[string]string{"kubectl": fmt.Sprintf(
+		"echo 'Forwarding from 127.0.0.1:%d -> 5432'; exec sleep 60", port)})
 	return port
 }
 
@@ -134,12 +131,7 @@ func TestARunAndATileTellTheHandlerTheProfileAndItsForward(t *testing.T) {
 // must not slow down or break.
 func TestATileWithoutAClusterConnectionIsUnaffected(t *testing.T) {
 	// A kubectl that fails loudly if anything runs it.
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "kubectl"),
-		[]byte("#!/bin/sh\necho 'must not run' >&2\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	testenv.ProgramsFirst(t, map[string]string{"kubectl": "echo 'must not run' >&2; exit 1"})
 
 	var seen string
 	ti := reachedTile(t, &seen)
@@ -175,13 +167,8 @@ func TestAFormNamesAForwardWithoutTheCredentialInIt(t *testing.T) {
 // so there is no command to look at, and the number on screen would simply be
 // somebody else's.
 func TestATileReportsAForwardItCouldNotOpen(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "kubectl"),
-		[]byte("#!/bin/sh\necho 'Error from server (NotFound): services \"postgres\" not found' >&2\nexit 1\n"),
-		0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	testenv.ProgramsFirst(t, map[string]string{
+		"kubectl": `echo 'Error from server (NotFound): services "postgres" not found' >&2; exit 1`})
 
 	var seen string
 	ti := reachedTile(t, &seen)

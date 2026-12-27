@@ -16,7 +16,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/this-is-tobi/rta/builtin/all"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/lockdown"
 	"github.com/this-is-tobi/rta/internal/tlstrust"
@@ -359,10 +358,7 @@ func TestAKeyOfATileOntoAnotherPluginAsks(t *testing.T) {
 // builtinPage is a TUI of the size given on the answer of id, a built-in capability.
 func builtinPage(t *testing.T, id string, width int) Model {
 	t.Helper()
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	m := sent(t, New(reg, config.Dashboard{}, nil), tea.WindowSizeMsg{Width: width, Height: 30})
 	c, _ := reg.Capability(id)
 	m.current = c
@@ -378,10 +374,7 @@ func builtinPage(t *testing.T, id string, width int) Model {
 // The docs' example was one no key could ask, since lock.rm's `all` is a box a row never
 // answers, so a key onto it opens the form.
 func TestAKeyOntoAnotherPluginsCapabilityAsksInItsWords(t *testing.T) {
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	if err := reg.Register(plugin.Plugin{Name: "gate", Summary: "gates", Capabilities: []plugin.Capability{
 		{ID: "gate.server.list", Summary: "servers", Safety: plugin.Read,
 			Actions: []plugin.Action{{Key: "f", Label: "drop", Target: "cert.forget", Source: plugin.ActionRow}},

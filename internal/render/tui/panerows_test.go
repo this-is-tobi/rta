@@ -12,7 +12,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/this-is-tobi/rta/builtin/all"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -344,10 +343,7 @@ func TestOnlyTheRowsOfAWholeTableFillAPane(t *testing.T) {
 		"gitignore.list": true, "sys.ps": true,
 		"agent.session.show": false, "fs.tree": false, "fs.usage": false, "git.blame": false,
 	}
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	for _, c := range reg.Capabilities() {
 		if !slices.ContainsFunc(c.Inputs, func(f plugin.Field) bool { return f.Name == limitInput }) {
 			continue

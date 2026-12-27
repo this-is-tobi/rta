@@ -16,7 +16,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/this-is-tobi/rta/builtin/all"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -35,10 +34,7 @@ func realModel(t *testing.T, w, h int) (Model, *registry.Registry) {
 	// home directory of whoever runs it.
 	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	m := New(reg, config.Dashboard{}, nil)
 	um, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	return um.(Model), reg

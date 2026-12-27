@@ -18,6 +18,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/boxlist"
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -76,8 +77,10 @@ func TestMain(m *testing.M) {
 	os.Setenv("TERM", "xterm-256color")
 	os.Setenv("RTA_DATA_DIR", dir)
 	// A store a test makes is cheap to open: what is drawn of it is never the
-	// KDF's cost, which under the race detector was a quarter of a minute a test.
+	// KDF's cost, which under the race detector was a quarter of a minute a test. The same
+	// for the guard's key.
 	kv.ScryptWorkFactor = 10
+	guard.ScryptWorkFactor = 10
 	keysClock = pressesApart
 	code := m.Run()
 	os.RemoveAll(dir)
@@ -199,7 +202,7 @@ func waitFor(t *testing.T, tm *teatest.TestModel, wants ...string) {
 	t.Helper()
 	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
 		return streamHolds(bts, wants...)
-	}, teatest.WithDuration(framePatience))
+	}, teatest.WithDuration(framePatience), teatest.WithCheckInterval(5*time.Millisecond))
 }
 
 // streamHolds reports whether what a program sent its terminal holds every wanted string.

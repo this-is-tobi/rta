@@ -10,7 +10,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	teatest "github.com/charmbracelet/x/exp/teatest/v2"
 
-	"github.com/this-is-tobi/rta/builtin/all"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -247,10 +246,7 @@ var withGenTile = config.Dashboard{Add: []config.Tile{{ID: "gen.overview"}}}
 // genTileModel is realModel with gen.overview on the dashboard.
 func genTileModel(t *testing.T, w, h int) Model {
 	t.Helper()
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	um, _ := New(reg, withGenTile, nil).Update(tea.WindowSizeMsg{Width: w, Height: h})
 	return um.(Model)
 }

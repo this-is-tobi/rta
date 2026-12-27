@@ -7,7 +7,6 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"github.com/this-is-tobi/rta/builtin/all"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/mcp"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -56,10 +55,7 @@ func TestThePermissionWordsAreShortAndSayWhatAnAgentNeeds(t *testing.T) {
 // gate asks of a call. Over the whole catalogue, so that a capability marked in a new way
 // is not left with words that were right for the old ones.
 func TestThePermissionWordsAgreeWithTheGate(t *testing.T) {
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	offered := map[string]bool{}
 	for _, c := range (mcp.Options{}).Offered(reg) {
 		offered[c.ID] = true
@@ -84,10 +80,7 @@ func TestThePermissionWordsAgreeWithTheGate(t *testing.T) {
 // use come after the rest, and nothing is lost: the same capabilities, the same
 // headers, in the same order among themselves.
 func TestTheCatalogueEndsWithThePluginsOnlyYouCanUse(t *testing.T) {
-	reg, err := all.Registry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := realRegistry(t)
 	var headers []string
 	caps := 0
 	for _, it := range catalogueItems(reg) {
