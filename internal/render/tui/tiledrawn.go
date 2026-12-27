@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -45,6 +46,9 @@ type drawnAs struct {
 	// empty is the sentence of an empty list, which is not the same on the tile that
 	// is selected as on one that is not (keyPromised).
 	empty string
+	// count is how the terminal counts cells (measure.Method), which it says once the
+	// first tiles are drawn.
+	count ansi.Method
 }
 
 // drawingsKept is how many drawings of one answer are kept: the two a selected
@@ -74,7 +78,7 @@ func drawTile(t tile, width int, selected bool, most int) tileDrawing {
 	if t.drawings == nil {
 		return drawAnswer(t, inner, selected, most)
 	}
-	as := drawnAs{inner: inner, dim: t.kept != nil, paused: t.paused()}
+	as := drawnAs{inner: inner, dim: t.kept != nil, paused: t.paused(), count: measure.Method()}
 	if list, ok := keyPromised(t.current(), selected).(view.Table); ok && len(list.Rows) == 0 {
 		as.empty = list.Empty
 	}
@@ -117,7 +121,7 @@ func drawAnswer(t tile, inner int, selected bool, most int) tileDrawing {
 		answer := tileBody(drawn.view, inner, most, t.trend)
 		body, drawn.marks = answer.Text, answer.Marks
 	case quiet:
-		body = theme.Subtle.Render(ansi.Wordwrap(say, max(inner, 1), ""))
+		body = theme.Subtle.Render(measure.Wordwrap(say, max(inner, 1), ""))
 	default:
 		var buf bytes.Buffer
 		_ = cli.RenderError(&buf, pausedAs(t), cli.Options{Format: cli.Pretty, Width: inner, ASCII: spelledOut(), Spell: spelledOut()})

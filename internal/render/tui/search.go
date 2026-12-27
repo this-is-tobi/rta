@@ -5,9 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/this-is-tobi/rta/internal/match"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -138,7 +137,7 @@ const minTitledSummary = 16
 func titled(c plugin.Capability, summary string, room int) string {
 	title := oneLine(textclean.Terminal(c.Title))
 	const between = " · "
-	need := ansi.StringWidth(title) + ansi.StringWidth(between) + min(ansi.StringWidth(summary), minTitledSummary)
+	need := measure.Width(title) + measure.Width(between) + min(measure.Width(summary), minTitledSummary)
 	if title == "" || need > room {
 		return summary
 	}

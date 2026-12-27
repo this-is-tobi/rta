@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -114,17 +115,17 @@ func (d tileDrawing) without(mark cli.Mark) tileDrawing {
 func (d tileDrawing) oneLine(t tile) string {
 	const gap = "  "
 	line, said := d.lines[0], d.cut(t, 1)
-	width := ansi.StringWidth(line)
-	if width+ansi.StringWidth(gap+said.drawn()) <= d.inner {
+	width := measure.Width(line)
+	if width+measure.Width(gap+said.drawn()) <= d.inner {
 		return line + gap + said.drawn()
 	}
 	count := cutLine{count: said.count}.drawn()
-	room := d.inner - ansi.StringWidth(gap+count)
+	room := d.inner - measure.Width(gap+count)
 	kept := cutWords(ansi.Strip(line), room)
-	if kept == "…" || room < min(width, ansi.StringWidth(count)) {
+	if kept == "…" || room < min(width, measure.Width(count)) {
 		return said.drawn()
 	}
-	return ansi.Truncate(line, ansi.StringWidth(kept), "…") + gap + count
+	return measure.Truncate(line, measure.Width(kept), "…") + gap + count
 }
 
 // countedOnce is a drawing that is cut, without the line in which a list says how

@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -30,10 +30,10 @@ func (s formSubject) whole() string { return s.said + s.record + s.beside }
 // of one list begin alike, being in one folder, and end in what each one is, so the start
 // and the end tell them apart and a start alone does not.
 func (s formSubject) in(room int) string {
-	room -= lipgloss.Width(s.said)
-	forName := max(room-lipgloss.Width(s.beside), room/2)
+	room -= measure.Width(s.said)
+	forName := max(room-measure.Width(s.beside), room/2)
 	name := cutMiddle(s.record, forName, forName/2)
-	rest := room - lipgloss.Width(name)
+	rest := room - measure.Width(name)
 	return s.said + name + cutMiddle(s.beside, rest, rest/2)
 }
 

@@ -6,8 +6,7 @@ import (
 	"strings"
 	"unicode"
 
-	"charm.land/lipgloss/v2"
-
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -107,7 +106,7 @@ func (l treeLine) drawWalked(w io.Writer, st styles, i int, marked bool) error {
 	}
 	blank := indent(st.glyphs.marker)
 	first := st.rec.line()
-	for n, segs := range inked(wrap(text.String(), st.width-lipgloss.Width(blank), l.hang), l.hang, parts) {
+	for n, segs := range inked(wrap(text.String(), st.width-measure.Width(blank), l.hang), l.hang, parts) {
 		lead := blank
 		if marked && n == 0 {
 			lead = st.glyphs.marker

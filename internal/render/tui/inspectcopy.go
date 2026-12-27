@@ -10,9 +10,9 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -191,7 +191,7 @@ func recordCopies(c plugin.Capability, one view.Table, room int) []recordCopy {
 		label := copyLabel(one, col)
 		shown := strings.TrimSpace(oneLine(textclean.Terminal(one.Rows[0][col])))
 		// Never under a few cells, however long the column's own name is.
-		left := max(room-ansi.StringWidth(label+": "), 8)
+		left := max(room-measure.Width(label+": "), 8)
 		out = append(out, recordCopy{
 			label: label + ": " + cli.Shorten(shown, left, cli.ShapeOf(one.Columns[col], shown), false),
 			send:  copyOut(c, value, label),

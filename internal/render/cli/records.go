@@ -5,9 +5,7 @@ import (
 	"io"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
-
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -173,7 +171,7 @@ func labelGutter(t view.Table, headers []string, rows [][]string, st styles, sai
 	keyW := minRecordKey
 	for i := range headers {
 		if i != title && i != id && usedColumn(rows, i, said) {
-			keyW = max(keyW, lipgloss.Width(headers[i]))
+			keyW = max(keyW, measure.Width(headers[i]))
 		}
 	}
 	if st.width > 0 {
@@ -277,8 +275,8 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		// The id stays beside the title, the title cut to leave it the
 		// room, while the title keeps minTitle; a longer id takes the line
 		// below, where it is cut by its middle as any id is.
-		room := st.width - lipgloss.Width(marker)
-		if beside := room - lipgloss.Width(st.glyphs.join+idText); idText != "" && beside >= minTitle {
+		room := st.width - measure.Width(marker)
+		if beside := room - measure.Width(st.glyphs.join+idText); idText != "" && beside >= minTitle {
 			room = beside
 		}
 		nameLines = []string{gutter + shorten(title, name, room)}
@@ -291,7 +289,7 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		// colour and the id keeps its own.
 		tail := ""
 		if idText != "" && i == len(nameLines)-1 &&
-			(st.width <= 0 || lipgloss.Width(line)+lipgloss.Width(st.glyphs.join+idText) <= st.width) {
+			(st.width <= 0 || measure.Width(line)+measure.Width(st.glyphs.join+idText) <= st.width) {
 			tail, idText = idStyle.Render(st.glyphs.join+idText), ""
 		}
 		lead := nameIndent
@@ -308,8 +306,8 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		line = strings.TrimPrefix(line, lead)
 		// On the first line there is of the name, in its indent, which a line under
 		// twenty cells does not have.
-		if !begun && lipgloss.Width(lead) >= lipgloss.Width(marker) {
-			lead = pad(marker, lipgloss.Width(lead))
+		if !begun && measure.Width(lead) >= measure.Width(marker) {
+			lead = pad(marker, measure.Width(lead))
 		}
 		begun = true
 		line = lead + style.Render(line) + tail
@@ -318,7 +316,7 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		}
 	}
 	if idText != "" && cut(id) {
-		line := nameIndent + idStyle.Render(Shorten(idText, st.width-lipgloss.Width(nameIndent), ShapeMiddle, st.ascii))
+		line := nameIndent + idStyle.Render(Shorten(idText, st.width-measure.Width(nameIndent), ShapeMiddle, st.ascii))
 		if _, err := fmt.Fprintln(w, line); err != nil {
 			return nil, err
 		}
@@ -379,17 +377,17 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		// label as part of the string made the first line short by the
 		// width of the gutter and every line after it correct.
 		lead := rs.lead(i, st)
-		gutter := strings.Repeat(" ", lipgloss.Width(lead)+keyW+2)
+		gutter := strings.Repeat(" ", measure.Width(lead)+keyW+2)
 		// wrap() floors its budget at minWrap and returns the string
 		// untouched below it, so on a genuinely tiny terminal a value put
 		// beside its label simply overflowed. Its own line has the whole
 		// width, which is the most there is to give.
-		own := hanging(strings.Repeat(" ", lipgloss.Width(lead)+2), st.width)
+		own := hanging(strings.Repeat(" ", measure.Width(lead)+2), st.width)
 		// A cell read whole that holds a document is drawn as one. Its colours go on
 		// last, over the lines it was broken into (paintCode).
 		syntax := ""
 		if rs.alone && i < len(t.Columns) && t.Columns[i].Kind == view.KindText {
-			shown, syntax = st.document(raw, "", st.width-lipgloss.Width(gutter))
+			shown, syntax = st.document(raw, "", st.width-measure.Width(gutter))
 		}
 		value := paint(shown)
 		coloured := func(s string) string { return st.paintCode(s, shown, syntax) }
@@ -403,16 +401,16 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		// part of a record a reader uses to find their way, so shortening
 		// it is the wrong economy.
 		labelOwn := st.width > 0 &&
-			(lipgloss.Width(label(i)) > keyW || st.width-lipgloss.Width(gutter) < minWrap)
+			(measure.Width(label(i)) > keyW || st.width-measure.Width(gutter) < minWrap)
 		switch {
 		case labelOwn:
 			drawn := own + coloured(wrap(value, st.width, own))
 			if cut(i) {
-				drawn = own + paint(shorten(i, raw, st.width-lipgloss.Width(own)))
+				drawn = own + paint(shorten(i, raw, st.width-measure.Width(own)))
 			}
 			block, under = labelLine(label(i), lead, st)+"\n"+drawn, own
 		case cut(i):
-			block = lead + st.fieldName().Render(pad(label(i), keyW)) + "  " + paint(shorten(i, raw, st.width-lipgloss.Width(gutter)))
+			block = lead + st.fieldName().Render(pad(label(i), keyW)) + "  " + paint(shorten(i, raw, st.width-measure.Width(gutter)))
 			under = gutter
 		// A value of several lines goes under its label where moving it keeps
 		// every line whole, as a key/value page's does (hangsUnderKey): the lines
@@ -420,7 +418,7 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		// them, and wrapped beside the label each line that did not fit would be
 		// two. A listing's blocks keep wrapping them where they are.
 		case rs.alone && st.width > 0 &&
-			hangsUnder(value, max(minWrap, st.width-lipgloss.Width(gutter)), st.width-lipgloss.Width(own)):
+			hangsUnder(value, max(minWrap, st.width-measure.Width(gutter)), st.width-measure.Width(own)):
 			block = labelLine(label(i), lead, st) + "\n" + own + coloured(strings.ReplaceAll(value, "\n", "\n"+own))
 			under = own
 		// A value that cannot be broken and cannot fit beside its label
@@ -434,7 +432,7 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		// difference between one line and two. Where values are cut it
 		// stays beside its label, cut by its shape, which keeps a URL's
 		// host and the end of its path on the line the label names.
-		case st.width > 0 && unbreakable(value) && lipgloss.Width(value) > st.width-lipgloss.Width(gutter):
+		case st.width > 0 && unbreakable(value) && measure.Width(value) > st.width-measure.Width(gutter):
 			block, under = labelLine(label(i), lead, st)+"\n"+own+coloured(wrap(value, st.width, own)), own
 		default:
 			block = lead + st.fieldName().Render(pad(label(i), keyW)) + "  " + coloured(wrap(value, st.width, gutter))
@@ -452,7 +450,7 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		}
 	}
 	if len(empty) > 0 {
-		indent := strings.Repeat(" ", lipgloss.Width(rs.lead(0, st)))
+		indent := strings.Repeat(" ", measure.Width(rs.lead(0, st)))
 		for _, line := range strings.Split(wrap("empty: "+strings.Join(empty, ", "), st.width, indent), "\n") {
 			if _, err := fmt.Fprintln(w, indent+st.muted.Render(strings.TrimPrefix(line, indent))); err != nil {
 				return spans, err
@@ -471,7 +469,7 @@ func (st styles) trailed(block, after, under string) string {
 	}
 	tail := st.glyphs.join + after
 	last := block[strings.LastIndexByte(block, '\n')+1:]
-	if st.width <= 0 || lipgloss.Width(last)+lipgloss.Width(tail) <= st.width {
+	if st.width <= 0 || measure.Width(last)+measure.Width(tail) <= st.width {
 		return block + st.muted.Render(tail)
 	}
 	return block + "\n" + under + st.muted.Render(after)
@@ -500,11 +498,11 @@ func (st styles) trailed(block, after, under string) string {
 func labelLine(label, lead string, st styles) string {
 	hang := indent(lead)
 	budget := st.width - len(hang)
-	if st.width <= 0 || budget < 1 || lipgloss.Width(label) <= budget {
+	if st.width <= 0 || budget < 1 || measure.Width(label) <= budget {
 		return lead + st.fieldName().Render(label)
 	}
 	shield, restore := hyphenShield(label)
-	lines := hardBreakOverlong(ansi.Wordwrap(shield(label), budget, ""), budget)
+	lines := hardBreakOverlong(measure.Wordwrap(shield(label), budget, ""), budget)
 	for i, line := range lines {
 		begin := hang
 		if i == 0 {
@@ -523,7 +521,7 @@ func labelLine(label, lead string, st styles) string {
 // narrow terminals this layout exists for. Where there is not room for both
 // the indent and a readable line, the indent goes.
 func hanging(indent string, width int) string {
-	if width > 0 && width-lipgloss.Width(indent) < minWrap {
+	if width > 0 && width-measure.Width(indent) < minWrap {
 		return ""
 	}
 	return indent

@@ -4,8 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"charm.land/lipgloss/v2"
-
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/textclean"
 )
 
@@ -88,15 +87,15 @@ func (h tileHead) fit(width int) panelHead {
 		}
 		return head
 	}
-	dot, id, titled, profile := 0, lipgloss.Width(h.id), 0, 0
+	dot, id, titled, profile := 0, measure.Width(h.id), 0, 0
 	if h.grade != gradeNone {
 		dot = 2
 	}
 	if h.title != "" {
-		titled = lipgloss.Width(h.title) + 2
+		titled = measure.Width(h.title) + 2
 	}
 	if h.profile != "" {
-		profile = lipgloss.Width(h.profile) + 2
+		profile = measure.Width(h.profile) + 2
 	}
 	named := dot + id + profile
 	last := ""

@@ -14,6 +14,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/match"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -476,8 +477,8 @@ func (l *commandList) widest(entries []int) (label, key int) {
 	label, key = 12, 6
 	for _, i := range entries {
 		c := l.entries[i]
-		label = max(label, ansi.StringWidth(c.label+safetyGlyph(c.safety)))
-		key = max(key, min(ansi.StringWidth(c.display), 10))
+		label = max(label, measure.Width(c.label+safetyGlyph(c.safety)))
+		key = max(key, min(measure.Width(c.display), 10))
 	}
 	return label, key
 }
@@ -811,7 +812,7 @@ func (m Model) commandsGeometry() commandsBox {
 	visible := l.shown[l.scroll:min(l.scroll+rows, len(l.shown))]
 
 	body := []string{m.commandsPrompt(inner), ""}
-	quoted := `"` + ansi.Truncate(textclean.Terminal(l.query), max(inner/2, 8), "…") + `"`
+	quoted := `"` + measure.Truncate(textclean.Terminal(l.query), max(inner/2, 8), "…") + `"`
 	switch {
 	case len(l.shown) == 0:
 		body = append(body,
@@ -838,7 +839,7 @@ func (m Model) commandsGeometry() commandsBox {
 
 	var right []string
 	if l.subject != "" {
-		right = append(right, ansi.Truncate(l.subject, max(inner/2, 12), "…"))
+		right = append(right, measure.Truncate(l.subject, max(inner/2, 12), "…"))
 	}
 	if len(l.shown) > 0 {
 		right = append(right, fmt.Sprintf("%d of %d", l.highlight+1, len(l.shown)))
@@ -852,8 +853,8 @@ func (m Model) commandsGeometry() commandsBox {
 // when it is longer than the line, and the cursor after it.
 func (m Model) commandsPrompt(inner int) string {
 	query := textclean.Terminal(m.commands.query)
-	if w := inner - 4; ansi.StringWidth(query) > w {
-		query = "…" + ansi.TruncateLeft(query, ansi.StringWidth(query)-w+1, "")
+	if w := inner - 4; measure.Width(query) > w {
+		query = "…" + measure.TruncateLeft(query, measure.Width(query)-w+1, "")
 	}
 	return theme.AccentTxt.Render("›") + " " + query + theme.AccentTxt.Render("▏")
 }
@@ -893,8 +894,8 @@ func (m Model) commandLine(c command, by match.Result, selected bool, inner int,
 		marker, style = theme.AccentTxt.Render("▸ "), theme.Title
 	}
 	glyph := safetyGlyph(c.safety)
-	room := max(g.label-ansi.StringWidth(glyph), 1)
-	label := ansi.Truncate(text, room, "…")
+	room := max(g.label-measure.Width(glyph), 1)
+	label := measure.Truncate(text, room, "…")
 	if c.kind == commandCapability || c.kind == commandRecent {
 		label = cutID(text, room)
 	}
@@ -910,12 +911,12 @@ func (m Model) commandLine(c command, by match.Result, selected bool, inner int,
 		right += "  " + theme.Subtle.Render(fmt.Sprintf("%-9s", c.source))
 	}
 
-	if room := inner - ansi.StringWidth(left) - ansi.StringWidth(right) - 2; room >= minCommandDetail {
+	if room := inner - measure.Width(left) - measure.Width(right) - 2; room >= minCommandDetail {
 		if detail := m.commandDetail(c, by, room); detail != "" {
 			left += " " + detail
 		}
 	}
-	gap := max(inner-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
+	gap := max(inner-measure.Width(left)-measure.Width(right), 1)
 	return left + strings.Repeat(" ", gap) + right
 }
 
@@ -982,9 +983,9 @@ func (m Model) commandsView(base string) string {
 			lines[i] = dim(plain)
 			continue
 		}
-		left := ansi.Truncate(plain, g.x, "")
-		left += strings.Repeat(" ", max(g.x-ansi.StringWidth(left), 0))
-		right := ansi.TruncateLeft(plain, g.x+g.width, "")
+		left := measure.Truncate(plain, g.x, "")
+		left += strings.Repeat(" ", max(g.x-measure.Width(left), 0))
+		right := measure.TruncateLeft(plain, g.x+g.width, "")
 		lines[i] = dim(left) + g.lines[i-g.y] + dim(right)
 	}
 	return strings.Join(append(lines, g.bar...), "\n")

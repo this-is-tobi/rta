@@ -15,10 +15,10 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/goccy/go-yaml"
 
 	"github.com/this-is-tobi/rta/internal/grading"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/textclean/glyph"
@@ -977,7 +977,7 @@ func prettyWarnings(w io.Writer, warnings []view.Error, st styles) error {
 func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string][]float64) error {
 	width := 0
 	for _, p := range kv.Pairs {
-		width = max(width, lipgloss.Width(p.Key))
+		width = max(width, measure.Width(p.Key))
 	}
 	drawnAt, figures := figuresOf(kv, width+2, st, trends)
 	for i, p := range kv.Pairs {
@@ -1054,7 +1054,7 @@ func hasNoRoomBesideKey(val string, keyCol, width int) bool {
 		return false
 	}
 	for _, line := range strings.Split(val, "\n") {
-		if lipgloss.Width(line) > beside {
+		if measure.Width(line) > beside {
 			return true
 		}
 	}
@@ -1109,7 +1109,7 @@ func hangsUnderKey(val string, keyCol, width int) bool {
 func hangsUnder(val string, beside, under int) bool {
 	broken := false
 	for _, line := range strings.Split(val, "\n") {
-		n := lipgloss.Width(line)
+		n := measure.Width(line)
 		if n > under {
 			return false
 		}
@@ -1352,13 +1352,13 @@ func prettyBars(w io.Writer, c view.Chart, st styles) error {
 		if v, ok := barValue(s); ok && c.Max <= 0 && v > scale {
 			scale = v
 		}
-		nameWidth = max(nameWidth, lipgloss.Width(s.Name))
+		nameWidth = max(nameWidth, measure.Width(s.Name))
 	}
 	if scale <= 0 {
 		scale = 1
 	}
 	// Label + two gaps + value ("100.0%") share the row with the bar.
-	width := plotWidth(st, barWidth, nameWidth+lipgloss.Width(c.Unit)+10)
+	width := plotWidth(st, barWidth, nameWidth+measure.Width(c.Unit)+10)
 	for _, s := range c.Series {
 		v, known := barValue(s)
 		filled := int(min(max(v/scale, 0), 1) * float64(width))
@@ -1469,7 +1469,7 @@ func refusalBlock(w io.Writer, e *view.Error, says string, style lipgloss.Style,
 }
 
 // indent is a run of spaces as wide as s renders.
-func indent(s string) string { return strings.Repeat(" ", lipgloss.Width(s)) }
+func indent(s string) string { return strings.Repeat(" ", measure.Width(s)) }
 
 // pad right-fills s to width display cells.
 //
@@ -1480,7 +1480,7 @@ func indent(s string) string { return strings.Repeat(" ", lipgloss.Width(s)) }
 // in it — and a bar chart's series lost the shared baseline that is the only
 // thing a bar chart is for.
 func pad(s string, width int) string {
-	if n := lipgloss.Width(s); n < width {
+	if n := measure.Width(s); n < width {
 		return s + strings.Repeat(" ", width-n)
 	}
 	return s
@@ -1508,7 +1508,7 @@ func wrap(s string, width int, cont string) string {
 	}
 	// The floor keeps a wide key column (or a deep tree) from shrinking the
 	// text to a three-cell gutter where every break lands mid-word.
-	budget := max(minWrap, width-lipgloss.Width(cont))
+	budget := max(minWrap, width-measure.Width(cont))
 	// Word boundaries first, then a hard break for the single token that is
 	// longer than the budget on its own (a 64-char key, a long URL), so
 	// nothing can escape the width.
@@ -1523,7 +1523,7 @@ func wrap(s string, width int, cont string) string {
 	// Every hyphen in this tool is inside an identifier somebody may be about
 	// to paste.
 	shield, restore := hyphenShield(s)
-	lines := hardBreakOverlong(ansi.Wordwrap(shield(s), budget, ""), budget)
+	lines := hardBreakOverlong(measure.Wordwrap(shield(s), budget, ""), budget)
 	for i, line := range lines {
 		lines[i] = restore(line)
 	}
@@ -1677,7 +1677,7 @@ func hardBreakOverlong(wrapped string, budget int) []string {
 // vocabulary is short words that never reach this function.
 func breakToken(line string, budget int) []string {
 	if strings.ContainsRune(line, ansiEscape) {
-		return strings.Split(ansi.Hardwrap(line, budget, false), "\n")
+		return strings.Split(measure.Hardwrap(line, budget, false), "\n")
 	}
 	// The width of what is left, kept by subtracting each piece cut off it.
 	// Measured afresh on every pass, it made one line cost its length times
@@ -1691,9 +1691,9 @@ func breakToken(line string, budget int) []string {
 		if cut == 0 {
 			// The budget's worth: a character that does not fit is not cut in two,
 			// and a token that is nothing but one is left to the hard wrap.
-			piece := ansi.Truncate(line, budget, "")
+			piece := measure.Truncate(line, budget, "")
 			if piece == "" || piece == line {
-				return append(out, strings.Split(ansi.Hardwrap(line, budget, false), "\n")...)
+				return append(out, strings.Split(measure.Hardwrap(line, budget, false), "\n")...)
 			}
 			out = append(out, piece)
 			left -= cellWidth(piece)
@@ -1776,7 +1776,7 @@ const ansiEscape = 0x1b
 // cellWidth is what the three functions above measure a line with: a variable
 // so a test can count what they measure, which holds them to measuring a line
 // once over without timing them.
-var cellWidth = ansi.StringWidth
+var cellWidth = measure.Width
 
 // styles resolves the theme for one render call; color=false collapses
 // everything to plain text (pipes, --no-color).

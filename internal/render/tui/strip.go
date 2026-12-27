@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/inorder"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -221,7 +222,7 @@ func (s *strip) put(text string, spot stripSpot) {
 
 func (s *strip) add(text string) {
 	s.line += text
-	s.cells += ansi.StringWidth(text)
+	s.cells += measure.Width(text)
 }
 
 // part adds what parts one item from the one before it, and the cell the first of them
@@ -238,7 +239,7 @@ func (s *strip) part() {
 // on it. The hint is drawn in what the rest leaves and never takes a cell from it.
 func (m Model) strip() strip {
 	s, hint := m.stripWords(), m.nextHint()
-	if gap := m.width - s.cells - ansi.StringWidth(hint); hint != "" && gap >= 2 {
+	if gap := m.width - s.cells - measure.Width(hint); hint != "" && gap >= 2 {
 		s.add(strings.Repeat(" ", gap))
 		s.put(hint, stripSpot{kind: spotNext})
 	}
@@ -255,7 +256,7 @@ func (m Model) stripWords() strip {
 		}
 	case len(items) == 0:
 		s := strip{}
-		s.add(theme.Subtle.Render(ansi.Truncate(" "+m.quietWords(), max(m.width, 1), "…")))
+		s.add(theme.Subtle.Render(measure.Truncate(" "+m.quietWords(), max(m.width, 1), "…")))
 		return s
 	}
 	lo, hi := m.stripWindow(items)
@@ -273,7 +274,7 @@ func (m Model) stripWords() strip {
 		s = m.stripAs(f, items, lo, hi)
 	}
 	if s.cells > m.width {
-		s.line, s.cells = ansi.Truncate(s.line, max(m.width, 1), "…"), m.width
+		s.line, s.cells = measure.Truncate(s.line, max(m.width, 1), "…"), m.width
 	}
 	return s
 }
@@ -341,21 +342,21 @@ func (m Model) stripOfCall(items []stripItem) (strip, bool) {
 	if said.call == "" || m.stripAs(least, items, 0, 0).cells <= m.width {
 		return strip{}, false
 	}
-	before := m.width - ansi.StringWidth(said.count+said.key+" · ")
+	before := m.width - measure.Width(said.count+said.key+" · ")
 	counted := []string{""}
 	if len(items) > 0 {
 		counted = []string{moreItems(items, " more"), moreItems(items, ""), ""}
 	}
 	for _, more := range counted {
-		room := m.width - 1 - ansi.StringWidth(said.count+said.brief+": ")
+		room := m.width - 1 - measure.Width(said.count+said.brief+": ")
 		if more != "" {
-			room -= ansi.StringWidth(" · " + more)
+			room -= measure.Width(" · " + more)
 		}
 		if room < before || room < 1 {
 			continue
 		}
 		s := strip{}
-		said.call = ansi.Truncate(said.call, room, "…")
+		said.call = measure.Truncate(said.call, room, "…")
 		s.putCalls(said, true)
 		if more != "" {
 			s.part()
@@ -442,7 +443,7 @@ func (m Model) stripWindow(items []stripItem) (lo, hi int) {
 	start, widths := m.stripAs(least, nil, 0, 0).cells, make([]int, len(items))
 	for i, it := range items {
 		source, words := it.said(least)
-		widths[i] = ansi.StringWidth("● " + source + words)
+		widths[i] = measure.Width("● " + source + words)
 	}
 	fits := func(lo, hi int) bool {
 		cells := start
@@ -451,7 +452,7 @@ func (m Model) stripWindow(items []stripItem) (lo, hi int) {
 				cells = len(" ") + width
 				return
 			}
-			cells += ansi.StringWidth(" · ") + width
+			cells += measure.Width(" · ") + width
 		}
 		if lo > 0 {
 			add(widths[0])
@@ -537,7 +538,7 @@ func (m Model) withStrip(search string) string {
 // above any other screen does.
 func (m Model) behindBox() string {
 	s := m.strip()
-	return ansi.Truncate(s.line, s.calls, "") + theme.Subtle.Render(ansi.TruncateLeft(ansi.Strip(s.line), s.calls, ""))
+	return measure.Truncate(s.line, s.calls, "") + theme.Subtle.Render(measure.TruncateLeft(ansi.Strip(s.line), s.calls, ""))
 }
 
 // stripClick is a click on the strip: on an item, its tile is selected, on the count of

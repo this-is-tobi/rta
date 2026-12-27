@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+
+	"github.com/this-is-tobi/rta/internal/render/measure"
 )
 
 // prettyMarkdown draws markdown text — a note's body, a plugin's page — for a
@@ -99,7 +101,7 @@ func prettyMarkdown(w io.Writer, body string, st styles) error {
 				marker = st.glyphs.bullet
 			}
 			head := indent + marker + " "
-			out = append(out, head+wrap(drawInline(m[3], st), width, strings.Repeat(" ", lipgloss.Width(head))))
+			out = append(out, head+wrap(drawInline(m[3], st), width, strings.Repeat(" ", measure.Width(head))))
 			continue
 		}
 		para = append(para, trimmed)

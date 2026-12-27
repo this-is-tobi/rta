@@ -6,9 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/this-is-tobi/rta/internal/inorder"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -152,21 +151,21 @@ func stripText(s string) string {
 // cut is the phrase in cells at the most.
 func (p phrase) cut(cells int) string {
 	whole := strings.TrimSpace(p.subject + " " + p.says)
-	if ansi.StringWidth(whole) <= cells || !p.row {
+	if measure.Width(whole) <= cells || !p.row {
 		return cutWords(whole, cells)
 	}
-	subject := cutWords(p.subject, max(cells-1-ansi.StringWidth(p.says), cells/2))
-	return subject + " " + cutWords(p.says, cells-1-ansi.StringWidth(subject))
+	subject := cutWords(p.subject, max(cells-1-measure.Width(p.says), cells/2))
+	return subject + " " + cutWords(p.says, cells-1-measure.Width(subject))
 }
 
 // cutWords is s in cells at the most, cut after a whole word, or inside one where
 // that would lose more than half of what there is room for.
 func cutWords(s string, cells int) string {
-	if ansi.StringWidth(s) <= cells {
+	if measure.Width(s) <= cells {
 		return s
 	}
-	kept := ansi.Truncate(s, max(cells-1, 0), "")
-	if end := strings.LastIndexByte(kept, ' '); end > 0 && s[len(kept)] != ' ' && ansi.StringWidth(kept[:end]) >= cells/2 {
+	kept := measure.Truncate(s, max(cells-1, 0), "")
+	if end := strings.LastIndexByte(kept, ' '); end > 0 && s[len(kept)] != ' ' && measure.Width(kept[:end]) >= cells/2 {
 		kept = kept[:end]
 	}
 	return strings.TrimRight(kept, " ,;:.—-") + "…"

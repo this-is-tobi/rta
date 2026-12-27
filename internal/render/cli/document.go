@@ -4,9 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-
 	"github.com/this-is-tobi/rta/internal/jsonlayout"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 )
 
 // document is a value as a screen draws it where it is shown whole, and the word for the
@@ -32,7 +31,7 @@ func (st *styles) document(text, syntax string, room int) (drawn, word string) {
 		}
 		syntax = "json"
 	}
-	if st.tile || st.width <= 0 || strings.Contains(strings.TrimSpace(text), "\n") || lipgloss.Width(text) <= room {
+	if st.tile || st.width <= 0 || strings.Contains(strings.TrimSpace(text), "\n") || measure.Width(text) <= room {
 		return text, syntax
 	}
 	if laid, ok := jsonlayout.Indent([]byte(text)); ok {

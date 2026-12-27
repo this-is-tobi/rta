@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -212,10 +213,10 @@ func runsOn(row, next string, width int) (parted string, on bool) {
 		return "\n", false
 	}
 	last := row[strings.LastIndexByte(row, ' ')+1:]
-	switch cells := ansi.StringWidth(first); {
-	case ansi.StringWidth(last)+cells >= width:
+	switch cells := measure.Width(first); {
+	case measure.Width(last)+cells >= width:
 		return "", true
-	case ansi.StringWidth(row)+1+len(next)-len(words)+cells > width:
+	case measure.Width(row)+1+len(next)-len(words)+cells > width:
 		return " ", true
 	}
 	return "\n", false
@@ -337,7 +338,7 @@ func (f *textFinds) marked(line string, on, at, in int) string {
 			continue
 		}
 		ranges = append(ranges, lipgloss.NewRange(
-			in+r.indent+ansi.StringWidth(text[:start]), in+r.indent+ansi.StringWidth(text[:end]), foundStyle(i == at)))
+			in+r.indent+measure.Width(text[:start]), in+r.indent+measure.Width(text[:end]), foundStyle(i == at)))
 		done = end
 	}
 	return lipgloss.StyleRanges(line, ranges...)
@@ -657,7 +658,7 @@ func (m Model) findLine() string {
 	}
 	if !m.filter.open {
 		line := said.Render(count) + theme.Subtle.Render(beside+" · ")
-		return " " + ansi.Truncate(line+`"`+endOf(m.result.lens.find.query, width-ansi.StringWidth(line)-2)+`"`, width, "…")
+		return " " + measure.Truncate(line+`"`+endOf(m.result.lens.find.query, width-measure.Width(line)-2)+`"`, width, "…")
 	}
 	lead := theme.AccentTxt.Render("/") + " "
 	if _, ok := m.filterList(); ok {
@@ -667,8 +668,8 @@ func (m Model) findLine() string {
 	if m.result.lens.find.query == "" {
 		tail = ""
 	}
-	room := width - ansi.StringWidth(lead) - 1 - 2 - ansi.StringWidth(tail)
-	return " " + ansi.Truncate(lead+endOf(m.filter.text, room)+theme.AccentTxt.Render("▏")+"  "+tail, width, "…")
+	room := width - measure.Width(lead) - 1 - 2 - measure.Width(tail)
+	return " " + measure.Truncate(lead+endOf(m.filter.text, room)+theme.AccentTxt.Render("▏")+"  "+tail, width, "…")
 }
 
 // foundSaid is how many matches there are, or which of them the page is at, in the style it

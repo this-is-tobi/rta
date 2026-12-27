@@ -4,10 +4,8 @@ import (
 	"strings"
 	"unicode"
 
-	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/this-is-tobi/rta/internal/grading"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -109,8 +107,8 @@ func Shorten(s string, n int, shape Shape, ascii bool) string {
 		return s
 	}
 	ell := glyphsFor(ascii).ellipsis
-	if n <= lipgloss.Width(ell) {
-		return ansi.Truncate(ell, max(n, 0), "")
+	if n <= measure.Width(ell) {
+		return measure.Truncate(ell, max(n, 0), "")
 	}
 	switch shape {
 	case ShapeMiddle:
@@ -149,14 +147,14 @@ const cutSeparators = " ·,;:—–-("
 // The end is asked for in cells and a wide character that straddles where it
 // starts is kept whole, one cell over, so a cell too many asks for one fewer.
 func cutMiddle(s string, n int, ell string, keep int) string {
-	room := n - lipgloss.Width(ell)
+	room := n - measure.Width(ell)
 	if printable(s) {
 		tail := min(keep, room/2)
 		return s[:room-tail] + ell + s[len(s)-tail:]
 	}
 	for tail := min(keep, room/2); ; tail-- {
-		head, end := ansi.Truncate(s, room-tail, ""), ansi.TruncateLeft(s, lipgloss.Width(s)-tail, "")
-		if lipgloss.Width(head)+lipgloss.Width(end) <= room {
+		head, end := measure.Truncate(s, room-tail, ""), measure.TruncateLeft(s, measure.Width(s)-tail, "")
+		if measure.Width(head)+measure.Width(end) <= room {
 			return head + ell + end
 		}
 	}
@@ -169,9 +167,9 @@ func cutMiddle(s string, n int, ell string, keep int) string {
 // of "1 hour ago", which is the word before it that the cut goes back to. A
 // value of one long word is cut where it has to be.
 func cutAtWord(s string, n int, ell string) string {
-	room := n - lipgloss.Width(ell)
-	head := ansi.Truncate(s, room, "")
-	kept := func(at int) bool { return at > 0 && lipgloss.Width(head[:at]) >= room/2 }
+	room := n - measure.Width(ell)
+	head := measure.Truncate(s, room, "")
+	kept := func(at int) bool { return at > 0 && measure.Width(head[:at]) >= room/2 }
 	if !strings.HasPrefix(s[len(head):], " ") && !strings.HasSuffix(head, " ") {
 		if at := strings.LastIndexByte(head, ' '); kept(at) {
 			head = head[:at]
@@ -186,7 +184,7 @@ func cutAtWord(s string, n int, ell string) string {
 		head = head[:at]
 	}
 	if head == "" {
-		return ansi.Truncate(s, n, ell)
+		return measure.Truncate(s, n, ell)
 	}
 	return head + ell
 }
@@ -211,10 +209,10 @@ const maxPhrase = 20
 // a cell is never wider than its column.
 func cutVerdict(s string, n int, ell string) string {
 	first := firstWord(s)
-	word, mark := lipgloss.Width(s[:first]), lipgloss.Width(ell)
+	word, mark := measure.Width(s[:first]), measure.Width(ell)
 	switch {
 	case word > n:
-		return ansi.Truncate(s, n, ell)
+		return measure.Truncate(s, n, ell)
 	case word+mark > n:
 		return s[:first]
 	}
@@ -254,8 +252,8 @@ func firstWord(s string) int {
 // words, without a figure at their end, whose unit is what the cut took. None
 // where that is under minCut, a word or two that say nothing of the sentence.
 func wordsWithin(phrase string, room int) int {
-	under := len(ansi.Truncate(phrase, minCut-1, ""))
-	for at := strings.LastIndexByte(ansi.Truncate(phrase, room+1, ""), ' '); at > under; at = strings.LastIndexByte(phrase[:at], ' ') {
+	under := len(measure.Truncate(phrase, minCut-1, ""))
+	for at := strings.LastIndexByte(measure.Truncate(phrase, room+1, ""), ' '); at > under; at = strings.LastIndexByte(phrase[:at], ' ') {
 		kept := strings.TrimRight(phrase[:at], cutSeparators)
 		if len(kept) <= under {
 			return 0
@@ -329,16 +327,16 @@ func cutSegments(root string, segs []string, n int, ell string) string {
 			return head + strings.Join(segs[len(segs)-k:], "/")
 		}
 	}
-	if k := ends(n-lipgloss.Width(lead), len(segs)-1); k > 0 {
+	if k := ends(n-measure.Width(lead), len(segs)-1); k > 0 {
 		return lead + strings.Join(segs[len(segs)-k:], "/")
 	}
 	last := segs[len(segs)-1]
 	if len(segs) == 1 {
 		lead = root
 	}
-	room := n - lipgloss.Width(lead)
-	if room < lipgloss.Width(ell)+2 {
-		return ansi.Truncate(whole, n, ell)
+	room := n - measure.Width(lead)
+	if room < measure.Width(ell)+2 {
+		return measure.Truncate(whole, n, ell)
 	}
 	return lead + cutMiddle(last, room, ell, nameTail(last, room))
 }
@@ -376,7 +374,7 @@ func cutURL(s string, n int, ell string) string {
 	if at := schemeEnd(s); at >= 0 {
 		rest = s[:len(s)-len(unquoted(s))] + s[at:]
 	}
-	if lipgloss.Width(rest) <= n {
+	if measure.Width(rest) <= n {
 		return rest
 	}
 	var mark string
@@ -391,16 +389,16 @@ func cutURL(s string, n int, ell string) string {
 	if last > 1 {
 		joint += ell + "/"
 	}
-	room := n - lipgloss.Width(host+joint)
-	if last == 0 || room >= lipgloss.Width(name) {
+	room := n - measure.Width(host+joint)
+	if last == 0 || room >= measure.Width(name) {
 		return cutSegments("", segs, n, ell)
 	}
 	if room >= leastName {
 		return host + joint + cutMiddle(name, room, ell, nameTail(name, room))
 	}
 	end := "/" + ell
-	if room = n - lipgloss.Width(end); lipgloss.Width(host) > room {
-		if room <= lipgloss.Width(ell)+1 {
+	if room = n - measure.Width(end); measure.Width(host) > room {
+		if room <= measure.Width(ell)+1 {
 			return cutMiddle(host, n, ell, n)
 		}
 		host = cutMiddle(host, room, ell, room)

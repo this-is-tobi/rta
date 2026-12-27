@@ -11,6 +11,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/profile"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -461,7 +462,7 @@ func packParts(parts []string, sep string, width int) string {
 	var lines []string
 	line, lineW := "", 0
 	for _, p := range parts {
-		pw := lipgloss.Width(p)
+		pw := measure.Width(p)
 		switch {
 		case line == "":
 			line, lineW = p, pw

@@ -5,9 +5,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -210,7 +210,7 @@ func commonStart(values []string) int {
 // of them before the next, and "" where there is room for none.
 func keeping(s string, n int, shape Shape, ascii bool, places []int) string {
 	ell := glyphsFor(ascii).ellipsis
-	if n <= lipgloss.Width(ell) {
+	if n <= measure.Width(ell) {
 		return ""
 	}
 	switch shape {
@@ -257,7 +257,7 @@ type pieces struct {
 // bytes that part it from the one before.
 func newPieces(s string, n int, ell string, starts []int, sep int) *pieces {
 	p := &pieces{text: make([]string, len(starts)), starts: starts, name: len(starts) - 1, sep: sep,
-		ell: ell, mark: lipgloss.Width(ell), used: lipgloss.Width(ell), n: n, shown: make([]bool, len(starts))}
+		ell: ell, mark: measure.Width(ell), used: measure.Width(ell), n: n, shown: make([]bool, len(starts))}
 	from := starts[0]
 	for i := range starts {
 		to := len(s)

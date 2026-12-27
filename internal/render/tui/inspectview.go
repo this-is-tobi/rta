@@ -6,10 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -130,12 +128,12 @@ func (p recordPane) below(from int) string {
 		if left := len(names) - n; left > 0 {
 			list += fmt.Sprintf(" and %d more", left)
 		}
-		if line := "↓ " + list + " below"; lipgloss.Width(line)+2 <= p.w {
+		if line := "↓ " + list + " below"; measure.Width(line)+2 <= p.w {
 			said = line
 			break
 		}
 	}
-	return "  " + theme.Subtle.Render(ansi.Truncate(said, max(p.w-2, 1), "…"))
+	return "  " + theme.Subtle.Render(measure.Truncate(said, max(p.w-2, 1), "…"))
 }
 
 // record is the record on screen, laid out in its panel.

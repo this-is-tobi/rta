@@ -8,6 +8,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -231,7 +232,7 @@ func fitMeta(parts []metaPart, width int) string {
 		}
 		return strings.Join(said, sep)
 	}
-	fits := func(s string) bool { return width <= 0 || lipgloss.Width(s)+1 <= width }
+	fits := func(s string) bool { return width <= 0 || measure.Width(s)+1 <= width }
 	for _, kept := range []bool{false, true} {
 		for i := len(parts) - 1; i >= 0; i-- {
 			last := len(parts[i].forms)

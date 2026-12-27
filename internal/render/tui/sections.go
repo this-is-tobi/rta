@@ -6,11 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -377,34 +375,34 @@ func (m Model) renderSectionHeader(run sectionRun, selected bool) string {
 	sum := m.sectionSummary(run)
 	// What is left of a line for the name beside this much of the right-hand
 	// side: the gap and the two cells of rule between them are four.
-	room := func(right string) int { return width - lipgloss.Width(lead) - lipgloss.Width(right) - 4 }
+	room := func(right string) int { return width - measure.Width(lead) - measure.Width(right) - 4 }
 
 	right := ""
 	forms := sum.forms()
-	whole := slices.IndexFunc(forms, func(f string) bool { return room(f) >= lipgloss.Width(name) })
+	whole := slices.IndexFunc(forms, func(f string) bool { return room(f) >= measure.Width(name) })
 	switch {
 	case whole >= 0:
 		right = forms[whole]
 	case sum.problem != "" || sum.rest != "":
 		for _, f := range sum.statusForms() {
 			right = f
-			if room(f) >= min(lipgloss.Width(name), minNameCells) {
+			if room(f) >= min(measure.Width(name), minNameCells) {
 				break
 			}
 		}
-		name = ansi.Truncate(name, max(room(right), 1), "…")
+		name = measure.Truncate(name, max(room(right), 1), "…")
 	default:
-		name = ansi.Truncate(name, max(width-lipgloss.Width(lead), 1), "…")
+		name = measure.Truncate(name, max(width-measure.Width(lead), 1), "…")
 	}
 	left := lead + title.Render(name)
 	if right == "" {
-		return ansi.Truncate(left, width, "…")
+		return measure.Truncate(left, width, "…")
 	}
-	fill := width - lipgloss.Width(left) - lipgloss.Width(right) - 2
+	fill := width - measure.Width(left) - measure.Width(right) - 2
 	// Still one line on a terminal too narrow for the mark, an ellipsis and the
 	// status together: a header that wrapped would be two rows where the layout
 	// counts one.
-	return ansi.Truncate(left+" "+theme.Border.Render(strings.Repeat("─", max(fill, 1)))+" "+right, width, "")
+	return measure.Truncate(left+" "+theme.Border.Render(strings.Repeat("─", max(fill, 1)))+" "+right, width, "")
 }
 
 // sectionLabel is a section's name as the screen says it, on the header and in a

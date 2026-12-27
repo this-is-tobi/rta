@@ -9,13 +9,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/plugintrust"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -628,9 +627,9 @@ func (m Model) pluginsView() string {
 		if grouped && (i == 0 || m.plugins[i-1].group() != row.group()) {
 			g := row.group()
 			label := " " + strings.ToUpper(g.title()) + " "
-			rule := max(inner-lipgloss.Width(label)-2, 0)
+			rule := max(inner-measure.Width(label)-2, 0)
 			b.WriteString(theme.Subtle.Render("──"+label+strings.Repeat("─", rule)) + "\n")
-			b.WriteString(ansi.Truncate(
+			b.WriteString(measure.Truncate(
 				strings.Repeat(" ", pluginTextAt)+theme.Subtle.Render(g.caption()), inner, "…") + "\n")
 		}
 
@@ -702,8 +701,8 @@ func (m Model) pluginsView() string {
 		case decidedUntrust:
 			summary = theme.WarnText.Render("approval taken back — it stays loaded until rta exits, and will not run again")
 		}
-		b.WriteString(ansi.Truncate(indent+summary, inner, "…") + "\n")
-		b.WriteString(ansi.Truncate(indent+theme.Subtle.Render(pluginDetail(row)), inner, "…") + "\n")
+		b.WriteString(measure.Truncate(indent+summary, inner, "…") + "\n")
+		b.WriteString(measure.Truncate(indent+theme.Subtle.Render(pluginDetail(row)), inner, "…") + "\n")
 	}
 
 	right := fmt.Sprintf("%d installed", len(m.plugins))

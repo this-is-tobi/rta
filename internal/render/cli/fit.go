@@ -5,10 +5,9 @@ import (
 	"strings"
 	"unicode"
 
-	"charm.land/lipgloss/v2"
-
 	"github.com/this-is-tobi/rta/internal/grading"
 	"github.com/this-is-tobi/rta/internal/inorder"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -93,7 +92,7 @@ func (p Plan) Fate(t view.Table, row, col int) Fate {
 		row < 0 || row >= len(t.Rows) || col >= len(t.Rows[row]) {
 		return FateWhole
 	}
-	if lipgloss.Width(oneLine(t.Rows[row][col], p.join)) > p.Cols[at].Width {
+	if measure.Width(oneLine(t.Rows[row][col], p.join)) > p.Cols[at].Width {
 		return FateCut
 	}
 	return FateWhole
@@ -833,7 +832,7 @@ func floors(t view.Table, headers []string, natural []int, st styles, title int)
 	if !st.wrap {
 		verdicts = verdictWidths(t.Rows, t.Columns)
 	}
-	ell := lipgloss.Width(st.glyphs.ellipsis)
+	ell := measure.Width(st.glyphs.ellipsis)
 	out := make([]int, len(t.Columns))
 	for i, c := range t.Columns {
 		var f int
@@ -858,7 +857,7 @@ func floors(t view.Table, headers []string, natural []int, st styles, title int)
 			f = minCut
 		}
 		if !st.tile {
-			f = max(f, lipgloss.Width(headers[i]))
+			f = max(f, measure.Width(headers[i]))
 		}
 		out[i] = min(natural[i], f)
 		if !wraps && natural[i]-out[i] < leastSaved {
@@ -1125,16 +1124,16 @@ func oneLine(cell, join string) string {
 	return strings.Join(parts, join)
 }
 
-// textWidth is lipgloss.Width with a way past it for what nearly every cell
+// textWidth is measure.Width with a way past it for what nearly every cell
 // is: printable ASCII is as wide as it is long, and anything else, an escape
-// sequence or a wide character, is left to lipgloss to measure. A layout asks
-// for the width of every cell of a table each time it is drawn, and measuring
-// a character at a time is most of what a long list's tile costs.
+// sequence or a wide character, is measured. A layout asks for the width of
+// every cell of a table each time it is drawn, and measuring a character at a
+// time is most of what a long list's tile costs.
 func textWidth(s string) int {
 	if printable(s) {
 		return len(s)
 	}
-	return lipgloss.Width(s)
+	return measure.Width(s)
 }
 
 // printable reports whether s is printable ASCII, a cell a byte.
@@ -1170,7 +1169,7 @@ func unbreakableWidths(rows [][]string, headers []string) []int {
 	out := make([]int, len(headers))
 	widest := func(i int, cell string) {
 		for _, word := range strings.Fields(cell) {
-			if w := lipgloss.Width(word); w <= maxProtectedToken {
+			if w := measure.Width(word); w <= maxProtectedToken {
 				out[i] = max(out[i], w)
 			}
 		}

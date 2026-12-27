@@ -9,11 +9,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	huh "charm.land/huh/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/profile"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/tunnel"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -198,7 +198,7 @@ func markedRight(head panelHead, width int, where, rest string) string {
 	// The same arithmetic panel() makes: two cells of padding around the
 	// segment, seven of chrome, and the capability's id kept whole.
 	fits := func(s string) bool {
-		return width-lipgloss.Width(s)-2-7 >= lipgloss.Width(head.Title)
+		return width-measure.Width(s)-2-7 >= measure.Width(head.Title)
 	}
 	for _, candidate := range []string{
 		join(where, rest), where, join(profile.AdHocName, rest),

@@ -13,9 +13,11 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/picture"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -158,15 +160,16 @@ type keptDrawing struct {
 }
 
 // drawnUnder is what an answer is drawn under: the pane's options with no row
-// highlighted, and the palette in force (theme.Generation).
+// highlighted, the palette in force (theme.Generation) and the count of the terminal.
 type drawnUnder struct {
 	opts    cli.Options
 	palette int
+	count   ansi.Method
 }
 
 func underOf(opts cli.Options) drawnUnder {
 	opts.Highlight = cli.RowMark{}
-	return drawnUnder{opts: opts, palette: theme.Generation()}
+	return drawnUnder{opts: opts, palette: theme.Generation(), count: measure.Method()}
 }
 
 // keptPlan is the plan the table of a section is drawn with, and that table as the
@@ -2228,7 +2231,7 @@ func (m Model) resultView() string {
 		// dashboard frames its selected tile.
 		head.Heavy = m.noColor
 		list := panel(head, m.paneView(), listW, h, !m.inspect.focus)
-		return lipgloss.JoinHorizontal(lipgloss.Top, list, m.recordView(shape, recordW, h)) + "\n" + footer
+		return measure.Beside(list, m.recordView(shape, recordW, h)) + "\n" + footer
 	}
 	return panel(head, m.paneView(), listW, h, false) + "\n" + footer
 }

@@ -4,9 +4,8 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -124,7 +123,7 @@ func glanceKeyValue(v view.View, inner int) view.View {
 	}
 	key := 0
 	for _, p := range kv.Pairs {
-		key = max(key, lipgloss.Width(p.Key))
+		key = max(key, measure.Width(p.Key))
 	}
 	beside, room := inner-key-2, cli.ValueRoom(key+2, inner)
 	pairs := slices.Clone(kv.Pairs)
@@ -138,10 +137,10 @@ func glanceKeyValue(v view.View, inner int) view.View {
 		// Beside its key whatever the room, as it always was: a path's end
 		// is what names it, and that end is on the key's own line.
 		case shape == cli.ShapePath || shape == cli.ShapeURL:
-			if beside >= glanceFlexMin && lipgloss.Width(p.Value) > beside {
+			if beside >= glanceFlexMin && measure.Width(p.Value) > beside {
 				pairs[i].Value, changed = cli.Shorten(p.Value, beside, shape, false), true
 			}
-		case room >= glanceFlexMin && lipgloss.Width(p.Value) > room:
+		case room >= glanceFlexMin && measure.Width(p.Value) > room:
 			pairs[i].Value, changed = cli.Shorten(p.Value, room, shape, false), true
 		}
 	}

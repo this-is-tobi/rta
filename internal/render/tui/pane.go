@@ -1,8 +1,13 @@
 package tui
 
 import (
+	"slices"
+	"strings"
+
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/this-is-tobi/rta/internal/render/measure"
 )
 
 // pane is what an answer is read in: a viewport behind a pointer, for a Model is copied for
@@ -18,6 +23,8 @@ import (
 // The zero pane is an empty one, as the zero viewport is.
 type pane struct {
 	port *viewport.Model
+	// lines are the ones the viewport holds, which it gives back as one string only.
+	lines []string
 	// KeyMap is the keys that turn a pane, which nothing changes.
 	KeyMap *viewport.KeyMap
 }
@@ -47,7 +54,12 @@ func (p *pane) SetWidth(w int)   { p.change(func(v *viewport.Model) { v.SetWidth
 func (p *pane) SetHeight(h int)  { p.change(func(v *viewport.Model) { v.SetHeight(h) }) }
 func (p *pane) SetYOffset(n int) { p.change(func(v *viewport.Model) { v.SetYOffset(n) }) }
 func (p *pane) SetContentLines(ls []string) {
+	// The viewport parts a line with an end of one in it, and these have to be its lines.
+	if slices.ContainsFunc(ls, func(l string) bool { return strings.Contains(l, "\n") }) {
+		ls = strings.Split(strings.ReplaceAll(strings.Join(ls, "\n"), "\r\n", "\n"), "\n")
+	}
 	p.change(func(v *viewport.Model) { v.SetContentLines(ls) })
+	p.lines = ls
 }
 func (p *pane) ScrollUp(n int)   { p.change(func(v *viewport.Model) { v.ScrollUp(n) }) }
 func (p *pane) ScrollDown(n int) { p.change(func(v *viewport.Model) { v.ScrollDown(n) }) }
@@ -60,7 +72,31 @@ func (p pane) Update(msg tea.Msg) (pane, tea.Cmd) {
 	return p, cmd
 }
 
-func (p pane) View() string           { return p.held().View() }
+// View is the lines of the pane that are in sight, each as wide as it is.
+//
+// Drawn here and not by the viewport, which goes by lipgloss's count: on a terminal that has
+// another (measure) it filled a line up to more cells than the pane has, and the frame around
+// it cut the end off that line to make it fit.
+func (p pane) View() string {
+	w, h := p.Width(), p.Height()
+	if w <= 0 || h <= 0 {
+		return ""
+	}
+	from := min(max(p.YOffset(), 0), len(p.lines))
+	shown := p.lines[from:min(from+h, len(p.lines))]
+	aside := p.held().XOffset()
+	out := make([]string, h)
+	for i := range out {
+		if i < len(shown) {
+			// Four, as lipgloss draws a tab.
+			out[i] = strings.ReplaceAll(shown[i], "\t", "    ")
+		}
+		out[i] = measure.Truncate(measure.TruncateLeft(out[i], aside, ""), w, "")
+		out[i] += strings.Repeat(" ", max(w-measure.Width(out[i]), 0))
+	}
+	return strings.Join(out, "\n")
+}
+
 func (p pane) GetContent() string     { return p.held().GetContent() }
 func (p pane) Width() int             { return p.held().Width() }
 func (p pane) Height() int            { return p.held().Height() }

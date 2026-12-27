@@ -6,11 +6,11 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/recent"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -174,8 +174,8 @@ func runWhere(profileName string) string {
 func runDetail(run command, room int) string {
 	where := runWhere(run.profile)
 	given := strings.TrimSuffix(run.detail, where)
-	if left := room - ansi.StringWidth(where); left >= minGiven {
-		return ansi.Truncate(given, left, "…") + where
+	if left := room - measure.Width(where); left >= minGiven {
+		return measure.Truncate(given, left, "…") + where
 	}
 	return run.detail
 }

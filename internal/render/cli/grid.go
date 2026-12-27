@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -207,7 +207,7 @@ func (g *grid) row(w io.Writer, r int, lines [][]string, marked bool) error {
 // The text is split here and not handed over as segments, which would be copied
 // on the way for every cell of every grid, coloured or not (drawGrid).
 func aligned(segs []segment, text string, c PlacedColumn, style lipgloss.Style, styled int) []segment {
-	fill := segment{text: strings.Repeat(" ", max(c.Width-lipgloss.Width(text), 0))}
+	fill := segment{text: strings.Repeat(" ", max(c.Width-measure.Width(text), 0))}
 	if c.Right {
 		segs = append(segs, fill)
 	}
@@ -237,7 +237,7 @@ func (st styles) line(segs []segment, banded bool, band int) string {
 	var b strings.Builder
 	n := 0
 	for _, s := range segs {
-		n += lipgloss.Width(s.text)
+		n += measure.Width(s.text)
 		switch {
 		case banded:
 			b.WriteString(s.style.Background(theme.Faint).Render(s.text))
@@ -297,11 +297,11 @@ func WrapCell(cell string, width int) []string {
 	shield, restore := hyphenShield(cell)
 	var out []string
 	for _, line := range strings.Split(cell, "\n") {
-		if lipgloss.Width(line) <= width {
+		if measure.Width(line) <= width {
 			out = append(out, line)
 			continue
 		}
-		for _, l := range hardBreakOverlong(ansi.Wordwrap(shield(line), width, ""), width) {
+		for _, l := range hardBreakOverlong(measure.Wordwrap(shield(line), width, ""), width) {
 			out = append(out, strings.TrimRight(restore(l), " "))
 		}
 	}
