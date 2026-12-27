@@ -90,7 +90,7 @@ An input that asks for a password or a token, and what looks like one in any oth
 
 An answer is to the call as it was shown, and one that would run with anything else by then is refused as `core.consent.moved`. It is not to what the call points at: a file that an argument names is read when the call runs, and a preview says what the call would have done when it was asked about.
 
-A grant is an answer as well. While a call waits, the server asks its gate about it again as soon as the grants change, and a grant that covers the call lets it go on within a moment, however it was issued: `rta grant allow`, `rta grant issue`, or the answer to another call. Which calls that is stands in the question before you answer it, a card or a passphrase, and in every `--dry-run`:
+A grant is an answer as well. While a call waits, the server asks its gate about it again as soon as the grants change, and a grant that covers the call lets it go on within a moment, however it was issued: `rta grant allow`, `rta grant issue`, or the answer to another call. Which calls that is stands in the question before you answer it, a card or a passphrase, and in every `--dry-run` (with `--server` [in the dry run alone](./66-operators.md#issue-grants-from-your-machine)):
 
 ```
 would let claude call note.add for 15m

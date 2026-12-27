@@ -7,6 +7,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/lockdown"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // The verbs a server dispatches, and each verb's result shape. They landed
@@ -92,6 +93,30 @@ type IssueSpec struct {
 type Prepared struct {
 	Grant grant.Grant `json:"grant"`
 	Notes []string    `json:"notes,omitempty"`
+	// GoesOn is the lines that name the calls waiting on the server that the
+	// grant would let on, "" for none. Issuing it is the answer to them, so
+	// whoever is about to sign it is told first, and only the server has the
+	// queue. "" as well from a server that parks nothing, whose operators are
+	// not shown the queue either (consent.list), and from one older than the
+	// field.
+	GoesOn string `json:"goesOn,omitempty"`
+}
+
+// IssueOutcome is VerbGrantIssue's result: the grant as it was stored, and
+// what became of the calls that waited for it.
+//
+// The grant is embedded and not named, because it was the whole answer
+// before the rest existed: a client older than the rest still finds every
+// field of it where it was, and an older server's bare grant is read here as
+// one with nothing to say of its queue.
+type IssueOutcome struct {
+	grant.Grant
+	// GoesOn is Prepared.GoesOn once the grant stands: the calls it covers
+	// that no longer wait. "" as well where nobody could tell, since the
+	// grant was issued all the same.
+	GoesOn string `json:"goesOn,omitempty"`
+	// Warnings is the calls that should have gone on and still wait.
+	Warnings []view.Error `json:"warnings,omitempty"`
 }
 
 // RevokeSpec mirrors `grant revoke`'s selectors. DryRun travels to the
