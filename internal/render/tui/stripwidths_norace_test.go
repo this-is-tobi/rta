@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"charm.land/lipgloss/v2"
 )
@@ -19,6 +20,12 @@ import (
 func TestTheStripFitsAndCountsWhatItLeavesOut(t *testing.T) {
 	long := []waitingCall{{agent: "claude", call: "kv.set " + strings.Repeat("x", 120), would: strings.Repeat("y ", 90)}}
 	made := board(t, 80, 40, nil, troubled()...)
+	// Answers that stay current for as long as the widths take: one that is older than its
+	// tile's interval is drawn with another mark, which a machine with much to do gets to.
+	for k, r := range made.tileRaw {
+		r.at = r.at.Add(time.Hour)
+		made.tileRaw[k] = r
+	}
 	for width := 10; width <= 220; width++ {
 		m := sizedModel(t, made, width, 40)
 		for _, calls := range [][]waitingCall{nil, oneCall(), long, append(oneCall(), oneCall()...)} {
