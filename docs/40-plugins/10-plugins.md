@@ -106,6 +106,8 @@ flowchart LR
 
 **What runs is the bytes that were approved, not whatever the name holds a moment later.** A plugin found on `$PATH` is hashed, and then it is copied from the file that was hashed into `plugins/run/<digest>/` in rta's data directory (mode 0700) and started from the copy; a file rewritten in between is refused with `changed on disk after it was trusted` instead of being run under the old approval. A plugin in rta's own store or the system root's is started where it is, and so is a download an install is checking, because those directories are not ones a confined process can write to. What this does not close is a process of your own user, outside any confinement, writing into rta's data directory: it could equally edit the grants file. Copies that nobody has started in a day, and that no running rta uses, are removed the next time one is made or a plugin is installed, and by `rta plugin prune`.
 
+**A command reads only the plugins it can need.** Holding a plugin to its digest means reading the whole file every time it is loaded, so a dozen installed plugins would slow down every command that uses none of them. `rta kv list` loads no plugin and `rta pg status` loads `pg`. What is about all of them loads all of them: the TUI, `rta mcp serve`, help, `rta doctor`, `rta plugin`, and the commands under `agent`, `audit` and `grant`. Those are also the ones that say a plugin waits for your approval or did not start: `rta kv list` has nothing to say of a `pg` that is broken, and `rta pg status` does.
+
 ```bash
 rta doctor
 ```

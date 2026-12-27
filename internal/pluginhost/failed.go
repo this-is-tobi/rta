@@ -53,7 +53,7 @@ func (h *Host) Failed() []Failed {
 // LoadInto reports for it.
 //
 // **The way out is in the message.** A plugin that fails to start is
-// reported before every command, and the report named the file and what the
+// reported by every command that loads it, and the report named the file and what the
 // process wrote and stopped there, so an operator who wanted only for it to
 // stop had to know that approving an artifact is the thing that makes rta
 // launch it, and that `rta plugin untrust` is the inverse. The hint says so,

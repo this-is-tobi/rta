@@ -119,3 +119,33 @@ func TestARefusalEveryPluginMeetsIsSaidOnceWithItsHint(t *testing.T) {
 		}
 	}
 }
+
+// A command starts the plugins it can need and no other: none for one of rta's own, and
+// for one of a plugin that plugin alone. The other is a plugin that hangs on its way up,
+// which held up every command until its start limit ran out.
+func TestACommandStartsNoPluginItCannotNeed(t *testing.T) {
+	started := filepath.Join(t.TempDir(), "started")
+	env := installed(t, map[string]string{"silent": "touch " + started + "\nexec sleep 60"})
+	hello := t.TempDir()
+	build := exec.Command("go", "build", "-o", filepath.Join(hello, "rta-plugin-hello"), "../../examples/plugin-hello")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("building the example plugin: %v\n%s", err, out)
+	}
+	// Approved where the other is not found: `rta plugin` loads every plugin there is.
+	if r := runIn(t, append(env, "PATH="+hello+":/usr/bin:/bin"), "plugin", "trust", "hello", "--yes"); r.code != 0 {
+		t.Fatalf("trusting it: exit %d, %q", r.code, r.stderr)
+	}
+	env = append(env, strings.Replace(env[len(env)-1], "PATH=", "PATH="+hello+":", 1))
+	for _, args := range [][]string{{"note", "list"}, {"hello", "greet", "you"}, {"__complete", "hello", "gr"}} {
+		r := runIn(t, env, args...)
+		if r.code != 0 || strings.Contains(r.stderr, "silent") {
+			t.Errorf("rta %v: exit %d, %q", args, r.code, r.stderr)
+		}
+		if _, err := os.Stat(started); err == nil {
+			t.Fatalf("rta %v started a plugin it has no use for", args)
+		}
+	}
+	if r := runIn(t, env, "hello", "greet", "you"); !strings.Contains(r.stdout, "you") {
+		t.Errorf("the plugin did not answer: %q %q", r.stdout, r.stderr)
+	}
+}
