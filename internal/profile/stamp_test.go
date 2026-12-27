@@ -486,6 +486,28 @@ func TestTheStampOfASectionIsWhatItDecidesOfACall(t *testing.T) {
 	}
 }
 
+// What the agent and the section may both have given is what the row holds as the section would
+// give it now, its default among it: not the record, nor what no agent gives, nor what one of
+// the two alone says. Taken for the caller's, it is left out as a value of its own is.
+func TestWhatEitherMayHaveGivenIsWhatBothSay(t *testing.T) {
+	c := sendCapability()
+	says := map[string]any{"host": "a", "send.wait": 5, "proxy": "http://p.internal", "source": "eth0"}
+	args := map[string]any{"host": "a", "wait": 5, "proxy": "http://q.internal", "via": []any{"b"}, "source": "eth0"}
+	if got := Either(c, says, args); !slices.Equal(got, []string{"wait"}) {
+		t.Errorf("either gave %q, want the wait alone", got)
+	}
+	if got := Either(c, nil, map[string]any{"wait": 3}); !slices.Equal(got, []string{"wait"}) {
+		t.Errorf("either gave %q, want the wait that is the default", got)
+	}
+	if got := Either(c, says, map[string]any{"host": "a"}); len(got) != 0 {
+		t.Errorf("either gave %q of a row that holds none of it", got)
+	}
+	own, _ := SectionStamp(c, map[string]any{"source": "eth0", "send.wait": 9}, map[string]any{"wait": 5})
+	if since, _ := SectionStamp(c, map[string]any{"source": "eth0", "send.wait": 5}, map[string]any{"wait": 5}, "wait", "source"); since != own {
+		t.Error("a wait the caller gave is in the stamp, or what no caller gives is not")
+	}
+}
+
 // What a section fills in beside a connection is what the connection leaves unsaid, however
 // it says it: as a value, by a store it reads one from, or by the one end of a forward.
 func TestASectionFillsInWhatTheConnectionLeavesUnsaid(t *testing.T) {

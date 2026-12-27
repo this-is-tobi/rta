@@ -2,6 +2,7 @@ package grant
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -189,6 +190,8 @@ func TestACallNoConfigurationMovedIsNotWarnedOf(t *testing.T) {
 		"the wait it gave is another":                  {then: []string{"send.wait: 9"}, now: []string{"send.wait: 5"}, wait: 9, want: moved},
 		"it gives one now":                             {now: []string{"send.wait: 5"}, wait: 3, want: moved},
 		"the agent gave its own":                       {then: []string{"send.wait: 9"}, now: []string{"send.wait: 5"}, wait: 7},
+		"it states since what the agent gave":          {then: []string{"send.wait: 9"}, now: []string{"send.wait: 7"}, wait: 7},
+		"the agent gave what is the default since":     {then: []string{"send.wait: 9"}, wait: 3},
 		"the values were left out, and it is the same": {then: []string{"send.wait: 9"}, now: []string{"send.wait: 9"}, wait: 9, payload: long},
 		"the values were left out, and it is not":      {then: []string{"send.wait: 9"}, now: []string{"send.wait: 5"}, wait: 9, payload: long, want: unheld},
 		"an older row that says all there is":          {wait: 3, older: true},
@@ -220,6 +223,125 @@ func TestACallNoConfigurationMovedIsNotWarnedOf(t *testing.T) {
 				t.Errorf("want %q of the question:\n%s", tc.want, card)
 			}
 		})
+	}
+}
+
+// Of every way that a section can be edited under a call, with one that gives an input itself or
+// leaves it: one that would run otherwise now is always warned of, and one that would not is
+// warned of only where the agent gave what the section stated too, which the row cannot tell from
+// a value that the section gave.
+//
+// Fails with a value that the section states since and that the agent gave taken for the
+// section's, and with any that it states taken for the agent's.
+func TestAnEditIsWarnedOfWhereItMovesTheCall(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	c := plugin.Capability{ID: "s3.get", Scope: "key", Inputs: []plugin.Field{
+		{Name: "key", Type: plugin.String, Config: "key"},
+		{Name: "bucket", Type: plugin.String, Config: "bucket"},
+		{Name: "limit", Type: plugin.Int, Default: 1, Config: "limit"},
+		{Name: "address", Type: plugin.String, Config: "address", Local: true},
+	}}
+	conn := config.Connection{Set: map[string]any{"address": "10.0.0.1:9"}}
+	states := func(bucket, limit any) map[string]any {
+		says := map[string]any{}
+		if bucket != nil {
+			says["bucket"] = bucket
+		}
+		if limit != nil {
+			says["limit"] = limit
+		}
+		return says
+	}
+	buckets, limits := []any{nil, "app", "logs"}, []any{nil, 1, 2}
+	var sections []map[string]any
+	for _, bucket := range buckets {
+		for _, limit := range limits {
+			sections = append(sections, states(bucket, limit))
+		}
+	}
+	ran := func(gave, says map[string]any) map[string]any {
+		got := plugin.Resolve(c, plugin.Inputs{Caller: gave, Config: says})
+		delete(got, "address")
+		return got
+	}
+	type asked struct {
+		gave, then map[string]any
+		profile    string
+	}
+	var calls []asked
+	for _, gave := range sections {
+		for _, then := range sections {
+			calls = append(calls, asked{gave, then, ""}, asked{gave, then, "staging"})
+		}
+	}
+	const pin = "the connection's"
+	for _, call := range calls {
+		e := agentlog.Entry{Cap: c.ID, Profile: call.profile, Args: ran(call.gave, call.then)}
+		e.Pin, _ = profiles.SectionStamp(c, call.then, e.Args)
+		if call.profile != "" {
+			e.Pin = profiles.CallStamp(pin, c, conn, call.then, e.Args)
+		}
+		if err := agentlog.Append(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := agentlog.Read(len(calls))
+	if err != nil || len(rows) != len(calls) {
+		t.Fatalf("%d of %d rows, %v", len(rows), len(calls), err)
+	}
+	quiet := 0
+	for i, call := range calls {
+		at := config.Connection{}
+		if call.profile != "" {
+			at = conn
+		}
+		for _, now := range sections {
+			_, got := ledTo(c, rows[i], at, pin, section{says: now})
+			moved := !maps.Equal(ran(call.gave, call.then), ran(call.gave, now))
+			stated := false
+			for name, gave := range call.gave {
+				stated = stated || plugin.Resolve(c, plugin.Inputs{Config: call.then})[name] == gave
+			}
+			switch {
+			case moved && got != anotherPlace:
+				t.Errorf("given %v under %v, and now %v: %d, want another place", call.gave, call.then, now, got)
+			case !moved && !stated && got != samePlace:
+				t.Errorf("given %v under %v, and now %v: %d, want the same place", call.gave, call.then, now, got)
+			case !moved:
+				quiet++
+			}
+		}
+		if _, got := ledTo(c, rows[i], at, pin, section{held: "it reads another key"}); got != anotherPlace {
+			t.Errorf("given %v under %v, and nothing applied now: %d, want another place", call.gave, call.then, got)
+		}
+	}
+	if quiet == 0 {
+		t.Error("no edit left a call where it was, so this test asks nothing of one")
+	}
+}
+
+// Each input that the agent and the section may both have given is twice the stamps to try, and
+// how many there are is a plugin's to declare: past the limit a call is said to have moved.
+func TestWhoGaveAnInputIsAskedOfAFewAlone(t *testing.T) {
+	for n, want := range map[int]since{mostEither: samePlace, mostEither + 1: anotherPlace, 40: anotherPlace} {
+		t.Setenv("RTA_DATA_DIR", t.TempDir())
+		c, args, says := plugin.Capability{ID: "s3.get"}, map[string]any{}, map[string]any{}
+		for i := range n {
+			name := "input" + strconv.Itoa(i)
+			c.Inputs = append(c.Inputs, plugin.Field{Name: name, Type: plugin.String, Config: name})
+			args[name], says[name] = "given", "given"
+		}
+		stamp, _ := profiles.SectionStamp(c, nil, args)
+		if err := agentlog.Append(agentlog.Entry{Cap: c.ID, Pin: stamp, Args: args}); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := agentlog.Read(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, got := ledTo(c, rows[0], config.Connection{}, "", section{says: says}); got != want {
+			t.Errorf("of %d inputs: %d, want %d", n, got, want)
+		}
 	}
 }
 
