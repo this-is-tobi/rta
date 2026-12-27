@@ -202,7 +202,10 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 		case s.Reach == EndpointHost:
 			hint = "is the server up, and are " + sf.SettingName("host", "port") + " right?"
 		}
-		if s.Port != 0 {
+		switch {
+		case s.PortHint != "":
+			hint += " " + s.PortHint
+		case s.Port != 0:
 			hint += " " + s.Product + " listens on " + strconv.Itoa(s.Port) + " by default"
 		}
 		return view.Errorf(s.Namespace+".conn.refused", "nothing is listening on %s", endpoint).WithHint(hint)

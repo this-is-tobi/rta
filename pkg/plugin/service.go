@@ -53,6 +53,11 @@ type Service struct {
 	// `port`'s default, and what a refusal of a port nothing listens on names.
 	// A URL's scheme says its own, so a URL service may leave it 0.
 	Port int
+	// PortHint, when set, is the sentence said of the product's ports beside a dial
+	// that was refused, in place of the one Port makes there, "Vault listens on 8200
+	// by default": for a product with more than one, "Keycloak listens on 8080 for
+	// HTTP and 8443 for HTTPS by default", or with one that will not answer this.
+	PortHint string
 	// Switch is how the settings switch transport security: TLSByScheme for
 	// an HTTP API, whose URL's scheme is the switch; TLSOnOff; or TLSModes.
 	// Not a field called TLS, which is the method a handler reads the plan by.

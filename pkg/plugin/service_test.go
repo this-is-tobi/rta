@@ -766,6 +766,32 @@ func TestAPortNothingListensOnThroughAForwardIsTheForwards(t *testing.T) {
 	}
 }
 
+// What a product says of its ports takes the place of the one port the Service
+// knows, through a forward too: a URL service has none to name, and a product with a
+// second port has one that does not answer this. Of a proxy that is down it is no
+// word, since the ports are the server's.
+func TestWhatAProductSaysOfItsPortsIsSaidBesideARefusedDial(t *testing.T) {
+	refused := &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+	const ports = "Vault listens on 8200, and on 8201 for its own nodes, which will not answer this"
+	known, unknown := vaultService, vaultService
+	known.PortHint, unknown.PortHint, unknown.Port = ports, ports, 0
+	direct, through := asked(map[string]any{"url": "http://vault.internal:8200"}), forwarded(map[string]any{"url": "http://127.0.0.1:5000"})
+	for name, verr := range map[string]*view.Error{
+		"in place of the port":  known.Refusal(direct, refused),
+		"with no port to name":  unknown.Refusal(direct, refused),
+		"through a forward too": known.Refusal(through, refused),
+	} {
+		if codeOf(verr) != "vault.conn.refused" || !strings.HasSuffix(verr.Hint, "? "+ports) || strings.Contains(verr.Hint, "by default") {
+			t.Errorf("%s: %+v, want a hint that ends %q", name, verr, ports)
+		}
+	}
+	useProxy(t, "http://proxy.corp:3128")
+	verr := known.Refusal(direct, &url.Error{Op: "Get", URL: "http://vault.internal:8200/v1", Err: &net.OpError{Op: "proxyconnect", Net: "tcp", Err: refused}})
+	if codeOf(verr) != "vault.conn.refused" || strings.Contains(verr.Hint, "8201") {
+		t.Errorf("a proxy that is down: %+v, want nothing said of the server's ports", verr)
+	}
+}
+
 // What a refused certificate is said to have been checked for is what it was: no
 // name under verify-ca, and through a forward none but the one given, since the host
 // there is the forward's end and no setting of the reader's.
