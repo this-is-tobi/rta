@@ -33,7 +33,7 @@ func TestTheQueueSaysHowManyIdenticalCallsWait(t *testing.T) {
 	isolate(t)
 	first := ask(t, aCall(), time.Minute)
 	got := []chan Answer{answerOf(t.Context(), first)}
-	time.Sleep(3 * pollEvery / 2)
+	time.Sleep(3 * PollEvery / 2)
 	said(t, "")
 
 	gone, hangUp := context.WithCancel(t.Context())
@@ -67,7 +67,7 @@ func TestTheNumberIsSaidWhileTheCallKeepsBeingSent(t *testing.T) {
 			collected(t, a)
 		}
 	}()
-	for end := time.Now().Add(20 * pollEvery); time.Now().Before(end); time.Sleep(pollEvery / 2) {
+	for end := time.Now().Add(20 * PollEvery); time.Now().Before(end); time.Sleep(PollEvery / 2) {
 		p := ask(t, aCall(), time.Minute)
 		got = append(got, answerOf(ctx, p))
 		if r, ok := Find(p.Request.ID); ok && r.Calls > 1 {
@@ -92,7 +92,7 @@ func TestTheNumberIsNotWrittenAtEveryLook(t *testing.T) {
 	if r, ok := Find(first.Request.ID); !ok || r.Calls != 2 {
 		t.Fatalf("the question was written over again at once: %+v", r)
 	}
-	first.question.counted = time.Now().Add(-pollEvery)
+	first.question.counted = time.Now().Add(-PollEvery)
 	third.count()
 	said(t, "3")
 }
@@ -121,7 +121,7 @@ func TestCountingLeavesATamperedQuestionAsItIs(t *testing.T) {
 	if err := os.WriteFile(requestPath(tampered.ID), body, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ctx, stop := context.WithTimeout(t.Context(), 3*pollEvery)
+	ctx, stop := context.WithTimeout(t.Context(), 3*PollEvery)
 	defer stop()
 	got := answerOf(ctx, ask(t, aCall(), time.Minute))
 	defer collected(t, got)

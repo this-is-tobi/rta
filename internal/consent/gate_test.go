@@ -68,7 +68,7 @@ func TestAGrantLetsTheCallThatWaitsThrough(t *testing.T) {
 	isolate(t)
 	g := &aGate{}
 	got := answerOf(t.Context(), askAt(t, g, aCall(), time.Minute))
-	time.Sleep(2 * pollEvery)
+	time.Sleep(2 * PollEvery)
 	if g.asked.Load() != 0 {
 		t.Error("the gate was asked with nothing issued since it said no")
 	}
@@ -245,9 +245,9 @@ func TestOnlyTheNewestOfIdenticalCallsAsksTheGate(t *testing.T) {
 	}
 	newest := askAt(t, asks, aCall(), time.Minute)
 	got = append(got, answerOf(t.Context(), newest))
-	time.Sleep(pollEvery)
+	time.Sleep(PollEvery)
 	before := quiet.looked.Load()
-	time.Sleep(4 * pollEvery)
+	time.Sleep(4 * PollEvery)
 	if after := quiet.looked.Load(); after != before || asks.looked.Load() == 0 {
 		t.Errorf("the calls that are not the newest looked at the gate %d times, and the newest %d", after-before, asks.looked.Load())
 	}
@@ -346,7 +346,7 @@ func TestNothingIsLetThroughWhileTheGrantsOfAnAnswerAreWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.uses.Store(1)
-	time.Sleep(3 * pollEvery)
+	time.Sleep(3 * PollEvery)
 	select {
 	case a := <-got:
 		t.Fatalf("the call went on before it was answered: %+v", a)
