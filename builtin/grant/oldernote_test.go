@@ -298,3 +298,72 @@ func TestAGrantNamesTheServersThatRefuseEveryGrant(t *testing.T) {
 		t.Errorf("with a guard that does not read, a receipt says %+v, want nothing of the servers", got)
 	}
 }
+
+// A server on another build of rta was named as one grant was issued, and not as the grants of a
+// role or of an environment were. It is said once, whatever is issued and wherever it is read:
+// before, for the passphrase, and beside the grants, where the TUI shows an answer as a page that
+// was "grant.issue done" in its footer.
+func TestAnOlderServerIsSaidOnceOfGrantsIssuedTogether(t *testing.T) {
+	want := view.Error{
+		Code: "core.grant.older.server",
+		Message: "1 server is open on another build of rta, and a server decides by the build it started with, " +
+			"so a grant listed here can still be refused",
+		Hint:     "reconnect the client: claude (pid 17188)",
+		Advisory: true,
+	}
+	for name, values := range map[string]map[string]any{
+		"a role":         {"role": "dev", "agent": "claude"},
+		"an environment": {"profile": "staging", "agent": "claude"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			issue := bundleHandler
+			if values["role"] != nil {
+				configDir, _ := roleSetup(t)
+				ownRole(t, configDir, "  dev:\n    grants:\n      - kv.get db-password\n      - kv.env\n")
+				issue = func(req plugin.Request) (view.View, error) { return issueH(t.Context(), req) }
+			} else {
+				envSetup(t)
+			}
+			session.SetSelf("v0.22.0")
+			t.Cleanup(func() { session.SetSelf("") })
+			// The fixture's own says nothing of its build.
+			open, err := session.List()
+			if err != nil || len(open) != 1 {
+				t.Fatalf("the open servers are %+v, %v", open, err)
+			}
+			if err := session.End(open[0].ID); err != nil {
+				t.Fatal(err)
+			}
+			said := func(sf plugin.Surface, dry bool) []view.Error {
+				t.Helper()
+				v, err := issue(issueReq(values, dry, false).WithSurface(sf))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return view.WarningsOf(v)
+			}
+			if got := said(plugin.SurfaceCLI, false); len(got) != 0 {
+				t.Errorf("with no server open it warns %+v", got)
+			}
+			if err := session.Start(session.Record{ID: session.NewID(), Agent: "claude", Since: time.Now(), PID: 17188, Version: "v0.21.1"}); err != nil {
+				t.Fatal(err)
+			}
+			for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceTUI} {
+				for _, dry := range []bool{true, false} {
+					if got := said(sf, dry); !reflect.DeepEqual(got, []view.Error{want}) {
+						t.Errorf("%s, dry run %v: it warns\n%+v, want\n%+v", sf, dry, got, want)
+					}
+				}
+			}
+			guardOn(t, "correct horse")
+			listed := captureStderr(t, func() {
+				if v, err := issue(issueReq(values, false, false)); err == nil {
+					t.Errorf("issued without the passphrase: %v", v)
+				}
+			})
+			if strings.Count(listed, "open on another build of rta") != 1 || !strings.Contains(listed, "claude (pid 17188)") {
+				t.Errorf("before the passphrase it says\n%s", listed)
+			}
+		})
+	}
+}
