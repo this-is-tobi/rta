@@ -83,6 +83,7 @@ type copilotUsage struct {
 		Reasoning  int64  `json:"reasoningTokens"`
 		IsByok     bool   `json:"isByok"`
 		ByokKind   string `json:"byokKind"`
+		Initiator  string `json:"initiator"`
 		Accounting struct {
 			UsageID string `json:"usageId"`
 		} `json:"accounting"`
@@ -171,6 +172,15 @@ func (copilotReader) read(f *os.File, st *File, s sink, deadline time.Time) (int
 			// does not.
 			c := Counts{Calls: 1, Input: max(0, u.Input-read-write), Read: read, Write5m: write, Output: max(0, u.Output), Reasoning: max(0, u.Reasoning)}
 			k := key(u.Model, provider)
+			k.Prompt = PromptOf(u.Input)
+			// What started the call: the person's message, the agent going on
+			// with its tools, or an agent it handed work to.
+			switch u.Initiator {
+			case "user", "agent":
+				k.Caller = CallerSession
+			case "sub-agent":
+				k.Caller = CallerSubagent
+			}
 			// The prompt the long-context price is for is all the model
 			// was sent, which Copilot's input is, cache and all.
 			if limit := s.longAbove(u.Model); limit > 0 && u.Input > limit {

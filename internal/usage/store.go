@@ -74,17 +74,21 @@ func Path(dataDir string) string {
 
 // stored is the tally on disk. Rows are arrays of numbers and keys are
 // written once and named by their index, since a year of rows is what the
-// file mostly holds and each would otherwise repeat six strings. Gone holds
+// file mostly holds and each would otherwise repeat eight strings. Gone holds
 // the days Compact let go of, keyed the same way.
+//
+// A key written with fewer names, by an rta that knew fewer, is read with the rest
+// empty, and one with more by an older rta with the rest left out: what an rta does
+// not know of a row is not known, and its counts stand.
 type stored struct {
-	V        int              `json:"v"`
-	Keys     [][6]string      `json:"keys"`
-	Rows     [][]json.Number  `json:"rows"`
-	Gone     [][]json.Number  `json:"gone,omitempty"`
-	Files    []*File          `json:"files"`
-	Counted  map[string]int64 `json:"counted,omitempty"`
-	Refusals []Refusal        `json:"refusals,omitempty"`
-	Next     int              `json:"next"`
+	V        int                 `json:"v"`
+	Keys     [][keyFields]string `json:"keys"`
+	Rows     [][]json.Number     `json:"rows"`
+	Gone     [][]json.Number     `json:"gone,omitempty"`
+	Files    []*File             `json:"files"`
+	Counted  map[string]int64    `json:"counted,omitempty"`
+	Refusals []Refusal           `json:"refusals,omitempty"`
+	Next     int                 `json:"next"`
 }
 
 // loaded is the last tally this process read or wrote, by the size and
@@ -211,13 +215,12 @@ func encode(t *Tally) ([]byte, error) {
 	inorder.By(days, func(a, b day) int {
 		return cmp.Or(cmp.Compare(a.start, b.start), compareKeys(t.keys[a.key], t.keys[b.key]))
 	})
-	s := stored{V: version, Keys: [][6]string{}, Rows: make([][]json.Number, 0, len(cells)), Files: t.Files, Counted: t.counted, Refusals: t.Refusals, Next: t.next}
+	s := stored{V: version, Keys: [][keyFields]string{}, Rows: make([][]json.Number, 0, len(cells)), Files: t.Files, Counted: t.counted, Refusals: t.Refusals, Next: t.next}
 	renumbered := map[int]int{}
 	keyAt := func(i int) int64 {
 		k, ok := renumbered[i]
 		if !ok {
-			key := t.keys[i]
-			s.Keys = append(s.Keys, [6]string{key.CLI, key.Model, key.Provider, key.Project, key.Tier, key.Session})
+			s.Keys = append(s.Keys, t.keys[i].fields())
 			k = len(s.Keys) - 1
 			renumbered[i] = k
 		}
@@ -269,7 +272,7 @@ func decode(data []byte) (*Tally, error) {
 	}
 	keys := make([]int, len(s.Keys))
 	for i, k := range s.Keys {
-		keys[i] = t.keyOf(Key{CLI: k[0], Model: k[1], Provider: k[2], Project: k[3], Tier: k[4], Session: k[5]})
+		keys[i] = t.keyOf(Key{CLI: k[0], Model: k[1], Provider: k[2], Project: k[3], Tier: k[4], Session: k[5], Caller: k[6], Prompt: k[7]})
 	}
 	for _, row := range s.Rows {
 		c, n, err := decodeRow(row)

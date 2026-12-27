@@ -91,7 +91,9 @@ type codexPayload struct {
 	Cwd        string `json:"cwd"`
 	Model      string `json:"model"`
 	ForkedFrom string `json:"forked_from_id"`
-	Info       *struct {
+	// Source is where the thread came from (codexCaller).
+	Source json.RawMessage `json:"source"`
+	Info   *struct {
 		Total codexUsage `json:"total_token_usage"`
 		Last  codexUsage `json:"last_token_usage"`
 	} `json:"info"`
@@ -110,8 +112,39 @@ func (u codexUsage) minus(o codexUsage) (codexUsage, bool) {
 	return d, d.Input >= 0 && d.Cached >= 0 && d.Write >= 0 && d.Output >= 0 && d.Reasoning >= 0
 }
 
+// codexCaller is who makes a thread's calls, from the source its session_meta names: a
+// word for a thread a person or a program opened, through one of Codex's own ways in or
+// ("custom") another client's, and an object for one Codex started, as an agent of a session
+// ("subagent") or for a task of its own ("internal"). One this rta does not know is not
+// guessed at.
+func codexCaller(source json.RawMessage) string {
+	var word string
+	if json.Unmarshal(source, &word) == nil {
+		switch word {
+		case "cli", "vscode", "exec", "mcp":
+			return CallerSession
+		}
+		return ""
+	}
+	var from struct {
+		Custom   json.RawMessage `json:"custom"`
+		Subagent json.RawMessage `json:"subagent"`
+		Internal json.RawMessage `json:"internal"`
+	}
+	switch err := json.Unmarshal(source, &from); {
+	case err != nil:
+		return ""
+	case from.Subagent != nil || from.Internal != nil:
+		return CallerSubagent
+	case from.Custom != nil:
+		return CallerSession
+	}
+	return ""
+}
+
 type codexState struct {
 	Session  string     `json:"session,omitempty"`
+	Caller   string     `json:"caller,omitempty"`
 	Provider string     `json:"provider,omitempty"`
 	Project  string     `json:"project,omitempty"`
 	Model    string     `json:"model,omitempty"`
@@ -144,6 +177,7 @@ func (codexReader) read(f *os.File, st *File, s sink, deadline time.Time) (int64
 				return
 			}
 			state.Session, state.Project = cmp.Or(p.SessionID, p.ID), s.project(p.Cwd)
+			state.Caller = codexCaller(p.Source)
 			if p.Provider != "" && p.Provider != "openai" {
 				state.Provider = ProviderOwnKey
 			}
@@ -184,7 +218,8 @@ func (codexReader) read(f *os.File, st *File, s sink, deadline time.Time) (int64
 			if limit := s.longAbove(state.Model); limit > 0 && p.Info.Last.Input > limit {
 				tier = TierLong
 			}
-			s.add(at, Key{CLI: "codex", Model: state.Model, Provider: state.Provider, Project: state.Project, Tier: tier, Session: state.Session}, c)
+			s.add(at, Key{CLI: "codex", Model: state.Model, Provider: state.Provider, Project: state.Project, Tier: tier, Session: state.Session,
+				Caller: state.Caller, Prompt: PromptOf(p.Info.Last.Input)}, c)
 		}
 	})
 	if err != nil {

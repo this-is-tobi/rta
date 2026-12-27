@@ -211,6 +211,36 @@ func TestASubagentsRepliesCountToTheParentSession(t *testing.T) {
 	}
 }
 
+// A reply says whether an agent the session started made it. It is read from the
+// reply and not from the transcript's place: an older Claude Code wrote a subagent's
+// replies among the session's own.
+func TestClaudeSaysWhoMadeACall(t *testing.T) {
+	reply := func(id, sidechain string) string {
+		return strings.Replace(claudeReply(id, "claude-opus-5-5", `{"input_tokens":5}`), `{"type"`, `{`+sidechain+`"type"`, 1)
+	}
+	var r recorder
+	readAll(t, claudeReader{}, writeLines(t, reply("a", `"isSidechain":false,`), reply("b", `"isSidechain":true,`), reply("c", "")), &File{}, r.sink(nil))
+	var got []string
+	for _, a := range r.adds {
+		got = append(got, a.k.Caller)
+	}
+	if want := []string{CallerSession, CallerSubagent, ""}; !slices.Equal(got, want) {
+		t.Fatalf("callers = %q, want %q (a reply that does not say is not taken for the session's)", got, want)
+	}
+}
+
+// The size of a prompt is all the model was sent, cached or not.
+func TestClaudeSaysHowLargeAPromptWas(t *testing.T) {
+	var r recorder
+	readAll(t, claudeReader{}, writeLines(t,
+		claudeReply("a", "claude-opus-5-5", `{"input_tokens":1000,"cache_read_input_tokens":98000,"cache_creation_input_tokens":1000,"output_tokens":900000}`),
+		claudeReply("b", "claude-opus-5-5", `{"input_tokens":1001,"cache_read_input_tokens":98000,"cache_creation_input_tokens":1000}`),
+	), &File{}, r.sink(nil))
+	if len(r.adds) != 2 || r.adds[0].k.Prompt != PromptTo100K || r.adds[1].k.Prompt != PromptTo200K {
+		t.Fatalf("rows = %+v, want a prompt of 100,000 tokens and one of a token more on each side of the line", r.adds)
+	}
+}
+
 func TestASyntheticReplyIsNotACall(t *testing.T) {
 	path := writeLines(t, claudeReply("a", "<synthetic>", `{"input_tokens":0,"output_tokens":0}`))
 	var r recorder

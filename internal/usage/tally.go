@@ -78,8 +78,8 @@ type cell struct {
 	key  int
 }
 
-// day is a row Compact let go of: its day, and its key with no project and no
-// session.
+// day is a row Compact let go of: its day, and its key with only what Gone tells
+// apart.
 type day struct {
 	start int64
 	key   int
@@ -424,7 +424,7 @@ func (t *Tally) Compact(now time.Time, keep, usageKeep time.Duration) {
 			folded = append(folded, f)
 		}
 		k := t.keys[c.key]
-		k.Project, k.Session = "", ""
+		k.Project, k.Session, k.Caller, k.Prompt = "", "", "", ""
 		d := day{start: c.hour - c.hour%(24*60*60), key: t.keyOf(k)}
 		sum := t.gone[d]
 		sum.Add(n)

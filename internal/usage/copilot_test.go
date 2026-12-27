@@ -3,6 +3,7 @@ package usage
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -72,6 +73,31 @@ func TestALongCopilotPromptIsItsOwnTier(t *testing.T) {
 		if a.k.Tier != want[a.k.Model] {
 			t.Errorf("%s is on tier %q, want %q", a.k.Model, a.k.Tier, want[a.k.Model])
 		}
+	}
+}
+
+// Copilot writes who started a call: the person's own message, the agent going on with its
+// tools, or an agent it handed work to. The first two are the session's own calls.
+func TestCopilotSaysWhoMadeACallAndHowLargeItsPromptWas(t *testing.T) {
+	record := func(id, initiator string, input int64) string {
+		return fmt.Sprintf(`{"type":"session.usage_record","timestamp":"2026-12-20T09:00:00.000Z","data":{"usage":{"model":"gpt-6.1-sol","inputTokens":%d,"cacheReadTokens":900,"outputTokens":1%s,"accounting":{"usageId":%q}}}}`+"\n",
+			input, initiator, id)
+	}
+	var r recorder
+	readAll(t, copilotReader{}, writeLines(t,
+		record("a", `,"initiator":"user"`, 1_000),
+		record("b", `,"initiator":"agent"`, 100_500), // under the line without its cache
+		record("c", `,"initiator":"sub-agent"`, 600_000),
+		record("d", "", 1_000),
+		`{"type":"session.shutdown","timestamp":"2026-12-20T09:10:00.000Z","data":{"totalNanoAiu":5}}`+"\n",
+	), &File{}, r.sink(nil))
+	var got [][2]string
+	for _, a := range r.adds {
+		got = append(got, [2]string{a.k.Caller, a.k.Prompt})
+	}
+	want := [][2]string{{CallerSession, PromptTo100K}, {CallerSession, PromptTo200K}, {CallerSubagent, PromptOver500K}, {"", PromptTo100K}, {"", ""}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("who and how large = %q, want %q (credits are of no one call)", got, want)
 	}
 }
 

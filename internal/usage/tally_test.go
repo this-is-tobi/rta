@@ -230,8 +230,10 @@ func TestCompactKeepsWhatItLetsGoOfAsDaysGone(t *testing.T) {
 		x.Project, x.Session = project, session
 		return x
 	}
+	bySubagent := withSession("/q", "s2")
+	bySubagent.Caller, bySubagent.Prompt = CallerSubagent, PromptTo200K
 	ty.Add(settled, start.Add(3*time.Hour), withSession("/p", "s1"), Counts{Calls: 1, Input: 10})
-	ty.Add(settled, start.Add(20*time.Hour), withSession("/q", "s2"), Counts{Calls: 2, Input: 20})
+	ty.Add(settled, start.Add(20*time.Hour), bySubagent, Counts{Calls: 2, Input: 20})
 	ty.Add(settled, start.Add(-time.Hour), withSession("/p", "s0"), Counts{Calls: 4, Input: 40})
 	ty.Add(settled, now.Add(-time.Hour), withSession("/p", "s3"), Counts{Calls: 8, Input: 80})
 	before := total(append(ty.Rows(time.Time{}), ty.Gone()...))
@@ -312,6 +314,20 @@ func TestARefusalKeepsTheNewestPerWindow(t *testing.T) {
 	for _, r := range ty.Refusals {
 		if r.Window == "five_hour" && !r.At.Equal(newer.At) {
 			t.Fatalf("five_hour kept the refusal at %s, want the newer one at %s", r.At, newer.At)
+		}
+	}
+}
+
+func TestAPromptFallsInTheClassItsSizeIsIn(t *testing.T) {
+	for _, tc := range []struct {
+		tokens int64
+		want   string
+	}{
+		{0, ""}, {1, PromptTo100K}, {100_000, PromptTo100K}, {100_001, PromptTo200K}, {200_000, PromptTo200K},
+		{200_001, PromptTo500K}, {500_000, PromptTo500K}, {500_001, PromptOver500K},
+	} {
+		if got := PromptOf(tc.tokens); got != tc.want {
+			t.Errorf("a prompt of %d tokens is in %q, want %q", tc.tokens, got, tc.want)
 		}
 	}
 }
