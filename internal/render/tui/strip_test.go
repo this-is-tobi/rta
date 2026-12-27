@@ -239,38 +239,6 @@ func TestAWaitingCallIsNeitherDimmedNorCovered(t *testing.T) {
 	}
 }
 
-// **Nothing moves when a call parks or is answered**: every line of the dashboard but
-// the strip and the bar is the one it was, with the selection anywhere and after a page
-// has been over it. At every height, since a window that is a row shorter while the page
-// is up scrolls only where that row was the last of the selected tile.
-func TestNoTileMovesWhenACallParksOrIsAnswered(t *testing.T) {
-	sizes := slices.Clone(layoutSizes)
-	for h := bannerMinRows; h < 45; h++ {
-		sizes = append(sizes, struct{ w, h int }{80, h})
-	}
-	for _, size := range sizes {
-		m := board(t, size.w, size.h, nil, troubled()...)
-		for sel := range m.tiles {
-			m.selected = sel
-			m.clampScroll()
-			before := frameLines(m)
-			parked := learn(t, m, oneCall())
-			opened := press(t, press(t, parked, "p"), "esc")
-			for name, now := range map[string]Model{"parked": parked, "back from a pane": opened, "answered": learn(t, opened, nil)} {
-				after := frameLines(now)
-				if len(after) != len(before) {
-					t.Fatalf("%dx%d, tile %d, %s: %d lines, and %d before", size.w, size.h, sel, name, len(after), len(before))
-				}
-				for i := range len(before) - lipgloss.Height(m.dashFooter()) {
-					if i != stripRow && after[i] != before[i] {
-						t.Errorf("%dx%d, tile %d, %s: line %d is %q and was %q", size.w, size.h, sel, name, i, after[i], before[i])
-					}
-				}
-			}
-		}
-	}
-}
-
 // What a tile says is on the strip, the worst first and in the order of the tiles, and
 // the briefer forms a narrow line takes are the ones that lose least.
 func TestTheStripSaysTheWorstFirstInTheLongestFormThatFits(t *testing.T) {

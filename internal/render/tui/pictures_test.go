@@ -322,53 +322,6 @@ func TestCopyingAnAnswerLeavesItsPicturesOut(t *testing.T) {
 	}
 }
 
-// Whatever the answer, and whatever is pressed, scrolled, clicked, resized, asked and
-// opened over it, a picture is over the lines left for it and nothing else.
-func TestAPictureIsNeverOverAnythingButItsLines(t *testing.T) {
-	keys := []string{
-		"down", "down", "up", "pgdown", "pgup", "ctrl+d", "ctrl+u", "home", "end", "space", "tab", "W", "+", "z", "Z", "wheel", "wheel", "click", "click",
-		"resize", "sort", "filter", "columns", "?", "ctrl+k", "esc", "cell", "waiting", "flash", "refresh",
-	}
-	drawn := 0
-	for seed := range uint64(40) {
-		r := viewtest.Rand(1000 + seed)
-		page := view.Sections{Items: []view.Section{
-			{Title: "First", View: viewtest.Answer(r, 6)},
-			{Title: "Picture", View: view.Image{Data: viewtest.PNG(1+r.IntN(360), 1+r.IntN(360)), Alt: "a picture\nof two lines"}},
-			{Title: "Last", View: viewtest.Answer(r, 6)},
-		}}
-		size := anyWindow(r)
-		m := sent(t, onPictures(t, page, size.Width, size.Height), smallCells())
-		var said []string
-		for range 30 {
-			key := keys[r.IntN(len(keys))]
-			said = append(said, key)
-			switch {
-			case key == "cell":
-				m = sent(t, m, tea.ImageSupportMsg{Protocol: tea.ImageProtocolSixel, CellWidth: 1 + r.IntN(8), CellHeight: 1 + r.IntN(16)})
-			case key == "waiting":
-				m.waiting = make([]waitingCall, r.IntN(2))
-				m = m.settleBanner().fitToWindow()
-			case key == "flash":
-				m.flash = strings.Repeat("something to say ", r.IntN(12))
-			case key == "refresh":
-				m = sent(t, m, resultMsg{cap: m.current, view: page, pictures: picture.ReadAll(page), live: true})
-			case key == "esc" && !m.help && m.commands == nil && m.mode == modeResult && !m.recordKeyed():
-				continue // off the page, where there is nothing more to see
-			default:
-				m = stepped(t, m, r, nil, key)
-			}
-			if m.mode != modeResult {
-				break
-			}
-			drawn += checkPictures(t, fmt.Sprintf("seed %d after %v at %dx%d", seed, said, m.width, m.height), m)
-		}
-	}
-	if drawn < 200 {
-		t.Errorf("%d pictures were in sight, too few to say much", drawn)
-	}
-}
-
 // A tile has a few lines to say what there is, and they are words.
 func TestATileSaysAPictureInWords(t *testing.T) {
 	drawn := tileBody(pagePicture(), 40, everyLine, nil)

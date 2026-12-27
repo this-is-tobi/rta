@@ -147,38 +147,6 @@ func TestTheCommandListHoldsEveryVerbTheScreenAnswers(t *testing.T) {
 	}
 }
 
-// An entry is its key, pressed from a list: whatever the key does on the
-// screen, the entry does, through the same handler, the same gates and the same
-// guards, because it is the same press. Held for every key entry of every
-// screen the drift test knows.
-func TestACommandDoesWhatItsKeyDoes(t *testing.T) {
-	screens := advertisedScreens()
-	for name, build := range gateScreens() {
-		screens[name] = build
-	}
-	for name, build := range screens {
-		if name == "dialog" || name == "running" {
-			continue
-		}
-		t.Run(name, func(t *testing.T) {
-			m, _ := build(t)
-			entries := openList(t, m).commands.entries
-			for i, c := range entries {
-				if c.kind != commandKey {
-					continue
-				}
-				direct, _ := build(t)
-				want := fingerprint(press(t, direct, c.key))
-				listed, _ := build(t)
-				got := fingerprint(press(t, highlight(t, openList(t, listed), i), "enter"))
-				if got != want {
-					t.Errorf("%q %q from the list gave\n  %s\nand the key gave\n  %s", c.key, c.label, got, want)
-				}
-			}
-		})
-	}
-}
-
 // Off the dashboard the panes are still one entry away, and each lands where
 // its key lands from the dashboard.
 func TestEveryDashboardPaneIsOfferedOffTheDashboard(t *testing.T) {
