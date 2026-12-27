@@ -45,14 +45,18 @@ func programs(t testing.TB, bodies map[string]string) (dir string) {
 	return dir
 }
 
-// programScript is the script in the checkout, which a test runs in somewhere below its root.
+// startedIn is where the test binary was started, which is its package's directory. Read
+// before any test runs, since one may go to a directory of its own (t.Chdir).
+var startedIn, errStartedIn = os.Getwd()
+
+// programScript is the script in the checkout, which a test is started in somewhere below
+// its root.
 func programScript(t testing.TB) string {
 	t.Helper()
-	at, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
+	if errStartedIn != nil {
+		t.Fatal(errStartedIn)
 	}
-	for ; at != filepath.Dir(at); at = filepath.Dir(at) {
+	for at := startedIn; at != filepath.Dir(at); at = filepath.Dir(at) {
 		script := filepath.Join(at, "internal", "testenv", "testdata", "program.sh")
 		if _, err := os.Stat(script); err == nil {
 			return script
