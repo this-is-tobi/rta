@@ -51,6 +51,7 @@ type Counts struct {
 	// OwnUSD is a CLI's own figure at list price, for a CLI that gives one
 	// and no split rta could price (Antigravity).
 	OwnUSD float64 `json:"usd,omitempty"`
+	Causes Causes  `json:"causes,omitzero"`
 }
 
 // Add adds o to c.
@@ -66,6 +67,7 @@ func (c *Counts) Add(o Counts) {
 	c.NanoAIU += o.NanoAIU
 	c.Premium += o.Premium
 	c.OwnUSD += o.OwnUSD
+	c.Causes.add(o.Causes)
 }
 
 // Zero says c counts nothing.

@@ -427,6 +427,7 @@ func (t *Tally) Compact(now time.Time, keep, usageKeep time.Duration) {
 		k.Project, k.Session, k.Caller, k.Prompt = "", "", "", ""
 		d := day{start: c.hour - c.hour%(24*60*60), key: t.keyOf(k)}
 		sum := t.gone[d]
+		n.Causes = Causes{} // which the counters do not tell apart either
 		sum.Add(n)
 		t.gone[d] = sum
 	}

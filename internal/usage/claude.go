@@ -144,6 +144,12 @@ type claudeCount struct {
 
 type claudeState struct {
 	Seen []string `json:"seen,omitempty"`
+	conversation
+	// Side says the conversation is an agent's. An older Claude Code wrote its agents'
+	// calls into the session's transcript, among the session's own: those are other
+	// conversations, and only the one the transcript began with is followed.
+	Side bool        `json:"side,omitempty"`
+	Last claudeCache `json:"last,omitzero"`
 }
 
 func (claudeReader) read(f *os.File, st *File, s sink, deadline time.Time) (int64, int, json.RawMessage, error) {
@@ -151,6 +157,7 @@ func (claudeReader) read(f *os.File, st *File, s sink, deadline time.Time) (int6
 	// A cursor that does not read is one with nothing remembered: at worst a
 	// reply straddling this read and the last counts twice.
 	_ = json.Unmarshal(st.State, &state)
+	state.readFrom(st.Offset)
 	seen := make(map[string]bool, len(state.Seen))
 	for _, k := range state.Seen {
 		seen[k] = true
@@ -200,10 +207,20 @@ func (claudeReader) read(f *os.File, st *File, s sink, deadline time.Time) (int6
 			tier = append(tier, TierLong)
 		}
 		var caller string
-		if l.Sidechain != nil {
+		side := l.Sidechain != nil && *l.Sidechain
+		switch {
+		case side:
+			caller = CallerSubagent
+		case l.Sidechain != nil:
 			caller = CallerSession
-			if *l.Sidechain {
-				caller = CallerSubagent
+		}
+		if state.New {
+			state.Side = side
+		}
+		if side == state.Side {
+			c.Causes = state.called(prompt, c.Read)
+			if state.First > 0 {
+				c.Causes.Resent = state.Last.sentAgain(at, m.Model, c, state.First)
 			}
 		}
 		s.add(at, Key{CLI: "claude", Model: m.Model, Project: s.project(l.Cwd), Tier: JoinTier(tier...), Session: l.SessionID,

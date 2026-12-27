@@ -149,6 +149,7 @@ type codexState struct {
 	Project  string     `json:"project,omitempty"`
 	Model    string     `json:"model,omitempty"`
 	Total    codexUsage `json:"total"`
+	conversation
 	// Copied is until when a forked rollout's token counts are its parent's.
 	Copied time.Time `json:"copied,omitzero"`
 }
@@ -156,6 +157,7 @@ type codexState struct {
 func (codexReader) read(f *os.File, st *File, s sink, deadline time.Time) (int64, int, json.RawMessage, error) {
 	var state codexState
 	_ = json.Unmarshal(st.State, &state) // a cursor that does not read is one with nothing remembered
+	state.readFrom(st.Offset)
 	next, long, err := scanLines(f, st.Offset, lineBound, codexTokenMark, deadline, func(line []byte) {
 		if !bytes.Contains(line, codexTokenMark) && !bytes.Contains(line, codexMetaMark) && !bytes.Contains(line, codexTurnMark) {
 			return
@@ -201,6 +203,11 @@ func (codexReader) read(f *os.File, st *File, s sink, deadline time.Time) (int64
 			if !ok || (!state.Copied.IsZero() && state.Total == (codexUsage{})) {
 				grew = p.Info.Last
 			}
+			// A thread that goes on from another has that one's conversation as its
+			// first prompt, and not what a conversation starts with.
+			if !state.Copied.IsZero() || state.Total == (codexUsage{}) && p.Info.Total != p.Info.Last {
+				state.New = false
+			}
 			state.Total = p.Info.Total
 			if !at.After(state.Copied) || grew == (codexUsage{}) {
 				return
@@ -214,6 +221,7 @@ func (codexReader) read(f *os.File, st *File, s sink, deadline time.Time) (int64
 				Output:    max(0, grew.Output),
 				Reasoning: max(0, grew.Reasoning),
 			}
+			c.Causes = state.called(p.Info.Last.Input, read)
 			var tier string
 			if limit := s.longAbove(state.Model); limit > 0 && p.Info.Last.Input > limit {
 				tier = TierLong

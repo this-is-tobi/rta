@@ -108,7 +108,8 @@ func TestClaudeCountsEachReplyOnce(t *testing.T) {
 	var r recorder
 	readAll(t, claudeReader{}, claudeFixture, &File{}, r.sink(nil))
 	got := r.total()
-	want := Counts{Calls: 2, Input: 15, Write5m: 100, Write1h: 200, Read: 10300, Output: 47, Reasoning: 10, Searches: 1}
+	want := Counts{Calls: 2, Input: 15, Write5m: 100, Write1h: 200, Read: 10300, Output: 47, Reasoning: 10, Searches: 1,
+		Causes: Causes{Carried: 10300, FirstSent: 312, First: 5312, Starts: 1}}
 	if got != want {
 		t.Fatalf("totals = %+v, want %+v", got, want)
 	}

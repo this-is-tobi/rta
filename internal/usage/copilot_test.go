@@ -32,7 +32,8 @@ func (r *recorder) byModel(model string) Counts {
 func TestCopilotInputExcludesItsCacheTokens(t *testing.T) {
 	r := readCopilot(t)
 	got := r.byModel("claude-opus-5.5")
-	want := Counts{Calls: 1, Input: 300, Read: 600, Write5m: 100, Output: 50, Reasoning: 20}
+	want := Counts{Calls: 1, Input: 300, Read: 600, Write5m: 100, Output: 50, Reasoning: 20,
+		Causes: Causes{Carried: 600, FirstSent: 400, First: 1000, Starts: 1}}
 	if got != want {
 		t.Fatalf("the plan call = %+v, want %+v", got, want)
 	}

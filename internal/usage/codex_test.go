@@ -56,7 +56,8 @@ func TestCodexInputExcludesWhatWasCached(t *testing.T) {
 	var r recorder
 	readAll(t, codexReader{}, codexLive, &File{}, r.sink(nil))
 	got := r.byModel("gpt-6.1-sol")
-	if want := (Counts{Calls: 1, Input: 200, Read: 800, Output: 40, Reasoning: 10}); got != want {
+	if want := (Counts{Calls: 1, Input: 200, Read: 800, Output: 40, Reasoning: 10,
+		Causes: Causes{Carried: 800, FirstSent: 200, First: 1000, Starts: 1}}); got != want {
 		t.Fatalf("the first turn = %+v, want %+v", got, want)
 	}
 }
@@ -64,7 +65,8 @@ func TestCodexInputExcludesWhatWasCached(t *testing.T) {
 func TestCodexTakesTheModelOfTheTurn(t *testing.T) {
 	var r recorder
 	readAll(t, codexReader{}, codexLive, &File{}, r.sink(nil))
-	if got, want := r.byModel("gpt-6.2-sol"), (Counts{Calls: 1, Input: 300, Read: 1700, Output: 60, Reasoning: 20}); got != want {
+	if got, want := r.byModel("gpt-6.2-sol"), (Counts{Calls: 1, Input: 300, Read: 1700, Output: 60, Reasoning: 20,
+		Causes: Causes{Carried: 1000}}); got != want {
 		t.Fatalf("the second turn = %+v, want %+v", got, want)
 	}
 	if got := r.total().Calls; got != 2 {

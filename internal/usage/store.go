@@ -40,8 +40,9 @@ var largestTally = 64 << 20
 const version = 1
 
 // countFields is how many numbers the counts of one stored row take: the
-// eleven of Counts, in the order it declares them. A row leads them with its
-// hour, file and key; a day gone with its start and key.
+// eleven of Counts but its Causes, which are kept apart (stored), in the order
+// it declares them. A row leads them with its hour, file and key; a day gone
+// with its start and key.
 const countFields = 11
 
 // ErrUnreadable is what Load wraps when the tally on disk is not one it can
@@ -80,10 +81,16 @@ func Path(dataDir string) string {
 // A key written with fewer names, by an rta that knew fewer, is read with the rest
 // empty, and one with more by an older rta with the rest left out: what an rta does
 // not know of a row is not known, and its counts stand.
+//
+// Causes is the rows' Causes, as the index of a row and then its figures, cut at the last
+// that is not 0. It is a list of its own because an rta that knows of none takes a longer row
+// for a damaged file, and counts again over it. Such an rta writes the tally back without
+// them, and the rows are then as those counted before there were any.
 type stored struct {
 	V        int                 `json:"v"`
 	Keys     [][keyFields]string `json:"keys"`
 	Rows     [][]json.Number     `json:"rows"`
+	Causes   [][]int64           `json:"causes,omitempty"`
 	Gone     [][]json.Number     `json:"gone,omitempty"`
 	Files    []*File             `json:"files"`
 	Counted  map[string]int64    `json:"counted,omitempty"`
@@ -227,7 +234,11 @@ func encode(t *Tally) ([]byte, error) {
 		return int64(k)
 	}
 	for _, c := range cells {
-		s.Rows = append(s.Rows, numbers(t.rows[c], c.hour, int64(c.file), keyAt(c.key)))
+		n := t.rows[c]
+		if n.Causes != (Causes{}) {
+			s.Causes = append(s.Causes, causeNumbers(n.Causes, len(s.Rows)))
+		}
+		s.Rows = append(s.Rows, numbers(n, c.hour, int64(c.file), keyAt(c.key)))
 	}
 	for _, d := range days {
 		s.Gone = append(s.Gone, numbers(t.gone[d], d.start, keyAt(d.key)))
@@ -236,7 +247,7 @@ func encode(t *Tally) ([]byte, error) {
 }
 
 // numbers is a stored row: lead, then the counts of n in the order Counts
-// declares them.
+// declares them, without its Causes (causeNumbers).
 func numbers(n Counts, lead ...int64) []json.Number {
 	row := make([]json.Number, 0, len(lead)+countFields)
 	for _, v := range append(lead, n.Calls, n.Input, n.Write5m, n.Write1h, n.Read, n.Output, n.Reasoning, n.Searches, n.NanoAIU) {
@@ -274,7 +285,11 @@ func decode(data []byte) (*Tally, error) {
 	for i, k := range s.Keys {
 		keys[i] = t.keyOf(Key{CLI: k[0], Model: k[1], Provider: k[2], Project: k[3], Tier: k[4], Session: k[5], Caller: k[6], Prompt: k[7]})
 	}
-	for _, row := range s.Rows {
+	causes, err := decodeCauses(s.Causes, len(s.Rows))
+	if err != nil {
+		return nil, err
+	}
+	for i, row := range s.Rows {
 		c, n, err := decodeRow(row)
 		if err != nil {
 			return nil, err
@@ -283,6 +298,7 @@ func decode(data []byte) (*Tally, error) {
 			return nil, errors.New("a row names a file or key the tally does not hold")
 		}
 		c.key = keys[c.key]
+		n.Causes = causes[i]
 		sum := t.rows[c]
 		sum.Add(n)
 		t.rows[c] = sum
@@ -302,6 +318,39 @@ func decode(data []byte) (*Tally, error) {
 	}
 	t.Refusals = s.Refusals
 	return t, nil
+}
+
+// causeNumbers is c as the tally keeps it, for the row at that index of its rows.
+func causeNumbers(c Causes, row int) []int64 {
+	figures := c.numbers()
+	out := make([]int64, 0, 1+len(figures))
+	out = append(out, int64(row))
+	for _, n := range figures {
+		out = append(out, *n)
+	}
+	for len(out) > 1 && out[len(out)-1] == 0 {
+		out = out[:len(out)-1]
+	}
+	return out
+}
+
+// decodeCauses is the causes of the rows by their index, as causeNumbers writes each. A
+// figure past those this rta knows is a later one's, and is left out.
+func decodeCauses(causes [][]int64, rows int) (map[int]Causes, error) {
+	out := make(map[int]Causes, len(causes))
+	for _, kept := range causes {
+		if len(kept) == 0 || kept[0] < 0 || kept[0] >= int64(rows) {
+			return nil, errors.New("a cause names a row the tally does not hold")
+		}
+		var c Causes
+		for i, n := range c.numbers() {
+			if i+1 < len(kept) {
+				*n = kept[i+1]
+			}
+		}
+		out[int(kept[0])] = c
+	}
+	return out, nil
 }
 
 func decodeRow(row []json.Number) (cell, Counts, error) {
