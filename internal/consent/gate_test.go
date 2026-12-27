@@ -341,7 +341,7 @@ func TestNothingIsLetThroughWhileTheGrantsOfAnAnswerAreWritten(t *testing.T) {
 	g := &aGate{}
 	p := askAt(t, g, aCall(), time.Minute)
 	got := answerOf(t.Context(), p)
-	held, err := Hold(p.Request.ID)
+	held, err := Hold(p.Request.ID, Patience)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +363,7 @@ func TestNothingIsLetThroughWhileTheGrantsOfAnAnswerAreWritten(t *testing.T) {
 	if left := g.uses.Load(); left != 1 {
 		t.Errorf("%d uses are left of the grant issued with the answer", left)
 	}
-	if _, err := Hold(p.Request.ID); err == nil {
+	if _, err := Hold(p.Request.ID, Patience); err == nil {
 		t.Error("the queue is held for an answer to a question that is gone")
 	}
 	if waiting, err := Pending(); err != nil || slices.ContainsFunc(waiting, func(r Request) bool { return r.ID == p.Request.ID }) {

@@ -376,18 +376,18 @@ func TestAnAnswerWithSomeOfItsGrantsSaysWhatTheyLetOn(t *testing.T) {
 					}
 					issue := issueGrant
 					t.Cleanup(func() { issueGrant = issue })
-					issueGrant = func(g grant.Grant, write bool) *view.Error {
+					issueGrant = func(held *grant.Held, g grant.Grant) (*grant.Grant, *view.Error) {
 						if g.Scope != "a" {
-							return view.Errorf("core.grant.lock", "the grants are in use")
+							return nil, view.Errorf("core.grant.full", "no room for another")
 						}
-						return issue(g, write)
+						return issue(held, g)
 					}
 					c := capability(t, "agent.approve")
 					v, err := c.Run(t.Context(), plugin.NewRequest(plugin.Resolve(c, plugin.Inputs{Caller: map[string]any{"id": id, "ttl": "15m"}}), false, false).WithSurface(sf))
 					if err != nil {
 						t.Fatal(err)
 					}
-					if warned := view.WarningsOf(v); len(warned) != 1 || warned[0].Message != "not every grant was issued: the grants are in use" {
+					if warned := view.WarningsOf(v); len(warned) != 1 || warned[0].Message != "not every grant was issued: no room for another" {
 						t.Errorf("it warns %+v", warned)
 					}
 					if got := goesOnLine(v); got != want {
@@ -406,18 +406,18 @@ func TestAnAnswerThatCouldNotBeWrittenNamesTheGrantThatWasNotIssued(t *testing.T
 	id := parkedAs(t, "claude", "", "kv.rename", "a", "b")
 	issue, decided := issueGrant, decide
 	t.Cleanup(func() { issueGrant, decide = issue, decided })
-	issueGrant = func(g grant.Grant, write bool) *view.Error {
+	issueGrant = func(held *grant.Held, g grant.Grant) (*grant.Grant, *view.Error) {
 		if g.Scope != "a" {
-			return view.Errorf("core.grant.lock", "the grants are in use")
+			return nil, view.Errorf("core.grant.full", "no room for another")
 		}
-		return issue(g, write)
+		return issue(held, g)
 	}
 	decide = func(*consent.Held, string, bool, string) error { return errors.New("no space left on device") }
 
 	_, err := run(t, "agent.approve", map[string]any{"id": id, "ttl": "15m"})
 
 	const want = "kv.rename a b was not released and still waits: no space left on device; " +
-		"not every grant was issued: the grants are in use; the grant on kv.rename a was issued and stands"
+		"not every grant was issued: no room for another; the grant on kv.rename a was issued and stands"
 	if ve := view.AsError(err, ""); ve.Code != "agent.approve.unreleased" || ve.Message != want || !strings.Contains(ve.Hint, "rta grant revoke") {
 		t.Errorf("it says %s: %s\nwant %s\nwith the hint %s", ve.Code, ve.Message, want, ve.Hint)
 	}

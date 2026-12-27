@@ -552,17 +552,27 @@ func (q *question) unshare() {
 	}
 }
 
+// Patience is how long a question or an answer waits for a queue that is in use.
+const Patience = 3 * time.Second
+
+// ErrBusy is why nothing was asked or answered: the queue stayed in use for as long as it was
+// waited for.
+var ErrBusy = errors.New("the request queue is busy")
+
 // lockQueue takes the lock every process sharing this queue takes, for as long as
 // a question is asked, answered, or settled by the last call that waits on it.
-func lockQueue() (release func(), err error) {
-	release, err = filelock.Acquire(Dir()+".lock", 5*time.Second, 5*time.Millisecond, 3*time.Second)
+func lockQueue() (release func(), err error) { return lockQueueWithin(Patience) }
+
+// lockQueueWithin is lockQueue with a patience of the caller's own.
+func lockQueueWithin(patience time.Duration) (release func(), err error) {
+	release, err = filelock.Acquire(Dir()+".lock", 5*time.Second, 5*time.Millisecond, patience)
 	if err == nil {
 		return release, nil
 	}
 	if verr := filelock.Unwritable(err); verr != nil {
 		return nil, verr
 	}
-	return nil, fmt.Errorf("the request queue is busy: %w", err)
+	return nil, fmt.Errorf("%w: %w", ErrBusy, err)
 }
 
 // Ask writes the request. The caller must Close it.
@@ -1342,11 +1352,28 @@ func DecideBound(id, digest string, allow bool, by string) error {
 // a grant for one more call was used up by this one. So nothing on the queue is settled from
 // the first grant to the answer. For as long as that takes and no longer, since every call
 // that is to be parked waits for the same lock: a person is asked nothing under it.
+//
+// **The lock of the grants is taken before this one, and nobody waits for it under this one.**
+// Each of those grants used to wait for it by itself: while another process had the grants, no
+// call could be parked, answered or refused for as long as the waits of a whole role add up to.
+// So whoever holds this to write grants has theirs by then (grant.Held), and lets that go first.
+//
+// Two processes cannot wait for each other so. To wait for this one with the grants held is
+// what an approval alone does, and whoever has this one never waits for the grants: a call that
+// asks its gate is not let through where they are in use (Gate.Open), lets this one go and asks
+// again later, and gives a use back only once it has (Parked.giveBack).
+//
+// **And that wait is a moment, however long the queue is in use.** Everybody else who needs the
+// grants gives up on them sooner than on a queue: held for as long as Patience, a counted call
+// and a revoke were refused, and the use that a failed call gives back was lost. An agent can
+// keep the queue in use by asking. So whoever has the grants says how long it waits here (Hold),
+// and lets them go before it tries again.
 type Held struct{ release func() }
 
-// Hold holds the queue for an answer to id, or says why id is not there to be answered.
-func Hold(id string) (*Held, error) {
-	release, err := lockQueue()
+// Hold holds the queue for an answer to id, or says why id is not there to be answered. A queue
+// that is in use is waited for as long as patience, and is ErrBusy after it.
+func Hold(id string, patience time.Duration) (*Held, error) {
+	release, err := lockQueueWithin(patience)
 	if err != nil {
 		return nil, err
 	}

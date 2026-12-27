@@ -25,7 +25,7 @@ import (
 // answer, with the queue held from the one to the other.
 func answerWithGrants(t *testing.T, question consent.Request, grants ...grant.Grant) {
 	t.Helper()
-	held, err := consent.Hold(question.ID)
+	held, err := consent.Hold(question.ID, consent.Patience)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,7 +430,7 @@ func TestTheRecordSaysThatTheQuestionWasGone(t *testing.T) {
 			if tc.sent > 1 {
 				question = theOneQuestion(t, tc.sent)
 			}
-			held, err := consent.Hold(question.ID)
+			held, err := consent.Hold(question.ID, consent.Patience)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -461,7 +461,7 @@ func TestADenialCountsBesideAGrantThatCoversTheCall(t *testing.T) {
 	s := connect(t, Options{Agent: "claude", Consent: true, ConsentWait: 20 * time.Second})
 	answered := identicalCalls(t, s, 1)
 	question := theQuestion(t)
-	held, err := consent.Hold(question.ID)
+	held, err := consent.Hold(question.ID, consent.Patience)
 	if err != nil {
 		t.Fatal(err)
 	}

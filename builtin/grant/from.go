@@ -723,7 +723,7 @@ func lasts(g core.Grant) time.Duration { return g.Expires.Sub(g.Issued) }
 func (m Missed) issue(ctx context.Context, sf plugin.Surface, grants []core.Grant, capped, asked string, goesOn GoingOn) (view.View, error) {
 	var lines, back []string
 	for i, g := range grants {
-		if _, verr := issueGrant(g, true); verr != nil {
+		if _, verr := issueGrant(nil, g); verr != nil {
 			if len(lines) == 0 {
 				return nil, verr
 			}
