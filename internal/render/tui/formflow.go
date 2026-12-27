@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/this-is-tobi/rta/builtin/kv"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -702,7 +703,7 @@ func aboutStage(keys []plugin.Field, answers map[string]any) string {
 func (m Model) formAbout() string {
 	if m.form.about != (formSubject{}) {
 		room, _ := nameRoom(m.width, m.formRight())
-		room -= lipgloss.Width(capHead(m.current).Title) + 2
+		room -= measure.Width(capHead(m.current).Title) + 2
 		if len(m.form.shown) > 0 {
 			return textclean.CutCells(terminalText(m.form.about.said), room)
 		}

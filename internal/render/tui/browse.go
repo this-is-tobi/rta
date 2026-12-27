@@ -9,12 +9,12 @@ import (
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/policy"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/toolcall"
@@ -130,8 +130,8 @@ func newCapDelegate(items []list.Item, need func(plugin.Capability) agentNeed) c
 	// catalogue of eight-cell ids, and `PERM…` whenever nothing installed
 	// happens to be destructive. The data widens it from there.
 	d := capDelegate{
-		idW:   lipgloss.Width(headID),
-		permW: lipgloss.Width(headPermission),
+		idW:   measure.Width(headID),
+		permW: measure.Width(headPermission),
 		need:  need,
 	}
 	for _, it := range items {
@@ -139,8 +139,8 @@ func newCapDelegate(items []list.Item, need func(plugin.Capability) agentNeed) c
 		if !ok {
 			continue
 		}
-		d.idW = max(d.idW, lipgloss.Width(c.c.ID))
-		d.permW = max(d.permW, lipgloss.Width(permissionText(c.c, need(c.c))))
+		d.idW = max(d.idW, measure.Width(c.c.ID))
+		d.permW = max(d.permW, measure.Width(permissionText(c.c, need(c.c))))
 	}
 	return d
 }
@@ -186,7 +186,7 @@ func (d capDelegate) columns(width int) (id, perm, summary int) {
 	}
 	// Too narrow for the three: what is left is a name and as much of what it does
 	// as there is, which is never less than its heading.
-	id = min(d.idW, max(room-lipgloss.Width(headSummary), 1))
+	id = min(d.idW, max(room-measure.Width(headSummary), 1))
 	return id, 0, room - id
 }
 
@@ -221,8 +221,8 @@ func (d capDelegate) Render(w io.Writer, m list.Model, index int, item list.Item
 		// A band rather than a heading: at one line per row the group needs
 		// to be visible at a glance, not merely present.
 		count := fmt.Sprintf(" %d ", len(it.p.Capabilities))
-		label := ansi.Truncate(" "+strings.ToUpper(it.p.Name), width-lipgloss.Width(count)-3, "…") + " "
-		rule := max(width-lipgloss.Width(label)-lipgloss.Width(count)-2, 0)
+		label := measure.Truncate(" "+strings.ToUpper(it.p.Name), width-measure.Width(count)-3, "…") + " "
+		rule := max(width-measure.Width(label)-measure.Width(count)-2, 0)
 		fmt.Fprint(w, theme.Subtle.Render("─")+theme.Title.Render(label)+
 			theme.Subtle.Render(strings.Repeat("─", rule)+count+"─"))
 	case capItem:
@@ -236,7 +236,7 @@ func (d capDelegate) Render(w io.Writer, m list.Model, index int, item list.Item
 		if permW > 0 {
 			need := d.need(it.c)
 			line += strings.Repeat(" ", gutter) + permissionCell(it.c, need, permW)
-			sumW -= max(lipgloss.Width(permissionText(it.c, need))-permW, 0)
+			sumW -= max(measure.Width(permissionText(it.c, need))-permW, 0)
 		}
 		fmt.Fprint(w, line+strings.Repeat(" ", gutter)+
 			drawMatched(cutWords(it.c.Summary, sumW), it.c.Summary, sumMarks, theme.Subtle))
@@ -262,7 +262,7 @@ func (m Model) browseHeader(width int, cols capDelegate) string {
 	// longest form that fits, and no form of it takes a heading's place: it
 	// stood where SUMMARY belongs at eighty columns, over the one column
 	// nobody could then name.
-	count := m.catalogueCount(inner - lipgloss.Width(line) - gutter)
+	count := m.catalogueCount(inner - measure.Width(line) - gutter)
 	if count == "" {
 		return theme.Subtle.Render(line)
 	}
@@ -276,7 +276,7 @@ func (m Model) browseHeader(width int, cols capDelegate) string {
 // up what is missed least, and "" where they hold none.
 func (m Model) catalogueCount(room int) string {
 	for _, form := range m.catalogueCounts(room) {
-		if lipgloss.Width(form) <= room {
+		if measure.Width(form) <= room {
 			return form
 		}
 	}
@@ -311,7 +311,7 @@ func (m Model) catalogueCounts(room int) []string {
 			for _, around := range [][2]string{
 				{"filter: ", " · " + found}, {"", " · " + found}, {"", fmt.Sprintf(" · %d ", shown)},
 			} {
-				if left := room - lipgloss.Width(around[0]+around[1]); left >= min(minTerm, lipgloss.Width(q)) {
+				if left := room - measure.Width(around[0]+around[1]); left >= min(minTerm, measure.Width(q)) {
 					counts = append(counts, around[0]+cutWords(q, min(left, 24))+around[1])
 				}
 			}
@@ -439,16 +439,16 @@ func (m Model) selectedLine(width int, cols capDelegate) string {
 	line := strings.Repeat(" ", marker)
 	idMarks, sumMarks := rowMarks(m.list, it.c)
 	summary := textclean.Terminal(it.c.Summary)
-	if idW, _, _ := cols.columns(tableWidth(width)); lipgloss.Width(it.c.ID) > idW {
+	if idW, _, _ := cols.columns(tableWidth(width)); measure.Width(it.c.ID) > idW {
 		line += drawMatched(cutID(it.c.ID, width-marker), it.c.ID, idMarks, theme.Subtle)
-		if width-lipgloss.Width(line)-lipgloss.Width(between) < min(lipgloss.Width(summary), minSummary) {
+		if width-measure.Width(line)-measure.Width(between) < min(measure.Width(summary), minSummary) {
 			return line
 		}
 		line += theme.Subtle.Render(between)
 	}
-	line += drawMatched(cutWords(summary, width-lipgloss.Width(line)), it.c.Summary, sumMarks, theme.Subtle)
+	line += drawMatched(cutWords(summary, width-measure.Width(line)), it.c.Summary, sumMarks, theme.Subtle)
 	for _, said := range waysToSay(it.c, m.needOf(it.c)) {
-		if lipgloss.Width(line)+lipgloss.Width(between+said) <= width {
+		if measure.Width(line)+measure.Width(between+said) <= width {
 			return line + theme.Subtle.Render(between+said)
 		}
 	}
@@ -467,10 +467,10 @@ func (m Model) browseFooter() string {
 
 // cell left-aligns s in a column of w rendered cells.
 func cell(s string, w int) string {
-	if gap := w - lipgloss.Width(s); gap > 0 {
+	if gap := w - measure.Width(s); gap > 0 {
 		return s + strings.Repeat(" ", gap)
 	}
-	return ansi.Truncate(s, w, "…")
+	return measure.Truncate(s, w, "…")
 }
 
 // agentNeed is what an agent needs for a capability on this machine: what the gate asks of
@@ -577,14 +577,14 @@ func (m Model) watchGate(from mode) (Model, tea.Cmd) {
 // is of and the last segment what it does. Cut at their end, the capabilities of a plugin
 // with a long name were one row drawn as many times as there are of them.
 func cutID(id string, cells int) string {
-	wide := lipgloss.Width(id)
+	wide := measure.Width(id)
 	if wide <= cells {
 		return id
 	}
 	room := max(cells-1, 0)
 	leaf := id[strings.LastIndexByte(id, '.')+1:]
-	end := min(lipgloss.Width(leaf), room*2/3)
-	return ansi.Truncate(id, room-end, "") + "…" + ansi.TruncateLeft(id, wide-end, "")
+	end := min(measure.Width(leaf), room*2/3)
+	return measure.Truncate(id, room-end, "") + "…" + measure.TruncateLeft(id, wide-end, "")
 }
 
 // permissionText is the permission column's value, unstyled — what the
@@ -693,7 +693,7 @@ var permissionKinds = []plugin.Capability{
 func (m Model) permissionLegend(avail int) []string {
 	words := 0
 	for _, c := range permissionKinds {
-		words = max(words, lipgloss.Width(permissionText(c, agentNeed{Need: toolcall.NeedOf(c, nil)})))
+		words = max(words, measure.Width(permissionText(c, agentNeed{Need: toolcall.NeedOf(c, nil)})))
 	}
 	room := max(avail-words-gutter, 1)
 	lines := []string{theme.PanelTitle.Render("Permission — what an agent needs")}
@@ -707,7 +707,7 @@ func (m Model) permissionLegend(avail int) []string {
 	}
 	if len(m.barred) > 0 {
 		or := "or " + needSentence(agentNeed{noGrant: m.noGrant})
-		for line := range strings.SplitSeq(ansi.Wrap(or, room, ""), "\n") {
+		for line := range strings.SplitSeq(measure.Wrap(or, room, ""), "\n") {
 			lines = append(lines, strings.Repeat(" ", words+gutter)+line)
 		}
 	}
@@ -739,7 +739,7 @@ func safetyStyle(s plugin.Safety) lipgloss.Style {
 // padding left unstyled so the column still lines up.
 func permissionCell(c plugin.Capability, need agentNeed, w int) string {
 	text := permissionText(c, need)
-	if gap := w - lipgloss.Width(text); gap > 0 {
+	if gap := w - measure.Width(text); gap > 0 {
 		return permissionLabel(c, need) + strings.Repeat(" ", gap)
 	}
 	return permissionLabel(c, need)
@@ -748,9 +748,9 @@ func permissionCell(c plugin.Capability, need agentNeed, w int) string {
 // rightAlign pads left against right within width, measuring rendered cells so
 // styling does not shift the column.
 func rightAlign(left, right string, width int) string {
-	gap := width - ansi.StringWidth(left) - ansi.StringWidth(right)
+	gap := width - measure.Width(left) - measure.Width(right)
 	if gap < 1 {
-		return ansi.Truncate(left, max(width-ansi.StringWidth(right)-1, 1), "…") + " " + right
+		return measure.Truncate(left, max(width-measure.Width(right)-1, 1), "…") + " " + right
 	}
 	return left + strings.Repeat(" ", gap) + right
 }

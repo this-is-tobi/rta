@@ -5,9 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-
 	"github.com/this-is-tobi/rta/internal/grading"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -46,7 +45,7 @@ func usageBars(t view.Table, g glyphs) ([][]string, bool) {
 		widest := 0
 		for _, row := range rows {
 			if _, ok := grading.Percent(row[col]); ok {
-				widest = max(widest, lipgloss.Width(strings.TrimSpace(row[col])))
+				widest = max(widest, measure.Width(strings.TrimSpace(row[col])))
 			}
 		}
 		for _, row := range rows {
@@ -67,7 +66,7 @@ func barred(cell string, widest int, g glyphs) (string, bool) {
 		return "", false
 	}
 	number := strings.TrimSpace(cell)
-	return usageBar(pct, g) + " " + strings.Repeat(" ", max(widest-lipgloss.Width(number), 0)) + number, true
+	return usageBar(pct, g) + " " + strings.Repeat(" ", max(widest-measure.Width(number), 0)) + number, true
 }
 
 // usageBar is a usage cell's bar, all of it in the colour of the cell.
@@ -95,5 +94,5 @@ func barOf(pct float64, width int, g glyphs) (full, rest string) {
 	if n%steps > 0 {
 		full += g.half
 	}
-	return full, strings.Repeat(g.empty, width-lipgloss.Width(full))
+	return full, strings.Repeat(g.empty, width-measure.Width(full))
 }

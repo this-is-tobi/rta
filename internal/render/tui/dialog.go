@@ -16,6 +16,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/passkey"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -227,11 +228,11 @@ func (m Model) dialogGeometry() dialogGeometry {
 	}
 	confirm := button(textclean.Terminal(d.confirm), d.focus == focusConfirm)
 	cancel := button(textclean.Terminal(d.cancel), d.focus == focusCancel)
-	buttons := lipgloss.Width(confirm) + dialogGap + lipgloss.Width(cancel)
+	buttons := measure.Width(confirm) + dialogGap + measure.Width(cancel)
 	pad := max((inner-buttons)/2, 0)
 	buttonLine := strings.Repeat(" ", pad) + confirm + strings.Repeat(" ", dialogGap) + cancel
 
-	body := strings.Split(ansi.Wrap(textclean.Terminal(d.body), inner, " "), "\n")
+	body := strings.Split(measure.Wrap(textclean.Terminal(d.body), inner, " "), "\n")
 	// The buttons are the one thing a short terminal may not lose, so the body
 	// gives way first: the question is already in the title. What the body has
 	// is the screen less the bar, which overlayDialog keeps clear, and less the
@@ -252,8 +253,8 @@ func (m Model) dialogGeometry() dialogGeometry {
 	g.x = max((m.width-width)/2, 0)
 	g.y = max((m.height-bar-len(lines))/2, top)
 	g.buttonRow = g.y + 1 + len(body) + 1
-	g.confirm = [2]int{g.x + 2 + pad, g.x + 2 + pad + lipgloss.Width(confirm)}
-	g.cancel = [2]int{g.confirm[1] + dialogGap, g.confirm[1] + dialogGap + lipgloss.Width(cancel)}
+	g.confirm = [2]int{g.x + 2 + pad, g.x + 2 + pad + measure.Width(confirm)}
+	g.cancel = [2]int{g.confirm[1] + dialogGap, g.confirm[1] + dialogGap + measure.Width(cancel)}
 	return g
 }
 
@@ -316,9 +317,9 @@ func (m Model) overlayDialog(base string) string {
 			lines[i] = dim(plain)
 			continue
 		}
-		left := ansi.Truncate(plain, g.x, "")
-		left += strings.Repeat(" ", max(g.x-lipgloss.Width(left), 0))
-		right := ansi.TruncateLeft(plain, g.x+g.boxWidth, "")
+		left := measure.Truncate(plain, g.x, "")
+		left += strings.Repeat(" ", max(g.x-measure.Width(left), 0))
+		right := measure.TruncateLeft(plain, g.x+g.boxWidth, "")
 		lines[i] = dim(left) + g.lines[i-g.y] + dim(right)
 	}
 	return strings.Join(lines, "\n")

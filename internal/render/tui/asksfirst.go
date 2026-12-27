@@ -8,10 +8,10 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -243,9 +243,9 @@ func (m Model) askedLabel(line *askedLine) (label string, left int) {
 		return line.said(), 0
 	}
 	w, most := max(m.width-8, 8), max(m.height/2, 1)
-	room := w - lipgloss.Width(line.word) - 1 - lipgloss.Width(line.where)
+	room := w - measure.Width(line.word) - 1 - measure.Width(line.where)
 	for _, k := range askedKeys(line, false) {
-		room -= lipgloss.Width(" · " + k.display + " " + k.label)
+		room -= measure.Width(" · " + k.display + " " + k.label)
 	}
 	start := line.start(max(room, recordRoom))
 	for shown := len(line.rest); ; shown-- {

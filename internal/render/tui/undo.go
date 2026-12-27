@@ -6,9 +6,9 @@ import (
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 )
 
 // ctrl+z on the dashboard, which takes back the last thing a key did to the
@@ -263,7 +263,7 @@ func (m Model) nothingToUndo() string {
 // whole, and the last where it has no room for any: half a command is no way back.
 func (m Model) fitting(forms ...string) string {
 	for _, form := range forms {
-		if m.width <= 0 || ansi.StringWidth(form) <= m.width-3 {
+		if m.width <= 0 || measure.Width(form) <= m.width-3 {
 			return form
 		}
 	}

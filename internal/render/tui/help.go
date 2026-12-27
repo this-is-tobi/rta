@@ -7,8 +7,8 @@ import (
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 )
 
@@ -164,7 +164,7 @@ func wrapWords(s string, width int) []string {
 		switch {
 		case line == "":
 			line = w
-		case lipgloss.Width(line)+1+lipgloss.Width(w) <= width:
+		case measure.Width(line)+1+measure.Width(w) <= width:
 			line += " " + w
 		default:
 			lines = append(lines, line)
@@ -187,11 +187,11 @@ const helpGutter = 3
 func helpEntries(items []hintItem, keyW, avail int) [][]string {
 	entries := make([][]string, 0, len(items))
 	for _, it := range items {
-		row := theme.Key.Render(it.display) + strings.Repeat(" ", keyW-lipgloss.Width(it.display)+2) + it.label
+		row := theme.Key.Render(it.display) + strings.Repeat(" ", keyW-measure.Width(it.display)+2) + it.label
 		entry := []string{row}
 		if also := hiddenKeys(it); len(also) > 0 {
 			suffix := "also " + strings.Join(also, " ")
-			if lipgloss.Width(row)+2+lipgloss.Width(suffix) <= avail {
+			if measure.Width(row)+2+measure.Width(suffix) <= avail {
 				entry[0] += "  " + theme.Subtle.Render(suffix)
 			} else {
 				indent := strings.Repeat(" ", keyW+2)
@@ -273,7 +273,7 @@ func (m Model) helpColumns(items []hintItem, keyW int) ([]string, bool) {
 	widest := func(lines []string) int {
 		w := 0
 		for _, l := range lines {
-			w = max(w, lipgloss.Width(l))
+			w = max(w, measure.Width(l))
 		}
 		return w
 	}
@@ -302,7 +302,7 @@ func (m Model) helpColumns(items []hintItem, keyW int) ([]string, bool) {
 		if i < len(right) {
 			r = right[i]
 		}
-		lines[i] = l + strings.Repeat(" ", leftW-lipgloss.Width(l)+helpGutter) + r
+		lines[i] = l + strings.Repeat(" ", leftW-measure.Width(l)+helpGutter) + r
 	}
 	return lines, true
 }
@@ -329,7 +329,7 @@ func (m Model) helpList() (lines []string, visible int) {
 	items := closed.footerItems(m.mode)
 	keyW := 0
 	for _, it := range items {
-		keyW = max(keyW, lipgloss.Width(it.display))
+		keyW = max(keyW, measure.Width(it.display))
 	}
 	avail := m.width - 4 // panel's own chrome: "│ " and " │"
 	if m.width <= 0 {
@@ -385,12 +385,12 @@ func (m Model) helpView() string {
 		name = "keys on the " + m.pick.kind.noun()
 	}
 	head := panelHead{Title: name, Right: "esc or ? closes", Foot: foot}
-	width := max(lipgloss.Width(wide)+4, lipgloss.Width(head.Title)+lipgloss.Width(head.Right)+9)
+	width := max(measure.Width(wide)+4, measure.Width(head.Title)+measure.Width(head.Right)+9)
 	if m.width > 0 && width > m.width {
 		// Too narrow for the screen's name and the way out together: the way
 		// out gets shorter, and then the name goes, before the way out does.
 		head.Right = "esc closes"
-		width = max(lipgloss.Width(wide)+4, lipgloss.Width(head.Title)+lipgloss.Width(head.Right)+9)
+		width = max(measure.Width(wide)+4, measure.Width(head.Title)+measure.Width(head.Right)+9)
 		if width > m.width {
 			head = panelHead{Title: "keys · esc closes", Foot: foot}
 		}
@@ -402,7 +402,7 @@ func (m Model) helpView() string {
 	}
 	box := panel(head, body, width, height, true)
 	if m.width > 0 && m.height > 0 {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
+		return measure.Center(m.width, m.height, box)
 	}
 	return box
 }

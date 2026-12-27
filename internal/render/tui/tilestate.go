@@ -10,6 +10,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/clock"
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -100,7 +101,7 @@ const notRunYet = "not run yet — r runs it"
 // way, or that nothing has asked.
 func (t tile) waitsFor(inner int) string {
 	if t.deferred(time.Now()) {
-		return ansi.Wordwrap(notRunYet, max(inner, 1), "")
+		return measure.Wordwrap(notRunYet, max(inner, 1), "")
 	}
 	return "loading…"
 }

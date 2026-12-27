@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 )
@@ -69,7 +69,7 @@ func (b band) saidLines(inner int) []string {
 		if said.text == "" {
 			continue
 		}
-		wrapped := ansi.Wrap(textclean.Terminal(said.text), max(inner-pluginTextAt, 1), "")
+		wrapped := measure.Wrap(textclean.Terminal(said.text), max(inner-pluginTextAt, 1), "")
 		for line := range strings.SplitSeq(wrapped, "\n") {
 			lines = append(lines, said.style.Render(line))
 		}
@@ -114,7 +114,7 @@ func renderBands(bands []band, sel, scroll, visible, inner int) string {
 			if j < len(row.detail) {
 				line = row.detail[j]
 			}
-			b.WriteString(ansi.Truncate(indent+line, inner, "…") + "\n")
+			b.WriteString(measure.Truncate(indent+line, inner, "…") + "\n")
 			// Under the first line, which is what it qualifies: the second line a
 			// band has always had was taken by the note where it was one, and
 			// the credentials follow it.
@@ -141,14 +141,14 @@ func renderBands(bands []band, sel, scroll, visible, inner int) string {
 // give, and is cut with an ellipsis down to that alone; a pane too narrow for
 // the status beside it is cut at its edge, as any line wider than it is.
 func bandRule(name, right string, selected bool, inner int) string {
-	if room := inner - lipgloss.Width(right) - 5; lipgloss.Width(name) > room {
-		name = ansi.Truncate(name, max(room, 1), "…")
+	if room := inner - measure.Width(right) - 5; measure.Width(name) > room {
+		name = measure.Truncate(name, max(room, 1), "…")
 	}
 	mark, label := " ", theme.Key.Render(" "+name+" ")
 	if selected {
 		mark, label = theme.AccentTxt.Render("❯"), theme.Title.Render(" "+name+" ")
 	}
-	rule := max(inner-lipgloss.Width(" "+name+" ")-lipgloss.Width(right)-3, 0)
+	rule := max(inner-measure.Width(" "+name+" ")-measure.Width(right)-3, 0)
 	return theme.Subtle.Render("─") + mark + label + theme.Subtle.Render(strings.Repeat("─", rule)) +
 		right + theme.Subtle.Render("─")
 }

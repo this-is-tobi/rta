@@ -6,9 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
-
 	"github.com/this-is-tobi/rta/internal/charset"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -127,7 +126,7 @@ func Inspect(t view.Table, row int, o InspectOptions) (Inspection, error) {
 	if o.Spell {
 		text = charset.Framed(text)
 	}
-	if key := legend(st, o.Fates, spans, strings.Repeat(" ", lipgloss.Width(rs.lead(0, st))-2)); key != "" {
+	if key := legend(st, o.Fates, spans, strings.Repeat(" ", measure.Width(rs.lead(0, st))-2)); key != "" {
 		text += "\n\n" + key
 	}
 	return Inspection{Text: text, Fields: spans}, nil

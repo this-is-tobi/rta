@@ -10,11 +10,11 @@ import (
 	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/match"
 	"github.com/this-is-tobi/rta/internal/plugindist"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -666,7 +666,7 @@ func (m Model) renderSearchBar(width int, selected bool) string {
 	if selected {
 		glyph, text = theme.AccentTxt.Render(" ❯ "), theme.Key.Render(info)
 	}
-	return ansi.Truncate(glyph+text, max(width, 1), "…")
+	return measure.Truncate(glyph+text, max(width, 1), "…")
 }
 
 // searchStartHint says what starts a search from where the selection is: the
@@ -691,11 +691,11 @@ var searchEmptyHints = []string{
 // searchEmptyHint is the longest of them that fits in width cells.
 func searchEmptyHint(width int) string {
 	for _, h := range searchEmptyHints {
-		if lipgloss.Width(h) <= width {
+		if measure.Width(h) <= width {
 			return h
 		}
 	}
-	return ansi.Truncate(searchEmptyHints[len(searchEmptyHints)-1], max(width, 1), "…")
+	return measure.Truncate(searchEmptyHints[len(searchEmptyHints)-1], max(width, 1), "…")
 }
 
 // renderSearchTile draws the full-width live search box: a query line and a
@@ -721,7 +721,7 @@ func (m Model) renderSearchTile(width int, selected bool) string {
 			marker, style = theme.AccentTxt.Render("❯ "), theme.Key
 		}
 		tail := permissionLabel(c, m.needOf(c)) + " "
-		line := marker + searchRow(c, found[first+i], style, inner-ansi.StringWidth(marker+tail)-2)
+		line := marker + searchRow(c, found[first+i], style, inner-measure.Width(marker+tail)-2)
 		// A caret on the first and last visible line says the list continues
 		// in that direction — the same language the tile grid uses. It sits
 		// against the right edge, where a scrollbar would be, so it reads as
@@ -742,7 +742,7 @@ func (m Model) renderSearchTile(width int, selected bool) string {
 	}
 	switch hint := m.searchHint(); {
 	case hint != "":
-		lines = append(lines, theme.Subtle.Render(ansi.Truncate("  "+hint, max(inner, 1), "…")))
+		lines = append(lines, theme.Subtle.Render(measure.Truncate("  "+hint, max(inner, 1), "…")))
 	case m.query != "" && len(results) == 0:
 		lines = append(lines, theme.Subtle.Render("  no matches"))
 	case m.query == "":
@@ -772,7 +772,7 @@ func (m Model) renderSearchTile(width int, selected bool) string {
 func searchRow(c plugin.Capability, by match.Result, style lipgloss.Style, room int) string {
 	const between = "  "
 	line := drawMatched(cutID(c.ID, max(room, 1)), c.ID, by.Marks(c.ID), style)
-	left := room - ansi.StringWidth(line+between)
+	left := room - measure.Width(line+between)
 	if left < minSearchSummary {
 		return line
 	}
@@ -1010,7 +1010,7 @@ func (m Model) dashboardView() string {
 		// select, move and hide what is not there.
 		if m.height-lipgloss.Height(frame) >= 1 {
 			note := "  no tiles — p brings hidden ones back, + adds one"
-			frame = header + "\n" + search + "\n" + theme.Subtle.Render(ansi.Truncate(note, max(m.width, 1), "…")) + "\n" + footer
+			frame = header + "\n" + search + "\n" + theme.Subtle.Render(measure.Truncate(note, max(m.width, 1), "…")) + "\n" + footer
 		}
 		return frame
 	}
@@ -1043,11 +1043,11 @@ var tooSmallNotes = []string{tooSmallNote, "terminal too small", "too small"}
 // indented as the other notes under the search are.
 func (m Model) tooSmallLine() string {
 	for _, note := range tooSmallNotes {
-		if line := "  " + note; m.width <= 0 || lipgloss.Width(line) <= m.width {
+		if line := "  " + note; m.width <= 0 || measure.Width(line) <= m.width {
 			return theme.Subtle.Render(line)
 		}
 	}
-	return theme.Subtle.Render(ansi.Truncate("  "+tooSmallNotes[len(tooSmallNotes)-1], max(m.width, 1), "…"))
+	return theme.Subtle.Render(measure.Truncate("  "+tooSmallNotes[len(tooSmallNotes)-1], max(m.width, 1), "…"))
 }
 
 // tooSmallFrame is the dashboard on a terminal with no room for a row of tiles:
@@ -1070,7 +1070,7 @@ func (m Model) tooSmallFrame(header, search, footer string) string {
 // less than the arrow did.
 func (m Model) moreHint(header, arrow string) string {
 	for _, hint := range []string{"  " + arrow + " more", "  " + arrow} {
-		if m.width <= 0 || lipgloss.Width(header)+lipgloss.Width(hint) <= m.width {
+		if m.width <= 0 || measure.Width(header)+measure.Width(hint) <= m.width {
 			return theme.Subtle.Render(hint)
 		}
 	}

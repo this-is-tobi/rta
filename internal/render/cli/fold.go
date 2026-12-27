@@ -6,6 +6,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -62,26 +63,26 @@ func (st styles) sectionHeading(title string, f *Folded, here bool) string {
 	if f != nil {
 		size, state = f.Size, f.State
 	}
-	join := lipgloss.Width(st.glyphs.join)
+	join := measure.Width(st.glyphs.join)
 	part := func(s string) int {
 		if s == "" {
 			return 0
 		}
-		return join + lipgloss.Width(s)
+		return join + measure.Width(s)
 	}
 	if st.width > 0 && f != nil {
 		over := func() int {
-			return lipgloss.Width(lead) + lipgloss.Width(title) + part(size) + part(state) - st.width
+			return measure.Width(lead) + measure.Width(title) + part(size) + part(state) - st.width
 		}
 		if over() > 0 {
 			size = ""
 		}
 		if n := over(); n > 0 {
-			keep := max(lipgloss.Width(title)-n, min(lipgloss.Width(title), foldedTitle))
+			keep := max(measure.Width(title)-n, min(measure.Width(title), foldedTitle))
 			title = Shorten(title, keep, ShapeEnd, st.ascii)
 		}
 		if n := over(); n > 0 {
-			state = ansi.Truncate(state, max(lipgloss.Width(state)-n, 1), st.glyphs.ellipsis)
+			state = measure.Truncate(state, max(measure.Width(state)-n, 1), st.glyphs.ellipsis)
 		}
 	}
 	segs := []segment{{text: lead, style: *st.faint}, {text: title, style: st.paneName()}}
@@ -94,7 +95,7 @@ func (st styles) sectionHeading(title string, f *Folded, here bool) string {
 	// title in Thai has more cells on most terminals than it was laid out by.
 	used := 0
 	for _, s := range segs {
-		used += max(lipgloss.Width(s.text), ansi.StringWidthWc(s.text))
+		used += max(measure.Width(s.text), ansi.StringWidthWc(s.text))
 	}
 	// Left off where the title has the whole line, as it is under a rule of none.
 	if pad := st.width - used - 1; pad > 0 {

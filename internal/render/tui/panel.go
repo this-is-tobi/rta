@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -80,7 +80,7 @@ func (h panelHead) cells(s string) int {
 	if h.Widest {
 		return textclean.FramedCells(s)
 	}
-	return lipgloss.Width(s)
+	return measure.Width(s)
 }
 
 // boxGlyphs are the characters a panel's border is drawn in.
@@ -158,8 +158,8 @@ func panel(h panelHead, body string, width, height int, focus bool) string {
 		}
 		title += note.Render("  " + h.Note)
 	}
-	title = ansi.Truncate(title, room, "…")
-	fill := width - h.cells(title) - lipgloss.Width(rightSeg) - 6
+	title = measure.Truncate(title, room, "…")
+	fill := width - h.cells(title) - measure.Width(rightSeg) - 6
 	top := border.Render(box.topLeft+box.across+" ") + title + " " +
 		border.Render(strings.Repeat(box.across, max(fill, 0))) +
 		rightSeg + border.Render(box.across+box.topRight)
@@ -178,14 +178,14 @@ func panel(h panelHead, body string, width, height int, focus bool) string {
 	var b strings.Builder
 	b.WriteString(top)
 	for _, line := range lines {
-		line = ansi.Truncate(line, inner, "…")
+		line = measure.Truncate(line, inner, "…")
 		pad := strings.Repeat(" ", max(inner-h.cells(line), 0))
 		b.WriteString("\n" + side + " " + line + pad + " " + side)
 	}
 	// Bottom border: "╰─fill─ foot ─╯", the foot dropped when it would not leave
 	// the corners and one stretch of line.
-	if foot := " " + theme.Subtle.Render(h.Foot) + " "; h.Foot != "" && lipgloss.Width(h.Foot) <= footRoom(width) {
-		fill := width - lipgloss.Width(foot) - 3
+	if foot := " " + theme.Subtle.Render(h.Foot) + " "; h.Foot != "" && measure.Width(h.Foot) <= footRoom(width) {
+		fill := width - measure.Width(foot) - 3
 		b.WriteString("\n" + border.Render(box.bottomLeft+strings.Repeat(box.across, fill)) + foot +
 			border.Render(box.across+box.bottomRight))
 		return b.String()
@@ -206,7 +206,7 @@ func nameRoom(width int, right string) (cells int, drawn bool) {
 	if right == "" {
 		return cells, true
 	}
-	if beside := cells - lipgloss.Width(right) - 2; beside >= 8 {
+	if beside := cells - measure.Width(right) - 2; beside >= 8 {
 		return beside, true
 	}
 	return cells, false

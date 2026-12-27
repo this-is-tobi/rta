@@ -6,10 +6,9 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"charm.land/lipgloss/v2"
-
 	"github.com/this-is-tobi/rta/internal/grading"
 	"github.com/this-is-tobi/rta/internal/inorder"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -478,11 +477,11 @@ func verdictOf(value string, kind view.Grade) (word, says string) {
 		}
 		word = strings.ToLower(word)
 	}
-	if lipgloss.Width(word) > maxVerdict {
+	if measure.Width(word) > maxVerdict {
 		// A sentence with nothing in it to end the verdict at: the words that fit.
 		end := 0
 		for i, r := range word {
-			if r == ' ' && lipgloss.Width(word[:i]) <= maxVerdict {
+			if r == ' ' && measure.Width(word[:i]) <= maxVerdict {
 				end = i
 			}
 		}

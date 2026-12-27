@@ -10,9 +10,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	huh "charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -660,7 +660,7 @@ type barCell struct {
 // leaves both rows a plain list. Only the forms ask for it.
 func layout(items []hintItem, keep []bool, width, maxLines int, balance bool) (string, int) {
 	sep := theme.Subtle.Render(" · ")
-	sepW := lipgloss.Width(sep)
+	sepW := measure.Width(sep)
 	// What a sentence leaves the end of its last row free for: the hints that
 	// say how to leave, which are the last of the rest to be dropped. Not the
 	// command list's key ranked beside them, which a refusal outranks: the list
@@ -669,7 +669,7 @@ func layout(items []hintItem, keep []bool, width, maxLines int, balance bool) (s
 	reserve := 0
 	for i, it := range items {
 		if keep[i] && !it.wrap && it.rank <= rankLeave && !slices.Contains(it.keys, bindCommands.keys[0]) {
-			reserve += sepW + lipgloss.Width(it.display+" "+it.label)
+			reserve += sepW + measure.Width(it.display+" "+it.label)
 		}
 	}
 
@@ -724,15 +724,15 @@ func layout(items []hintItem, keep []bool, width, maxLines int, balance bool) (s
 	}
 	for _, p := range parts {
 		if len(p) == 1 {
-			put(barCell{text: p[0], w: lipgloss.Width(p[0])})
+			put(barCell{text: p[0], w: measure.Width(p[0])})
 			continue
 		}
 		flush()
 		for _, r := range p[:len(p)-1] {
-			rows = append(rows, []barCell{{text: r, w: lipgloss.Width(r), fixed: true}})
+			rows = append(rows, []barCell{{text: r, w: measure.Width(r), fixed: true}})
 		}
 		last := p[len(p)-1]
-		begin(barCell{text: last, w: lipgloss.Width(last), fixed: true})
+		begin(barCell{text: last, w: measure.Width(last), fixed: true})
 	}
 	if dropped {
 		more := barCell{text: theme.Subtle.Render("…"), w: 1}
@@ -781,7 +781,7 @@ func (m Model) inRows(it hintItem, whole string, w int) hintItem {
 	for _, row := range rows[:len(rows)-1] {
 		_, last, _ = strings.Cut(last, row)
 	}
-	rows[len(rows)-1] = ansi.Truncate(strings.TrimLeft(last, " "), w, "…")
+	rows[len(rows)-1] = measure.Truncate(strings.TrimLeft(last, " "), w, "…")
 	if len(rows) == 1 {
 		it.label = rows[0]
 		return it
@@ -810,7 +810,7 @@ func (it hintItem) styledRows() []string {
 	styled := make([]string, len(it.rows))
 	styled[0] = first
 	for i, row := range it.rows[1:] {
-		styled[i+1] = strings.Repeat(" ", ansi.StringWidth(it.display)+1) + rest.Render(row)
+		styled[i+1] = strings.Repeat(" ", measure.Width(it.display)+1) + rest.Render(row)
 	}
 	return styled
 }
@@ -828,7 +828,7 @@ func sentenceRows(it hintItem, width, maxLines, reserve int) []string {
 		lines = wrapped(elide(it.label, w, maxLines, reserve), w, maxLines, 0)
 	}
 	if lines == nil {
-		lines = []string{ansi.Truncate(it.label, w, "…")}
+		lines = []string{measure.Truncate(it.label, w, "…")}
 	}
 	rows := make([]string, len(lines))
 	for i, line := range lines {
@@ -847,8 +847,8 @@ func sentenceRows(it hintItem, width, maxLines, reserve int) []string {
 // wrapped is text in rows of w cells, or nil when it needs more than maxLines of
 // them or would leave the last of those less than reserve cells short of w.
 func wrapped(text string, w, maxLines, reserve int) []string {
-	lines := strings.Split(ansi.Wrap(text, w, ""), "\n")
-	if len(lines) > maxLines || (len(lines) == maxLines && ansi.StringWidth(lines[len(lines)-1]) > w-reserve) {
+	lines := strings.Split(measure.Wrap(text, w, ""), "\n")
+	if len(lines) > maxLines || (len(lines) == maxLines && measure.Width(lines[len(lines)-1]) > w-reserve) {
 		return nil
 	}
 	return lines
@@ -869,19 +869,19 @@ func elide(text string, w, maxLines, reserve int) string {
 	capacity := maxLines*w - reserve - 2 // the mark of the cut and the space after it
 	headCells := capacity / 3
 	if message, _, ok := strings.Cut(text, " — "); ok {
-		if lead := ansi.StringWidth(message) + 3; lead <= capacity/2 { // 3 for the dash and its spaces
+		if lead := measure.Width(message) + 3; lead <= capacity/2 { // 3 for the dash and its spaces
 			headCells = lead + (capacity-lead)/3
 		}
 	}
-	total := ansi.StringWidth(text)
-	head := ansi.Truncate(text, headCells, "")
+	total := measure.Width(text)
+	head := measure.Truncate(text, headCells, "")
 	if len(head) < len(text) && text[len(head)] != ' ' {
 		if i := strings.LastIndexByte(head, ' '); i > 0 {
 			head = head[:i]
 		}
 	}
 	for tailCells := capacity - headCells; tailCells > 0; tailCells-- {
-		tail := ansi.TruncateLeft(text, total-tailCells, "")
+		tail := measure.TruncateLeft(text, total-tailCells, "")
 		if from := len(text) - len(tail); from > 0 && text[from-1] != ' ' {
 			if i := strings.IndexByte(tail, ' '); i >= 0 {
 				tail = tail[i+1:]
@@ -892,7 +892,7 @@ func elide(text string, w, maxLines, reserve int) string {
 			return cut
 		}
 	}
-	return ansi.Truncate(text, w*maxLines-reserve, "…")
+	return measure.Truncate(text, w*maxLines-reserve, "…")
 }
 
 // footerMaxLines bounds how tall a hint bar may grow. Two lines is enough
@@ -1034,7 +1034,7 @@ func (m Model) leftItem(screen mode) (hintItem, bool) {
 	warn := theme.WarnText
 	said := m.left.text
 	if m.width > 0 {
-		said = ansi.Truncate(said, max(m.width-3, 8), "…")
+		said = measure.Truncate(said, max(m.width-3, 8), "…")
 	}
 	return hintItem{display: "⚠", label: said, rank: rankNotice, style: &warn}, true
 }
@@ -1294,7 +1294,7 @@ func (m Model) footerFor(screen mode) string {
 			label = "remove " + textclean.Name(m.armedDelete) + " from " + textclean.Name(m.profileOpen)
 		}
 		if m.width > 0 {
-			label = ansi.Truncate(label, max(m.width-3, 8), "…")
+			label = measure.Truncate(label, max(m.width-3, 8), "…")
 		}
 		bad := theme.BadText
 		return m.questionBar([]hintItem{

@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -49,7 +49,7 @@ func prettyHeat(w io.Writer, c view.Chart, st styles) error {
 	nameWidth := 0
 	for i, s := range c.Series {
 		names[i] = axisLabel(s.Name)
-		nameWidth = max(nameWidth, lipgloss.Width(names[i]))
+		nameWidth = max(nameWidth, measure.Width(names[i]))
 	}
 	offset := nameWidth
 	if nameWidth > 0 {
@@ -248,7 +248,7 @@ func heatLabels(labels []string, columns, offset, cell int, st styles) string {
 				continue
 			}
 			start := offset + i*cell
-			s := axisSpan{start, start + lipgloss.Width(name), name}
+			s := axisSpan{start, start + measure.Width(name), name}
 			fits = s.to <= end && (len(placed) == 0 || s.from-placed[len(placed)-1].to >= axisGap)
 			placed = append(placed, s)
 		}
@@ -313,14 +313,14 @@ func heatCellName(c view.Chart, row, col int) string {
 func heatFitted(offset int, st styles, parts ...string) string {
 	pick := parts[0]
 	if st.width > 0 {
-		pick = ansi.Truncate(parts[len(parts)-1], st.width, st.glyphs.ellipsis)
+		pick = measure.Truncate(parts[len(parts)-1], st.width, st.glyphs.ellipsis)
 		for _, p := range parts {
-			if lipgloss.Width(p) <= st.width {
+			if measure.Width(p) <= st.width {
 				pick = p
 				break
 			}
 		}
-		offset = max(min(offset, st.width-lipgloss.Width(pick)), 0)
+		offset = max(min(offset, st.width-measure.Width(pick)), 0)
 	}
 	return strings.Repeat(" ", offset) + pick
 }

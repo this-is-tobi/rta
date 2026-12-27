@@ -5,8 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -128,7 +127,7 @@ const maxFigure = 24
 // figures is whether a column holds nothing wider than a figure. A column of them is
 // never wrapped, which is too much to ask of a narrow screen for a sentence.
 func figures(rows [][]string, col int) bool {
-	return !slices.ContainsFunc(rows, func(row []string) bool { return lipgloss.Width(row[col]) > maxFigure })
+	return !slices.ContainsFunc(rows, func(row []string) bool { return measure.Width(row[col]) > maxFigure })
 }
 
 // forTable is st for a table inside a text: every value whole, and none of what was

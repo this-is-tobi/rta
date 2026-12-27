@@ -6,6 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -75,7 +76,7 @@ func figuresOf(kv view.KeyValue, keyCol int, st styles, series map[string][]floa
 			continue
 		}
 		lines = append(lines, f)
-		valueCol, shares = max(valueCol, lipgloss.Width(p.Value)), shares || f.share
+		valueCol, shares = max(valueCol, measure.Width(p.Value)), shares || f.share
 	}
 	at := keyCol + valueCol + trendGap
 	room := st.width - at
@@ -118,7 +119,7 @@ func (f figureLine) draw(bar, trend, room int, st styles, style lipgloss.Style) 
 		return before
 	}
 	if bar > 0 {
-		before += strings.Repeat(" ", bar+trendGap-lipgloss.Width(before))
+		before += strings.Repeat(" ", bar+trendGap-measure.Width(before))
 	}
 	return before + st.faint.Render(moved)
 }

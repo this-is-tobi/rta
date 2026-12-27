@@ -9,8 +9,8 @@ import (
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -552,13 +552,13 @@ func (m Model) filterLine() string {
 	named := len(walkedLists(m.result.returned)) > 1
 	i := slices.IndexFunc(filters, func(f listFilter) bool { return f.typed })
 	if i < 0 {
-		return " " + ansi.Truncate(filtersKept(filters, named, width), width, "…")
+		return " " + measure.Truncate(filtersKept(filters, named, width), width, "…")
 	}
 	box, others := filters[i], ""
 	if len(filters) > 1 {
 		others = " · " + filtersKept(slices.Delete(slices.Clone(filters), i, i+1), named, width)
 	}
-	return " " + ansi.Truncate(box.typing(named, others, width), width, "…")
+	return " " + measure.Truncate(box.typing(named, others, width), width, "…")
 }
 
 // typing is the box: the key that opened it, the text and the caret after it,
@@ -567,13 +567,13 @@ func (m Model) filterLine() string {
 func (f listFilter) typing(named bool, others string, width int) string {
 	lead := theme.AccentTxt.Render("/") + " "
 	if named {
-		lead += theme.Subtle.Render(ansi.Truncate(oneLine(f.title), max(width/3, 4), "…") + " › ")
+		lead += theme.Subtle.Render(measure.Truncate(oneLine(f.title), max(width/3, 4), "…") + " › ")
 	}
 	// Room for the text and the caret, the text whole where it is short.
-	enough := min(ansi.StringWidth(f.text), max(width/3, 8)) + 1
+	enough := min(measure.Width(f.text), max(width/3, 8)) + 1
 	tail := ""
 	for _, tail = range []string{f.count() + f.rest() + others, f.count() + f.rest(), f.count(), fmt.Sprintf("%d/%d", f.shown, f.stops())} {
-		if ansi.StringWidth(lead)+enough+2+ansi.StringWidth(tail) <= width {
+		if measure.Width(lead)+enough+2+measure.Width(tail) <= width {
 			break
 		}
 	}
@@ -581,7 +581,7 @@ func (f listFilter) typing(named bool, others string, width int) string {
 	if f.shown == 0 {
 		said = theme.WarnText
 	}
-	room := width - ansi.StringWidth(lead) - 1 - 2 - ansi.StringWidth(tail)
+	room := width - measure.Width(lead) - 1 - 2 - measure.Width(tail)
 	return lead + endOf(f.text, room) + theme.AccentTxt.Render("▏") + "  " + said.Render(tail)
 }
 
@@ -608,7 +608,7 @@ func filtersKept(filters []listFilter, named bool, width int) string {
 	}
 	whole := func(f listFilter) string { return `"` + f.text + `"` }
 	for _, rest := range []bool{true, false} {
-		if line := say(whole, rest); ansi.StringWidth(line) <= width {
+		if line := say(whole, rest); measure.Width(line) <= width {
 			return line
 		}
 	}
@@ -624,7 +624,7 @@ func filtersKept(filters []listFilter, named bool, width int) string {
 		return fmt.Sprintf("%d of %s · %s", shown, of, format.CountOf(len(filters), "filter"))
 	}
 	bare := say(func(listFilter) string { return `""` }, false)
-	if room := width - ansi.StringWidth(bare); room >= 4 {
+	if room := width - measure.Width(bare); room >= 4 {
 		return say(func(f listFilter) string { return `"` + endOf(f.text, room) + `"` }, false)
 	}
 	return filters[0].count()
@@ -632,8 +632,8 @@ func filtersKept(filters []listFilter, named bool, width int) string {
 
 // endOf is text cut from its start to w cells, the cut marked.
 func endOf(text string, w int) string {
-	if over := ansi.StringWidth(text) - w; over > 0 {
-		return ansi.TruncateLeft(text, over+1, "…")
+	if over := measure.Width(text) - w; over > 0 {
+		return measure.TruncateLeft(text, over+1, "…")
 	}
 	return text
 }

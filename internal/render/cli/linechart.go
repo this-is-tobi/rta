@@ -12,11 +12,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/guptarohit/asciigraph"
 
 	"github.com/this-is-tobi/rta/internal/inorder"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -211,7 +210,7 @@ func xAxis(labels []string, points, drawn, axis int, st styles) string {
 	to := from + drawn
 	span := func(i int) axisSpan {
 		name := pointLabel(labels, i)
-		width := lipgloss.Width(name)
+		width := measure.Width(name)
 		column := from
 		if points > 1 {
 			column += int(math.Round(float64(i*(drawn-1)) / float64(points-1)))
@@ -448,7 +447,7 @@ func wordUnit(unit string) bool { return strings.IndexFunc(unit, unicode.IsLette
 // axisWidth is the cells of a line of plot up to and including its axis.
 func axisWidth(line string) int {
 	head, _ := splitAxis(line)
-	return lipgloss.Width(head)
+	return measure.Width(head)
 }
 
 // splitAxis cuts a line of plot after its axis, which asciigraph draws as ┤,
@@ -496,11 +495,11 @@ func chartLegend(series []view.Series, unit string, precision int, st styles) []
 			withUnit(figure(last(s.Points), precision), unit),
 		}
 		for j, f := range rows[i] {
-			widths[j] = max(widths[j], lipgloss.Width(f))
+			widths[j] = max(widths[j], measure.Width(f))
 		}
-		nameWidth = max(nameWidth, lipgloss.Width(s.Name))
+		nameWidth = max(nameWidth, measure.Width(s.Name))
 	}
-	nameWidth = max(nameWidth, lipgloss.Width(named)-3)
+	nameWidth = max(nameWidth, measure.Width(named)-3)
 	figures := 0
 	for _, w := range widths {
 		figures += 2 + w
@@ -509,9 +508,9 @@ func chartLegend(series []view.Series, unit string, precision int, st styles) []
 		nameWidth = max(min(nameWidth, st.width-3-figures), 1)
 	}
 	right := func(s string, width int) string {
-		return strings.Repeat(" ", max(width-lipgloss.Width(s), 0)) + s
+		return strings.Repeat(" ", max(width-measure.Width(s), 0)) + s
 	}
-	head := pad(ansi.Truncate(named, 3+nameWidth, st.glyphs.ellipsis), 3+nameWidth)
+	head := pad(measure.Truncate(named, 3+nameWidth, st.glyphs.ellipsis), 3+nameWidth)
 	for j, h := range headings {
 		head += "  " + right(h, widths[j])
 	}
@@ -519,7 +518,7 @@ func chartLegend(series []view.Series, unit string, precision int, st styles) []
 	out = append(out, st.muted.Render(head))
 	for i, s := range series {
 		set := st.glyphs.plotOf(i)
-		line := st.series(i).Render(set.Horizontal+set.Horizontal) + " " + pad(ansi.Truncate(s.Name, nameWidth, st.glyphs.ellipsis), nameWidth)
+		line := st.series(i).Render(set.Horizontal+set.Horizontal) + " " + pad(measure.Truncate(s.Name, nameWidth, st.glyphs.ellipsis), nameWidth)
 		for j, f := range rows[i] {
 			line += "  " + right(f, widths[j])
 		}
@@ -535,5 +534,5 @@ func legendIndent(legend []string, axis int, st styles) int {
 	if st.width <= 0 {
 		return indent
 	}
-	return max(min(indent, st.width-lipgloss.Width(legend[0])), 0)
+	return max(min(indent, st.width-measure.Width(legend[0])), 0)
 }

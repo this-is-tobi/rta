@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 )
@@ -178,7 +179,7 @@ func (l *formLayout) columns() boxColumns {
 	longest := 0
 	for i, b := range l.boxes {
 		names[i] = textclean.Terminal(b.name)
-		longest = max(longest, lipgloss.Width(names[i])+markWidth(b))
+		longest = max(longest, measure.Width(names[i])+markWidth(b))
 	}
 	c := boxColumns{label: min(longest, l.width/3), names: names}
 	c.input = inner - c.label - labelGap
@@ -193,7 +194,7 @@ func (l *formLayout) columns() boxColumns {
 
 func markWidth(b formBox) int {
 	if b.required {
-		return lipgloss.Width(requiredMark)
+		return measure.Width(requiredMark)
 	}
 	return 0
 }
@@ -236,15 +237,15 @@ func cutNames(boxes []formBox, names []string, room int) ([]string, bool) {
 // cutMiddle is s in room cells, with what does not fit taken out of its middle
 // after its first head cells.
 func cutMiddle(s string, room, head int) string {
-	width := ansi.StringWidth(s)
+	width := measure.Width(s)
 	if width <= room {
 		return s
 	}
 	if room < 3 {
-		return ansi.Truncate(s, max(room, 0), "")
+		return measure.Truncate(s, max(room, 0), "")
 	}
 	head = min(max(head, 1), room-2)
-	return ansi.Truncate(s, head, "") + "…" + ansi.TruncateLeft(s, width-(room-head-1), "")
+	return measure.Truncate(s, head, "") + "…" + measure.TruncateLeft(s, width-(room-head-1), "")
 }
 
 // GroupWidth is asked by huh before it sizes a group's widgets: every box of the
@@ -479,20 +480,20 @@ func (b formBox) row(width int) (line string, credited bool) {
 	answer := b.answer()
 	if answer == "" {
 		hint := b.hint()
-		return theme.Subtle.Render(ansi.Truncate(hint, width, "…")), lipgloss.Width(hint) <= width
+		return theme.Subtle.Render(measure.Truncate(hint, width, "…")), measure.Width(hint) <= width
 	}
 	if b.from() == "" {
 		return cutMiddle(answer, width, width/2), true
 	}
-	credit, whole := b.credit(max(width-lipgloss.Width(answer), width/2) - 1)
-	left := width - lipgloss.Width(credit) - 1
+	credit, whole := b.credit(max(width-measure.Width(answer), width/2) - 1)
+	left := width - measure.Width(credit) - 1
 	return cutMiddle(answer, left, left/2) + " " + theme.Subtle.Render(credit), whole
 }
 
 // credit is who gave a box its answer in room cells, and whether that is all of it.
 func (b formBox) credit(room int) (string, bool) {
 	words := "(" + b.from() + ")"
-	return ansi.Truncate(words, max(room, 0), "…"), lipgloss.Width(words) <= room
+	return measure.Truncate(words, max(room, 0), "…"), measure.Width(words) <= room
 }
 
 // typing is the line of a one-line box with the cursor in it, as its widget draws it
@@ -503,21 +504,21 @@ func (b formBox) credit(room int) (string, bool) {
 func (b formBox) typing(line string, width int) (string, bool) {
 	held, _ := b.widget.GetValue().(string)
 	if held == "" {
-		return line, lipgloss.Width(b.hint()) < width-leadWidth
+		return line, measure.Width(b.hint()) < width-leadWidth
 	}
 	if b.from() == "" {
 		return line, true
 	}
-	cells := ansi.StringWidth(held)
+	cells := measure.Width(held)
 	if b.masked {
 		cells = len([]rune(held))
 	}
 	at := leadWidth + cells + 1
 	credit, whole := b.credit(width - at)
-	if !whole || strings.TrimSpace(ansi.Strip(ansi.TruncateLeft(line, at, ""))) != "" {
+	if !whole || strings.TrimSpace(ansi.Strip(measure.TruncateLeft(line, at, ""))) != "" {
 		return line, false
 	}
-	return ansi.Truncate(line, at, "") + theme.Subtle.Render(credit), true
+	return measure.Truncate(line, at, "") + theme.Subtle.Render(credit), true
 }
 
 // listTitle is a row as a list's title. huh draws no title for an empty one, and the
@@ -538,13 +539,13 @@ func (l *formLayout) excerpt(i int, cols boxColumns, rows int) []string {
 		hint, _ := b.row(width)
 		return append([]string{hint}, slices.Repeat([]string{""}, textRows-1)...)
 	}
-	lines := strings.Split(ansi.Wrap(text, width, ""), "\n")
+	lines := strings.Split(measure.Wrap(text, width, ""), "\n")
 	if rows = max(rows, textRows); len(lines) > rows {
 		left := len(lines) - rows + 1
 		lines = append(lines[:rows-1:rows-1], theme.Subtle.Render(fmt.Sprintf("… %d more lines", left)))
 	}
 	last := len(lines) - 1
-	if credit, whole := b.credit(width - lipgloss.Width(lines[last]) - 1); whole && b.from() != "" {
+	if credit, whole := b.credit(width - measure.Width(lines[last]) - 1); whole && b.from() != "" {
 		lines[last] += " " + theme.Subtle.Render(credit)
 	}
 	for len(lines) < textRows {
@@ -638,7 +639,7 @@ func inWords(s string, width int) []string {
 	wrapped := wrapWords(s, width)
 	lines := make([]string, 0, len(wrapped))
 	for _, line := range wrapped {
-		lines = append(lines, strings.Split(ansi.Hardwrap(line, max(width, 1), false), "\n")...)
+		lines = append(lines, strings.Split(measure.Hardwrap(line, max(width, 1), false), "\n")...)
 	}
 	return lines
 }
@@ -665,7 +666,7 @@ func led(lead string, lines []string) []string {
 			out[i] = lead + line
 			continue
 		}
-		out[i] = strings.Repeat(" ", lipgloss.Width(lead)) + line
+		out[i] = strings.Repeat(" ", measure.Width(lead)) + line
 	}
 	return out
 }
@@ -683,7 +684,7 @@ func (l *formLayout) beside(b formBox, cols boxColumns, i int, lines []string, f
 	}
 	out := make([]string, 0, len(lines)+1)
 	if cols.stacked {
-		out = append(out, rail+ansi.Truncate(label, max(l.width-railWidth, 1), "…"))
+		out = append(out, rail+measure.Truncate(label, max(l.width-railWidth, 1), "…"))
 		for _, line := range lines {
 			out = append(out, rail+strings.Repeat(" ", labelGap)+line)
 		}
@@ -692,7 +693,7 @@ func (l *formLayout) beside(b formBox, cols boxColumns, i int, lines []string, f
 	for n, line := range lines {
 		column := strings.Repeat(" ", cols.label)
 		if n == 0 {
-			column = label + strings.Repeat(" ", max(cols.label-lipgloss.Width(label), 0))
+			column = label + strings.Repeat(" ", max(cols.label-measure.Width(label), 0))
 		}
 		out = append(out, rail+column+strings.Repeat(" ", labelGap)+line)
 	}
@@ -840,7 +841,7 @@ func (l *formLayout) legend(room int) string {
 		says = slices.Insert(says, 0, append(slices.Clone(whole), strings.TrimSpace(requiredMark)+" required"))
 	}
 	for _, parts := range says {
-		if s := strings.Join(parts, " · "); lipgloss.Width(s) <= room {
+		if s := strings.Join(parts, " · "); measure.Width(s) <= room {
 			return s
 		}
 	}

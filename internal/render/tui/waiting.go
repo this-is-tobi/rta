@@ -7,9 +7,9 @@ import (
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/consent"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -270,7 +270,7 @@ func (m Model) bannerLine() string {
 	if said.call != "" {
 		line += theme.Subtle.Render(" · " + said.call)
 	}
-	return ansi.Truncate(line, max(m.width, 1), "…")
+	return measure.Truncate(line, max(m.width, 1), "…")
 }
 
 // leaveHint is how to get to where `w` answers from a screen where it does not:
@@ -306,11 +306,11 @@ func asker(agent, credential string) string {
 // hash a credential too long for the record ends in.
 func (w waitingCall) shortCredential() string {
 	const most, end = 24, 15
-	cells := ansi.StringWidth(w.credential)
+	cells := measure.Width(w.credential)
 	if cells <= most {
 		return w.credential
 	}
-	return ansi.Truncate(w.credential, most-end-1, "") + "…" + ansi.TruncateLeft(w.credential, cells-end, "")
+	return measure.Truncate(w.credential, most-end-1, "") + "…" + measure.TruncateLeft(w.credential, cells-end, "")
 }
 
 // whose is the call as the question and its receipt name it, with both the names a call can

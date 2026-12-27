@@ -26,6 +26,7 @@ import (
 	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/spinner"
 	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/charset"
 	"github.com/this-is-tobi/rta/internal/config"
@@ -34,6 +35,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -940,6 +942,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(m.pollWaiting(waitingPoll), follow)
 
+	case tea.ModeReportMsg:
+		if measured(msg) {
+			return m.fitToWindow(), nil
+		}
+		return m, nil
 	case tea.ColorProfileMsg:
 		m.noColor = msg.Profile <= colorprofile.ASCII
 		return m.withColours(msg.Profile), nil
@@ -1592,7 +1599,7 @@ func (m Model) screen() tea.View {
 		if m.previewing {
 			verb = "previewing"
 		}
-		body := lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
+		body := measure.Center(m.width, m.height,
 			fmt.Sprintf("%s %s %s …\n\n%s",
 				m.spinner.View(), verb, theme.Key.Render(m.current.ID), m.footerFor(modeRunning)))
 		v = tea.NewView(body)
@@ -1647,9 +1654,27 @@ func Run(ctx context.Context, reg *registry.Registry, dash config.Dashboard,
 	// depend on its caller having done so, and so that what the model believes
 	// about the palette is true from its first paint on.
 	m.syncPalette(readStamps())
+	// As the renderer does, which goes by it until the terminal says otherwise (measured).
+	measure.By(ansi.WcWidth)
+	defer measure.By(ansi.GraphemeWidth)
 	program := []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(stdio.Real())}
 	_, err := tea.NewProgram(m, append(program, colorOptions(m)...)...).Run()
 	return err
+}
+
+// measured takes what the terminal says of how it counts cells, and reports whether that is
+// another count than the frames are laid out by. The answers that the renderer goes by the
+// second count for, and those alone: laid out by one and drawn by the other, a row is as
+// many cells too long as the two differ by.
+func measured(msg tea.ModeReportMsg) bool {
+	if msg.Mode != ansi.ModeUnicodeCore {
+		return false
+	}
+	switch msg.Value {
+	case ansi.ModeReset, ansi.ModeSet, ansi.ModePermanentlySet:
+		return measure.By(ansi.GraphemeWidth)
+	}
+	return false
 }
 
 // colorOptions say to the program what --no-color said. ASCII is the profile
