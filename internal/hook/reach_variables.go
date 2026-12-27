@@ -496,12 +496,12 @@ func without(text, pattern string, end, most bool) string {
 
 // inPlace is the text that s begins with, to the } that ends it, with the values of the
 // variables in it, and where that is. False where the line does not say all of it, or where
-// it is longer than anybody writes.
+// it is longer than anybody writes. Each byte is paid for: one in others is read for each.
 func (l *lexer) inPlace(s string, quoted bool, depth int) (text string, end int, ok bool) {
 	var b strings.Builder
 	s = s[:min(len(s), variableText)]
 	var quote byte
-	for i := 0; i < len(s); i++ {
+	for i := 0; i < len(s) && l.r.make(1); i++ {
 		c, next := s[i], at(s, i+1)
 		switch {
 		case quote == '\'' && c != quote:

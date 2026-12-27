@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Somebody's session waits for the hook, and an agent chooses what it reads:
@@ -20,6 +21,7 @@ import (
 // to be read in part.
 func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 	const most = 96 << 20
+	took, all := map[string]time.Duration{}, time.Duration(0)
 	deep := "cd /" + strings.Repeat("a/", longestPath/2-1) + "\n"
 	for name, c := range map[string]struct{ before, unit, after string }{
 		"a line of words":        {"", "word ", ""},
@@ -27,6 +29,8 @@ func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 		"one path":               {"", "a/", ""},
 		"substitutions":          {"", "$(cat ~/x) ", ""},
 		"parentheses":            {"", "((", ""},
+		"ends of no parenthesis": {"", "){", ""},
+		"defaults never closed":  {"", "\"${X:-", ""},
 		"files removed":          {"", "rm -rf ~/a b\n", ""},
 		"credentials":            {"", "--token abc ", ""},
 		"assignments":            {"", "A_TOKEN=abc ", ""},
@@ -152,17 +156,27 @@ func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 		reached, erased := place.bounded(), place.bounded()
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
+		began := time.Now()
 		cs := commands(script)
 		reached.shellReach(cs)
 		erased.destructiveOf(cs)
 		rtaCommandOf(cs)
 		nudgeOf(cs)
+		took[name] = time.Since(began)
+		all += took[name]
 		runtime.ReadMemStats(&after)
 		if got := after.TotalAlloc - before.TotalAlloc; got > most {
 			t.Errorf("%s: %d bytes allocated, want at most %d", name, got, most)
 		}
 		if short := reached.paths.short || erased.paths.short; short != (c.before != "" && strings.Contains(name, "deep")) {
 			t.Errorf("%s: its paths were said to be read in part %v", name, short)
+		}
+	}
+	// Reading the same text again and again allocates nothing. What it takes is told by the
+	// others, which a slow machine slows as much.
+	for name, d := range took {
+		if d > all/8 {
+			t.Errorf("%s: took %v of the %v that all of them took", name, d, all)
 		}
 	}
 }

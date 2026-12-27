@@ -48,6 +48,9 @@ type group struct {
 	// and a done, and which ends that as well.
 	by   string
 	body bool
+	// inside is how many groups there are up to the innermost ( ), itself among them, and 0 in
+	// none: a line of { } has no end of them to look through for each ).
+	inside int
 }
 
 // opens and ends a group are the words that do, in the place of a program.
@@ -61,7 +64,13 @@ const (
 // by is the word that opens it, or the (.
 func (l *lexer) open(by string) {
 	in := l.around()
-	l.groups = append(l.groups, group{feed: l.source(), by: by, body: by == "{" && in != nil && oneOf(in.by, "for select")})
+	g := group{feed: l.source(), by: by, body: by == "{" && in != nil && oneOf(in.by, "for select")}
+	if by == "(" {
+		g.inside = len(l.groups) + 1
+	} else if in != nil {
+		g.inside = in.inside
+	}
+	l.groups = append(l.groups, g)
 	l.feed, l.ended = nil, nil
 	l.vars.begin(scriptPart{again: oneOf(by, "while until for select"), body: l.body})
 	l.body = false
@@ -86,15 +95,14 @@ func (l *lexer) end(how partEnd) {
 // endParen ends the innermost ( ), and what is open in it: zsh has an if and a while with no
 // word at their end.
 func (l *lexer) endParen() {
-	for n := len(l.groups) - 1; n >= 0; n-- {
-		if l.groups[n].by == "(" {
-			for len(l.groups) > n+1 {
-				l.end(mayHaveRun)
-			}
-			l.end(ranApart)
-			return
-		}
+	in := l.around()
+	if in == nil || in.inside == 0 {
+		return
 	}
+	for n := in.inside; len(l.groups) > n; {
+		l.end(mayHaveRun)
+	}
+	l.end(ranApart)
 }
 
 // around is what the command being read is in: the innermost group, or else the
