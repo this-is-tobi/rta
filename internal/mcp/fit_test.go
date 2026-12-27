@@ -341,6 +341,50 @@ func TestASectionsPageOfTwoLongListsShowsSomeOfEach(t *testing.T) {
 	}
 }
 
+// **A list with no row that fits does not take its page with it.** Its first row alone was
+// over what the page had for the list, which was then given up as one that cannot be cut, at
+// all it weighed: nothing was left for the others, and the agent was refused a page whose
+// summary it could have read. It is shown with no rows and says how many there are, and never
+// in the words it has for a list that is empty.
+func TestAListWithNoRowThatFitsLeavesTheRestOfItsPage(t *testing.T) {
+	large := view.Table{Columns: []view.Column{{Name: "Author"}, {Name: "Comment"}}, Empty: "no comments"}
+	for i := range 3 {
+		large.Rows = append(large.Rows, []string{"someone-" + strconv.Itoa(i), strings.Repeat("x", maxResultBytes)})
+	}
+	large.Total = 3
+	page := view.Sections{Items: []view.Section{
+		{ID: "summary", Title: "summary", View: view.KeyValue{Pairs: []view.Pair{{Key: "state", Value: "open"}}}},
+		{ID: "comments", Title: "comments", View: large},
+		{ID: "files", Title: "files", View: bigTable(2000)},
+	}}
+	cut, verr := fitResult(page, size(page), narrowingFor(plugin.Capability{Inputs: []plugin.Field{{Name: "limit"}}}))
+	if verr != nil {
+		t.Fatalf("the page is refused: %v", verr)
+	}
+	if n := size(cut); n > maxResultBytes {
+		t.Errorf("%d bytes, over the %d there is", n, maxResultBytes)
+	}
+	items := cut.(view.Sections).Items
+	if kv := items[0].View.(view.KeyValue); len(kv.Pairs) != 1 || kv.Pairs[0].Value != "open" {
+		t.Errorf("the summary reads %+v", kv)
+	}
+	comments := items[1].View.(view.Table)
+	if len(comments.Rows) != 0 || comments.Total != 3 || comments.Empty != "" {
+		t.Errorf("the list has %d rows of %d and says %q for none, want none of 3 and nothing said of an empty list",
+			len(comments.Rows), comments.Total, comments.Empty)
+	}
+	if len(comments.Warnings) != 1 || !strings.Contains(comments.Warnings[0].Message, "showing 0 of 3 rows") ||
+		!strings.Contains(comments.Warnings[0].Hint, "lower `limit`") {
+		t.Errorf("the list says %+v, want how many rows there are and what to lower", comments.Warnings)
+	}
+	if files := items[2].View.(view.Table); len(files.Rows) < 400 {
+		t.Errorf("%d rows of the other list, want it to have the room the first one leaves", len(files.Rows))
+	}
+	if given := page.Items[1].View.(view.Table); len(given.Rows) != 3 || given.Empty == "" {
+		t.Error("the page that was cut lost its own rows")
+	}
+}
+
 func TestASectionsPageCutsItsLargestSection(t *testing.T) {
 	page := view.Sections{Items: []view.Section{
 		{ID: "summary", Title: "summary", View: view.KeyValue{Pairs: []view.Pair{{Key: "a", Value: "b"}}}},

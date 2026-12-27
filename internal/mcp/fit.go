@@ -236,46 +236,50 @@ func largest(n int, fits func(k int) bool) int {
 }
 
 func shrinkTable(t view.Table, limit int, narrow narrowing) (view.View, bool) {
-	rows, total := t.Rows, max(t.Total, len(t.Rows))
-	with := func(k int) view.Table {
-		out := t
-		lo, hi := 0, k
-		if t.Tail {
-			lo, hi = len(rows)-k, len(rows)
-		}
-		out.Rows = rows[lo:hi]
-		// The values are cut with the rows they stand beside. None is sent
-		// (withoutValues), and the table stays what Table promises whoever
-		// reads it next: one where every value is on its own row.
-		if t.Values != nil {
-			out.Values = t.Values[min(lo, len(t.Values)):min(hi, len(t.Values))]
-		}
-		out.Total = total
-		// A cursor names where the call the rows came from left off, which is
-		// past the rows this cut dropped: handed on, it would send the next
-		// call over them and nothing would say they were skipped. Without it
-		// the way on is the lower limit the warning names, which brings the
-		// whole page and its cursor within the budget. That the list went on past
-		// those rows as well is still said, unless the total is one of all of them.
-		out.More = t.More || t.Page != nil && t.Page.Next != "" && t.Total <= len(rows)
-		atLeast := ""
-		if out.More {
-			atLeast = "at least "
-		}
-		out.Page = nil
-		out.Warnings = append(append([]view.Error(nil), t.Warnings...), view.Error{
-			Code: "core.mcp.result.cut",
-			Message: fmt.Sprintf("showing %d of %s%d rows: the answer is too large for one tool result",
-				k, atLeast, total),
-			Hint: narrow(k),
-		})
-		return out
-	}
-	k := largest(len(rows), func(k int) bool { return size(with(k)) <= limit })
+	k := largest(len(t.Rows), func(k int) bool { return size(cutRows(t, k, narrow)) <= limit })
 	if k == 0 {
 		return nil, false
 	}
-	return with(k), true
+	return cutRows(t, k, narrow), true
+}
+
+// cutRows is t with k of its rows, the first or the newest, and the warning that says so.
+func cutRows(t view.Table, k int, narrow narrowing) view.Table {
+	rows, total := t.Rows, max(t.Total, len(t.Rows))
+	out := t
+	lo, hi := 0, k
+	if t.Tail {
+		lo, hi = len(rows)-k, len(rows)
+	}
+	out.Rows = rows[lo:hi]
+	// The values are cut with the rows they stand beside. None is sent
+	// (withoutValues), and the table stays what Table promises whoever
+	// reads it next: one where every value is on its own row.
+	if t.Values != nil {
+		out.Values = t.Values[min(lo, len(t.Values)):min(hi, len(t.Values))]
+	}
+	out.Total = total
+	// What a list says when it is empty is not true of one whose rows were cut.
+	out.Empty = ""
+	// A cursor names where the call the rows came from left off, which is
+	// past the rows this cut dropped: handed on, it would send the next
+	// call over them and nothing would say they were skipped. Without it
+	// the way on is the lower limit the warning names, which brings the
+	// whole page and its cursor within the budget. That the list went on past
+	// those rows as well is still said, unless the total is one of all of them.
+	out.More = t.More || t.Page != nil && t.Page.Next != "" && t.Total <= len(rows)
+	atLeast := ""
+	if out.More {
+		atLeast = "at least "
+	}
+	out.Page = nil
+	out.Warnings = append(append([]view.Error(nil), t.Warnings...), view.Error{
+		Code: "core.mcp.result.cut",
+		Message: fmt.Sprintf("showing %d of %s%d rows: the answer is too large for one tool result",
+			k, atLeast, total),
+		Hint: narrow(k),
+	})
+	return out
 }
 
 func shrinkText(t view.Text, limit int) (view.View, bool) {
@@ -470,6 +474,10 @@ func (w valueWeights) fit(n, most, room int) bool {
 // cannot be cut is left whole, and the room is what it leaves the others. A page
 // with no room for the ones that can be cut is refused.
 //
+// A list whose first row alone is over its share is shown with no rows, saying how many
+// there are: left whole it would take the room of every other section, and an agent
+// would be refused a page for one long comment in it.
+//
 // The largest used to be cut by all the page was over, and given up as one that
 // cannot be cut where that was more than it weighed: a page of two lists that were
 // each over the budget was refused whole.
@@ -477,6 +485,7 @@ func (w valueWeights) fit(n, most, room int) bool {
 // total is what the page weighs. What each section weighs is measured once, and a
 // section is cut again only when others turned out to have no room for any of them.
 func shrinkSections(s view.Sections, total, limit int, narrow narrowing) (view.View, bool) {
+	s.Items = append([]view.Section(nil), s.Items...)
 	weights, stuck := make([]int, len(s.Items)), make([]bool, len(s.Items))
 	around := total
 	for i, it := range s.Items {
@@ -496,7 +505,12 @@ func shrinkSections(s view.Sections, total, limit int, narrow narrowing) (view.V
 			}
 			cut, ok := shrink(it.View, weights[i], share, narrow)
 			if !ok {
-				stuck[i], again = true, true
+				again = true
+				if t, list := it.View.(view.Table); list && len(t.Rows) > 0 {
+					s.Items[i].View = cutRows(t, 0, narrow)
+					weights[i] = size(s.Items[i].View)
+				}
+				stuck[i] = true
 				continue
 			}
 			items[i].View = cut
