@@ -204,16 +204,10 @@ func TestProbeBadPortIsCoded(t *testing.T) {
 }
 
 func TestProbeClosedPortIsCoded(t *testing.T) {
-	// Bind then release: the port is almost certainly free and refusing.
-	ln, err := stdnet.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := ln.Addr().(*stdnet.TCPAddr).Port
-	ln.Close()
-
-	_, err = runProbe(context.Background(), req(map[string]any{
-		"host": "127.0.0.1", "port": port, "timeout": "1s", "wait": "1s",
+	// Port 1 is one the kernel hands to nobody. The port of a listener closed a moment ago is
+	// one it may give to the next test that asks.
+	_, err := runProbe(context.Background(), req(map[string]any{
+		"host": "127.0.0.1", "port": 1, "timeout": "1s", "wait": "1s",
 	}))
 	ve := view.AsError(err, "x")
 	if ve.Code != "net.probe.unreachable" || !strings.Contains(ve.Hint, "refused") {

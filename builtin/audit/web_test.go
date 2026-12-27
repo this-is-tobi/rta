@@ -158,12 +158,10 @@ func TestTheProxyThatFailedIsTheOneNamed(t *testing.T) {
 		http.Redirect(w, r, "https://host.example/?state=SECRET", http.StatusMovedPermanently)
 	}))
 	t.Cleanup(upgrades.Close)
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
 	old := proxyFor
 	proxyFor = func(r *http.Request) (*url.URL, error) {
 		if r.URL.Scheme == "https" {
-			return url.Parse(gone.URL)
+			return url.Parse("http://127.0.0.1:1")
 		}
 		return url.Parse(upgrades.URL)
 	}

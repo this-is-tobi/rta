@@ -2,7 +2,6 @@ package cert
 
 import (
 	"context"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,12 +63,6 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 	if err := os.Mkdir(certs, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed := ln.Addr().String()
-	_ = ln.Close()
 	missing := filepath.Join(dir, "missing.pem")
 
 	runs := map[string]func(context.Context, plugin.Request) (view.View, error){
@@ -114,7 +107,7 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			plugin.SurfaceTUI, "cert.out.isdir", "out"},
 		{"out under a file", "cert.pem", map[string]any{"target": leaf, "out": filepath.Join(leaf, "chain.pem")},
 			plugin.SurfaceCLI, "cert.out.unwritable", "out"},
-		{"a host that refuses the connection", "cert.inspect", map[string]any{"target": closed, "timeout": "2s"},
+		{"a host that refuses the connection", "cert.inspect", map[string]any{"target": "127.0.0.1:1", "timeout": "2s"},
 			plugin.SurfaceCLI, "cert.dial.failed", ""},
 	} {
 		_, err := runs[c.id](context.Background(), req(c.values).WithSurface(c.surface))
