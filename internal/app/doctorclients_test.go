@@ -295,6 +295,7 @@ func TestAServerStartedUnderAnotherGuardIsCalledOut(t *testing.T) {
 			"1 server started with the grant guard off, which is on now: claude (pid 17188) — " + late}}},
 		// The guard's own row has the way out, and no server honours a grant until then.
 		{"on, then unreadable", on("correct horse"), []func(*testing.T){unreadable}, nil},
+		{"off, then unreadable", nil, []func(*testing.T){unreadable}, nil},
 		{"unreadable, then off", unreadable, []func(*testing.T){func(t *testing.T) {
 			if err := os.Remove(guard.Path()); err != nil {
 				t.Fatal(err)

@@ -1247,13 +1247,17 @@ func StillHonoured(sf plugin.Surface, servers []string, grants ...core.Grant) vi
 	}
 }
 
-// IssuedOn is what a person who has just issued grants, or is about to, is told of the builds of
-// the plugins they are on: that a server has another one, or that this rta does.
+// IssuedOn is what a person who has just issued grants, or is about to, is told of where they
+// cover nothing: on a server that refuses every grant, and by the builds of the plugins they are
+// on, that a server has another one or that this rta does.
 //
 // Beside the receipt and for olderServerNote's reason, and said by whatever issues: a grant on a
 // build that nothing runs is listed as the grant it was issued for and covers no call.
 func IssuedOn(grants ...core.Grant) []view.Error {
 	var said []view.Error
+	if w := otherGuardWarning(grants); w != nil {
+		said = append(said, *w)
+	}
 	moved := movedUnder(grants)
 	if named := otherPluginServers(moved, grants...); len(named) > 0 {
 		said = append(said, view.Error{
@@ -1295,6 +1299,38 @@ func IssuedOn(grants ...core.Grant) []view.Error {
 		})
 	}
 	return said
+}
+
+// otherGuardWarning names the servers under a name that one of grants is for that refuse every
+// grant, having started under another guard than the one now (guard.Pin).
+//
+// The agent is told so by the refusal, and rta doctor has a row for it. The person who has just
+// issued a grant saw it listed as good, and the agent refused the call it was for.
+//
+// Not "reconnect the client" alone, for the reason the doctor has: a guard that goes away is what
+// an attack on it looks like, and a person who did not change it is not to be told to finish the
+// job.
+func otherGuardWarning(grants []core.Grant) *view.Error {
+	open, _ := session.List() // one that cannot be read is the doctor's to say
+	now := guard.Standing()
+	var named []string
+	for _, s := range open {
+		if guard.Refuses(s.Guard, now) && slices.ContainsFunc(grants, func(g core.Grant) bool { return g.Agent == s.Agent }) {
+			named = append(named, s.Named())
+		}
+	}
+	n := len(named)
+	if n == 0 {
+		return nil
+	}
+	return &view.Error{
+		Code: "core.grant.other.guard",
+		Message: fmt.Sprintf("%s open that started under another grant guard than the one now, and %s every call that needs a grant",
+			format.Count(n, "server is", "servers are"), format.Plural(n, "it refuses", "they refuse")),
+		Hint: "if you changed the guard, reconnect the client: " + strings.Join(named, ", ") +
+			"; if you did not, something else did, and `rta agent log` is where to look first",
+		Advisory: true,
+	}
 }
 
 // issuedOnNotes is IssuedOn as the lines of a receipt.

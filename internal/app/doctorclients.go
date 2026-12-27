@@ -124,14 +124,11 @@ func startedWithRows(reg *registry.Registry) [][3]string {
 			gone = append(gone, s.Named(dropped...))
 		}
 		switch {
-		// A guard whose state does not read honours no grant on any server, and
-		// the guard's own row has the way out of that, which ends in another key:
-		// reconnecting a client before it changes nothing.
-		case s.Guard == "", s.Guard == now, now == guard.Unreadable:
-		case s.Guard == guard.Off:
-			late = append(late, s.Named())
-		default:
+		case guard.Refuses(s.Guard, now):
 			unguarded = append(unguarded, s.Named())
+		// The guard's own row has the way out of a state that does not read.
+		case s.Guard == guard.Off && now != guard.Off && now != guard.Unreadable:
+			late = append(late, s.Named())
 		}
 	}
 
