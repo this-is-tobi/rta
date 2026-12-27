@@ -40,12 +40,6 @@ func TestRefusalsNameTheInputTheyAreAbout(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing := filepath.Join(dir, "missing")
-	closed, err := stdnet.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	refusing := closed.Addr().String()
-	_ = closed.Close()
 
 	// No timeout where the call is refused before it reaches anything: one
 	// that got through by mistake ends at once rather than asking the network.
@@ -115,7 +109,7 @@ func TestRefusalsNameTheInputTheyAreAbout(t *testing.T) {
 		{"a host the request would map to another", "audit.web", "audit.web.badhost", "host",
 			web(map[string]any{"host": "https://%E2%80%8Bexample.invalid"})},
 		{"a host that does not answer", "audit.web", "audit.web.unreachable", "",
-			web(map[string]any{"host": "https://" + refusing, "timeout": "5s"})},
+			web(map[string]any{"host": "https://127.0.0.1:1", "timeout": "5s"})},
 
 		{"a domain with white space around it", "audit.mail", "audit.mail.baddomain", "domain",
 			mail(map[string]any{"domain": " example.invalid"})},

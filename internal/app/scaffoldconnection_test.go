@@ -116,14 +116,24 @@ func TestEachConnectionTheScaffoldWritesWorksAsItStands(t *testing.T) {
 
 // at is what points a scaffolded plugin of each kind at server.
 func at(role plugin.EndpointRole, server *httptest.Server) map[string]any {
-	addr := server.Listener.Addr().(*net.TCPAddr)
+	inputs := towards(role, server.Listener.Addr().(*net.TCPAddr))
+	if role == plugin.EndpointURL {
+		inputs["url"] = server.URL
+	} else {
+		inputs["tls"] = server.TLS != nil
+	}
+	return inputs
+}
+
+// towards is the inputs that reach addr in the clear.
+func towards(role plugin.EndpointRole, addr *net.TCPAddr) map[string]any {
 	switch role {
 	case plugin.EndpointURL:
-		return map[string]any{"url": server.URL}
+		return map[string]any{"url": "http://" + addr.String()}
 	case plugin.EndpointAddress:
-		return map[string]any{"address": addr.String(), "tls": server.TLS != nil}
+		return map[string]any{"address": addr.String(), "tls": false}
 	}
-	return map[string]any{"host": addr.IP.String(), "port": addr.Port, "tls": server.TLS != nil}
+	return map[string]any{"host": addr.IP.String(), "port": addr.Port, "tls": false}
 }
 
 // asksAService runs a scaffolded status through the host, against servers that
@@ -190,9 +200,7 @@ func asksAService(t *testing.T, role plugin.EndpointRole, status plugin.Capabili
 		t.Errorf("a service whose CA is named: %s", answer)
 	}
 
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
-	refused("a port nothing listens on", "conn.refused", direct, at(role, gone))
+	refused("a port nothing listens on", "conn.refused", direct, towards(role, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}))
 
 	// Through a forward: the end of it is no address the reader can use, so the
 	// profile is what names the server.

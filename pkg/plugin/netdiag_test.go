@@ -35,17 +35,12 @@ func dialErr(errno syscall.Errno) error {
 // no packet reached. A name that did not resolve, a reset and a timeout are
 // neither of the two.
 func TestADialIsReadByTheErrorTheSystemGaveIt(t *testing.T) {
-	closed, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := closed.Addr().String()
-	_ = closed.Close()
+	// Port 1 is one the kernel hands to nobody, so there is no server to skip this for.
 	d := net.Dialer{Timeout: 5 * time.Second}
-	conn, refused := d.DialContext(context.Background(), "tcp", addr)
+	conn, refused := d.DialContext(context.Background(), "tcp", "127.0.0.1:1")
 	if refused == nil {
 		_ = conn.Close()
-		t.Skip("something is listening on the port just closed")
+		t.Fatal("something is listening on port 1")
 	}
 	if !DialRefused(refused) || DialUnroutable(refused) {
 		t.Errorf("a dial to a closed port (%v): refused %v, unroutable %v, want true and false",

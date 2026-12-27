@@ -332,10 +332,8 @@ func TestAProxyOnTheWayToAnotherHostIsNamed(t *testing.T) {
 		useProxy(t, refusing.URL)
 		named(http.StatusText(status), strings.TrimPrefix(refusing.URL, "http://"), code, "")
 	}
-	gone := serving(t, func(http.ResponseWriter, *http.Request) {})
-	gone.Close()
-	useProxy(t, gone.URL)
-	named("a proxy that is down", strings.TrimPrefix(gone.URL, "http://"), "conn.refused", "is the proxy up?")
+	useProxy(t, "http://127.0.0.1:1")
+	named("a proxy that is down", "127.0.0.1:1", "conn.refused", "is the proxy up?")
 	slow := &url.Error{Op: "Get", URL: "https://archive.internal/day", Err: &net.OpError{Op: "proxyconnect", Net: "tcp", Err: stalled{}}}
 	if verr := svc.ElsewhereRefusal(req, nil, "", slow); codeOf(verr) != "weather.timeout" || !strings.Contains(verr.Hint, "proxy") {
 		t.Errorf("a proxy that does not answer: %+v, want weather.timeout naming it", verr)

@@ -129,10 +129,9 @@ func TestAnErrorThatOnlyHoldsTheWordsOfAnotherIsNotIt(t *testing.T) {
 }
 
 func TestTheCauseOfAFailureNamesTheHostItWasSentToAndNoMore(t *testing.T) {
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
+	const gone = "http://127.0.0.1:1"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		to := gone.URL + "/SECRET/blob?sig=SECRET"
+		to := gone + "/SECRET/blob?sig=SECRET"
 		switch r.URL.Path {
 		case "/within":
 			to = "/dropped?sig=SECRET"
@@ -160,7 +159,7 @@ func TestTheCauseOfAFailureNamesTheHostItWasSentToAndNoMore(t *testing.T) {
 	t.Cleanup(srv.Close)
 	for path, says := range map[string]string{
 		"/other":   "the answer is not HTTP",
-		"/gone":    "redirected to " + gone.URL + ": dial tcp",
+		"/gone":    "redirected to " + gone + ": dial tcp",
 		"/within":  "EOF",
 		"/unread":  "the answer is a redirect to an address that does not parse",
 		"/garbled": "the answer holds a header that does not parse",
