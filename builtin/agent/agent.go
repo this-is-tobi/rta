@@ -2112,7 +2112,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 			}
 		}
 		if len(standing) > 0 {
-			return nil, unreleased(req.Surface(), r, err, fate, standing, went)
+			return nil, unreleased(req.Surface(), r, err, fate, standing, unissued, went)
 		}
 		// The role was issued a moment ago and stands, whatever became of
 		// the call: issuing it can take a passphrase and as long as typing
@@ -2209,8 +2209,9 @@ func answerLost(r consent.Request, err error, fate, issued, went string) *view.E
 }
 
 // unreleased is answerLost for the grants of --ttl, naming them and the calls that take them
-// back: the counterpart of what a role issued for such a call says.
-func unreleased(sf plugin.Surface, r consent.Request, err error, fate string, standing []grant.Grant, went string) *view.Error {
+// back: the counterpart of what a role issued for such a call says. unissued is why the rest of
+// them were not issued, nil when they all were.
+func unreleased(sf plugin.Surface, r consent.Request, err error, fate string, standing []grant.Grant, unissued *view.Error, went string) *view.Error {
 	names, back := make([]string, len(standing)), make([]string, len(standing))
 	for i, g := range standing {
 		names[i], back[i] = grantNamed(g), "`"+rtagrant.TakeBack(sf, g)+"`"
@@ -2218,6 +2219,9 @@ func unreleased(sf plugin.Surface, r consent.Request, err error, fate string, st
 	grants, them := "the grant on "+names[0]+" was issued and stands", "takes it back"
 	if len(names) > 1 {
 		grants, them = "the grants on "+format.And(names)+" were issued and stand", "take them back"
+	}
+	if unissued != nil {
+		grants = "not every grant was issued: " + unissued.Message + "; " + grants
 	}
 	return answerLost(r, err, fate, grants, went).WithHint(format.And(back) + " " + them)
 }

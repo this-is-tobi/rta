@@ -399,6 +399,30 @@ func TestAnAnswerWithSomeOfItsGrantsSaysWhatTheyLetOn(t *testing.T) {
 	}
 }
 
+// A grant can fail and then the answer too. A person told only of the grant that stands takes the
+// next such call for allowed, and it is asked about again.
+func TestAnAnswerThatCouldNotBeWrittenNamesTheGrantThatWasNotIssued(t *testing.T) {
+	isolate(t)
+	id := parkedAs(t, "claude", "", "kv.rename", "a", "b")
+	issue, decided := issueGrant, decide
+	t.Cleanup(func() { issueGrant, decide = issue, decided })
+	issueGrant = func(g grant.Grant, write bool) *view.Error {
+		if g.Scope != "a" {
+			return view.Errorf("core.grant.lock", "the grants are in use")
+		}
+		return issue(g, write)
+	}
+	decide = func(*consent.Held, string, bool, string) error { return errors.New("no space left on device") }
+
+	_, err := run(t, "agent.approve", map[string]any{"id": id, "ttl": "15m"})
+
+	const want = "kv.rename a b was not released and still waits: no space left on device; " +
+		"not every grant was issued: the grants are in use; the grant on kv.rename a was issued and stands"
+	if ve := view.AsError(err, ""); ve.Code != "agent.approve.unreleased" || ve.Message != want || !strings.Contains(ve.Hint, "rta grant revoke") {
+		t.Errorf("it says %s: %s\nwant %s\nwith the hint %s", ve.Code, ve.Message, want, ve.Hint)
+	}
+}
+
 // A role that is issued in part beside an answer leaves the call unanswered, and waiting like any
 // other for what stands of it: whoever is told that the role failed is told which calls ran.
 func TestARoleIssuedInPartSaysWhatItLetOn(t *testing.T) {
