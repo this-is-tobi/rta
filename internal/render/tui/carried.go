@@ -78,7 +78,7 @@ func (a capAction) saidByRow(at rowCursor) map[string]bool {
 		return nil
 	}
 	said := map[string]bool{}
-	for _, f := range firstPositional(a.cap) {
+	for _, f := range a.place() {
 		said[f.Name] = true
 	}
 	for _, f := range a.cap.Inputs {

@@ -481,6 +481,11 @@ message Action {
   // Capability.strict_actions: a host that does not know it would do it at once
   // wherever the source gave every input.
   bool confirm = 9;
+  // The inputs of the target that the declaring capability takes too, under the
+  // same name, and that the action hands on as the page was read with them. Only
+  // in Capability.strict_actions: a host that does not know it would fill the
+  // first of them with what the row or the node is called.
+  repeated string from_page = 10;
 }
 
 // Toggle is a key that flips one Bool input of the capability whose result

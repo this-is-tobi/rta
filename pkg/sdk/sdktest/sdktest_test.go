@@ -152,17 +152,26 @@ func TestASectionActionIsHeldToTheSectionItNames(t *testing.T) {
 	}
 }
 
-// A seed that says the row does not hold an input names no column, and the
-// section is not held to one.
+// A seed that says the row does not hold an input, or that the page does, names no
+// column, and the section is not held to one.
 func TestASeedFromNoColumnIsNotAColumnTheSectionLacks(t *testing.T) {
+	for _, word := range []string{plugin.NoColumn, plugin.FromPage} {
+		t.Run(word, func(t *testing.T) { sectionSeededFrom(t, word) })
+	}
+}
+
+func sectionSeededFrom(t *testing.T, word string) {
+	t.Helper()
+	file := plugin.Field{Name: "file", Type: plugin.String, Positional: true, Default: "a", Help: "f"}
 	list := view.Table{Columns: []view.Column{{Name: "Hash"}}, Rows: [][]string{{"abc1234"}}, Total: 1}
 	page := view.Sections{Items: []view.Section{{ID: "log", Title: "Log", View: list}}}
 	home := plugin.Capability{ID: "demo.home", Summary: "the page", Safety: plugin.Read, Idempotent: true,
 		Actions: []plugin.Action{{Key: "enter", Label: "patch", Target: "demo.diff", Source: plugin.ActionRow, Section: "log",
-			Seed: map[string]string{"commit": "Hash", "file": plugin.NoColumn}}},
-		Run: func(context.Context, plugin.Request) (view.View, error) { return page, nil }}
+			Seed: map[string]string{"commit": "Hash", "file": word}}},
+		Inputs: []plugin.Field{file},
+		Run:    func(context.Context, plugin.Request) (view.View, error) { return page, nil }}
 	diff := plugin.Capability{ID: "demo.diff", Summary: "a diff", Safety: plugin.Read, Idempotent: true,
-		Inputs: []plugin.Field{{Name: "file", Type: plugin.String, Positional: true, Help: "f"}, {Name: "commit", Type: plugin.String, Help: "c"}},
+		Inputs: []plugin.Field{file, {Name: "commit", Type: plugin.String, Positional: true, Help: "c"}},
 		Run:    func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "x"}, nil }}
 	p := plugin.Plugin{Name: "demo", Summary: "demo", Capabilities: []plugin.Capability{home, diff}}
 	if err := p.Validate(); err != nil {

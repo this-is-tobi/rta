@@ -75,6 +75,25 @@ func (s ActionSource) picks() bool { return s == ActionRow || s == ActionNode }
 // input empty, which is what it says.
 const NoColumn = "-"
 
+// FromPage is what Seed gives for an input of the target that says which record and
+// that the page has and its lines do not: the key hands on what the call on screen had
+// for the input of that name, and what a row or a node is called goes to the next one the
+// target takes by its place.
+//
+// **Because a line often names half of its record.** `archive list` is of one file, and
+// what enter on an entry opens needs the file and the entry. What a page was read with
+// goes along with a key by itself (Action), and never into the first place of the target,
+// which is the line's. So each row had to repeat the one path, in a column held for the
+// key and for nobody who reads the list.
+//
+// It is as much of the record as what the line says: a form has it in its title, the line
+// of a key that asks names it, and it is what the page was read with, whoever said it,
+// and never what the configuration says by the time the key is pressed. A column of the
+// input's own name is not read.
+//
+// A caret, which no column is called.
+const FromPage = "^"
+
 // Action is one key a result offers: press it and the target opens, seeded
 // from what was on screen. A list's row actions, the actions on a record's
 // own page, and the buttons on a dashboard tile are all this.
@@ -173,7 +192,8 @@ type Action struct {
 	// column, which is an id and the wrong value — and not from a column of
 	// its own name either, since the mapping says that column is not it. A
 	// required flag named here is part of the record's identity (see Bare).
-	// NoColumn is for an input no column holds.
+	// NoColumn is for an input no column holds, and FromPage for one the page
+	// on screen was read with.
 	Seed map[string]string
 	// Under names an input of the capability on screen, a Path, that the value
 	// this key takes from a row or a node is beneath. `fs usage ~/src` lists
@@ -379,8 +399,11 @@ func (p Plugin) checkActions() error {
 				// TUI reads that column as part of the identity and refuses
 				// the key on a row that lacks it — so only an unseeded flag,
 				// or any input from nothing, can strand it.
+				place, _ := a.place(target)
 				for _, f := range target.Inputs {
-					if f.RequiredOn(SurfaceTUI) && (a.Source == ActionNone || !f.Positional && !seedsFlag(a, f)) {
+					// A row may have a column for each place, and a node has one name.
+					filled := f.Positional && (a.Source != ActionNode || f.Name == place.Name) || seedsFlag(a, f) || a.Seed[f.Name] == FromPage
+					if f.RequiredOn(SurfaceTUI) && (a.Source == ActionNone || !filled) {
 						return fmt.Errorf("%s is %s and %q requires %q, which such a key never asks for",
 							where, a.manner(), a.Target, f.Name)
 					}
@@ -398,8 +421,13 @@ func (p Plugin) checkActions() error {
 				if column == "" {
 					return fmt.Errorf("%s seeds %q from an empty column name", where, input)
 				}
-				if column == NoColumn {
+				switch column {
+				case NoColumn:
 					if err := checkNoColumn(where, a, target, sibling, input); err != nil {
+						return err
+					}
+				case FromPage:
+					if err := checkFromPage(where, a, c, target, sibling, input); err != nil {
 						return err
 					}
 				}
@@ -487,7 +515,7 @@ func checkRowAction(where string, a Action, target Capability, sibling bool) err
 	if !sibling {
 		return nil
 	}
-	if _, ok := positional(target); ok {
+	if _, ok := a.place(target); ok {
 		return nil
 	}
 	if slices.ContainsFunc(target.Inputs, func(f Field) bool { return f.Required && seedsFlag(a, f) }) {
@@ -511,7 +539,7 @@ func checkNoColumn(where string, a Action, target Capability, sibling bool, inpu
 	case !sibling:
 		return nil
 	}
-	first, _ := positional(target)
+	first, _ := a.place(target)
 	switch {
 	case first.Name != input:
 		return refuse(fmt.Sprintf("a row fills no input of %q unasked but the first it takes by its place", a.Target))
@@ -521,14 +549,49 @@ func checkNoColumn(where string, a Action, target Capability, sibling bool, inpu
 	return nil
 }
 
+// checkFromPage admits a key that takes part of its record from the page: one on a line
+// of it, since the page's own key has the page's record already, for an input that both
+// capabilities take alike and that every call of c has a value for.
+//
+// One that names a record, so not a switch, a list or a secret, and not what a person alone
+// gives: a Local input has the key open its form or, where it is part of the connection,
+// goes along with its credential or not at all. Nor onto another plugin's capability, whose
+// inputs are known to the host alone.
+func checkFromPage(where string, a Action, c, target Capability, sibling bool, input string) error {
+	refuse := func(why string) error { return fmt.Errorf("%s seeds %q from the page, and %s", where, input, why) }
+	if !a.Source.picks() {
+		return refuse("only a key on a row or a node has a page beside what it is on")
+	}
+	if !sibling {
+		return refuse(fmt.Sprintf("opens %q, another plugin's capability, whose inputs are not known here", a.Target))
+	}
+	page, ok := inputOf(c, input)
+	taken, _ := inputOf(target, input)
+	switch {
+	case !ok:
+		return refuse(fmt.Sprintf("%q does not declare it", c.ID))
+	case page.Local || taken.Local:
+		return refuse("it is Local, which only a person gives")
+	case page.Type != taken.Type:
+		return refuse(fmt.Sprintf("it is of type %s there and %s here", page.Type, taken.Type))
+	case page.Type != String && page.Type != Path && page.Type != Int:
+		return refuse(fmt.Sprintf("a %s names no record", page.Type))
+	case !page.RequiredOn(SurfaceTUI) && (page.Default == nil || page.Default == ""):
+		return refuse("it is neither required nor given a default, so a call may have no value to hand on")
+	}
+	return nil
+}
+
 // checkNodeAction admits what is asked of a key on a node beyond what a key on a
 // row is: a node has one name and no columns, so the target has to take a name by
 // its place, and nothing else of it can be read off the line.
 func checkNodeAction(where string, a Action, target Capability, sibling bool) error {
-	if len(a.Seed) > 0 {
-		return fmt.Errorf("%s seeds %q; a node has its Ref and no columns", where, slices.Sorted(maps.Keys(a.Seed))[0])
+	for _, input := range slices.Sorted(maps.Keys(a.Seed)) {
+		if a.Seed[input] != FromPage {
+			return fmt.Errorf("%s seeds %q; a node has its Ref and no columns", where, input)
+		}
 	}
-	if _, ok := positional(target); sibling && !ok {
+	if _, ok := a.place(target); sibling && !ok {
 		return fmt.Errorf("%s acts on a node, and %q takes no positional input to hold what it is called", where, a.Target)
 	}
 	return nil
@@ -562,7 +625,7 @@ func checkUnder(where string, a Action, c, target Capability, sibling bool) erro
 		return fmt.Errorf("%s is under %q and opens %q, another plugin's capability, whose inputs are not known here",
 			where, a.Under, a.Target)
 	}
-	seeded, ok := positional(target)
+	seeded, ok := a.place(target)
 	if !ok {
 		return fmt.Errorf("%s is under %q, and %q takes no positional input to hold the path", where, a.Under, a.Target)
 	}
@@ -616,14 +679,15 @@ func (f Field) Seedable() bool {
 // Seed names for it, which makes f part of the identity the action needs
 // rather than a box left for a form.
 func seedsFlag(a Action, f Field) bool {
-	return a.Seed[f.Name] != "" && f.Seedable()
+	column := a.Seed[f.Name]
+	return column != "" && column != FromPage && f.Seedable()
 }
 
-// positional is the input of c an action seeds with what a row or a node is called:
-// the first that is given by its place.
-func positional(c Capability) (Field, bool) {
-	for _, f := range c.Inputs {
-		if f.Positional {
+// place is the input of target that a fills with what a row or a node is called: the
+// first that is given by its place and that the page does not give.
+func (a Action) place(target Capability) (Field, bool) {
+	for _, f := range target.Inputs {
+		if f.Positional && a.Seed[f.Name] != FromPage {
 			return f, true
 		}
 	}
