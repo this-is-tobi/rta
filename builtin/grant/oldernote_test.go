@@ -188,7 +188,7 @@ func TestTheReceiptNamesAServerOnAnotherBuildOfThePlugin(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if got := otherPluginNote(tc.grants...); got != tc.want {
+			if got := strings.Join(issuedOnNotes(tc.grants...), "\n"); got != tc.want {
 				t.Errorf("note:\n got %q\nwant %q", got, tc.want)
 			}
 			// And where the notes of a receipt are put together.

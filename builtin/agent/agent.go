@@ -2141,6 +2141,12 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	locks, _ := lockdown.NewPin().Covering(r.Agent, r.Credential)
 	here := func(l lockdown.Lock) string { return "`" + l.LiftCall(req.Surface()) + "`" }
 	warnings := append(lockedWarnings(req.Surface(), locks, here), stuck...)
+	if len(standing) > 0 {
+		warnings = append(warnings, rtagrant.IssuedOn(standing...)...)
+	}
+	if issued != nil {
+		warnings = append(warnings, view.WarningsOf(issued)...)
+	}
 	if w := kvWarning(r); w != "" {
 		pairs = append(pairs, view.Pair{Key: "warning", Value: w})
 	}

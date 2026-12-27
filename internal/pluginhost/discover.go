@@ -280,6 +280,7 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 	// make it a race.
 	ids := make([]Identity, len(found))
 	errs := make([]error, len(found))
+	files := make([]os.FileInfo, len(found))
 	var wg sync.WaitGroup
 	if len(found) > 0 && trusted.Len() > 0 {
 		wg.Go(func() { _, _ = resolveDeny() })
@@ -291,6 +292,9 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
+			// Before it is read, so that a file put there meanwhile is not taken for
+			// the one that was (Moved).
+			files[i], _ = os.Stat(f.Path)
 			ids[i], errs[i] = identify(f.Path)
 		}()
 	}
@@ -435,6 +439,7 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 			continue
 		}
 		registered[c] = true
+		loadedInstalled(c.Declared.Name, loadedFrom{digest: id.Digest, file: files[i]})
 	}
 	return problems
 }

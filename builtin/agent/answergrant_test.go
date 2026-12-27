@@ -19,6 +19,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/policy"
+	presence "github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -489,4 +490,40 @@ func goesOnLine(v view.View) string {
 		}
 	}
 	return ""
+}
+
+// The queue is a screen that stays open for days, and the server that asks may have started with
+// another build of the plugin than the one a grant issued there is for: it goes on asking, and the
+// answer said that it would not.
+func TestAnApprovalWarnsOfAServerThatItsGrantIsNotFor(t *testing.T) {
+	for name, c := range map[string]struct {
+		answer map[string]any
+		warned bool
+	}{
+		"a grant":        {map[string]any{"ttl": "15m"}, true},
+		"this call only": {map[string]any{}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolate(t)
+			if err := presence.Start(presence.Record{ID: presence.NewID(), Agent: "claude", Since: time.Now(), PID: 4242,
+				Plugins: map[string]string{"kv": strings.Repeat("a", 64)}}); err != nil {
+				t.Fatal(err)
+			}
+			c.answer["id"] = parkFor(t, "claude").ID
+			v, err := run(t, "agent.approve", c.answer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			warned := view.WarningsOf(v)
+			if !c.warned {
+				if len(warned) != 0 {
+					t.Errorf("it warns %+v of an answer that issued nothing", warned)
+				}
+				return
+			}
+			if len(warned) != 1 || warned[0].Code != "core.grant.older.plugin" || warned[0].Hint != "reconnect the client: claude (pid 4242, kv)" {
+				t.Errorf("it warns %+v, want of the server that has another build", warned)
+			}
+		})
+	}
 }
