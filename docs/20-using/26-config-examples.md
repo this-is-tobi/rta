@@ -141,7 +141,7 @@ profiles:
           context: desktop-linux   # named, though it is the current one: see below
 ```
 
-Name the context even when it is the one `docker context use` chose. Docker keeps that choice in `~/.docker/config.json`, beside its registry logins, and on macOS the sandbox keeps that file from every plugin that does not ask for it, so a call that names no context goes to docker's own `default`.
+Name the context even when it is the one `docker context use` chose. Docker keeps that choice in `~/.docker/config.json`, beside its registry logins, and on macOS the sandbox keeps that file from every plugin that does not ask for it, so a call that names no context goes to docker's own `default`. Where that is another daemon, a list says so, and inspecting, stopping, restarting or removing a container is refused until the context is named.
 
 The data stores each take an address and a login, and differ in how [TLS](../95-reference/10-glossary.md#acronyms) is asked for: redis and etcd have a switch that a certificate setting also turns on, mysql and mariadb have five modes, and for qdrant it is the `https://` of its URL.
 

@@ -222,6 +222,59 @@ func TestPluginDocSaysWhereAProfileCanLockAConfiguredValue(t *testing.T) {
 	}
 }
 
+// Every key of the plugin's section was offered for a profile's `set:`, and a
+// profile that took the page at its word with terraform's `dir` was refused by
+// `rta config check`: a profile never fills a path, nor the record a grant is
+// checked against. The page names such a key, for `only:` as well, which is
+// refused it too. A key that one capability takes from a profile and another does
+// not is still a profile's to set.
+func TestPluginDocSaysWhichKeysAProfileDoesNotTake(t *testing.T) {
+	note := func(p plugin.Plugin) string {
+		return docSection(t, docPage(t, p), "Configuration").(view.Sections).Items[0].View.(view.Text).Body
+	}
+	reads := func(id, scope string, inputs ...plugin.Field) plugin.Capability {
+		return plugin.Capability{ID: id, Summary: "A shelf read", Safety: plugin.Read, Scope: scope, Run: noopHandler, Inputs: inputs}
+	}
+	key := func(name string, of plugin.FieldType) plugin.Field {
+		return plugin.Field{Name: name, Type: of, Config: name, Local: of == plugin.Path, Help: "the " + name}
+	}
+	dir, file, box, host := key("dir", plugin.Path), key("file", plugin.Path), key("box", plugin.String), key("host", plugin.String)
+	with := func(caps ...plugin.Capability) plugin.Plugin {
+		return plugin.Plugin{Name: "shelf", Summary: "Shelves", Capabilities: caps}
+	}
+	const offered, lock = "or in a profile's `set:`", "A profile can state a lock"
+	for _, tc := range []struct {
+		name  string
+		p     plugin.Plugin
+		says  []string
+		never []string
+	}{
+		{"every key", with(reads("shelf.book.list", "", host, box)), []string{offered + ". ", lock}, []string{"neither"}},
+		{"all but a path", with(reads("shelf.book.list", "", host, dir)),
+			[]string{offered + " but for `dir`, which a profile may neither set nor fence. ", lock}, nil},
+		{"all but two, in the table's order", with(reads("shelf.book.list", "", host, file), reads("shelf.book.show", "", dir)),
+			[]string{offered + " but for `dir` and `file`, which a profile may neither set nor fence. ", lock}, nil},
+		{"all but the record a grant names", with(reads("shelf.book.show", "box", host, box)),
+			[]string{offered + " but for `box`, which"}, nil},
+		{"a record to one capability and a setting to another",
+			with(reads("shelf.book.show", "box", host, box), reads("shelf.book.list", "", box)), []string{offered + ". "}, []string{"neither"}},
+		{"none", with(reads("shelf.book.list", "", dir)),
+			[]string{"in rta's configuration. A profile may neither set nor fence what is here. "}, []string{"`set:`", lock}},
+	} {
+		got := note(tc.p)
+		for _, want := range tc.says {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: the note does not say %q:\n%s", tc.name, want, got)
+			}
+		}
+		for _, wrong := range tc.never {
+			if strings.Contains(got, wrong) {
+				t.Errorf("%s: the note says %q:\n%s", tc.name, wrong, got)
+			}
+		}
+	}
+}
+
 // A key the checkout fills before the section's value is the one an operator
 // would otherwise find ignored inside a clone, so the note names it — and only
 // a plugin that has one says anything about checkouts at all.
