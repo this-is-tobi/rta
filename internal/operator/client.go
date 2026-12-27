@@ -7,10 +7,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/atomicfile"
@@ -206,8 +209,17 @@ func (c Client) Call(ctx context.Context, verb string, payload, out any) *view.E
 	if err != nil {
 		return view.Errorf("core.operator.encode", "encoding the envelope: %v", err)
 	}
-	res, err = c.post(ctx, c.URL+"/operator/v1/call", bytes.NewReader(body))
+	// Whether a connection to the server was had for it, which nothing that is sent goes
+	// ahead of: after that nobody here can say that the call was not carried out.
+	var sent atomic.Bool
+	res, err = c.post(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { sent.Store(true) },
+	}), c.URL+"/operator/v1/call", bytes.NewReader(body))
 	if err != nil {
+		// With an answer beside the error it is a redirect, which was refused here.
+		if sent.Load() && res == nil && changes(verb, payload) {
+			return unanswered(c.URL, verb, redirect.Cause(c.URL, err).Error())
+		}
 		return unreachable(c.URL, err)
 	}
 	defer res.Body.Close()
@@ -226,12 +238,20 @@ func (c Client) Call(ctx context.Context, verb string, payload, out any) *view.E
 			}
 			return remote.Error
 		}
+		// Not the server's word, which is an error of rta's: a proxy in front of it, which
+		// says that it had no answer in time or none that it could read.
+		if res.StatusCode >= http.StatusInternalServerError && changes(verb, payload) {
+			return unanswered(c.URL, verb, "HTTP "+strconv.Itoa(res.StatusCode))
+		}
 		return view.Errorf("core.operator.protocol", "%s refused %s with HTTP %d", c.URL, verb, res.StatusCode)
 	}
 	if out == nil {
 		return nil
 	}
 	if err := json.NewDecoder(bounded(res.Body)).Decode(out); err != nil {
+		if changes(verb, payload) {
+			return unanswered(c.URL, verb, "its answer could not be read: "+err.Error())
+		}
 		return view.Errorf("core.operator.protocol", "decoding %s's %s answer: %v", c.URL, verb, err)
 	}
 	return nil
@@ -240,6 +260,31 @@ func (c Client) Call(ctx context.Context, verb string, payload, out any) *view.E
 // bounded caps what a server's answer may cost this process: a roster read
 // is a table, not a stream, and a hostile server must not be a memory bill.
 func bounded(r io.Reader) io.Reader { return io.LimitReader(r, 8<<20) }
+
+// lookAt is the verbs that change something on a server, and the command that lists what.
+var lookAt = map[string]string{
+	VerbGrantIssue:    "rta grant list",
+	VerbGrantRevoke:   "rta grant list",
+	VerbConsentAnswer: "rta agent pending",
+	VerbLockAdd:       "rta lock list",
+	VerbLockRm:        "rta lock list",
+}
+
+// changes is whether a call of verb leaves something changed on the server.
+func changes(verb string, payload any) bool {
+	if revoke, ok := payload.(RevokeSpec); ok && revoke.DryRun {
+		return false
+	}
+	return lookAt[verb] != ""
+}
+
+// unanswered is a change that was sent and whose answer did not come, why being what is known
+// of that. **It may stand.** "cannot reach" said that it does not, and its hint sent whoever
+// had interrupted a grant to a file of urls while the grant was in force.
+func unanswered(base, verb, why string) *view.Error {
+	return view.Errorf("core.operator.unanswered", "%s was sent %s and did not answer, so it may have been carried out: %s", base, verb, why).
+		WithHint("look before you send it again: `" + lookAt[verb] + " --server <name>` shows how it stands there")
+}
 
 func unreachable(base string, err error) *view.Error {
 	return view.Errorf("core.operator.unreachable", "cannot reach %s: %v", base, redirect.Cause(base, err)).
