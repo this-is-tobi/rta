@@ -221,11 +221,16 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 	plan, reg := planTable(prepared, replaces), registryView{catalog, artifact, refused}
 	wouldGo := reg.goOn(answered, prepared...).said
 	if req.DryRun {
-		return iss.dryRun(sf, prepared, plan, notes, replacing, wouldGo), nil
+		would := iss.dryRun(sf, prepared, plan, notes, replacing, wouldGo)
+		would.Warnings = IssuedOn(prepared...)
+		return would, nil
 	}
 	if guard.Enabled() {
 		if sf == plugin.SurfaceCLI {
 			iss.listBeforeSigning(os.Stderr, sf, prepared, replaces, notes, replacing)
+			for _, n := range issuedOnNotes(prepared...) {
+				fmt.Fprintln(os.Stderr, "  "+n)
+			}
 			// The card of the call that is answered had them, where one was shown.
 			if answered == "" || req.Yes {
 				BeforePassphrase(os.Stderr, wouldGo)
@@ -273,6 +278,9 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 		goesOn = GoingOn{}
 	}
 	goesOn, warnings := goesOn.After(ctx)
+	// Asked now, and not with the notes on the lines: a plugin can be replaced for as long as the
+	// passphrase took.
+	warnings = append(warnings, IssuedOn(prepared...)...)
 	var until time.Time
 	for _, g := range prepared {
 		if g.Expires.After(until) {
@@ -619,7 +627,7 @@ func (i issuance) environmentFacts(sf plugin.Surface, notes []string, replaced [
 
 // dryRun is what would be issued, as the receipt would say it, and waiting the calls that wait
 // for it.
-func (i issuance) dryRun(sf plugin.Surface, prepared []core.Grant, plan view.Table, notes []string, replacing []core.Grant, waiting string) view.View {
+func (i issuance) dryRun(sf plugin.Surface, prepared []core.Grant, plan view.Table, notes []string, replacing []core.Grant, waiting string) view.Sections {
 	if i.env != nil {
 		pairs := i.environmentFacts(sf, notes, replacing, true)
 		if waiting != "" {

@@ -351,6 +351,12 @@ func (m *Missed) leaveOutStanding(sf plugin.Surface, c plugin.Capability, e agen
 		// Issued and doing nothing, which another one would do too.
 		return refusal.WithHint(strings.TrimPrefix(off, "note: "))
 	}
+	// Nor does it do anything where another build of the plugin runs, which is where the call may
+	// have been refused. That this rta is the one behind is the last said, and comes first.
+	if said := IssuedOn(covering...); len(said) > 0 {
+		last := said[len(said)-1]
+		return refusal.WithHint(last.Message + " — " + last.Hint)
+	}
 	now := time.Now()
 	for _, g := range covering {
 		if room, next, limited := g.RateRoom(now); limited && room == 0 && !next.IsZero() {
@@ -647,31 +653,30 @@ func runAllowFrom(ctx context.Context, req plugin.Request, reg registryView, seq
 			return nil, &view.Error{Code: "core.confirm.required", Message: "not confirmed — no grant was issued",
 				Hint: "`" + sf.Call("agent.log", plugin.Arg{Name: "seq", Value: seq, Positional: true}) + "` shows the call"}
 		}
-		shown = m.Shown()
 	default:
 		why := append([]string{fmt.Sprintf("there is nobody to show what call %d asked for", seq)}, m.warnings()...)
 		return nil, view.Errorf("core.confirm.required", "no grant was issued — %s", strings.Join(why, "; ")).
 			WithHint("--dry-run prints all that it lets through; pass --yes if that is what you mean to allow").WithInput("from")
 	}
+	// With --yes, or in a script, it stands for what was read when it was given.
+	shown = cmp.Or(shown, m.Shown())
 	guarded := guard.Enabled()
 	var signer guard.Signer
 	if guarded {
 		var verr *view.Error
-		if signer, verr = guard.UnlockPrompted(req); verr != nil {
+		if signer, verr = unlockPrompted(req); verr != nil {
 			return nil, verr
 		}
 	}
 	// A question is open for as long as the person takes, and what stands behind it is not:
 	// a profile is edited in another terminal, the team's policy is pulled, and a grant that
 	// covered half of the call runs out. What they said yes to is what they were shown.
-	if shown != "" {
-		again, verr := Missing(sf, reg.catalog, reg.artifact, reg.refused, seq, req.String("scope"))
-		if verr != nil {
-			return nil, verr
-		}
-		if verr := again.holdTo(shown); verr != nil {
-			return nil, verr
-		}
+	again, verr := Missing(sf, reg.catalog, reg.artifact, reg.refused, seq, req.String("scope"))
+	if verr != nil {
+		return nil, verr
+	}
+	if verr := again.holdTo(shown); verr != nil {
+		return nil, verr
 	}
 	now := time.Now()
 	for i := range grants {

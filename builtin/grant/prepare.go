@@ -17,6 +17,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/near"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
 	"github.com/this-is-tobi/rta/internal/plugindist"
+	"github.com/this-is-tobi/rta/internal/pluginhost"
 	profiles "github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/session"
@@ -1154,6 +1155,27 @@ func inactiveProfileNote(g core.Grant) string {
 	return ""
 }
 
+// movedSince is pluginhost.Moved, a var for a test: what is installed under a name is the
+// machine's, and which build of it this process loaded is decided before any test runs.
+var movedSince = pluginhost.Moved
+
+// movedUnder is the plugins that grants are on and that are not, on this machine, what this rta
+// started with any more: by namespace, the build installed now, "" where none may run.
+func movedUnder(grants []core.Grant) map[string]string {
+	moved, asked := map[string]string{}, map[string]bool{}
+	for _, g := range grants {
+		ns := core.Namespace(g.Target)
+		if asked[ns] {
+			continue
+		}
+		asked[ns] = true
+		if now, _, is := movedSince(ns, g.Digest); is {
+			moved[ns] = now
+		}
+	}
+	return moved
+}
+
 // otherPluginServers names every open server that has another build of a plugin
 // than one of grants is bound to, with the plugins it is so of.
 //
@@ -1165,8 +1187,10 @@ func inactiveProfileNote(g core.Grant) string {
 // name it is for, and offering another build than its own.
 //
 // A server whose record says nothing of its plugins is on an older rta, and
-// named for that.
-func otherPluginServers(grants ...core.Grant) []string {
+// named for that. One that has the build installed now, which moved has of the
+// plugins this rta is behind on, is not the one to start again: this rta is, and
+// reconnecting the client would leave the grant as useless there as it is.
+func otherPluginServers(moved map[string]string, grants ...core.Grant) []string {
 	open, err := session.List()
 	if err != nil {
 		return nil
@@ -1177,7 +1201,7 @@ func otherPluginServers(grants ...core.Grant) []string {
 		for _, g := range grants {
 			ns := core.Namespace(g.Target)
 			has := s.Plugins[ns]
-			if s.Agent == g.Agent && has != "" && has != g.Digest && !slices.Contains(other, ns) {
+			if s.Agent == g.Agent && has != "" && has != g.Digest && has != moved[ns] && !slices.Contains(other, ns) {
 				other = append(other, ns)
 			}
 		}
@@ -1188,15 +1212,64 @@ func otherPluginServers(grants ...core.Grant) []string {
 	return named
 }
 
-// otherPluginNote says it of what was just issued, for olderServerNote's reason.
-func otherPluginNote(grants ...core.Grant) string {
-	named := otherPluginServers(grants...)
-	if len(named) == 0 {
-		return ""
+// IssuedOn is what a person who has just issued grants, or is about to, is told of the builds of
+// the plugins they are on: that a server has another one, or that this rta does.
+//
+// Beside the receipt and for olderServerNote's reason, and said by whatever issues: a grant on a
+// build that nothing runs is listed as the grant it was issued for and covers no call.
+func IssuedOn(grants ...core.Grant) []view.Error {
+	var said []view.Error
+	moved := movedUnder(grants)
+	if named := otherPluginServers(moved, grants...); len(named) > 0 {
+		said = append(said, view.Error{
+			Code: "core.grant.older.plugin",
+			Message: fmt.Sprintf("%s open with another build of the plugin than this grant is for, and it covers nothing there",
+				format.Count(len(named), "server is", "servers are")),
+			Hint:     "reconnect the client: " + strings.Join(named, ", "),
+			Advisory: true,
+		})
 	}
-	return fmt.Sprintf("note: %s open with another build of the plugin than this grant is for, and it covers "+
-		"nothing there — reconnect the client: %s",
-		format.Count(len(named), "server is", "servers are"), strings.Join(named, ", "))
+	var replaced, gone []string
+	for _, ns := range slices.Sorted(maps.Keys(moved)) {
+		if moved[ns] == "" {
+			gone = append(gone, ns)
+		} else {
+			replaced = append(replaced, ns)
+		}
+	}
+	// **This rta is the one that is behind.** It answers for the plugins it started with, as a
+	// server does, and a screen stays open for days: what is issued from it after an upgrade is
+	// for the build before the upgrade, and never for the new one, whose capabilities it has not
+	// read and has shown nobody.
+	if len(replaced) > 0 {
+		said = append(said, view.Error{
+			Code: "core.grant.older.here",
+			Message: fmt.Sprintf("%s %s replaced since this rta started, and what is issued here is for the build before: "+
+				"it covers nothing where the one installed now runs", format.And(replaced), format.Plural(len(replaced), "was", "were")),
+			Hint:     "start rta again and issue it there",
+			Advisory: true,
+		})
+	}
+	if len(gone) > 0 {
+		said = append(said, view.Error{
+			Code: "core.grant.older.here",
+			Message: fmt.Sprintf("%s %s removed since this rta started, or may not run any more, and what is issued here is for the build before: "+
+				"it covers nothing in a server that starts from now on", format.And(gone), format.Plural(len(gone), "was", "were")),
+			Hint:     "`rta plugin list` says what became of " + format.Plural(len(gone), "it", "them"),
+			Advisory: true,
+		})
+	}
+	return said
+}
+
+// issuedOnNotes is IssuedOn as the lines of a receipt.
+func issuedOnNotes(grants ...core.Grant) []string {
+	said := IssuedOn(grants...)
+	notes := make([]string, len(said))
+	for i, e := range said {
+		notes[i] = "note: " + e.Message + " — " + e.Hint
+	}
+	return notes
 }
 
 // otherPluginWarning says it of the roster, for olderServerWarning's reason: of
@@ -1209,7 +1282,9 @@ func otherPluginWarning(grants []core.Grant, states []core.ArtifactState) *view.
 			good = append(good, grants[i])
 		}
 	}
-	named := otherPluginServers(good...)
+	// A roster is judged by the builds installed now (boundBy), so none that is good is on one
+	// that this rta alone still has.
+	named := otherPluginServers(nil, good...)
 	if len(named) == 0 {
 		return nil
 	}
@@ -1261,7 +1336,8 @@ func (r registryView) notesOn(seen []string, grants ...core.Grant) []string {
 		add(credentialNote(r.catalog, g), inactiveProfileNote(g), unusableProfileNote(r.catalog, r.artifact, r.refused, g),
 			profilelessNote(r.catalog, g), unknownAgentNote(seen, g.Agent), lockedNote(g.Agent))
 	}
-	add(olderServerNote(), otherPluginNote(grants...))
+	add(olderServerNote())
+	add(issuedOnNotes(grants...)...)
 	return notes
 }
 

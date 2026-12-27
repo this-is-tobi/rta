@@ -1156,10 +1156,11 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 	now := time.Now()
 	var renewed, kept []string
 	var stale, unbound, waits []string
+	var again []core.Grant
 	// The renewed grants on a changed connection, counted apart from the
 	// connections stale names once each: the note is about the grants.
 	var staleGrants int
-	bound := boundBy(artifact)
+	here := boundBy(artifact)
 	var capped bool
 	teamCeiling, verr := core.Ceiling()
 	if verr != nil {
@@ -1183,7 +1184,7 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 	}
 	if verr := core.Mutate(func(stored []core.Grant) ([]core.Grant, bool) {
 		renewed, kept = nil, nil
-		stale, unbound, waits = nil, nil, nil
+		stale, unbound, waits, again = nil, nil, nil, nil
 		staleGrants = 0
 		clear(seenStale)
 		capped = false
@@ -1272,11 +1273,11 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 			// never rebinds a grant, so a renewal after an upgrade printed a
 			// fresh deadline on a grant that covers no call.
 			switch {
-			case bound == nil || bound(g) == core.ArtifactCurrent:
+			case here == nil || here.state(g) == core.ArtifactCurrent:
 			case refusedTarget(refused, g.Target) != nil:
 				waits = append(waits, g.Named())
 			default:
-				unbound = append(unbound, g.Named())
+				unbound, again = append(unbound, g.Named()), append(again, g)
 			}
 		}
 		return stored, len(renewed) > 0 && !req.DryRun
@@ -1320,9 +1321,9 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 	}
 	if n := len(unbound); n > 0 {
 		body += fmt.Sprintf("\nnote: %d of these %s bound to a plugin build that no longer answers (%s), "+
-			"so the deadline moved and %s nothing — %s issues %s again against the plugin as it is now",
+			"so the deadline moved and %s nothing — %s%s issues %s again against the plugin as it is now",
 			n, format.Plural(n, "is", "are"), strings.Join(unbound, ", "),
-			format.Plural(n, "it still authorizes", "they still authorize"),
+			format.Plural(n, "it still authorizes", "they still authorize"), here.startAgain(again...),
 			req.Surface().CapabilityName("grant.allow"), format.Plural(n, "it", "them"))
 	}
 	if n := len(waits); n > 0 {
@@ -1549,7 +1550,8 @@ func heldRoster(sf plugin.Surface, opts rosterOpts, artifact func(string) (strin
 		}
 		return roster{}, verr
 	}
-	states := judged(grants, boundBy(artifact))
+	here := boundBy(artifact)
+	states := judged(grants, here)
 	cfg, cfgErr := config.Load()
 	t := grantsTable(grants, func(g core.Grant) bool {
 		// A grant whose connection has been repointed since it was issued is
@@ -1572,7 +1574,7 @@ func heldRoster(sf plugin.Surface, opts rosterOpts, artifact func(string) (strin
 	// The remedy, beside the rows it is about, for the reason the one for a
 	// changed connection is here: the refusal an agent gets says only what
 	// an ungranted call is told.
-	t.Warnings = append(t.Warnings, artifactWarnings(sf, grants, states, refused, "")...)
+	t.Warnings = append(t.Warnings, artifactWarnings(sf, grants, states, refused, here, "")...)
 	if w := switchWarning(grants, profiles.Fence()); w != nil {
 		t.Warnings = append(t.Warnings, *w)
 	}
@@ -1885,26 +1887,69 @@ func rosterCell(c view.Column, text string, g core.Grant, now time.Time) view.Ce
 	return view.Plain(text)
 }
 
-// boundBy judges a grant's artifact against the plugin answering for its
+// bound judges a grant's artifact against the plugin answering for its
 // namespace now, through the registry's lookup — the same one the MCP gate
 // compares against, so the listing and the gate cannot disagree about which
-// build a grant is for. Nil when there is no lookup to ask.
-func boundBy(artifact func(string) (string, bool)) func(core.Grant) core.ArtifactState {
+// build a grant is for.
+//
+// Where the plugin has been replaced since this rta started, the build
+// installed now is the one that answers: the registry is this process's, and
+// every server that starts goes by the new one. A screen left open through an
+// upgrade marked each grant issued since as replaced and said to issue it
+// again, which there is for the build before, and listed that one as good.
+type bound struct {
+	artifact func(string) (string, bool)
+	asked    map[string]pluginBuild
+}
+
+// pluginBuild is what answers for a namespace now, and whether this rta is behind it.
+type pluginBuild struct {
+	digest        string
+	known, behind bool
+}
+
+// boundBy is bound by artifact, nil when there is no lookup to ask.
+func boundBy(artifact func(string) (string, bool)) *bound {
 	if artifact == nil {
 		return nil
 	}
-	return func(g core.Grant) core.ArtifactState { return g.ArtifactFrom(artifact) }
+	return &bound{artifact: artifact, asked: map[string]pluginBuild{}}
 }
 
-// judged is each grant's state by bound, position for position, and nil
-// when there is no bound to judge by.
-func judged(grants []core.Grant, bound func(core.Grant) core.ArtifactState) []core.ArtifactState {
-	if bound == nil {
+func (b *bound) now(ns string) pluginBuild {
+	is, asked := b.asked[ns]
+	if !asked {
+		is.digest, is.known = b.artifact(ns)
+		if now, known, moved := movedSince(ns, is.digest); moved {
+			is = pluginBuild{now, known, true}
+		}
+		b.asked[ns] = is
+	}
+	return is
+}
+
+func (b *bound) state(g core.Grant) core.ArtifactState {
+	return g.ArtifactFrom(func(ns string) (string, bool) { is := b.now(ns); return is.digest, is.known })
+}
+
+// startAgain is what goes before issuing a grant again for the build installed now, where this rta
+// is behind on the plugin of one of the grants and would issue it for the build before once more.
+func (b *bound) startAgain(grants ...core.Grant) string {
+	if b != nil && slices.ContainsFunc(grants, func(g core.Grant) bool { return b.now(core.Namespace(g.Target)).behind }) {
+		return "start rta again, which still has the build before, and then "
+	}
+	return ""
+}
+
+// judged is each grant's state by b, position for position, and nil
+// when there is nothing to judge by.
+func judged(grants []core.Grant, b *bound) []core.ArtifactState {
+	if b == nil {
 		return nil
 	}
 	states := make([]core.ArtifactState, len(grants))
 	for i, g := range grants {
-		states[i] = bound(g)
+		states[i] = b.state(g)
 	}
 	return states
 }
@@ -2020,14 +2065,18 @@ func switchWarning(grants []core.Grant, active string) *view.Error {
 // which its own rta answers for. A grant on such a capability is a warning of its
 // own: issuing it again is refused until rta is upgraded.
 //
+// here is what judged the grants, nil for a server's roster: whether this rta is
+// behind on a plugin is part of the fix, which is done where it is read.
+//
 // Advisory (view.Error.Advisory): the rows they are about are all on the
 // roster, marked, and a surface heads the roster as partial only for what
 // is missing from it.
-func artifactWarnings(sf plugin.Surface, grants []core.Grant, states []core.ArtifactState, refused RefusedBy, server string) []view.Error {
+func artifactWarnings(sf plugin.Surface, grants []core.Grant, states []core.ArtifactState, refused RefusedBy, here *bound, server string) []view.Error {
 	if states == nil {
 		return nil
 	}
 	var replaced, waits, gone []string
+	var again []core.Grant
 	unknown := 0
 	unbound := false
 	for i, g := range grants {
@@ -2037,7 +2086,7 @@ func artifactWarnings(sf plugin.Surface, grants []core.Grant, states []core.Arti
 				waits = append(waits, g.Named())
 				continue
 			}
-			replaced = append(replaced, g.Named())
+			replaced, again = append(replaced, g.Named()), append(again, g)
 			unbound = unbound || g.Digest == ""
 		case core.ArtifactGone:
 			gone = append(gone, g.Named())
@@ -2054,8 +2103,8 @@ func artifactWarnings(sf plugin.Surface, grants []core.Grant, states []core.Arti
 	var out []view.Error
 	if n := len(replaced); n > 0 {
 		hint := fmt.Sprintf("a grant is bound to the plugin build it was issued against, and an upgrade or a "+
-			"rebuild is another build — issue %s again after the upgrade with %s; %s moves a deadline "+
-			"and does not rebind a grant", format.Plural(n, "it", "each"),
+			"rebuild is another build — %sissue %s again after the upgrade with %s; %s moves a deadline "+
+			"and does not rebind a grant", here.startAgain(again...), format.Plural(n, "it", "each"),
 			sf.CapabilityName("grant.allow"), sf.CapabilityName("grant.renew"))
 		if server != "" {
 			hint = fmt.Sprintf("a grant is bound to the plugin build it was issued against, and an upgrade or a "+
