@@ -2144,7 +2144,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		// lets the others on, and there is no receipt to say it. Whether it is gone is looked
 		// for after them, who are given the time to go: seen to wait before, it was said to in
 		// one refusal with the calls that had gone meanwhile, itself among them.
-		went, fate := goesOn.Unanswered(ctx), notReleased
+		went, fate := goesOn.Unanswered(ctx, waits), notReleased
 		if waits {
 			fate = goneAnyway
 			if _, still := consent.Find(id); still {
@@ -2239,7 +2239,7 @@ const (
 
 // answerLost is the refusal of an answer to r that could not be written after what was issued
 // beside it, which stands. fate is what became of the call, and went the lines about the calls
-// that went on meanwhile (rtagrant.GoingOn.Unanswered).
+// that went on meanwhile, or should have (rtagrant.GoingOn.Unanswered).
 func answerLost(r consent.Request, err error, fate, issued, went string) *view.Error {
 	code := "agent.approve.unreleased"
 	if fate == goneAnyway {
