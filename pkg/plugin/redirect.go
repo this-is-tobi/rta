@@ -171,7 +171,20 @@ func (e *RedirectRefusal) refusal(req Request, namespace, setting string, words 
 			fix = unsaid + form + " — " + fix
 		}
 	case RedirectPolicyNever:
-		fix = "point " + sf.SettingName(setting) + " at the address the service answers on" + form
+		point := "point " + sf.SettingName(setting) + " at the address the service answers on"
+		switch {
+		// The end of the forward is what the setting holds, and the host fills it.
+		case forward:
+			fix = "the profile's connection has to lead to where the service answers with no redirect"
+		case !e.within():
+			fix = point + form
+		// The path as it was asked is no news of the base: what would be offered is
+		// what the setting holds already.
+		case moved != "" && strings.TrimRight(e.asked, "/") != strings.TrimRight(e.sent, "/"):
+			fix = sf.SettingTo(setting, moved) + " reaches it directly"
+		default:
+			fix = point + ", base path included" + form
+		}
 	}
 	// Not of an upgrade or a rewrite, which are a front's doing whatever is behind
 	// it, nor of any redirect at all to a client that follows none.
@@ -198,8 +211,15 @@ func (e *RedirectRefusal) said(from string) string {
 	case RedirectLoop:
 		return fmt.Sprintf("%s redirected this call more than five times", from)
 	}
+	if e.within() {
+		return fmt.Sprintf("%s answered this %s with a redirect within its own address, which this client does not follow", from, e.Method)
+	}
 	return fmt.Sprintf("%s answered with a redirect to %s, which this client never follows", from, to)
 }
+
+// within reports whether e points to the address that was asked, at whatever path.
+// Only a client that follows none is refused one for that alone.
+func (e *RedirectRefusal) within() bool { return sameOrigin(e.From, e.To) }
 
 // because is why it was not followed, and whose it is to fix where that is not the
 // reader: all there is to say of a redirect from a host no setting names. "" for a

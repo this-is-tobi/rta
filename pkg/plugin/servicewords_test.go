@@ -128,6 +128,48 @@ func TestARedirectThatSaysNoURLIsToldWhatOneHolds(t *testing.T) {
 	}
 }
 
+// A client that follows none is redirected within the address it asked as often as
+// away from it, and told of that one as of any other, its reader was sent to point
+// url at the address it already held. What such a redirect can say is the base path,
+// and it is offered where it does; and through a forward, whose end the host filled
+// in, no setting is the reader's to change.
+func TestARedirectWithinTheAddressIsNotSaidToLeadElsewhere(t *testing.T) {
+	never := weatherService
+	never.Redirects = RedirectNever
+	within := func(path string) func(string) string {
+		return func(self string) string { return self + path + "?state=s3cret" }
+	}
+	away := func(string) string { return "https://sso.internal/login?state=s3cret" }
+	const point, connection = "point --url at the address the service answers on, base path included; --url is the API's base",
+		"the profile's connection has to lead to where the service answers with no redirect"
+	for _, tc := range []struct {
+		name    string
+		to      func(self string) string
+		through []Tunnel
+		within  bool
+		says    string
+	}{
+		{"the base path moved", within("/v2/api/v3/items"), nil, true, "/v2/api/v3 reaches it directly"},
+		{"a page that signs somebody in", within("/login"), nil, true, point},
+		{"back to what was asked", within("/api/v3/items"), nil, true, point},
+		{"within, through a forward", within("/v2/api/v3/items"), []Tunnel{TunnelSSH}, true, connection},
+		{"away, through a forward", away, []Tunnel{TunnelSSH}, false, connection},
+		{"away", away, nil, false, "point --url at the address the service answers on; --url is the API's base"},
+	} {
+		verr := refusedBy(t, never, "/api/v3", "/items", tc.to, tc.through...)
+		if strings.Contains(verr.Message, "answered this GET with a redirect within its own address") != tc.within ||
+			strings.Contains(verr.Message, "a redirect to https://sso.internal,") == tc.within {
+			t.Errorf("%s: %q, want it said to be within the address: %v", tc.name, verr.Message, tc.within)
+		}
+		if !strings.Contains(verr.Hint, tc.says) || len(tc.through) > 0 && strings.Contains(verr.Hint, "--url") {
+			t.Errorf("%s: hint %q, want %q", tc.name, verr.Hint, tc.says)
+		}
+		if told := verr.Message + verr.Hint; strings.Contains(told, "s3cret") || strings.Contains(told, "login") {
+			t.Errorf("%s: the refusal repeats where it points: %+v", tc.name, verr)
+		}
+	}
+}
+
 // Why this product sends a redirect opens every refusal it can be behind, in front
 // of what that refusal offers and not in its place: behind a forward or a load
 // balancer a standby answers as it does anywhere, and the reader was told only that
