@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -35,6 +36,9 @@ func TestWhatIsSaidAnAgentNeedsIsWhatTheServerAnswers(t *testing.T) {
 		toolcall.NeedsProfileGrant: "core.profile.required",
 	}
 	for name, cfg := range map[string]config.Config{"no profile": {}, "profiles over every plugin": connected} {
+		// One server for the whole catalogue, without the wait that a caller earns who is
+		// refused again and again.
+		s := connectWith(t, reg, Options{Profiles: cfg, refusals: newBackoff(1<<30, time.Minute, 0, 0)})
 		seen := map[toolcall.Need]int{}
 		for _, c := range reg.Capabilities() {
 			need := toolcall.NeedOf(c, cfg.ProfilesFor(plugin.Namespace(c.ID)))
@@ -46,8 +50,6 @@ func TestWhatIsSaidAnAgentNeedsIsWhatTheServerAnswers(t *testing.T) {
 					want = "core.input.missing"
 				}
 			}
-			// A server for each, since one makes a caller it keeps refusing wait.
-			s := connectWith(t, reg, Options{Profiles: cfg})
 			if got := answerTo(t, s, c); got != want {
 				t.Errorf("%s: an agent is said to need %d for %s, and the server answers %q, want %q", name, need, c.ID, got, want)
 			}
