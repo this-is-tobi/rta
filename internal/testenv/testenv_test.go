@@ -258,3 +258,14 @@ func TestAProgramPutFirstLeavesTheRestOfPathBehindIt(t *testing.T) {
 		t.Errorf("ls answered %q and %v, want the stand-in's words by way of the machine's cat", out, err)
 	}
 }
+
+// A test that has gone to a directory of its own has its programs all the same: the script
+// they are links to is in the checkout the test binary was started in.
+func TestProgramsAreThereForATestThatHasMoved(t *testing.T) {
+	t.Chdir(t.TempDir())
+	Programs(t, map[string]string{"stand-in": `echo "$1 from $dir"`})
+	out, err := exec.Command("stand-in", "hello").Output()
+	if err != nil || !strings.HasPrefix(string(out), "hello from /") {
+		t.Errorf("the program answered %q, %v", out, err)
+	}
+}
