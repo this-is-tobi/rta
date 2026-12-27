@@ -1,8 +1,8 @@
 // Package editor opens a file in the editor a person has chosen, and waits.
 //
-// A package of its own because two commands open one — a stored value and the
-// config file — and what they have to get right is the same and easy to get
-// subtly wrong: which variable names the editor, that it is split and never
+// A package of its own because three things open one — a stored value, the
+// config file and a text box of the TUI — and what they have to get right is the
+// same and easy to get subtly wrong: which variable names the editor, that it is split and never
 // handed to a shell, and that the terminal is the editor's while it runs.
 package editor
 
@@ -43,6 +43,35 @@ func Run(argv []string, path string) error {
 	// for exactly that, lending at its call site, and the two copies drifted.
 	defer shutdown.LendTerminal()()
 	return Start(argv, path)
+}
+
+// shmDir is Linux's RAM-backed temporary filesystem. A secret written there
+// is never handed to a block device, so no amount of undeleting or reading
+// raw sectors afterwards recovers it — which is the only mitigation that
+// actually works, since overwriting a file before removing it proves nothing
+// on a copy-on-write or journalling filesystem. pass prefers it for the same
+// reason. macOS has no equivalent; its per-user $TMPDIR is already mode 0700,
+// which is the next best thing.
+const shmDir = "/dev/shm"
+
+// PrivateDir makes a directory only this user can enter, preferring one that
+// never reaches a disk, named prefix and what makes it new. The caller removes
+// it.
+//
+// A directory rather than a bare temporary file, because editors do not write
+// only the file you named: vim leaves .swp and ~ files, emacs leaves #autosave#
+// files, and each is a full copy of the plaintext sitting wherever the edited
+// file was. Removing the directory removes all of them without having to know
+// what any particular editor is called.
+func PrivateDir(prefix string) (string, error) {
+	if fi, err := os.Stat(shmDir); err == nil && fi.IsDir() {
+		if dir, err := os.MkdirTemp(shmDir, prefix); err == nil {
+			return dir, nil
+		}
+		// Present but not writable — a container with a read-only /dev/shm,
+		// say. The ordinary temporary directory is still mode 0700 per user.
+	}
+	return os.MkdirTemp("", prefix)
 }
 
 // Start runs argv on path and waits. A var so a test, which has neither a

@@ -965,6 +965,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case completeMsg:
 		return m.applyCompletion(msg)
 
+	case editedMsg:
+		return m.textEdited(msg)
+
 	case boxRefusedMsg:
 		m.refuse(string(msg))
 		return m, nil
