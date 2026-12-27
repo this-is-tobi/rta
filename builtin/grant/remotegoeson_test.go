@@ -88,6 +88,7 @@ func TestTheReceiptOfAServerSaysItWhereTheLocalOneDoes(t *testing.T) {
 		"at a terminal":            {plugin.SurfaceCLI, head + ":" + call, nil, []string{"note: one"}, ")\n" + head + ":" + call + "\nnote: one"},
 		"with one left":            {plugin.SurfaceCLI, head + ":" + call, stays, nil, ")\n" + head + ":" + call},
 		"in the footer":            {plugin.SurfaceTUI, head + ":" + call, nil, nil, ") · " + head},
+		"in the footer with none":  {plugin.SurfaceTUI, "", nil, nil, ")"},
 		"on the page of a warning": {plugin.SurfaceTUI, head + ":" + call, stays, nil, ")\n" + head + ":" + call},
 	} {
 		got := issuedText(c.on, "lab", operatorid.IssueOutcome{Grant: g, GoesOn: c.said, Warnings: c.warned}, c.notes)
@@ -97,6 +98,16 @@ func TestTheReceiptOfAServerSaysItWhereTheLocalOneDoes(t *testing.T) {
 		if !reflect.DeepEqual(got.Warnings, c.warned) {
 			t.Errorf("%s it warns %+v, want %+v", name, got.Warnings, c.warned)
 		}
+	}
+	// What the server notes of its draft is a warning there, as a note on a grant issued here is:
+	// as more lines of the receipt it was "grant.allow done", and nothing said what was noted.
+	// An answer that warns is a page, so the calls are named under its sentence.
+	noted := issuedText(plugin.SurfaceTUI, "lab", operatorid.IssueOutcome{Grant: g, GoesOn: head + ":" + call}, []string{"note: one", "two"})
+	if !strings.HasSuffix(noted.Body, ")\n"+head+":"+call) {
+		t.Errorf("with notes the page says %q", noted.Body)
+	}
+	if want := []view.Error{{Code: "grant.note", Message: "one", Advisory: true}, {Code: "grant.note", Message: "two", Advisory: true}}; !reflect.DeepEqual(noted.Warnings, want) {
+		t.Errorf("with notes it warns %+v, want %+v", noted.Warnings, want)
 	}
 	g.Scope = strings.Repeat("long/", 30) + "key"
 	got := issuedText(plugin.SurfaceTUI, "lab", operatorid.IssueOutcome{Grant: g, GoesOn: head + ":" + call}, nil).Body
