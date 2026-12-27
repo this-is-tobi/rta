@@ -166,6 +166,38 @@ func TestAnInputIsSaidBackByWhatItHolds(t *testing.T) {
 	}
 }
 
+// A box shows a mark for each character it covers, so that its cursor stands on the one that
+// a key changes. What it covers is what a question about the value leaves out.
+func TestABoxCoversWhatSignsInToAnAddress(t *testing.T) {
+	word := "ses" + "ame"
+	for value, want := range map[string]string{
+		"https://ana:" + word + "@git.example/x":                                "https://**********@git.example/x",
+		"https://ana:" + word:                                                   "https://ana:******",
+		"https://ana:s\u00e9same@git.example":                                   "https://**********@git.example",
+		"https://git.example:8443/x":                                            "https://git.example:8443/x",
+		"https://git.example/x?private_token=" + word + "&page=2":               "https://git.example/x?private_token=******&page=2",
+		"https://ana:" + word + "@git.example/x?token=" + word:                  "https://**********@git.example/x?token=******",
+		"https://a:" + word + "@one.example,https://b:" + word + "@two.example": "https://********@one.example,https://********@two.example",
+		"clone it: https://ana:" + word + "@git.example/x and ask ada@x.org":    "clone it: https://**********@git.example/x and ask ada@x.org",
+		"ssh://git@git.example/x":                                               "ssh://git@git.example/x",
+		"https://***@git.example":                                               "https://***@git.example",
+		"user:ana@corp.example":                                                 "user:ana@corp.example",
+		"https://ana:2468":                                                      "https://ana:2468",
+		"https://ana:2468@git.example":                                          "https://********@git.example",
+		"":                                                                      "",
+	} {
+		if got := Covered(value); got != want {
+			t.Errorf("a box shows %q as %q, want %q", value, got, want)
+		}
+	}
+	for _, other := range []string{"", "https://git.example", "https://***.git.example", "ftp://***@git.example", "https://***:***@git.example"} {
+		value := "https://ana@git.example"
+		if got := coveredAs(value, other); got != strings.Repeat("*", len(value)) {
+			t.Errorf("%q beside %q shows %q", value, other, got)
+		}
+	}
+}
+
 // An address with blanks at its end is the one that is called, and a text that opens with one
 // is a text: guessed about, it would lose what it says before the last @ in it. A blank in it
 // is what makes a text of one, whatever word it opens with, unless it is in a password. Several addresses with a comma

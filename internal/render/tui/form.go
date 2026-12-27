@@ -1549,7 +1549,8 @@ func (cf *capForm) hint(f plugin.Field) string {
 }
 
 // fallback is the text of what an emptied box is answered with: what the form
-// itself put there, or the default the field declares. Never a credential's.
+// itself put there, or the default the field declares. Never a credential's, nor the part of
+// an address that is one.
 func (cf *capForm) fallback(f plugin.Field) string {
 	if f.Type.Sensitive() {
 		return ""
@@ -1558,7 +1559,7 @@ func (cf *capForm) fallback(f plugin.Field) string {
 	if v, seeded := cf.seed[f.Name]; seeded && cf.derived[f.Name] {
 		def = v
 	}
-	return seedString(shown(def))
+	return textclean.Input(seedString(shown(def)))
 }
 
 // help is what is said under the box the cursor is in. The shape is left to the
