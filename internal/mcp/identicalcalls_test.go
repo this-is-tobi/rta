@@ -130,7 +130,7 @@ func TestOneApprovalRunsOneOfTheIdenticalCallsThatWait(t *testing.T) {
 		t.Fatalf("one approval ran %d calls of the %d sent, and %d were told it was used", ran, sent, spent)
 	}
 	for _, r := range results {
-		if r != itRan && !strings.Contains(r, "asks the operator again") {
+		if r != itRan && !strings.Contains(r, "asks the operator") {
 			t.Errorf("a call refused as spent is not told what calling again does: %s", r)
 		}
 	}
@@ -454,6 +454,55 @@ func TestACallCancelledOnceAGrantLetItThroughDoesNotStart(t *testing.T) {
 		t.Fatalf("%d calls ran, one of them for a client that had gone", ran)
 	}
 	stillGranted(t)
+}
+
+// The call that an answer or a grant lets through can still be stopped before it starts, and the
+// others have been told of it by then. What they were told is true of that one as well: there is
+// no result to use, and whether the next call is asked about is the grant's to say, which has its
+// use back.
+func TestWhatTheOtherIdenticalCallsAreToldHoldsOfOneThatDidNotStart(t *testing.T) {
+	const want = "use that call's result; if it was stopped before it ran there is none, and calling again asks the operator unless a grant covers the call by then"
+	for name, tc := range map[string]struct {
+		settle func(t *testing.T, question consent.Request)
+		// asks is whether the operator is asked about the same call sent again.
+		asks bool
+	}{
+		"a grant":     {func(t *testing.T, q consent.Request) { issue(t, grant.Grant{Target: q.Cap, MaxUses: 1}) }, false},
+		"an approval": {func(t *testing.T, q consent.Request) { decideOn(t, q, true) }, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newAdder(t)
+			older := a.send(t.Context(), func() {})
+			theQuestion(t)
+			ctx, hangUp := context.WithCancel(t.Context())
+			defer hangUp()
+			var told *sdk.CallToolResult
+			newest := a.send(ctx, func() {
+				told = <-older
+				hangUp()
+			})
+			tc.settle(t, theOneQuestion(t, 2))
+
+			assertCode(t, <-newest, "core.mcp.cancelled")
+			assertCode(t, told, "core.consent.spent")
+			if said := contentText(t, told); !strings.Contains(said, want) {
+				t.Errorf("the other call is told\n%s\nwant\n%s", said, want)
+			}
+			if a.ran.Load() != 0 {
+				t.Fatal("the call ran for a client that had gone")
+			}
+			if !tc.asks {
+				stillGranted(t)
+			}
+			again := a.send(t.Context(), func() {})
+			if tc.asks {
+				decideOn(t, theQuestion(t), true)
+			}
+			if res := <-again; res.IsError || a.ran.Load() != 1 {
+				t.Errorf("the same call sent again is answered %s", contentText(t, res))
+			}
+		})
+	}
 }
 
 // What stops an approved call after its answer is said beside which call the

@@ -567,14 +567,17 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 				"this call was not run: its request was gone from the operator's queue before it could go on").
 				WithHint("calling it again asks the operator again")
 		}
+		// The other call was let through and may not have started. Its client can go yet, or a
+		// lock or an edited profile stop it, and it gives back the use of a grant that it took:
+		// there is no result then, and the next call may be let through without a question.
+		const instead = "use that call's result; if it was stopped before it ran there is none, " +
+			"and calling again asks the operator unless a grant covers the call by then"
 		if answer.Granted {
 			return false, view.Errorf("core.consent.spent",
-				"a grant let one call through, and it was another call identical to this one").
-				WithHint("use that call's result; calling again asks the operator again")
+				"a grant let one call through, and it was another call identical to this one").WithHint(instead)
 		}
 		return false, view.Errorf("core.consent.spent",
-			"the operator approved one call, and it went to another call identical to this one").
-			WithHint("use that call's result; calling again asks the operator again")
+			"the operator approved one call, and it went to another call identical to this one").WithHint(instead)
 	case answer.Answered:
 		// These two answers are the ledger's own events, not any gate's, so
 		// they carry their own codes: before the split they were the only
