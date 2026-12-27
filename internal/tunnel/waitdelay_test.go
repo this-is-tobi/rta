@@ -72,7 +72,7 @@ func TestTheForwardKeepsReadingKubectlsStdout(t *testing.T) {
 	fakeKubectl(t, fmt.Sprintf(
 		"echo 'Forwarding from 127.0.0.1:1 -> 5432'\n"+
 			"i=0; while [ $i -lt 5000 ]; do echo 'Handling connection for 1'; i=$((i+1)); done\n"+
-			"touch %s\nwhile true; do sleep 1; done\n", marker))
+			"touch %s\nexec sleep 60\n", marker))
 
 	tun, verr := Open(context.Background(), "homelab-pg", Target{Kube: homelab})
 	if verr != nil {

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -23,14 +24,8 @@ import (
 // down against a real sshd — is TestSSHAgainstARealSSHD below.
 func fakeSSH(t *testing.T, body string) {
 	t.Helper()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "ssh")
-	script := "#!/bin/sh\n" + body
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	saved := sshBin
-	sshBin = path
+	sshBin = filepath.Join(testenv.ProgramsFirst(t, map[string]string{"ssh": body}), "ssh")
 	t.Cleanup(func() { sshBin = saved })
 }
 
@@ -84,7 +79,7 @@ func TestSSHCloseEndsTheListenerAndTheChildren(t *testing.T) {
 	// end it.
 	state := filepath.Join(t.TempDir(), "probed")
 	fakeSSH(t, fmt.Sprintf(
-		"if [ ! -f %s ]; then touch %s; exit 0; fi\nwhile true; do sleep 1; done\n",
+		"if [ ! -f %s ]; then touch %s; exit 0; fi\nexec sleep 60\n",
 		state, state))
 
 	tun, verr := Open(context.Background(), "bastion-vault", Target{SSH: bastion})
@@ -312,7 +307,7 @@ func TestAMissingSSHSaysWhatToDo(t *testing.T) {
 // an ssh stuck behind an agent prompt BatchMode failed to suppress — must not
 // hang the call. Same ceiling, same reasoning as the kube twin above.
 func TestASSHProbeThatHangsTimesOut(t *testing.T) {
-	fakeSSH(t, "while true; do sleep 1; done\n")
+	fakeSSH(t, "exec sleep 60\n")
 	saved := openCeiling
 	openCeiling = 200 * time.Millisecond
 	t.Cleanup(func() { openCeiling = saved })
