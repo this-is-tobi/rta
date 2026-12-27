@@ -536,18 +536,28 @@ func NewRegistry() (*registry.Registry, error) { return all.RegistryWith(PluginC
 // The returned host must be closed when the process exits, or plugin
 // subprocesses outlive the rta that started them.
 //
-// args is the command line after the program name, read for the few commands
-// that can do with less (pluginsReached): every other command loads every
-// plugin, as it always has.
+// args is the command line after the program name, read for the commands that can do
+// with less (pluginsReached): every other loads every plugin. A command of a plugin
+// does with that plugin where it has the capability the line spells, and is one of the
+// others where it has not: a plugin that is not there, not trusted or did not start, a
+// capability it does not declare. What is said then names the other plugins.
 func LoadPlugins(ctx context.Context, reg *registry.Registry, args []string) (*pluginhost.Host, []error) {
 	h := pluginhost.New()
-	switch load, name := pluginsReached(reg, args); {
+	load, name := pluginsReached(reg, args)
+	switch {
 	case !load:
 		return h, nil
-	case name != "":
+	case name == "":
+		return h, h.LoadInto(ctx, reg)
+	case isCompletion(args[0]):
 		return h, h.LoadNamed(ctx, reg, name)
 	}
-	return h, h.LoadInto(ctx, reg)
+	return h, h.LoadFirst(ctx, reg, name, func() bool { return pluginOf(args, reg) == name })
+}
+
+// isCompletion is whether word is the command a shell asks how to finish a line with.
+func isCompletion(word string) bool {
+	return word == cobra.ShellCompRequestCmd || word == cobra.ShellCompNoDescRequestCmd
 }
 
 // ReadConfigWhile reads the configuration beside load, which loads the plugins and
@@ -567,53 +577,63 @@ var handsOver = []string{"env", "exec", "headers"}
 // pluginsReached is which plugins a command line can need: none, the ones
 // installed under one name, or all of them (load true, name "").
 //
-// Every installed plugin is hashed before every command, which is what binds
-// trust to its bytes, and that is the one cost a plugin adds to a command that
-// never uses it. Three are spared it, and nothing else is:
+// An installed plugin is hashed before it is loaded, which is what binds trust to
+// its bytes, and that is the cost it would add to every command that never uses it:
+// seventeen of them took a command that is done in 20 ms to 110, and a quarter of a
+// second of processor time. These are spared it:
 //
-//   - `rta kv env`, `rta kv exec` and `rta kv headers` read the store, which no
-//     plugin has a part in, for a program that waits on them: every shell that
-//     opens, every server a client starts, every connection it makes.
+//   - A command of a built-in needs no plugin, but for the built-ins that are about the
+//     others (all.ReadsTheOthers). `rta kv env`, `rta kv exec` and `rta kv headers` are
+//     no capabilities and are named here, for a program that waits on them: every shell
+//     that opens, every server a client starts, every connection it makes.
+//   - A command of a plugin needs that plugin. A plugin's namespace is the name it is
+//     installed under (LoadInto refuses any other), so nothing else answers to it.
 //   - `rta completion <shell>` writes cobra's script, which asks `rta
 //     __complete` for every word at run time and holds no name of its own.
 //   - `rta __complete <word> ...`, a shell asking how to finish a command line
-//     whose first word is already typed, loads only the plugins installed under
-//     that word. A plugin's namespace is the name it is installed under (LoadInto
-//     refuses any other), so nothing else can answer below it.
+//     whose first word is already typed, needs what a command under that word needs.
+//
+// **What is about the tree and not one command has all of them**: help, which names the
+// commands of others, a word that is none, a group with no command after it, and the
+// list a refusal of `-o sarif` gives (asksAboutTheTree). So does a line that opens with a
+// flag, and whatever else is unclear: every plugin is never wrong, only slower.
 //
 // **Decided from rta's own names, never from what is installed.** The word is
 // narrowed to only when no command or built-in namespace of rta's is called
 // that: a file named rta-plugin-doctor on $PATH must not turn `rta doctor`'s
 // sweep, which reports every plugin that is untrusted or failed, into one that
-// reads only itself. A word still being typed, a flag, or anything unclear
-// loads everything, which is never wrong, only slower. Completion prints no
-// notice either way (the root's PersistentPreRunE), and whatever a narrowed
-// load does run has been hashed in this process.
+// reads only itself. Whatever a narrowed load does run has been hashed in this process.
+//
+// A plugin that is not read is not reported either. That another one waits to be trusted,
+// or was trusted and did not start, was said before every command, and is said now by those
+// that load it, `rta doctor`, `rta plugin list` and the TUI among them.
 func pluginsReached(reg *registry.Registry, args []string) (load bool, name string) {
 	if len(args) == 0 {
 		return true, ""
 	}
-	switch args[0] {
-	case "completion":
+	word, completes := args[0], isCompletion(args[0])
+	switch {
+	case word == "completion":
 		return false, ""
-	case "kv":
-		return len(args) < 2 || !slices.Contains(handsOver, args[1]), ""
-	case cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
+	case word == "kv" && len(args) > 1 && slices.Contains(handsOver, args[1]):
+		return false, ""
+	case completes:
 		// `__complete pg ""`: pg typed, the next word being asked for. With one
 		// word, it is the one being typed and any namespace may be its end.
 		if len(args) < 3 {
 			return true, ""
 		}
-		word := args[1]
-		if word == "" || strings.HasPrefix(word, "-") || slices.Contains(plugin.ReservedNamespaces(), word) {
-			return true, ""
-		}
-		if _, builtIn := reg.Origin(word); builtIn {
-			return true, ""
-		}
-		return true, word
+		word = args[1]
+	case len(args) < 2 || slices.ContainsFunc(args, asksAboutTheTree):
+		return true, ""
 	}
-	return true, ""
+	if strings.HasPrefix(word, "-") || slices.Contains(plugin.ReservedNamespaces(), word) {
+		return true, ""
+	}
+	if _, builtIn := reg.Origin(word); builtIn {
+		return all.ReadsTheOthers(word) || !completes && pluginOf(args, reg) == "", ""
+	}
+	return true, word
 }
 
 // ReportLoadProblems writes what LoadPlugins could not load: a coded refusal

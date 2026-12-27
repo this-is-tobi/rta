@@ -194,7 +194,9 @@ func TestASignalWhileThePluginsLoadRunsNoCommand(t *testing.T) {
 		if err := os.RemoveAll(started); err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.Command(binary, "note", "add", "taken back")
+		// The flag is first because a line that opens with one loads every plugin, which
+		// `rta note add` on its own does not.
+		cmd := exec.Command(binary, "--no-color", "note", "add", "taken back")
 		cmd.Env = env
 		var stdout, stderr lockedBuffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr

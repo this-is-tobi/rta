@@ -41,7 +41,7 @@ func loadBroken(t *testing.T) (*Host, []error) {
 	return h, h.LoadInto(context.Background(), registry.New())
 }
 
-// A trusted plugin that cannot start is reported before every command, and the
+// A trusted plugin that cannot start is reported by every command that loads it, and the
 // report stopped at what the process wrote: nothing in it said that approving
 // an artifact is what makes rta launch it, or what undoes that. It ends with
 // the command now, and the plugin is kept for `rta plugin list` and `rta

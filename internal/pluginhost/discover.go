@@ -196,7 +196,7 @@ func Discover() []Found {
 // seen. Ten trusted plugins on $PATH add about fifty milliseconds to an
 // invocation, measured.
 func (h *Host) LoadInto(ctx context.Context, reg *registry.Registry) []error {
-	return h.load(ctx, reg, Discover())
+	return h.load(ctx, reg, Discover(), newSweep())
 }
 
 // LoadNamed is LoadInto for the plugins installed under one name, and nothing
@@ -206,13 +206,31 @@ func (h *Host) LoadInto(ctx context.Context, reg *registry.Registry) []error {
 // hash is the cost every installed plugin puts in front of every command, and a
 // tab press after `rta pg` paid for all of them to complete one.
 func (h *Host) LoadNamed(ctx context.Context, reg *registry.Registry, name string) []error {
-	var named []Found
+	return h.LoadFirst(ctx, reg, name, func() bool { return true })
+}
+
+// LoadFirst is LoadNamed, and then LoadInto for the others where the plugins of that
+// name were not enough, which is asked once they are registered. For a command whose
+// words name a plugin and say nothing certain about it: whether it is there, trusted,
+// and has the capability they go on to spell is known when it is loaded.
+//
+// One sweep in two parts and not two sweeps. A binary under two names is one process,
+// and the second of them would close the plugin that the first registered (load).
+func (h *Host) LoadFirst(ctx context.Context, reg *registry.Registry, name string, enough func() bool) []error {
+	var named, others []Found
 	for _, f := range Discover() {
 		if f.Name == name {
 			named = append(named, f)
+		} else {
+			others = append(others, f)
 		}
 	}
-	return h.load(ctx, reg, named)
+	s := newSweep()
+	problems := h.load(ctx, reg, named, s)
+	if enough() {
+		return problems
+	}
+	return append(problems, h.load(ctx, reg, others, s)...)
 }
 
 // identify and resolve are Identify and Resolve: vars, for a test that holds the
@@ -222,8 +240,9 @@ var (
 	resolve  = Resolve
 )
 
-func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) []error {
-	var problems []error
+// sweep is what one load of plugins reads once and keeps for all of them, in however
+// many parts it is done.
+type sweep struct {
 	// Which clients this loop actually registered. Open is a cache keyed on
 	// (digest, confinement, argv) and deliberately carries no path — two
 	// names for one artifact are one process — so a second discovery of the
@@ -240,13 +259,13 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 	// relaunched on the next call outlived rta.
 	//
 	// Copies, hardlinks and busybox-style multicall binaries all produce it.
-	registered := map[*Client]bool{}
+	registered map[*Client]bool
 
 	// Read once for the whole sweep, and read before anything is launched.
 	// This is the gate: a binary on $PATH has not been consented to by being
 	// there, and the moment rta launches it to ask what it declares is the
 	// moment a stranger's code runs. See internal/plugintrust.
-	trusted := plugintrust.Load()
+	trusted plugintrust.Set
 	// Asked once, up front. Open() checks this before every launch and
 	// LoadInto used to reach it through Open; taking the hash out to check
 	// trust first took the check with it, so on a macOS without
@@ -254,7 +273,7 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 	// instead of being told plugins cannot be confined here. Not a
 	// confinement hole — wrap() still prepends the sandbox and the exec still
 	// fails — but a diagnostic worth keeping.
-	availErr := available()
+	availErr error
 	// Resolved only where a plugin may be about to be launched, and beside the
 	// hashes rather than after them: the deny set is every credential location
 	// on the machine resolved through its symlinks, a thousand allocations or
@@ -262,8 +281,20 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 	// installed, or none trusted, never launches anything for it to confine.
 	// The answer is the same once asked, so a failure is still reported against
 	// each plugin that needed it.
-	resolveDeny := sync.OnceValues(resolve)
+	resolveDeny func() (DenySet, error)
+}
 
+func newSweep() sweep {
+	return sweep{
+		registered:  map[*Client]bool{},
+		trusted:     plugintrust.Load(),
+		availErr:    available(),
+		resolveDeny: sync.OnceValues(resolve),
+	}
+}
+
+func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found, s sweep) []error {
+	var problems []error
 	// Hashed here rather than inside Open, so the digest the operator
 	// approved is the digest that gets launched — one read of the file, no
 	// window between deciding and running.
@@ -282,8 +313,8 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 	errs := make([]error, len(found))
 	files := make([]os.FileInfo, len(found))
 	var wg sync.WaitGroup
-	if len(found) > 0 && trusted.Len() > 0 {
-		wg.Go(func() { _, _ = resolveDeny() })
+	if len(found) > 0 && s.trusted.Len() > 0 {
+		wg.Go(func() { _, _ = s.resolveDeny() })
 	}
 	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for i, f := range found {
@@ -306,9 +337,9 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 			problems = append(problems, fmt.Errorf("plugin %s: %w", f.Name, err))
 			continue
 		}
-		if !trusted.Trusts(id.Digest) {
+		if !s.trusted.Trusts(id.Digest) {
 			// Recorded, not returned as a problem. LoadInto's problems are
-			// printed before every command, and this is not a failure — it is
+			// printed by every command that loads it, and this is not a failure — it is
 			// a decision nobody has made yet, which would then be announced on
 			// every invocation forever, in the stderr of every script. It is
 			// carried out through Untrusted() instead, where `rta plugin
@@ -327,11 +358,11 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 			h.remember(Untrusted{Name: f.Name, Path: id.Path, Digest: id.Digest, Taken: taken})
 			continue
 		}
-		if availErr != nil {
-			problems = append(problems, fmt.Errorf("plugin %s: %w", f.Name, availErr))
+		if s.availErr != nil {
+			problems = append(problems, fmt.Errorf("plugin %s: %w", f.Name, s.availErr))
 			continue
 		}
-		deny, denyErr := resolveDeny()
+		deny, denyErr := s.resolveDeny()
 		if denyErr != nil {
 			problems = append(problems, fmt.Errorf("plugin %s: %w", f.Name, denyErr))
 			continue
@@ -365,7 +396,7 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 		// The paths the operator named are relaunched for too, and they need no
 		// declaration: the operator named them, and only where strict allows
 		// rather than denies do they open anything.
-		granted, named := declaredOnly(trusted.Allowed(id.Digest), c.Declared.Needs), trusted.Paths(id.Digest)
+		granted, named := declaredOnly(s.trusted.Allowed(id.Digest), c.Declared.Needs), s.trusted.Paths(id.Digest)
 		if len(granted) > 0 || (c.policy().Strict && len(named) > 0) {
 			c.Close()
 			h.forget(c)
@@ -381,7 +412,7 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 		c.mu.Lock()
 		c.recorded = true
 		c.mu.Unlock()
-		if registered[c] {
+		if s.registered[c] {
 			// Same artifact under a second name. Not a collision between two
 			// plugins, and nothing to close: the process is serving the
 			// registration made a moment ago.
@@ -438,7 +469,7 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 			problems = append(problems, fmt.Errorf("plugin %s (%s): %w", f.Name, c.Declared.Name, err))
 			continue
 		}
-		registered[c] = true
+		s.registered[c] = true
 		loadedInstalled(c.Declared.Name, loadedFrom{digest: id.Digest, file: files[i]})
 	}
 	return problems

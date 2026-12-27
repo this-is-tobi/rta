@@ -9,6 +9,8 @@
 package all
 
 import (
+	"slices"
+
 	rtaagent "github.com/this-is-tobi/rta/builtin/agent"
 	"github.com/this-is-tobi/rta/builtin/audit"
 	"github.com/this-is-tobi/rta/builtin/cert"
@@ -72,12 +74,39 @@ func RegistryWith(conf func(plugin.Capability) map[string]any,
 // plugins is the catalogue, which this package's tests hold to every rule a
 // declaration has (registry.Register) so that no run has to.
 func plugins(reg *registry.Registry, doctor func() view.View) []plugin.Plugin {
+	return append(apart(), handed(reg, doctor)...)
+}
+
+// readTheOthers names the built-ins that handed builds.
+var readTheOthers = []string{"agent", "audit", "grant"}
+
+// ReadsTheOthers is whether the built-in of a namespace is handed the catalogue, and so
+// has something to say of the plugins that are installed. A command of any other built-in
+// is answered the same with none of them loaded (internal/app's pluginsReached).
+func ReadsTheOthers(namespace string) bool { return slices.Contains(readTheOthers, namespace) }
+
+// handed is the built-ins that are about the others, each given the catalogue.
+func handed(reg *registry.Registry, doctor func() view.View) []plugin.Plugin {
+	return []plugin.Plugin{
+		audit.Plugin(reg.Capabilities, doctor),
+		// agent is the operator's window onto what AI agents did and what
+		// they are asking for; grant is the standing policy beside it, and
+		// is handed the catalogue so what can be granted is derived from
+		// what is registered, never listed twice.
+		rtaagent.Plugin(reg.Capabilities, reg.Artifact, reg.RefusedBy),
+		grant.Plugin(reg.Capabilities, reg.Artifact, reg.RefusedBy),
+	}
+}
+
+// apart is the built-ins that know of no plugin but themselves. **It takes no registry,
+// which is what holds them to that**: a built-in that comes to need the catalogue has to
+// move to handed to be given it, and is then loaded with every plugin installed.
+func apart() []plugin.Plugin {
 	return []plugin.Plugin{
 		sys.Plugin(),
 		cert.Plugin(),
 		rtanet.Plugin(),
 		rtahttp.Plugin(),
-		audit.Plugin(reg.Capabilities, doctor),
 		eol.Plugin(),
 		rtafs.Plugin(),
 		rtagit.Plugin(),
@@ -89,12 +118,6 @@ func plugins(reg *registry.Registry, doctor func() view.View) []plugin.Plugin {
 		rtatime.Plugin(),
 		rtadebug.Plugin(),
 		keys.Plugin(),
-		// agent is the operator's window onto what AI agents did and what
-		// they are asking for; grant is the standing policy beside it, and
-		// is handed the catalogue so what can be granted is derived from
-		// what is registered, never listed twice.
-		rtaagent.Plugin(reg.Capabilities, reg.Artifact, reg.RefusedBy),
-		grant.Plugin(reg.Capabilities, reg.Artifact, reg.RefusedBy),
 		// operator is the person's other half of the same story: the identity
 		// with which they manage rta servers that are not this machine.
 		rtaoperator.Plugin(),
