@@ -415,7 +415,7 @@ func (r registryView) fromNotes(m *Missed, c plugin.Capability, e agentlog.Entry
 		notes = append(notes, "note: when it was refused, "+textclean.Model(e.Note))
 	}
 	// The agent is in the record, whose call this is, so nobody mistyped it.
-	return append(notes, r.notesOn(nil, m.grants...)...)
+	return slices.Concat(notes, r.notesOn(nil, m.grants...), issuedOnNotes(m.grants...))
 }
 
 // unheldNote says what a grant on c holds a call to and what of it may be anything, or ""

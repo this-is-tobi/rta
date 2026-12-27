@@ -679,7 +679,8 @@ func TestTheFooterSaysHowManyWaitingCallsGoOn(t *testing.T) { synctest.Test(t, t
 func theFooterSaysHowMany(t *testing.T) {
 	setup(t)
 	// What the reader is told beside it is not dropped to fit: this agent has never been seen.
-	if v, err := allowH(context.Background(), plugin.NewRequest(map[string]any{"target": "kv.get", "agent": "claude"}, false, false).WithSurface(plugin.SurfaceTUI)); err != nil || !strings.Contains(v.(view.Text).Body, "\nnote: no agent named") {
+	if v, err := allowH(context.Background(), plugin.NewRequest(map[string]any{"target": "kv.get", "agent": "claude"}, false, false).WithSurface(plugin.SurfaceTUI)); err != nil ||
+		len(view.WarningsOf(v)) != 1 || !strings.HasPrefix(view.WarningsOf(v)[0].Message, "no agent named") {
 		t.Fatalf("of an agent nobody has seen it says %v, %v", v, err)
 	}
 	if err := agentlog.Append(agentlog.Entry{Agent: "claude", Cap: "kv.get", Outcome: agentlog.Ran}); err != nil {
