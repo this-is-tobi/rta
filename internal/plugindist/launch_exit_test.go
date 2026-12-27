@@ -16,11 +16,13 @@ import (
 
 // A forced exit taken while a verification launch is still under way leaves
 // no plugin process behind. Describe launches through a host of its own, which
-// the exit's closeAll does not know — it closes the application's — and the
-// launch waits out the plugin's handshake whatever its context says, so a
-// plugin that never answers is still starting when the exit lands. Plugins run
+// the exit's closeAll does not know — it closes the application's — so a plugin
+// that never answers can still be starting when the exit lands. Plugins run
 // in process groups of their own, so rta exiting did not end it: it went on
 // running, sandboxed and unattended, for as long as it liked.
+//
+// The signal ends the launch, so what is said of the plugin is that nobody
+// waited for it, and not that it is one rta cannot use.
 func TestAnExitDuringAVerificationLaunchLeavesNoPluginRunning(t *testing.T) {
 	testData(t)
 	dir := t.TempDir()
@@ -53,6 +55,8 @@ func TestAnExitDuringAVerificationLaunchLeavesNoPluginRunning(t *testing.T) {
 	}
 	if verr := <-described; verr == nil {
 		t.Error("a plugin that never answered was described")
+	} else if verr.Hint != "" || !strings.Contains(verr.Message, "stopped before it answered") {
+		t.Errorf("the plugin was judged by a launch that was called off: %s (%s)", verr.Message, verr.Hint)
 	}
 }
 
