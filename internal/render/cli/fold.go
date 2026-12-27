@@ -90,9 +90,11 @@ func (st styles) sectionHeading(title string, f *Folded, here bool) string {
 			segs = append(segs, segment{text: st.glyphs.join, style: *st.faint}, p)
 		}
 	}
+	// By the larger count of the two there are (textclean.Held): the rule fills the line, and a
+	// title in Thai has more cells on most terminals than it was laid out by.
 	used := 0
 	for _, s := range segs {
-		used += lipgloss.Width(s.text)
+		used += max(lipgloss.Width(s.text), ansi.StringWidthWc(s.text))
 	}
 	// Left off where the title has the whole line, as it is under a rule of none.
 	if pad := st.width - used - 1; pad > 0 {

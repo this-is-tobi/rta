@@ -179,6 +179,32 @@ func Rows(text string, width int, ascii bool) string {
 	return l.out.String()
 }
 
+// Held is text that was laid out for a terminal width cells wide, with each line that the
+// terminal would break by itself all the same laid out by Rows.
+//
+// **An answer is laid out by the count that draws a character and its marks as one**, which
+// keeps the columns of a table straight on text in most scripts, and which most terminals do
+// not draw by (Cells). One letter under eighty marks is a single cell of a table and a row of
+// the window, so what a value had after them began a row, where rta's own lines begin: an agent
+// that named such a record wrote a line of its own into the list of its calls.
+//
+// Marks that a terminal gives no cell are counted as none, so a name with an accent of its own
+// stays on its line. A line that is longer by the count it was laid out by was left so on
+// purpose, for the terminal to break and to copy whole.
+func Held(text string, width int, ascii bool) string {
+	if width <= 0 {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		// No character takes more cells than it has bytes, and most lines have none to spare.
+		if len(line) > width && ansi.StringWidthWc(line) > width && ansi.StringWidth(line) <= width {
+			lines[i] = Rows(line, width, ascii)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // Column is text laid out as Rows lays it out where a value stands beside its name or under
 // it: every row but the first is behind indent, so all of them are in the column of the
 // value, where no name begins, and none needs a mark. A line the value begins by itself is
