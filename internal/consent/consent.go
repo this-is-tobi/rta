@@ -474,7 +474,14 @@ type question struct {
 var (
 	sharedMu sync.Mutex
 	shared   = map[string]*question{}
+	// writing is the id of the question that this process is about to put on the disk, by the
+	// slot that shared has it in once it is there.
+	writing = map[string]string{}
 )
+
+// writeRequest is how a question is put on the disk, a var so that a test can look at the queue
+// between that and the moment it can be joined.
+var writeRequest = atomicfile.Write
 
 // join is a place on the question this process is already waiting on in slot, if
 // there is one still inside its deadline.
@@ -588,6 +595,20 @@ func Ask(c Call, wait time.Duration) (*Parked, error) {
 	if p := join(slot); p != nil {
 		return p, nil
 	}
+	if err := full(c, digest, slot); err != nil {
+		return nil, err
+	}
+	// Nor is the lock taken for what will not fit. Of a question asked now and under an id of its
+	// own, so that the answer is the one there would be under the lock: an id is as long as any
+	// other, and so is a date of whole seconds.
+	id, err := newID()
+	if err != nil {
+		return nil, err
+	}
+	early := c.request(id, digest, wait)
+	if _, err := fit(&early); err != nil {
+		return nil, err
+	}
 	// Counting and writing happen under one lock, and that is not
 	// bookkeeping tidiness. A first version counted first and wrote after,
 	// with a comment calling the cap "approximate under a race"; ten
@@ -623,12 +644,28 @@ func Ask(c Call, wait time.Duration) (*Parked, error) {
 	if err := room(waiting, c, digest); err != nil {
 		return nil, err
 	}
-	id, err := freshID()
+	if id, err = freshID(); err != nil {
+		return nil, err
+	}
+	req := c.request(id, digest, wait)
+	body, err := fit(&req)
 	if err != nil {
 		return nil, err
 	}
+	// Said before it is on the disk, for an identical call that finds it there before it is
+	// parked (full).
+	defer willPark(slot, id)()
+	if err := writeRequest(requestPath(id), body, 0o600); err != nil {
+		return nil, err
+	}
+	return park(req, slot), nil
+}
+
+// request is c, whose digest is given, as a question under id that is asked now and waits for as
+// long as wait.
+func (c Call) request(id, digest string, wait time.Duration) Request {
 	now := time.Now()
-	req := Request{
+	return Request{
 		ID: id, Digest: digest, Cap: c.Cap, Safety: c.Safety,
 		Scopes: c.Scopes, Profile: c.Profile, Pin: c.Pin, Agent: c.Agent, Credential: c.Credential, Args: c.Args, Masked: c.Masked, Why: c.Why,
 		Preview: c.Preview,
@@ -637,14 +674,50 @@ func Ask(c Call, wait time.Duration) (*Parked, error) {
 		// process enforces are the same second.
 		Deadline: now.Add(wait).UTC().Truncate(time.Second),
 	}
-	body, err := fit(&req)
-	if err != nil {
-		return nil, err
+}
+
+// full is why there is no place for c, whose digest and slot are given, as far as the queue can be
+// read without its lock, and nil where that is not sure: the look under the lock is the one that
+// decides.
+//
+// **To be told that the queue is full takes nothing that others wait for.** Each caller took the
+// lock to be told, and an agent that goes on asking while the queue is full, in a dozen calls at
+// once, kept it from whoever was to answer one of the questions, which is what makes room.
+//
+// It refuses what the look under the lock would have refused at that moment, by the same rules:
+// one that is answered, tampered with or past its deadline takes no place. It leaves to the lock
+// what this process is about to let join a question of its own (joinable), which needs no place. A
+// question that only reads the same is counted as every other: it is another server's, or was left
+// by one that is gone, and an agent that sent the call of one was let through to the lock each time.
+//
+// Nothing is swept nor written: a call that is refused leaves the queue as it was.
+func full(c Call, digest, slot string) error {
+	q, err := scan(func(...string) {})
+	if err != nil || slices.ContainsFunc(q.Waiting, func(r Request) bool { return joinable(r.ID, slot) }) {
+		return nil //nolint:nilerr // a queue that cannot be read is for the look under the lock to report
 	}
-	if err := atomicfile.Write(requestPath(id), body, 0o600); err != nil {
-		return nil, err
+	return room(q.Waiting, c, digest)
+}
+
+// willPark says that this process is writing the question id for slot, until done.
+func willPark(slot, id string) (done func()) {
+	sharedMu.Lock()
+	defer sharedMu.Unlock()
+	writing[slot] = id
+	return func() {
+		sharedMu.Lock()
+		defer sharedMu.Unlock()
+		delete(writing, slot)
 	}
-	return park(req, slot), nil
+}
+
+// joinable reports whether the question id, found on the disk, is one that a call of slot joins:
+// this process waits on it, or has written it and is about to.
+func joinable(id, slot string) bool {
+	sharedMu.Lock()
+	defer sharedMu.Unlock()
+	q := shared[slot]
+	return writing[slot] == id || q != nil && q.request.ID == id
 }
 
 // room is why no place of the queue is left for c, whose digest is given, beside the
@@ -1145,6 +1218,15 @@ type Queue struct {
 
 // Scan lists the queue and reports what did not survive reading.
 func Scan() (Queue, error) {
+	return scan(func(litter ...string) {
+		for _, path := range litter {
+			_ = os.Remove(path)
+		}
+	})
+}
+
+// scan is Scan, and sweep is what becomes of the files that nobody waits for any more.
+func scan(sweep func(litter ...string)) (Queue, error) {
 	var q Queue
 	entries, err := os.ReadDir(Dir())
 	if errors.Is(err, os.ErrNotExist) {
@@ -1179,7 +1261,7 @@ func Scan() (Queue, error) {
 		// this walk, under the queue lock, before minting an id — so
 		// sweeping here is what makes that reuse meet an empty slot instead.
 		if id, ok := strings.CutSuffix(name, ".decision.json"); ok && !requests[id] && orphaned(id) {
-			_ = os.Remove(decisionPath(id))
+			sweep(decisionPath(id))
 			continue
 		}
 		if !strings.HasSuffix(name, ".request.json") {
@@ -1200,8 +1282,7 @@ func Scan() (Queue, error) {
 			// sweep elsewhere in this package will ever reach these — the
 			// deadline sweep two lines below runs only for entries that
 			// parsed.
-			_ = os.Remove(requestPath(id))
-			_ = os.Remove(decisionPath(id))
+			sweep(requestPath(id), decisionPath(id))
 			continue
 		}
 		// A minute past the deadline the asker has certainly stopped
@@ -1210,8 +1291,7 @@ func Scan() (Queue, error) {
 		// doctored request is still swept once it is stale rather than
 		// accumulating as permanent litter.
 		if now.After(r.Deadline.Add(time.Minute)) {
-			_ = os.Remove(requestPath(id))
-			_ = os.Remove(decisionPath(id))
+			sweep(requestPath(id), decisionPath(id))
 			continue
 		}
 		// Filtered here, in the one function every surface reads the queue
