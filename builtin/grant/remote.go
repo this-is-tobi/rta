@@ -204,9 +204,18 @@ func issuedText(sf plugin.Surface, server string, out operatorid.IssueOutcome, n
 	msg := fmt.Sprintf("%s on %s may %s for %s (until %s)%s%s",
 		subject(g), server, describe(g), format.Duration(g.Expires.Sub(g.Issued)),
 		format.Clock(g.Expires), usesSuffix(g.MaxUses), rateSuffix(g))
+	warnings := out.Warnings
+	if sf == plugin.SurfaceTUI {
+		// As a note on a grant issued here is one there: as more lines of the receipt they were
+		// "grant.allow done", an environment that is not switched on among them.
+		for _, n := range notes {
+			warnings = append(warnings, view.Error{Code: "grant.note", Message: strings.TrimPrefix(n, "note: "), Advisory: true})
+		}
+		notes = nil
+	}
 	switch head, _, _ := strings.Cut(out.GoesOn, "\n"); {
 	case out.GoesOn == "":
-	case sf == plugin.SurfaceTUI && len(out.Warnings) == 0:
+	case sf == plugin.SurfaceTUI && len(warnings) == 0:
 		// The footer holds a line, and a receipt of several is "grant.allow done" there. One that
 		// warns is opened as a page, which has the room. The server is named beside the agent for
 		// where the sentence is too long: it is what tells a grant sent to the wrong one.
@@ -219,7 +228,7 @@ func issuedText(sf plugin.Surface, server string, out operatorid.IssueOutcome, n
 	for _, n := range notes {
 		msg += "\n" + n
 	}
-	return view.Text{Body: msg, Warnings: out.Warnings}
+	return view.Text{Body: msg, Warnings: warnings}
 }
 
 // draftBody is the server's draft, for a dry run, which prepares for real and
