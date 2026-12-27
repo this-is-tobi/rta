@@ -223,6 +223,30 @@ func TestUsageSinceKeepsTheWindow(t *testing.T) {
 	}
 }
 
+// The tally counts by the hour, and a window starts anywhere in one: the hour that holds the
+// start is counted whole, and the one that ends as the window starts is not in it. A day starts
+// on the hour, so `--since today` held the last hour of yesterday, and Spend said more than the
+// overview's today and than the lines of By day.
+func TestAnHourThatEndsAsTheWindowStartsIsNotInIt(t *testing.T) {
+	midnight := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name  string
+		since time.Time
+		hour  time.Time
+		want  bool
+	}{
+		{"the hour before a day", midnight, midnight.Add(-time.Hour), false},
+		{"the first hour of a day", midnight, midnight, true},
+		{"the hour a span starts in", midnight.Add(-20 * time.Minute), midnight.Add(-time.Hour), true},
+		{"the hour before a span", midnight.Add(20 * time.Minute), midnight.Add(-time.Hour), false},
+		{"any hour, with no start", time.Time{}, midnight, true},
+	} {
+		if got := spentSince(usage.Row{Hour: tc.hour}, tc.since); got != tc.want {
+			t.Errorf("%s: counted %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestByDayDrawsALinePerCLI(t *testing.T) {
 	home := planHome(t)
 	now := time.Now()
