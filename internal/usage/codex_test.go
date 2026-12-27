@@ -179,6 +179,61 @@ func TestCodexNamesTheSessionAsItsHooksDo(t *testing.T) {
 	}
 }
 
+// Codex writes where a thread came from in its rollout's session_meta: a name for one a
+// person opened, and an object for one Codex started itself, for an agent or for a task of
+// its own. The rollout's calls are all that thread's, in this read and in the next.
+func TestCodexSaysWhoMadeACall(t *testing.T) {
+	for _, tc := range []struct{ name, source, want string }{
+		{"the terminal", `,"source":"cli"`, CallerSession},
+		{"codex exec", `,"source":"exec"`, CallerSession},
+		{"a client with a name of its own", `,"source":{"custom":"corp"}`, CallerSession},
+		{"an agent of the session", `,"source":{"subagent":{"thread_spawn":{"parent_thread_id":"s-0","depth":1}}}`, CallerSubagent},
+		{"a review", `,"source":{"subagent":"review"}`, CallerSubagent},
+		{"a task of Codex's", `,"source":{"internal":"guardian"}`, CallerSubagent},
+		{"a word this rta does not know", `,"source":"unknown"`, ""},
+		{"an object it does not know", `,"source":{"later":1}`, ""},
+		{"none written", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := writeLines(t,
+				`{"timestamp":"2026-12-20T10:00:00.000Z","type":"session_meta","payload":{"id":"s-1","cwd":"/work/x"`+tc.source+`}}`+"\n",
+				codexTurn("2026-12-20T10:00:01.000Z", "gpt-6.1-sol"),
+				codexCount("2026-12-20T10:00:05.000Z", [4]int64{100, 0, 10, 0}, [4]int64{100, 0, 10, 0}),
+			)
+			var r recorder
+			st := &File{}
+			readAll(t, codexReader{}, path, st, r.sink(nil))
+			f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = f.WriteString(codexCount("2026-12-20T10:00:09.000Z", [4]int64{300, 0, 20, 0}, [4]int64{200, 0, 10, 0}))
+			if cerr := f.Close(); err != nil || cerr != nil {
+				t.Fatal(err, cerr)
+			}
+			readAll(t, codexReader{}, path, st, r.sink(nil))
+			if len(r.adds) != 2 || r.adds[0].k.Caller != tc.want || r.adds[1].k.Caller != tc.want {
+				t.Fatalf("rows = %+v, want two made by %q", r.adds, tc.want)
+			}
+		})
+	}
+}
+
+// The prompt is the last response's own: the totals beside it are the session's.
+func TestCodexSaysHowLargeAPromptWas(t *testing.T) {
+	path := writeLines(t,
+		codexMeta("2026-12-20T10:00:00.000Z", "s-1", ""),
+		codexTurn("2026-12-20T10:00:01.000Z", "gpt-6.1-sol"),
+		codexCount("2026-12-20T10:00:05.000Z", [4]int64{250_000, 200_000, 1, 0}, [4]int64{250_000, 200_000, 1, 0}),
+		codexCount("2026-12-20T10:00:09.000Z", [4]int64{340_000, 200_000, 2, 0}, [4]int64{90_000, 0, 1, 0}),
+	)
+	var r recorder
+	readAll(t, codexReader{}, path, &File{}, r.sink(nil))
+	if len(r.adds) != 2 || r.adds[0].k.Prompt != PromptTo500K || r.adds[1].k.Prompt != PromptTo100K {
+		t.Fatalf("rows = %+v, want a prompt over 200K and then one under 100K", r.adds)
+	}
+}
+
 func TestAnArchivedRolloutIsTheSameFile(t *testing.T) {
 	root := t.TempDir()
 	live := filepath.Join(root, "sessions", "2026", "12", "20", "rollout-x.jsonl")

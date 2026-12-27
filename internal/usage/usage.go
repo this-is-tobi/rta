@@ -15,9 +15,10 @@
 //
 // **It holds numbers and names a person chose, never what was said.** A
 // row's key is a CLI, a model id, whether the call was on the plan or an
-// own key, the project's root, a price tier and a session id. Nothing from a
-// message, a tool's input or its output is read into it: the readers decode
-// the count fields and the ids beside them, and nothing else.
+// own key, the project's root, a price tier, a session id, whether the session
+// or an agent it started made the call, and which of four sizes its prompt was.
+// Nothing from a message, a tool's input or its output is read into it: the
+// readers decode the count fields and the ids beside them, and nothing else.
 package usage
 
 import (
@@ -101,9 +102,50 @@ func JoinTier(flags ...string) string {
 	return strings.Join(slices.Compact(out), "+")
 }
 
+// Who made a call: the session itself, or an agent it started (a task the CLI
+// runs on its own beside a session is one too). A call whose CLI does not say, or
+// that was counted before rta kept this, has neither.
+const (
+	CallerSession  = "session"
+	CallerSubagent = "subagent"
+)
+
+// The sizes a call's prompt is told apart by, in tokens. A call pays again for all
+// of its conversation, from the cache or not, so how long the conversation had grown
+// is most of what the call costs. 200K is a line of its own because it is what many
+// models hold, and where a long-context price begins for some that hold more.
+//
+// They are kept in the tally as they are written here and shown so.
+const (
+	PromptTo100K   = "up to 100K"
+	PromptTo200K   = "100K to 200K"
+	PromptTo500K   = "200K to 500K"
+	PromptOver500K = "over 500K"
+)
+
+// PromptOf is the size a prompt of that many tokens is counted under, "" for one
+// whose CLI gave none.
+//
+// It is decided as a call is read and never afterwards: a row holds the calls of an
+// hour, whose sum says nothing of any one of them.
+func PromptOf(tokens int64) string {
+	switch {
+	case tokens <= 0:
+		return ""
+	case tokens <= 100_000:
+		return PromptTo100K
+	case tokens <= 200_000:
+		return PromptTo200K
+	case tokens <= 500_000:
+		return PromptTo500K
+	}
+	return PromptOver500K
+}
+
 // Key is what a row's calls share. Project is the root of the repository the
 // CLI ran in (or its directory, outside one), Session the CLI's own id for
-// the session; both are what rta's record already names a session by.
+// the session; both are what rta's record already names a session by. Caller
+// is who made the calls (CallerSession), Prompt the size of theirs (PromptOf).
 type Key struct {
 	CLI      string
 	Model    string
@@ -111,18 +153,22 @@ type Key struct {
 	Project  string
 	Tier     string
 	Session  string
+	Caller   string
+	Prompt   string
+}
+
+// keyFields is how many names a Key holds.
+const keyFields = 8
+
+// fields are k's names in the order it declares them, which is how a stored key is
+// written and how two keys compare.
+func (k Key) fields() [keyFields]string {
+	return [keyFields]string{k.CLI, k.Model, k.Provider, k.Project, k.Tier, k.Session, k.Caller, k.Prompt}
 }
 
 func compareKeys(a, b Key) int {
-	for _, c := range [...][2]string{
-		{a.CLI, b.CLI}, {a.Model, b.Model}, {a.Provider, b.Provider},
-		{a.Project, b.Project}, {a.Tier, b.Tier}, {a.Session, b.Session},
-	} {
-		if n := strings.Compare(c[0], c[1]); n != 0 {
-			return n
-		}
-	}
-	return 0
+	x, y := a.fields(), b.fields()
+	return slices.Compare(x[:], y[:])
 }
 
 // Row is what the calls of one key spent in one hour, UTC.

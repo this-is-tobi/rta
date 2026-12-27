@@ -19,7 +19,7 @@ func sample(t *testing.T) *Tally {
 	b, _ := resolve(t, ty, "/x/b.jsonl", info(200, 2), fixed(22))
 	ty.Advance(a, 100, 2, json.RawMessage(`{"seen":["m1"]}`))
 	ty.Advance(b, 150, 0, nil)
-	ty.Add(a.ID, hour0, Key{CLI: "claude", Model: "claude-opus-5-5", Project: "/p", Tier: TierFast, Session: "s1"},
+	ty.Add(a.ID, hour0, Key{CLI: "claude", Model: "claude-opus-5-5", Project: "/p", Tier: TierFast, Session: "s1", Caller: CallerSubagent, Prompt: PromptTo200K},
 		Counts{Calls: 2, Input: 10, Write5m: 3, Write1h: 4, Read: 500, Output: 70, Reasoning: 20, Searches: 1})
 	ty.Add(b.ID, hour0.Add(time.Hour), Key{CLI: "copilot", Provider: ProviderPlan, Session: "s2"},
 		Counts{NanoAIU: 20_000_000_000_000, Premium: 1.5})
@@ -134,6 +134,29 @@ func TestANewTallyIsEmptyAndAnUnreadableOneSaysSo(t *testing.T) {
 		if !errors.Is(err, ErrUnreadable) || ty == nil || len(ty.Rows(time.Time{})) != 0 {
 			t.Fatalf("Load(%s) = %v, %v; want an empty tally and ErrUnreadable", body, ty, err)
 		}
+	}
+}
+
+// **A tally written before rows said who made a call is read, and says it is not known.** It
+// is not taken for a damaged one: that would count again from the transcripts still there,
+// and every month only the tally still held would be lost for a figure it never had.
+func TestATallyWithoutWhoMadeItsCallsIsStillRead(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Dir(Path(dir)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"v":1,"keys":[["claude","claude-opus-5-5","","/p","fast","s1"]],"rows":[[3600,0,0,1,2,3,4,5,6,0,0,0,0,0]],"files":[],"next":1}`
+	if err := os.WriteFile(Path(dir), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ty, err := loadFresh(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Row{{Hour: time.Unix(3600, 0).UTC(), Key: Key{CLI: "claude", Model: "claude-opus-5-5", Project: "/p", Tier: TierFast, Session: "s1"},
+		Counts: Counts{Calls: 1, Input: 2, Write5m: 3, Write1h: 4, Read: 5, Output: 6}}}
+	if got := ty.Rows(time.Time{}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("rows = %+v, want %+v", got, want)
 	}
 }
 

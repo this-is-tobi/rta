@@ -109,6 +109,8 @@ type claudeLine struct {
 	SessionID string `json:"sessionId"`
 	Cwd       string `json:"cwd"`
 	RequestID string `json:"requestId"`
+	// Sidechain says a subagent wrote the line.
+	Sidechain *bool `json:"isSidechain"`
 	Message   *struct {
 		ID    string       `json:"id"`
 		Model string       `json:"model"`
@@ -197,7 +199,15 @@ func (claudeReader) read(f *os.File, st *File, s sink, deadline time.Time) (int6
 		if limit := s.longAbove(m.Model); limit > 0 && prompt > limit {
 			tier = append(tier, TierLong)
 		}
-		s.add(at, Key{CLI: "claude", Model: m.Model, Project: s.project(l.Cwd), Tier: JoinTier(tier...), Session: l.SessionID}, c)
+		var caller string
+		if l.Sidechain != nil {
+			caller = CallerSession
+			if *l.Sidechain {
+				caller = CallerSubagent
+			}
+		}
+		s.add(at, Key{CLI: "claude", Model: m.Model, Project: s.project(l.Cwd), Tier: JoinTier(tier...), Session: l.SessionID,
+			Caller: caller, Prompt: PromptOf(prompt)}, c)
 	})
 	if err != nil {
 		return st.Offset, 0, st.State, err
