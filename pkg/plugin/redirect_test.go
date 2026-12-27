@@ -89,6 +89,40 @@ func TestAWriteARedirectWouldTurnIntoAReadIsRefused(t *testing.T) {
 	}
 }
 
+// A client whose writes carry a credential follows a read as any other does, and sends
+// no write again, whichever status asks for it and to the address it already goes to
+// as well: a 307 would hand the whole of it to a path the server chose. A redirect
+// that leaves the address is refused for that first, which says more.
+func TestAWriteThatCarriesACredentialIsSentOnce(t *testing.T) {
+	statuses := []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect}
+	for _, status := range statuses {
+		srv, reached := redirecting(t, status, func(self string) string { return self + "/to" })
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			if _, refused := call(t, RedirectReads, method, srv.URL+"/from", ""); refused != nil {
+				t.Errorf("%d, %s: refused %+v, want it followed", status, method, refused)
+			}
+		}
+		if n := reached.Swap(0); n != 2 {
+			t.Errorf("%d: %d reads arrived, want both", status, n)
+		}
+		for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+			_, refused := call(t, RedirectReads, method, srv.URL+"/from", "client_secret")
+			if refused == nil || refused.Reason != RedirectPolicyNever || refused.Method != method || refused.Status != status {
+				t.Errorf("%d, %s: refused %+v, want it for the policy", status, method, refused)
+			}
+		}
+		if n := reached.Load(); n != 0 {
+			t.Errorf("%d: %d writes went out again", status, n)
+		}
+	}
+	away, _ := redirecting(t, http.StatusTemporaryRedirect, func(string) string { return "http://127.0.0.1:1/to" })
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		if _, refused := call(t, RedirectReads, method, away.URL+"/from", ""); refused == nil || refused.Reason != RedirectElsewhere {
+			t.Errorf("%s, to another address: refused %+v, want it for the address", method, refused)
+		}
+	}
+}
+
 // Another address is refused, so the credential never reaches it; the path
 // and query of where it pointed are not kept, since a sign-in redirect's can
 // carry a token.

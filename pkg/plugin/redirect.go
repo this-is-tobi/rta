@@ -36,6 +36,12 @@ const (
 	// RedirectNever follows none: for a request whose signature binds the
 	// address it was sent to.
 	RedirectNever
+	// RedirectReads follows a GET or a HEAD as RedirectSameOrigin does, and sends
+	// no other request again, within its own address included: for an API that is
+	// handed a credential in a request's body, as a token endpoint is a client
+	// secret. A 307 or a 308 would send it whole to a path the server chose, and
+	// the one asked for is the one place it is for.
+	RedirectReads
 )
 
 // maxRedirects is past every legitimate canonicalisation, a trailing slash, a
@@ -58,7 +64,8 @@ const (
 	RedirectRewrite
 	// RedirectLoop is more than five redirects for one call.
 	RedirectLoop
-	// RedirectPolicyNever is any redirect, to a client that follows none.
+	// RedirectPolicyNever is any redirect, to a client that follows none, or none
+	// of a request like this one.
 	RedirectPolicyNever
 )
 
@@ -83,6 +90,9 @@ type RedirectRefusal struct {
 	// path is at the other end (movedTo). Of the second, what stands before the
 	// request's own path is offered as that base, and nothing else is printed.
 	asked, sent string
+	// policy is the one that did not follow it, which tells a client that sends a
+	// write once from one that follows nothing.
+	policy RedirectPolicy
 }
 
 func (e *RedirectRefusal) Error() string {
@@ -101,7 +111,7 @@ func (p RedirectPolicy) CheckRedirect(next *http.Request, via []*http.Request) e
 		}
 		return &RedirectRefusal{Status: status, Method: prev.Method,
 			From: originOf(prev.URL), To: originOf(next.URL), Reason: reason,
-			asked: via[0].URL.EscapedPath(), sent: next.URL.EscapedPath()}
+			asked: via[0].URL.EscapedPath(), sent: next.URL.EscapedPath(), policy: p}
 	}
 	switch {
 	case p == RedirectNever:
@@ -115,6 +125,8 @@ func (p RedirectPolicy) CheckRedirect(next *http.Request, via []*http.Request) e
 			return refuse(RedirectUpgrade)
 		}
 		return refuse(RedirectElsewhere)
+	case p == RedirectReads && prev.Method != http.MethodGet && prev.Method != http.MethodHead:
+		return refuse(RedirectPolicyNever)
 	case next.Method != prev.Method:
 		return refuse(RedirectRewrite)
 	}
@@ -171,6 +183,7 @@ func (e *RedirectRefusal) refusal(req Request, namespace, setting string, words 
 			fix = unsaid + form + " — " + fix
 		}
 	case RedirectPolicyNever:
+		why := fix
 		point := "point " + sf.SettingName(setting) + " at the address the service answers on"
 		switch {
 		// The end of the forward is what the setting holds, and the host fills it.
@@ -184,6 +197,9 @@ func (e *RedirectRefusal) refusal(req Request, namespace, setting string, words 
 			fix = sf.SettingTo(setting, moved) + " reaches it directly"
 		default:
 			fix = point + ", base path included" + form
+		}
+		if why != "" {
+			fix += " — " + why
 		}
 	}
 	// Not of an upgrade or a rewrite, which are a front's doing whatever is behind
@@ -218,7 +234,6 @@ func (e *RedirectRefusal) said(from string) string {
 }
 
 // within reports whether e points to the address that was asked, at whatever path.
-// Only a client that follows none is refused one for that alone.
 func (e *RedirectRefusal) within() bool { return sameOrigin(e.From, e.To) }
 
 // because is why it was not followed, and whose it is to fix where that is not the
@@ -239,6 +254,10 @@ func (e *RedirectRefusal) because() string {
 			"front of the service that answers writes with 301, 302 or 303 does this"
 	case RedirectLoop:
 		return "the service, or a proxy in front of it, redirects in a loop"
+	case RedirectPolicyNever:
+		if e.policy == RedirectReads {
+			return "what a " + e.Method + " carries can be a credential, so it is sent to the path asked for and to no other"
+		}
 	}
 	return ""
 }

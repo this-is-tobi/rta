@@ -170,6 +170,54 @@ func TestARedirectWithinTheAddressIsNotSaidToLeadElsewhere(t *testing.T) {
 	}
 }
 
+// Where a read is followed and a write is not, the refusal of the write says why, or
+// its reader has a redirect that works for every other call. The url comes first when
+// the redirect gives it. One that leaves the address is told as any client's is, in
+// the product's words too; and a client that follows none has a reason of its own,
+// which the SDK does not make one up for.
+func TestAWriteThatIsSentOnceSaysWhy(t *testing.T) {
+	reads := weatherService
+	reads.Redirects, reads.RedirectCause = RedirectReads, "a mirror names the first one"
+	never := weatherService
+	never.Redirects = RedirectNever
+	const why = "what a POST carries can be a credential, so it is sent to the path asked for and to no other"
+	direct := map[string]any{"url": "https://weather.internal/api/v3"}
+	post := func(svc Service, to string) error {
+		sent := &http.Request{Method: http.MethodPost, URL: mustURL(t, "https://weather.internal/api/v3/token")}
+		next := &http.Request{Method: http.MethodPost, URL: mustURL(t, to), Response: &http.Response{StatusCode: http.StatusTemporaryRedirect}}
+		return svc.Redirects.CheckRedirect(next, []*http.Request{sent})
+	}
+	for _, tc := range []struct {
+		name string
+		svc  Service
+		req  Request
+		to   string
+		hint string
+	}{
+		{"the base path moved", reads, asked(direct), "https://weather.internal/v2/api/v3/token?state=s3cret",
+			"--url https://weather.internal/v2/api/v3 reaches it directly — " + why},
+		{"another page", reads, asked(direct), "https://weather.internal/login?state=s3cret",
+			"point --url at the address the service answers on, base path included; --url is " + reads.URLForm + " — " + why},
+		{"through a forward", reads, forwarded(direct), "https://weather.internal/login?state=s3cret",
+			"the profile's connection has to lead to where the service answers with no redirect — " + why},
+		{"to another address", reads, asked(direct), "https://first.internal/api/v3/token?state=s3cret",
+			"a mirror names the first one; if the service answers there, what reaches it is --url https://first.internal/api/v3; " +
+				"rta follows a redirect only within the address it was given, since a credential goes with every request"},
+		{"to a client that follows none", never, asked(direct), "https://weather.internal/v2/api/v3/token?state=s3cret",
+			"--url https://weather.internal/v2/api/v3 reaches it directly"},
+	} {
+		verr := tc.svc.Refusal(tc.req, post(tc.svc, tc.to))
+		if codeOf(verr) != "weather.redirect.refused" || verr.Hint != tc.hint {
+			t.Errorf("%s: %+v, hint %q, want %q", tc.name, verr, verr.Hint, tc.hint)
+		}
+	}
+	at := mustURL(t, "https://archive.internal/token")
+	elsewhere := &RedirectRefusal{Status: 307, Method: http.MethodPost, Reason: RedirectPolicyNever, policy: RedirectReads, From: at, To: at}
+	if verr := reads.ElsewhereRefusal(asked(direct), at, "the catalog names it", elsewhere); verr.Hint != why+"; the catalog names it" {
+		t.Errorf("a host no setting names: hint %q, want why and where it came from", verr.Hint)
+	}
+}
+
 // Why this product sends a redirect opens every refusal it can be behind, in front
 // of what that refusal offers and not in its place: behind a forward or a load
 // balancer a standby answers as it does anywhere, and the reader was told only that
