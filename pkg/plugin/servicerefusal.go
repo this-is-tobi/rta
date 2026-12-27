@@ -193,7 +193,13 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 	}
 	if refused {
 		hint := "is the server up, and is " + sf.SettingName(setting) + " right?"
-		if s.Reach == EndpointHost {
+		switch {
+		// The address is the forward's own end, which the host filled in: no setting
+		// the reader typed holds it, and what is gone is what stood behind it.
+		case req.Tunnel() != TunnelNone:
+			hint = "the forward the profile opened ended before the call reached it: is the server up, and does the " +
+				"profile's connection lead to the port it answers on?"
+		case s.Reach == EndpointHost:
 			hint = "is the server up, and are " + sf.SettingName("host", "port") + " right?"
 		}
 		if s.Port != 0 {
