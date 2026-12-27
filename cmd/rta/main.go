@@ -153,8 +153,8 @@ func main() {
 	// SIGINT and SIGTERM cancel ctx, and a command that does not return
 	// within a short grace of that is exited without — see app.WatchSignals.
 	// Before the plugins load, since loading them is the first thing a
-	// signal can find running: one then cancels the load and waits for it,
-	// and the grace starts at Attach.
+	// signal can find running: one then cancels the load, which ends rta
+	// below, and the grace of a command starts at Attach.
 	ctx, interrupts := app.WatchSignals(context.Background())
 
 	// Before the plugins, whose sandboxes are decided as they load: the
@@ -182,6 +182,12 @@ func main() {
 	var host *pluginhost.Host
 	var problems []error
 	reading, cfgErr := app.ReadConfigWhile(func() { host, problems = app.LoadPlugins(ctx, reg, os.Args[1:]) })
+	// Asked to stop before the command began, so it is not begun, and what the
+	// load did not get to is no problem to report.
+	if code, asked := interrupts.AskedToStop(); asked {
+		host.CloseAll()
+		os.Exit(code)
+	}
 	app.ReportLoadProblems(os.Stderr, problems, cfgErr, os.Args[1:])
 	// Everything else worth knowing about a loaded plugin goes to `rta
 	// doctor` instead of here: this runs before every command, and a fact

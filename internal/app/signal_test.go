@@ -170,6 +170,26 @@ func TestASignalWhileThePluginsLoadWaitsForTheCommand(t *testing.T) {
 	}
 }
 
+// Whether one arrived is there to be asked before the command is begun, with the
+// status it ends rta with.
+func TestASignalBeforeTheCommandIsKnownWithItsStatus(t *testing.T) {
+	for sig, want := range map[os.Signal]int{os.Interrupt: 130, syscall.SIGTERM: 143} {
+		w := unattachedWatch(t, time.Hour, never, never, nil)
+		if code, asked := w.AskedToStop(); asked {
+			t.Fatalf("asked to stop, with %d, before any signal", code)
+		}
+		w.signals <- sig
+		select {
+		case <-w.ctx.Done():
+		case <-time.After(owed):
+			t.Fatal("the signal did not cancel the context")
+		}
+		if code, asked := w.AskedToStop(); !asked || code != want {
+			t.Errorf("%v: asked to stop %v with %d, want %d", sig, asked, code, want)
+		}
+	}
+}
+
 // A command that returns inside the grace exits with its own status: the
 // watch stops, and nothing it would have done happens, the grace running out
 // after it included.

@@ -120,6 +120,7 @@ type Interrupts struct {
 	nested func() *commandLine
 
 	mu       sync.Mutex
+	asked    os.Signal
 	root     *cobra.Command
 	closeAll func()
 	stopped  bool
@@ -166,15 +167,29 @@ func WatchSignals(parent context.Context) (context.Context, *Interrupts) {
 // unless something ends them.
 //
 // The grace runs from here, never from before: a signal that arrives while
-// the plugins load cancels the load's context and waits for it. Loading is
-// bounded by its own timeouts, and an exit in the middle of it left behind
-// every plugin it had launched to read a declaration, and the one still
-// starting, since nothing yet held them to close.
+// the plugins load cancels the load's context and waits for it, and main then
+// begins no command (AskedToStop). A cancelled load ends at once, and an exit
+// in the middle of it left behind every plugin it had launched to read a
+// declaration, and the one still starting, since nothing yet held them to
+// close.
 func (i *Interrupts) Attach(root *cobra.Command, closeAll func()) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	i.root, i.closeAll = root, closeAll
 	i.attach.Do(func() { close(i.attached) })
+}
+
+// AskedToStop is whether a signal has arrived, and the status it ends rta with:
+// for main, before it begins the command, which nobody is waiting for any more.
+// A command begun after its signal had a cancelled context and no other word of
+// it, and most have written what they write before they read one.
+func (i *Interrupts) AskedToStop() (code int, asked bool) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.asked == nil {
+		return 0, false
+	}
+	return exitStatus(i.asked), true
 }
 
 // Stop ends the watch once the command has returned: its grace no longer
@@ -243,6 +258,9 @@ func (i *Interrupts) run() {
 				return
 			}
 			first = sig
+			i.mu.Lock()
+			i.asked = sig
+			i.mu.Unlock()
 			i.cancel()
 			graceFrom()
 		case <-expired:

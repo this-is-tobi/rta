@@ -182,3 +182,46 @@ func TestMCPServeStillStopsCleanlyOnSIGTERM(t *testing.T) {
 		t.Errorf("exit %d %s after SIGTERM, want 0 at once (stderr %q)", code, took, stderr.String())
 	}
 }
+
+// A signal while the plugins load ends rta there: nothing has been done yet, and the
+// command line it was given is not run for somebody who has just taken it back. The
+// load waited for a plugin that hung on its way up to run out its start limit, called
+// that a plugin that would not start, and rta then ran the command and exited 0.
+func TestASignalWhileThePluginsLoadRunsNoCommand(t *testing.T) {
+	started := filepath.Join(t.TempDir(), "started")
+	env := installed(t, map[string]string{"silent": "touch " + started + "\nexec sleep 60"})
+	for sig, want := range map[syscall.Signal]int{syscall.SIGTERM: 143, syscall.SIGINT: 130} {
+		if err := os.RemoveAll(started); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(binary, "note", "add", "taken back")
+		cmd.Env = env
+		var stdout, stderr lockedBuffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = cmd.Process.Kill() })
+		for deadline := time.Now().Add(startsWithin); ; time.Sleep(10 * time.Millisecond) {
+			if _, err := os.Stat(started); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the plugin never started (stderr %q)", stderr.String())
+			}
+		}
+		sent := time.Now()
+		if err := cmd.Process.Signal(sig); err != nil {
+			t.Fatal(err)
+		}
+		if code, took := exit(t, cmd, sent); code != want || took > 10*time.Second {
+			t.Errorf("%v: exit %d after %s, want %d at once", sig, code, took, want)
+		}
+		if stdout.String() != "" || stderr.String() != "" {
+			t.Errorf("%v: said %q and %q, want nothing", sig, stdout.String(), stderr.String())
+		}
+	}
+	if r := runIn(t, append(env, "PATH=/usr/bin:/bin"), "note", "list"); strings.Contains(r.stdout, "taken back") {
+		t.Errorf("the command ran: %s", r.stdout)
+	}
+}
