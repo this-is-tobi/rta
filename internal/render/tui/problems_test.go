@@ -116,8 +116,9 @@ func TestTheProblemKeySaysWhenThereIsNowhereToGo(t *testing.T) {
 func TestTheStripTeachesTheProblemKeyWhereThatCostsNothing(t *testing.T) {
 	hint := theme.Key.Render("!") + theme.Subtle.Render(" next")
 	taught := 0
+	made := board(t, 80, 40, nil, troubled()...)
 	for width := 20; width <= 260; width++ {
-		m := board(t, width, 40, nil, troubled()...)
+		m := sizedModel(t, made, width, 40)
 		m.selected = 3
 		for _, calls := range [][]waitingCall{nil, oneCall(), append(oneCall(), oneCall()...)} {
 			m := learn(t, m, calls)

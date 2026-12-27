@@ -232,12 +232,16 @@ func TestEveryLineOfALongRecordIsReached(t *testing.T) {
 	for _, way := range []string{"down", "pgdown", "f", "ctrl+d"} {
 		t.Run(way, func(t *testing.T) {
 			m := keysOn(t, deploysOn(t, 12, 60, 16), "down", "down", "space")
+			words := func(line string) string { return strings.Trim(line, " │┃▸+…") }
 			seen := map[string]bool{}
 			for range 60 {
 				for line := range strings.SplitSeq(paneOf(t, m), "\n") {
-					seen[strings.Trim(line, " │┃▸+…")] = true
+					seen[words(line)] = true
 				}
-				m = quietly(t, m, pressFor(way))
+				before := fingerprint(m)
+				if m = quietly(t, m, pressFor(way)); fingerprint(m) == before {
+					break // the end of the record
+				}
 			}
 			for _, want := range []string{"halted       at 50%, previous release serving", "empty: approver"} {
 				found := false
@@ -246,6 +250,11 @@ func TestEveryLineOfALongRecordIsReached(t *testing.T) {
 				}
 				if !found {
 					t.Errorf("%q never showed %q; at the end the record reads:\n%s", way, want, paneOf(t, m))
+				}
+			}
+			for i, line := range m.record().lines {
+				if line = words(plain(line)); !seen[line] {
+					t.Errorf("%q went past line %d without showing it: %q", way, i, line)
 				}
 			}
 		})
@@ -889,11 +898,12 @@ func TestTheInspectorFitsAnyTerminal(t *testing.T) {
 	left.Rows, left.Values = left.Rows[1:], left.Values[1:]
 	for _, size := range [][2]int{{40, 12}, {120, 10}, {44, 14}, {80, 24}, {119, 9}, {120, 7}, {160, 40}, {200, 50}, {30, 6}} {
 		w, h := size[0], size[1]
+		made := deploysOn(t, 12, w, h)
 		for name, keys := range map[string][]string{
 			"opened": {"space"}, "in the fields": {"space", "tab"}, "at the end": {"space", "tab", "end"}, "next row": {"space", "tab", "right"},
 		} {
 			for _, gone := range []bool{false, true} {
-				m := keysOn(t, deploysOn(t, 12, w, h), keys...)
+				m := keysOn(t, made, keys...)
 				if gone {
 					m = answer(t, m, "relay.deploys", left)
 				}
@@ -1030,7 +1040,7 @@ func TestAStormOfKeysOverTheRecord(t *testing.T) {
 	sizes := [][2]int{{40, 12}, {80, 24}, {119, 9}, {120, 10}, {121, 30}, {200, 50}, {44, 60}, {80, 5}, {30, 6}}
 	start := func() Model { return deploysOn(t, 30, 120, 20) }
 	filtered, none, typing := 0, 0, 0
-	m, said := start(), []string{}
+	m, said := start(), []tea.Msg{}
 	rng := rand.New(rand.NewPCG(1, 2))
 	for range 1500 {
 		var msg tea.Msg
@@ -1052,7 +1062,7 @@ func TestAStormOfKeysOverTheRecord(t *testing.T) {
 		default:
 			msg = resultMsg{cap: m.current, view: relayDeploys(rng.IntN(31)), live: true}
 		}
-		said = append(said, fmt.Sprint(msg))
+		said = append(said, msg)
 		next, _ := m.Update(msg)
 		m = next.(Model)
 		if m.mode != modeResult {

@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 
@@ -162,11 +161,17 @@ func TestThePageTurnedTakesTheCursorToTheRowsOnIt(t *testing.T) {
 	for name, opened := range pageFixtures(t) {
 		for _, w := range turns {
 			m := opened
-			for _, msg := range slices.Concat(slices.Repeat([]tea.Msg{w.down}, 120), slices.Repeat([]tea.Msg{w.up}, 120)) {
-				m = sent(t, m, msg)
-				if row, ok := wholeRowOn(m); ok && !m.rowShown() {
-					t.Fatalf("%s: %s left the cursor on row %d, off the pane, with row %d on it:\n%s",
-						name, w.name, m.row, row, strings.Join(paneLines(m), "\n"))
+			for _, msg := range []tea.Msg{w.down, w.up} {
+				for range 120 {
+					before := fingerprint(m)
+					m = sent(t, m, msg)
+					if row, ok := wholeRowOn(m); ok && !m.rowShown() {
+						t.Fatalf("%s: %s left the cursor on row %d, off the pane, with row %d on it:\n%s",
+							name, w.name, m.row, row, strings.Join(paneLines(m), "\n"))
+					}
+					if fingerprint(m) == before {
+						break // the end of the page, where every other turn is this one
+					}
 				}
 			}
 		}

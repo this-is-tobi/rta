@@ -18,8 +18,9 @@ import (
 // calls wait; and what is not on it is counted.
 func TestTheStripFitsAndCountsWhatItLeavesOut(t *testing.T) {
 	long := []waitingCall{{agent: "claude", call: "kv.set " + strings.Repeat("x", 120), would: strings.Repeat("y ", 90)}}
+	made := board(t, 80, 40, nil, troubled()...)
 	for width := 10; width <= 220; width++ {
-		m := board(t, width, 40, nil, troubled()...)
+		m := sizedModel(t, made, width, 40)
 		for _, calls := range [][]waitingCall{nil, oneCall(), long, append(oneCall(), oneCall()...)} {
 			m := learn(t, m, calls)
 			for sel := range m.tiles {

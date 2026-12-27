@@ -68,10 +68,11 @@ func TestTheConfigIsOneThingOnTheStripAmongTheOthers(t *testing.T) {
 // the start of it.
 func TestTheStripNeverCutsTheCommandThatSaysTheRest(t *testing.T) {
 	short := 0
-	for width := 30; width <= 200; width++ {
-		for _, tiles := range [][]boardTile{{troubled()[2]}, troubled()} {
+	for _, tiles := range [][]boardTile{{troubled()[2]}, troubled()} {
+		m := board(t, 80, 24, nil, tiles...)
+		for width := 30; width <= 200; width++ {
 			for _, found := range []ConfigProblems{{Idle: 12}, {Unreadable: true}} {
-				line := stripSays(t, told(t, board(t, width, 24, nil, tiles...), found))
+				line := stripSays(t, told(t, sizedModel(t, m, width, 24), found))
 				if ansi.StringWidth(line) > width {
 					t.Fatalf("%d columns: the strip takes %d: %q", width, ansi.StringWidth(line), line)
 				}

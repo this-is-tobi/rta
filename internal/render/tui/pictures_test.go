@@ -32,6 +32,14 @@ func onPictures(t *testing.T, v view.View, w, h int) Model {
 	return sent(t, m, resultMsg{cap: m.current, view: v, pictures: picture.ReadAll(v)})
 }
 
+// smallCells is a terminal whose cells are a few pixels, for pictures to match: what a picture
+// covers is a matter of how the two compare, and the time is all in the pixels.
+func smallCells() tea.ImageSupportMsg {
+	small := drawing
+	small.CellWidth, small.CellHeight = 4, 8
+	return small
+}
+
 func pagePicture() view.Image {
 	return view.Image{Data: viewtest.PNG(400, 300), Alt: "page 2 of invoice.pdf"}
 }
@@ -42,8 +50,9 @@ func seen(i tea.Image) image.Rectangle {
 }
 
 // checkPictures holds every picture of the frame to the lines left for it: what it covers
-// is blank, and inside the borders of the pane, whatever has happened to the pane.
-func checkPictures(t *testing.T, said string, m Model) {
+// is blank, and inside the borders of the pane, whatever has happened to the pane. It
+// answers how many are in sight.
+func checkPictures(t *testing.T, said string, m Model) (inSight int) {
 	t.Helper()
 	v := m.View()
 	lines := strings.Split(v.Content, "\n")
@@ -52,6 +61,7 @@ func checkPictures(t *testing.T, said string, m Model) {
 		if cells.Empty() {
 			continue
 		}
+		inSight++
 		if cells.Max.Y > len(lines) {
 			t.Fatalf("%s: a picture on lines %d to %d of a frame of %d", said, cells.Min.Y, cells.Max.Y, len(lines))
 		}
@@ -64,6 +74,7 @@ func checkPictures(t *testing.T, said string, m Model) {
 			}
 		}
 	}
+	return inSight
 }
 
 // The words, a blank line, and the picture over the lines left for it, one pixel of it to
@@ -95,8 +106,8 @@ func TestAPictureIsPutOverTheLinesLeftForIt(t *testing.T) {
 
 // The whole of a picture is on the pane it came to, however large it is.
 func TestAPictureIsNoLargerThanThePane(t *testing.T) {
-	for _, size := range []image.Point{{900, 1200}, {1600, 300}, {1000, 1000}} {
-		m := onPictures(t, view.Image{Data: viewtest.PNG(size.X, size.Y), Alt: "large"}, 84, 30)
+	for _, size := range []image.Point{{360, 480}, {640, 120}, {400, 400}} {
+		m := sent(t, onPictures(t, view.Image{Data: viewtest.PNG(size.X, size.Y), Alt: "large"}, 84, 30), smallCells())
 		i := m.View().Images[0]
 		if got := seen(i); got.Dx() != i.Width || got.Dy() != i.Height {
 			t.Errorf("%v: %v of a picture of %dx%d cells is on the pane", size, got, i.Width, i.Height)
@@ -319,10 +330,6 @@ func TestAPictureIsNeverOverAnythingButItsLines(t *testing.T) {
 		"resize", "sort", "filter", "columns", "?", "ctrl+k", "esc", "cell", "waiting", "flash", "refresh",
 	}
 	drawn := 0
-	// Cells of a few pixels, and pictures to match: what a picture covers is a matter of how
-	// the two compare, and the time is all in the pixels.
-	small := drawing
-	small.CellWidth, small.CellHeight = 4, 8
 	for seed := range uint64(40) {
 		r := viewtest.Rand(1000 + seed)
 		page := view.Sections{Items: []view.Section{
@@ -331,7 +338,7 @@ func TestAPictureIsNeverOverAnythingButItsLines(t *testing.T) {
 			{Title: "Last", View: viewtest.Answer(r, 6)},
 		}}
 		size := anyWindow(r)
-		m := sent(t, onPictures(t, page, size.Width, size.Height), small)
+		m := sent(t, onPictures(t, page, size.Width, size.Height), smallCells())
 		var said []string
 		for range 30 {
 			key := keys[r.IntN(len(keys))]
@@ -354,12 +361,7 @@ func TestAPictureIsNeverOverAnythingButItsLines(t *testing.T) {
 			if m.mode != modeResult {
 				break
 			}
-			checkPictures(t, fmt.Sprintf("seed %d after %v at %dx%d", seed, said, m.width, m.height), m)
-			for _, i := range m.View().Images {
-				if !seen(i).Empty() {
-					drawn++
-				}
-			}
+			drawn += checkPictures(t, fmt.Sprintf("seed %d after %v at %dx%d", seed, said, m.width, m.height), m)
 		}
 	}
 	if drawn < 200 {

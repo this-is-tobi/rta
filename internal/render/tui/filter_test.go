@@ -767,9 +767,10 @@ func TestPagingAPageWithNoRowShownSkipsNoLine(t *testing.T) {
 // acts on are what the pane keeps, and at one line the box has it while it is
 // typed in and the row has it after.
 func TestTheFilterLineOnAShortWindow(t *testing.T) {
+	made := deploysOn(t, 64, 80, 24)
 	for h := 4; h <= 14; h++ {
 		for _, w := range []int{24, 44, 80, 160} {
-			m := send(t, deploysOn(t, 64, w, h), "end")
+			m := send(t, sizedModel(t, made, w, h), "end")
 			typing := filterRows(t, m, "bill")
 			if kept := send(t, typing, "enter"); h-2-max(lipgloss.Height(typing.footerFor(modeResult)), lipgloss.Height(kept.footerFor(modeResult))) < 1 {
 				continue // the bar and the borders are all there is room for

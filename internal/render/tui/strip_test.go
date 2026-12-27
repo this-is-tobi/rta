@@ -158,7 +158,7 @@ func TestAWaitingCallIsAsVisibleOnTheStripAsOnTheLineAboveAScreen(t *testing.T) 
 	}
 	quiet := []boardTile{troubled()[2]}
 	ownKey := func(m Model) Model {
-		m.selected = 1
+		m.selected, m.tiles = 1, slices.Clone(m.tiles)
 		m.tiles[1].actions = []capAction{{key: "w", label: "whois", cap: plugin.Capability{ID: "sys.whois"}}}
 		return m
 	}
@@ -172,10 +172,11 @@ func TestAWaitingCallIsAsVisibleOnTheStripAsOnTheLineAboveAScreen(t *testing.T) 
 	}
 	for _, width := range []int{60, 80, 120, 200} {
 		for _, tiles := range [][]boardTile{troubled(), quiet} {
+			made := board(t, width, 40, nil, tiles...)
 			for call, waiting := range calls {
 				for state, in := range states {
 					name := fmt.Sprintf("%d columns, %d tiles, %s, %s", width, len(tiles), call, state)
-					m := in(learn(t, board(t, width, 40, nil, tiles...), waiting))
+					m := in(learn(t, made, waiting))
 					strip, line := stripSays(t, m), plain(m.bannerLine())
 					count := "● 1 call waiting"
 					if len(waiting) > 1 {
