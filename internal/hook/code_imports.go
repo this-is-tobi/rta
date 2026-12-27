@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// startModules are the modules of python's that start a program.
-const startModules = "os subprocess asyncio pty"
+// followedModules are the modules of python's that start a program or make a request.
+const followedModules = "os subprocess asyncio pty requests httpx aiohttp urllib http smtplib"
 
 // imports are the names that python's code gives to what it imports of the modules that
 // something is looked for in: o for `import os as o`, run for `from subprocess import run`.
@@ -81,9 +81,9 @@ func (in *imports) read(module, names string) {
 		}
 		root, _, _ := strings.Cut(full, ".")
 		switch {
-		case !oneOf(root, startModules):
+		case !oneOf(root, followedModules):
 		case called == "*":
-			if !slices.Contains(in.starred, module) && module == root {
+			if !slices.Contains(in.starred, module) && (module == root || module == "urllib.request") {
 				in.starred = append(in.starred, module)
 			}
 		default:
@@ -104,6 +104,17 @@ func (in imports) names(name string) []string {
 		names = append(names, module+"."+name)
 	}
 	return names
+}
+
+// request is whether one of what is imported makes requests, for the code to call what it makes
+// of it as it likes.
+func (in imports) request() bool {
+	for _, full := range in.called {
+		if root, _, _ := strings.Cut(full, "."); oneOf(root, "requests httpx aiohttp") || strings.HasPrefix(full, "http.client") {
+			return true
+		}
+	}
+	return false
 }
 
 // importedAt is the module that a call given the arguments at i imports, for its value to be
@@ -129,32 +140,15 @@ func (s starters) importedAt(code string, i int) (module string, next int) {
 	return text, i + 1
 }
 
-// childProcessIn are the names that JavaScript's code gives to node's child_process and to
-// what is in it: x for `{ execSync: x } = require("child_process")` and for
-// `x = promisify(exec)`.
-func childProcessIn(code string) imports {
+// requiredModules are the modules of JavaScript's that start a program or make a request.
+var requiredModules = []string{"child_process", "http", "https", "axios", "got", "ky", "undici", "node-fetch"}
+
+// requiredIn are the names that JavaScript's code gives to those modules and to what is in them:
+// x for `{ execSync: x } = require("child_process")` and for `x = promisify(exec)`.
+func requiredIn(code string) imports {
 	in := imports{called: map[string]string{}}
-	const module, statement = "child_process", 512
-	for from := 0; ; {
-		i := strings.Index(code[from:], module)
-		if i < 0 {
-			break
-		}
-		before := strings.TrimSuffix(code[max(from, from+i-statement):from+i], "node:")
-		from += i + len(module)
-		// import x from "…", const x = require("…")
-		before = strings.TrimSuffix(strings.TrimRight(before, "'\"`( \t"), "require")
-		before = strings.TrimSuffix(strings.TrimRight(before, "= \t"), "from")
-		names, listed := strings.CutSuffix(strings.TrimRight(before, " \t"), "}")
-		if !listed {
-			in.called[lastName(names)] = module
-			continue
-		}
-		for _, one := range strings.Split(names[strings.LastIndexByte(names, '{')+1:], ",") {
-			if words := strings.Fields(strings.ReplaceAll(one, ":", " as ")); len(words) == 3 {
-				in.called[words[2]] = module + "." + words[0]
-			}
-		}
+	for _, module := range requiredModules {
+		in.require(code, module)
 	}
 	for from := 0; ; {
 		i := strings.Index(code[from:], "promisify")
@@ -166,6 +160,40 @@ func childProcessIn(code string) imports {
 		if promised, _, ok := promisedAt(code, from); ok {
 			if name := lastName(strings.TrimRight(before, "= \t")); name != "" {
 				in.called[name] = promised
+			}
+		}
+	}
+}
+
+// require adds the names that code gives to module and to what is in it.
+func (in *imports) require(code, module string) {
+	const statement = 512
+	for from := 0; ; {
+		i := strings.Index(code[from:], module)
+		if i < 0 {
+			return
+		}
+		before := strings.TrimSuffix(code[max(from, from+i-statement):from+i], "node:")
+		from += i + len(module)
+		if before == "" || strings.IndexByte("'\"`", before[len(before)-1]) < 0 || at(code, from) != before[len(before)-1] {
+			continue
+		}
+		// import x from "…", const x = require("…")
+		before = strings.TrimSuffix(strings.TrimRight(before, "'\"`( \t"), "require")
+		before = strings.TrimSuffix(strings.TrimRight(before, "= \t"), "from")
+		names, listed := strings.CutSuffix(strings.TrimRight(before, " \t"), "}")
+		if !listed {
+			if name := lastName(names); name != "" {
+				in.called[name] = module
+			}
+			continue
+		}
+		for _, one := range strings.Split(names[strings.LastIndexByte(names, '{')+1:], ",") {
+			switch words := strings.Fields(strings.ReplaceAll(one, ":", " as ")); len(words) {
+			case 1:
+				in.called[words[0]] = module + "." + words[0]
+			case 3:
+				in.called[words[2]] = module + "." + words[0]
 			}
 		}
 	}

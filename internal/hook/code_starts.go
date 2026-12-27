@@ -45,17 +45,25 @@ type starters struct {
 	// bare is whether the code has node's child_process, whose functions are called by their
 	// own names as often as not.
 	bare bool
+	// requests is whether the code has a module that makes requests, and sessions whether it makes
+	// something of its own to make them on.
+	requests, sessions bool
 }
 
 func startersIn(code, language string) starters {
 	s := starters{reads: readsOf(language), language: language, python: strings.HasPrefix(language, "python") || strings.HasPrefix(language, "pypy"),
 		javascript: oneOf(language, "node nodejs tsx ts-node deno bun")}
-	if s.python {
+	switch {
+	case s.python:
 		s.imports = importsOf(code)
-	} else if s.javascript {
+		s.requests = s.request()
+	case s.javascript:
 		s.bare = strings.Contains(code, "child_process")
-		s.imports = childProcessIn(code)
+		s.imports = requiredIn(code)
+	case language == "ruby":
+		s.requests = strings.Contains(code, "Net::HTTP")
 	}
+	s.sessions = s.sessionsIn(code)
 	return s
 }
 
@@ -184,10 +192,16 @@ func (s starters) startedIn(code string, deep int, f func(c started, read int) b
 			i = next
 			continue
 		}
+		begins := i
 		i += len(name)
-		if s.python && oneOf(name, "__import__ import_module importlib.import_module") {
+		if s.python && oneOf(name, "__import__ import_module importlib.import_module") || s.javascript && name == "require" {
 			module, next := s.importedAt(code, i)
-			name, i = module+calledAt(code, next), next+len(calledAt(code, next))
+			name, i = strings.TrimPrefix(module, "node:")+calledAt(code, next), next+len(calledAt(code, next))
+		}
+		if more := strings.TrimLeft(code[i:], " \t\r\n"); s.javascript && len(more) < len(code)-i && len(calledAt(more, 0)) > 1 && more[0] == '.' {
+			// What is done with it stands on the next line.
+			rest := calledAt(more, 0)
+			name, i = name+rest, len(code)-len(more)+len(rest)
 		}
 		if s.javascript && oneOf(name, "promisify util.promisify") {
 			if promised, next, ok := promisedAt(code, i); ok {
@@ -196,6 +210,9 @@ func (s starters) startedIn(code string, deep int, f func(c started, read int) b
 		}
 		how, ok := s.of(name)
 		if !ok {
+			if c, read, ok := s.askedAt(code, name, begins, i); ok && !f(c, read) {
+				return false
+			}
 			continue
 		}
 		args, in := strings.TrimLeft(code[i:], " \t"), s
