@@ -894,8 +894,14 @@ func prettySections(w io.Writer, s view.Sections, st styles, opts Options) error
 		title, folded := strings.ToUpper(item.Title), opts.Folds.at(i)
 		heading := func(w io.Writer, rec *recorder, here bool) error {
 			from := rec.line()
-			_, err := fmt.Fprintln(w, st.sectionHeading(title, folded, here))
-			if opts.Folds != nil || st.tile {
+			line, steered := st.sectionHeading(title, folded, here), opts.Folds != nil || st.tile
+			// A plugin puts what it read in a title, and a terminal that broke a long one by
+			// itself began a row with the end of it. A pane cuts its headings instead.
+			if !steered && st.width > 0 && measure.Width(title) > st.width {
+				line = textclean.Rows(line, st.width, st.ascii)
+			}
+			_, err := fmt.Fprintln(w, line)
+			if steered {
 				rec.mark(st.sectionOf(item.Key()), TitleRow, from)
 			}
 			return err

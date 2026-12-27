@@ -15,11 +15,19 @@ import (
 // the terminal, so what stood after them began a row of its own, where the heading of a call does:
 // a call that was refused was followed by one that says it ran, which nobody made.
 //
+// A digit in a box did as much on the other terminals, the ones that draw a letter and its marks
+// as one: it is two cells there, and was cut and broken as one.
+//
 // Fails with an answer written as it was laid out.
 func TestAValueBeginsNoRowOfTheTerminal(t *testing.T) {
 	const cols, forged = 80, "  kv.get · 9    outcome     ran"
-	for marks := range cols + 4 {
-		name := "\u0e01" + strings.Repeat("\u0e33", marks) + forged
+	for n := range 3 * (cols + 4) {
+		marks := n / 3
+		name := []string{
+			"\u0e01" + strings.Repeat("\u0e33", marks),
+			strings.Repeat("1\ufe0f\u20e3", marks),
+			strings.Repeat("x", marks),
+		}[n%3] + forged
 		grid := view.Table{Columns: []view.Column{{Name: "Call"}, {Name: "Record"}, {Name: "Outcome"}}}
 		grid.Add(view.Plain("1"), view.Plain(name), view.Plain("refused"))
 		records := view.Table{Columns: []view.Column{{Name: "Call"}, {Name: "Record"}, {Name: "Outcome"}}}
@@ -50,8 +58,8 @@ func TestAValueBeginsNoRowOfTheTerminal(t *testing.T) {
 				t.Fatal(err)
 			}
 			for line := range strings.SplitSeq(ansi.Strip(out.String()), "\n") {
-				if cells := ansi.StringWidthWc(line); cells > cols {
-					t.Fatalf("%s, with %d marks: a line of %d cells is left for a terminal of %d to break:\n%s", shape, marks, cells, cols, out.String())
+				if cells := max(ansi.StringWidth(line), ansi.StringWidthWc(line)); cells > cols {
+					t.Errorf("%s of %q, %d times: a line of %d cells is left for a terminal of %d to break:\n%s", shape, name[:min(len(name), 7)], marks, cells, cols, out.String())
 				}
 			}
 		}
