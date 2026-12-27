@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.88.0](https://github.com/this-is-tobi/rta/compare/v0.87.2...v0.88.0) (2026-12-27)
+
+
+### Features
+
+* **agent:** the usage page names the sessions that cost the most ([bbeaffb](https://github.com/this-is-tobi/rta/commit/bbeaffbea6aee27437ae89663b274c8eeff78c1c))
+* **agent:** the usage page says what the cost went on ([d00be53](https://github.com/this-is-tobi/rta/commit/d00be536d9efee90e4ed3d4de1c1d2d0de446662))
+* **agent:** the usage page says which projects the cost went to ([00cdb9a](https://github.com/this-is-tobi/rta/commit/00cdb9a80445537ecd285dbb6e5d0ade45c10e88))
+* **grant:** a grant issued on a server names the waiting calls it lets on ([a3689f3](https://github.com/this-is-tobi/rta/commit/a3689f3b62d232e534949ca63586d6a58d307202))
+* **usage:** the token totals say who made a call and how large its prompt was ([199482f](https://github.com/this-is-tobi/rta/commit/199482fc317b4059b12108d259fc768622fc1c2d))
+
+
+### Bug Fixes
+
+* **agent:** an approval that fails says which grant was not issued either ([87f9f80](https://github.com/this-is-tobi/rta/commit/87f9f804b800e7d5fd8d62a6ef2b1849c138504b))
+* **agent:** spend since a day no longer counts the hour before it ([26121da](https://github.com/this-is-tobi/rta/commit/26121da04114166d09a8d4ffc54e63a97367f2a4))
+* **agent:** the usage page names a project as the session list does ([cb1163b](https://github.com/this-is-tobi/rta/commit/cb1163bcc0e3f948c7ccfa5f3d9d94738904bdc7))
+* **cli:** a signal while the plugins load runs no command ([18170fa](https://github.com/this-is-tobi/rta/commit/18170fa1114d912deaf3703565f6cc700104fc20))
+* **codec:** large conversions take turns ([c2663ef](https://github.com/this-is-tobi/rta/commit/c2663efcf72679f1cc01a2f8f199924f661c0bb3))
+* **grant:** a grant names the servers that refuse it for their guard ([1a4ee45](https://github.com/this-is-tobi/rta/commit/1a4ee450e28095c4539aee5ac217f696307ffe09))
+* **grant:** a server drafts no grant that its policy forbids ([2c4f110](https://github.com/this-is-tobi/rta/commit/2c4f110bce69695df76618a0ced5b15731cc96ca))
+* **grant:** the TUI shows what a server noted of the grant it issued ([8a022e5](https://github.com/this-is-tobi/rta/commit/8a022e5baea943ab99bddad746d2a64d311ef9c8))
+* **mcp:** one row too large for its page no longer refuses the page ([e07e9a7](https://github.com/this-is-tobi/rta/commit/e07e9a787e0a1fe9905a39c788f0ee2652b8af37))
+* **operator:** a change that got no answer is not said to have failed ([6eda882](https://github.com/this-is-tobi/rta/commit/6eda882be3014acd7f86bd1a2b70e37cf69dc226))
+* **plugin:** a cancelled command ends a plugin that is still starting ([7a5a27f](https://github.com/this-is-tobi/rta/commit/7a5a27f4daf4d93ee0d3bb132ee0276a09d1ba02))
+* **tui:** a text box keeps the tabs of its text ([3eb88e2](https://github.com/this-is-tobi/rta/commit/3eb88e2efb41df5e00f22bc60d3498df99104659))
+* **tui:** ctrl+e opens the text of the box it is pressed in ([861158b](https://github.com/this-is-tobi/rta/commit/861158bdba3f81049f936aea1ff7f6049e066f79))
+
+
+### Performance Improvements
+
+* **plugin:** a command loads only the plugins it can need ([8e48c4c](https://github.com/this-is-tobi/rta/commit/8e48c4cdefa1ff60d4040b75408ae0297c9b28bd))
+
 ## [0.87.2](https://github.com/this-is-tobi/rta/compare/v0.87.1...v0.87.2) (2026-12-27)
 
 
