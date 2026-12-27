@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -16,13 +17,13 @@ import (
 // asked for — which is the whole question for the narrowing below.
 func fakeKubectl(t *testing.T, bodies map[string]string) (logPath string) {
 	t.Helper()
-	dir := t.TempDir()
-	logPath = filepath.Join(dir, "calls.log")
+	answers := t.TempDir()
+	logPath = filepath.Join(answers, "calls.log")
 
 	var sb strings.Builder
-	sb.WriteString("#!/bin/sh\necho \"$@\" >> " + logPath + "\nfor a in \"$@\"; do\n  case \"$a\" in\n")
+	sb.WriteString("echo \"$@\" >> " + logPath + "\nfor a in \"$@\"; do\n  case \"$a\" in\n")
 	for kind, body := range bodies {
-		file := filepath.Join(dir, kind+".json")
+		file := filepath.Join(answers, kind+".json")
 		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -30,10 +31,7 @@ func fakeKubectl(t *testing.T, bodies map[string]string) (logPath string) {
 	}
 	sb.WriteString("  esac\ndone\necho '{\"items\":[]}'\n")
 
-	script := filepath.Join(dir, "kubectl")
-	if err := os.WriteFile(script, []byte(sb.String()), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	script := filepath.Join(testenv.ProgramsFirst(t, map[string]string{"kubectl": sb.String()}), "kubectl")
 	orig := kubectlBin
 	kubectlBin = script
 	t.Cleanup(func() { kubectlBin = orig })
