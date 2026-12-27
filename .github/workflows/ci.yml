@@ -176,15 +176,19 @@ jobs:
   #                  packages in two slices each, and the rest in two parts
   #                  (the Makefile says which packages, how they are cut, and
   #                  why)
-  #   test-coverage  the profile, from one plain run over the whole module
-  #   test-hosts     the suite, plain, on arm64 Linux in one job and on macOS
-  #                  in the race pass's three pieces (the TUI, the commands
-  #                  and the rest), macOS being the slowest runner by far
+  #   test-unraced   the tests the race pass leaves out, plain, on the same
+  #                  machine, so amd64 Linux runs every test once
+  #   test-coverage  the suite, plain, on arm64 Linux, with the profile
+  #   test-hosts     the suite, plain, on macOS in the race pass's three pieces
+  #                  (the TUI, the commands and the rest), macOS being the
+  #                  slowest runner by far
   #
-  # **What the other two machines no longer print is their coverage total.** The
-  # operating system moves about half a percent of the statements covered
-  # (platform files, host reads), so the profile stays on the machine it always
-  # came from, and the other two still run the suite.
+  # **One machine prints a coverage total, and it is arm64 Linux.** It runs the
+  # whole suite in one plain pass anyway, and the profile adds a few percent to
+  # that; the amd64 runner took nearly twice as long over the same pass. No file
+  # here is built for one architecture alone, so the statements are the same
+  # ones. The operating system does move the total, by about half a percent
+  # (platform files, host reads), so it stays on Linux.
   #
   # **The plain passes are built with -tags slowhost.** The wider bounds on
   # starting a plugin and on waiting for a lock (internal/pluginhost/slow.go,
@@ -250,14 +254,26 @@ jobs:
       TEST_COMMAND: make hard-rest PART=${{ matrix.part }}
       RUNNERS: '[["ubuntu-latest"]]'
 
-  # The profile, from one run over the whole module. It is one measurement and
-  # not the sum of several: the artifact keeps the name and the machine it had,
-  # and the total is the line the job prints, as before. Statements covered do
-  # not depend on the detector, and the same tree gave 88.87% with it and
-  # 88.88% without. The mode is `set` where the race pass wrote `atomic`, so
-  # the hit counts are gone; nothing in the repository reads them.
+  # What the race pass cannot run (the Makefile says which tests, and why).
+  test-unraced:
+    name: Test (what the race pass leaves out)
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/test-go.yml@v0
+    permissions:
+      contents: read
+    with:
+      TEST_COMMAND: make plain-unraced
+      RUNNERS: '[["ubuntu-latest"]]'
+
+  # The suite on arm64 Linux, and the profile, from one run over the whole
+  # module. It is one measurement and not the sum of several, and the total is
+  # the line the job prints. Statements covered do not depend on the detector,
+  # and the same tree gave 88.87% with it and 88.88% without. The mode is `set`
+  # where the race pass wrote `atomic`, so the hit counts are gone; nothing in
+  # the repository reads them.
   test-coverage:
-    name: Test (coverage)
+    name: Test (arm64 Linux, coverage)
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
     uses: this-is-tobi/github-workflows/.github/workflows/test-go.yml@v0
@@ -268,44 +284,41 @@ jobs:
       SHUFFLE: true
       COUNT: "1"
       BUILD_TAGS: '["slowhost"]'
-      RUNNERS: '[["ubuntu-latest"]]'
+      # A suite that reads the host it runs on passes on the host it was written
+      # on, and the other two runners share a blind spot: ubuntu-latest is amd64
+      # and macOS reads sysctl rather than procfs, so nothing here ever read
+      # arm64 Linux — the platform the docker image and half the release binaries
+      # target. That gap hid a real bug (sys.cpu rendered a blank model on every
+      # Pi and Graviton) until the suite was run in an arm64 container by hand;
+      # the arm runner makes that reading automatic.
+      RUNNERS: '[["ubuntu-24.04-arm"]]'
       COVERAGE: true
       # Most of this module is exercised from other packages' tests, which
       # reads as untested without this.
       COVERAGE_PACKAGES: ./...
 
-  # The suite as it is on the other two machines: arm64 Linux in one job, and
-  # macOS in the pieces `make plain-*` cuts it into, which are the race pass's
-  # (the Makefile says which). The suite took 8 minutes on macOS where arm64
-  # took 3, and in one job it was the one the whole pipeline waited for. The
-  # commands carry the flags, since a TEST_COMMAND replaces the go test the
-  # workflow would otherwise put together from RACE, SHUFFLE and BUILD_TAGS.
+  # The suite on macOS, in the pieces `make plain-*` cuts it into, which are the
+  # race pass's (the Makefile says which). The suite took 8 minutes on macOS
+  # where arm64 took 3, and in one job it was the one the whole pipeline waited
+  # for. The commands carry the flags, since a TEST_COMMAND replaces the go test
+  # the workflow would otherwise put together from RACE, SHUFFLE and BUILD_TAGS.
   test-hosts:
-    name: Test (other hosts, ${{ matrix.part }})
+    name: Test (macOS, ${{ matrix.part }})
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
     strategy:
       fail-fast: false
       matrix:
         include:
-        - { part: "macOS, the TUI", runner: macos-latest, command: make plain-tui }
-        - { part: "macOS, the commands", runner: macos-latest, command: make plain-app }
-        - { part: "macOS, the rest", runner: macos-latest, command: make plain-rest }
-        - { part: "arm64 Linux", runner: ubuntu-24.04-arm, command: make test-plain }
+        - { part: the TUI, command: make plain-tui }
+        - { part: the commands, command: make plain-app }
+        - { part: the rest, command: make plain-rest }
     uses: this-is-tobi/github-workflows/.github/workflows/test-go.yml@v0
     permissions:
       contents: read
     with:
       TEST_COMMAND: ${{ matrix.command }}
-      # The second machine — and the third. A suite that reads the host it
-      # runs on passes on the host it was written on, and the first two
-      # runners share a blind spot: ubuntu is amd64 and macOS reads sysctl
-      # rather than procfs, so nothing here ever read arm64 Linux — the
-      # platform the docker image and half the release binaries target. That
-      # gap hid a real bug (sys.cpu rendered a blank model on every Pi and
-      # Graviton) until the suite was run in an arm64 container by hand; the
-      # arm runner makes that reading automatic.
-      RUNNERS: ${{ format('[["{0}"]]', matrix.runner) }}
+      RUNNERS: '[["macos-latest"]]'
 
   # The tests that read prose, for every pull request the test jobs skip.
   #
@@ -407,7 +420,7 @@ jobs:
 
   # The arm64 image, actually executed — on the arm runner, so this runs the
   # real binary rather than an emulation of it. This is the only place the
-  # built image runs on arm64 Linux; the suite itself runs there in test-hosts.
+  # built image runs on arm64 Linux; the suite itself runs there in test-coverage.
   # The gap that once hid a real bug (sys.cpu's blank model, invisible to both
   # runners the suite had then) is why neither is left out.
   test-docker-arm64:
@@ -650,6 +663,7 @@ jobs:
     - test-race-tui
     - test-race-app
     - test-race-rest
+    - test-unraced
     - test-coverage
     - test-hosts
     - test-prose
