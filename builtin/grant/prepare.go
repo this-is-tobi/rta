@@ -1502,6 +1502,12 @@ func PrepareRemote(agent string, catalog func() []plugin.Capability,
 		if verr != nil {
 			return operatorid.Prepared{}, verr
 		}
+		// The ceiling before the signature, as runApprove has it before the passphrase. The
+		// submitted grant is held to it too, which refused one the operator had signed, and
+		// a dry run stops short of that and showed a grant that nobody could issue.
+		if verr := core.CheckCeiling(g.Target, g.Scope, g.Profile); verr != nil {
+			return operatorid.Prepared{}, verr
+		}
 		// The binding is the guard state's, the single source of truth the
 		// store will verify against — never the request's, and never the
 		// channel's own config, which could drift from it.
