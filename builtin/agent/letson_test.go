@@ -138,22 +138,22 @@ func TestACallWhoseGrantWasNotIssuedIsNotSaidToBeStuck(t *testing.T) {
 	goes, stays := ask("prod/db"), ask("scratch/db")
 	issue, gone := issueGrant, make(chan struct{})
 	t.Cleanup(func() { issueGrant = issue; <-gone })
-	issueGrant = func(g grant.Grant, write bool) *view.Error {
+	issueGrant = func(held *grant.Held, g grant.Grant) (*grant.Grant, *view.Error) {
 		if g.Scope != "prod/db" {
-			return view.Errorf("core.grant.lock", "the grants are in use")
+			return nil, view.Errorf("core.grant.full", "no room for another")
 		}
 		// As the server that holds it lets it go by a grant: under the lock of the queue, so
 		// not before the answer is written.
 		go func() {
 			defer close(gone)
-			held, err := consent.Hold(goes.Request.ID)
+			held, err := consent.Hold(goes.Request.ID, consent.Patience)
 			if err != nil {
 				t.Error(err)
 			}
 			goes.Close()
 			held.Release()
 		}()
-		return issue(g, write)
+		return issue(held, g)
 	}
 	v, err := run(t, "agent.approve", map[string]any{"id": r.ID, "ttl": "15m"})
 	if err != nil {
@@ -215,7 +215,7 @@ func TestARefusedAnswerLetsTheQueueGo(t *testing.T) {
 		t.Fatalf("a role that could not be written was answered with %+v", v)
 	}
 	began := time.Now()
-	held, err := consent.Hold(id)
+	held, err := consent.Hold(id, consent.Patience)
 	if err != nil || time.Since(began) > time.Second {
 		t.Fatalf("the queue was taken after %s: %v", time.Since(began), err)
 	}

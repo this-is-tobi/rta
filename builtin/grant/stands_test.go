@@ -23,13 +23,13 @@ func onlyOneIsWritten(t *testing.T, takes time.Duration) {
 	t.Helper()
 	issue, written := issueGrant, false
 	t.Cleanup(func() { issueGrant = issue })
-	issueGrant = func(g core.Grant, write bool) (*core.Grant, *view.Error) {
+	issueGrant = func(held *core.Held, g core.Grant) (*core.Grant, *view.Error) {
 		if written {
 			time.Sleep(takes)
 			return nil, view.Errorf("core.grant.lock", "the grants are in use")
 		}
 		written = true
-		return issue(g, write)
+		return issue(held, g)
 	}
 }
 
@@ -251,4 +251,33 @@ func TestARefusalNamesACallWhoseTimeIsUpByThen(t *testing.T) {
 			t.Errorf("request %s went on, and the refusal says\n%s", p.Request.ID, said)
 		}
 	})
+}
+
+// The grants of a role are written under one lock, which is let go before the calls that wait are
+// looked for: one that goes on by a grant with a number of uses takes its use under the same.
+func TestACallGoesOnByACountedGrantOfARole(t *testing.T) {
+	for name, refused := range map[string]bool{"issued whole": false, "issued in part": true} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				configDir, _ := roleSetup(t)
+				ownRole(t, configDir, "  dev:\n    grants:\n      - kv.get --max-uses 1\n      - kv.env\n")
+				request := served(t, waitingFor("claude", "kv.get", "db-password"))
+				if refused {
+					onlyOneIsWritten(t, 0)
+				}
+				v, err := issueH(context.Background(), issueReq(map[string]any{"role": "dev", "agent": "claude"}, false, false))
+				var said string
+				if refused {
+					said = fmt.Sprint(err)
+				} else if err != nil || len(view.WarningsOf(v)) != 0 {
+					t.Fatalf("answered %v, and warns %+v", err, view.WarningsOf(v))
+				} else {
+					said = "\n" + pair(receipt(v.(view.Sections)), "waiting")
+				}
+				if want := "\n1 call that this covers no longer waits:\n  claude's kv.get db-password (request " + request + ")"; !strings.HasSuffix(said, want) {
+					t.Errorf("it says %s\nwant at its end%s", said, want)
+				}
+			})
+		})
+	}
 }

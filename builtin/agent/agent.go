@@ -19,6 +19,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -1937,20 +1938,52 @@ var decide = (*consent.Held).Decide
 
 // issueGrant is how a grant beside an answer is written, a var so that a test can refuse one
 // after another stood.
-var issueGrant = grant.Issue
+var issueGrant = (*grant.Held).Issue
 
-// holdFor holds the queue for the answer to id from the first grant that goes with it
-// (consent.Held), or refuses where the call stopped waiting while the card was read or a
-// passphrase typed: a grant is not left behind for a call that is gone.
-func holdFor(sf plugin.Surface, id string) (*consent.Held, *view.Error) {
-	held, err := consent.Hold(id)
-	if err == nil {
-		return held, nil
+const (
+	// queueTry is how long the queue is waited for with the grants held, well under what anybody
+	// waits for those.
+	queueTry = 200 * time.Millisecond
+	// queuePause is how long both are free before the next try, several looks of whoever waits
+	// for the grants.
+	queuePause = 100 * time.Millisecond
+)
+
+// holdBoth holds the grants and then the queue, for the answer to id from the first grant that
+// goes with it (consent.Held), or refuses where the call stopped waiting while the card was read
+// or a passphrase typed: a grant is not left behind for a call that is gone.
+//
+// **A queue in use is waited for a moment at a time, with both free in between.** The grants are
+// taken first so that nobody waits for them under the queue, and held through the whole wait for
+// it they were kept from everybody else for longer than those wait: a counted call and a revoke
+// were refused, and the use that a failed call gives back was lost. What was prepared can have
+// become unissuable while the grants were free, as it can have before they were first taken: a
+// grant is checked as it is written (grant.Held).
+func holdBoth(sf plugin.Surface, id string) (*grant.Held, *consent.Held, *view.Error) {
+	var until time.Time
+	for {
+		grants, verr := grant.Hold()
+		if verr != nil {
+			return nil, nil, verr
+		}
+		// From the first wait for the queue: the one for the grants has a patience of its own.
+		if until.IsZero() {
+			until = time.Now().Add(consent.Patience)
+		}
+		held, err := consent.Hold(id, queueTry)
+		if err == nil {
+			return grants, held, nil
+		}
+		grants.Release()
+		if errors.Is(err, consent.ErrBusy) && time.Now().Add(queuePause).Before(until) {
+			time.Sleep(queuePause)
+			continue
+		}
+		if _, ok := consent.Find(id); !ok {
+			return nil, nil, unknownRequest(sf, id)
+		}
+		return nil, nil, view.Errorf("agent.approve.failed", "%v", err)
 	}
-	if _, ok := consent.Find(id); !ok {
-		return nil, unknownRequest(sf, id)
-	}
-	return nil, view.Errorf("agent.approve.failed", "%v", err)
 }
 
 func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused rtagrant.RefusedBy) (view.View, error) {
@@ -2020,15 +2053,15 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		// Asked again, because a confirmation lasts as long as the person
 		// reading the card takes, and a call that stopped waiting meanwhile
 		// is not one to issue a day's authority in answer to. And once more as the
-		// first grant is written (holdFor), which can be a passphrase later.
+		// first grant is written (holdBoth), which can be a passphrase later.
 		if _, ok := consent.Find(id); !ok {
 			return nil, unknownRequest(req.Surface(), id)
 		}
-		v, err := rtagrant.IssueRole(ctx, roleFor(req, r), catalog, artifact, refused, id, func() (release func(), verr *view.Error) {
-			if held, verr = holdFor(req.Surface(), id); verr == nil {
-				goesOn = letsOn(req, r, catalog, artifact, refused)
+		v, err := rtagrant.IssueRole(ctx, roleFor(req, r), catalog, artifact, refused, id, func(issuing []grant.Grant) (grants *grant.Held, release func(), verr *view.Error) {
+			if grants, held, verr = holdBoth(req.Surface(), id); verr == nil {
+				goesOn = rtagrant.WouldGoOn(catalog, artifact, refused, id, issuing)
 			}
-			return held.Release, verr
+			return grants, held.Release, verr
 		})
 		if err != nil {
 			return nil, err
@@ -2086,10 +2119,17 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	var standing []grant.Grant
 	var note string
 	if ttl != "" && unissued == nil {
-		if held, verr = holdFor(req.Surface(), id); verr != nil {
+		// Waited for ahead of the queue (consent.Held), and refused with the call unanswered
+		// where they stay in use: the grant is part of what was asked, and the same command
+		// issues it a moment later.
+		grants, queue, verr := holdBoth(req.Surface(), id)
+		if verr != nil {
 			return nil, verr
 		}
-		standing, note, unissued = alsoGrant(prepared, capped, signer)
+		held = queue
+		defer grants.Release()
+		standing, note, unissued = alsoGrant(grants, prepared, capped, signer)
+		grants.Release()
 		goesOn = rtagrant.WouldGoOn(catalog, artifact, refused, id, standing)
 	}
 	err := decide(held, id, true, answeredBy(req))
@@ -2260,7 +2300,8 @@ func grantNamed(g grant.Grant) string {
 }
 
 // alsoGrant issues the grants rtagrant.Answer built, signed with signer when the
-// guard is on, and hands back the ones it issued beside the words for them.
+// guard is on, and hands back the ones it issued beside the words for them. held is the lock
+// of the grants.
 //
 // One at a time, as a role's lines are issued: internal/grant writes a grant
 // at a time. Should one fail after another stood, the note names those that
@@ -2268,7 +2309,7 @@ func grantNamed(g grant.Grant) string {
 // issue nor hides one it did. capped is the builder's word on a window
 // shorter than asked, and which ceiling bit: "capped" with no source sends the
 // operator to change a flag that was never the problem.
-func alsoGrant(prepared []grant.Grant, capped string, signer *guard.Signer) (issued []grant.Grant, note string, _ *view.Error) {
+func alsoGrant(held *grant.Held, prepared []grant.Grant, capped string, signer *guard.Signer) (issued []grant.Grant, note string, _ *view.Error) {
 	// Named as narrowly as each grant is: "note.rm 6 for the next 15m", not
 	// "note.rm for the next 15m", which promised the next note.rm too — and
 	// that one parked and expired, to an operator who had just been told
@@ -2288,7 +2329,7 @@ func alsoGrant(prepared []grant.Grant, capped string, signer *guard.Signer) (iss
 		if signer != nil {
 			grant.SignWith(*signer, &g)
 		}
-		if verr := issueGrant(g, true); verr != nil {
+		if _, verr := issueGrant(held, g); verr != nil {
 			if len(issued) == 0 {
 				return nil, "", verr
 			}

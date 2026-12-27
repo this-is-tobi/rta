@@ -1368,6 +1368,11 @@ func Issue(g Grant, write bool) *view.Error {
 // callback: a row found by a Load beforehand is advisory, because an
 // issue or a revoke can land between the two reads.
 func IssueReplacing(g Grant, write bool) (*Grant, *view.Error) {
+	return issueBy(Mutate, g, write)
+}
+
+// issueBy is IssueReplacing by the round trip it is given: Mutate, or that of a lock already held.
+func issueBy(mutate func(func([]Grant) ([]Grant, bool)) *view.Error, g Grant, write bool) (*Grant, *view.Error) {
 	// Refused where somebody is standing and can fix it. Load already stops a
 	// forbidden grant authorizing anything, so this is not the enforcement —
 	// it is the difference between a grant that never works and never says
@@ -1393,7 +1398,7 @@ func IssueReplacing(g Grant, write bool) (*Grant, *view.Error) {
 	var guardErr *view.Error
 	var replaced *Grant
 	now := time.Now()
-	verr := Mutate(func(stored []Grant) ([]Grant, bool) {
+	verr := mutate(func(stored []Grant) ([]Grant, bool) {
 		if write {
 			if verr := guardIssuable(g); verr != nil {
 				guardErr = verr
@@ -1465,6 +1470,11 @@ func Mutate(f func([]Grant) ([]Grant, bool)) *view.Error {
 		return verr
 	}
 	defer unlock()
+	return rewrite(f)
+}
+
+// rewrite is Mutate with the lock held.
+func rewrite(f func([]Grant) ([]Grant, bool)) *view.Error {
 	stored, verr := loadAll()
 	if verr != nil {
 		return verr
@@ -1474,6 +1484,48 @@ func Mutate(f func([]Grant) ([]Grant, bool)) *view.Error {
 		return nil
 	}
 	return Save(next)
+}
+
+// Held is the lock of the grants, kept over several that are issued together.
+//
+// Each waits for the lock by itself otherwise, and whoever holds something meanwhile that others
+// need holds it for as long as all of those waits: `agent approve --role` kept the queue of the
+// calls that wait for an answer (consent.Held). Under this the wait comes once and before the
+// first grant, so that grants which stay in use are a refusal with nothing issued.
+//
+// Still one grant and one write at a time, each on what the file holds by then. For the writes
+// alone: every counted call waits for the same lock, so nobody is asked anything under it. Nor is
+// anything else waited for under it, the queue included, for more than a moment: a call or a
+// revoke that waits longer than lockTimeout is refused, and a use that a failed call gives back
+// is lost (refund).
+type Held struct{ release func() }
+
+// Hold waits for the grants as every write of them does, and refuses where they stay in use.
+func Hold() (*Held, *view.Error) {
+	release, verr := acquireLock()
+	if verr != nil {
+		if verr.Hint == "" {
+			verr = verr.WithHint("nothing was issued, so it can be run again as it was")
+		}
+		return nil, verr
+	}
+	return &Held{release: release}, nil
+}
+
+// Release lets the grants go. It does nothing the second time, nor on none.
+func (h *Held) Release() {
+	if h != nil && h.release != nil {
+		h.release()
+		h.release = nil
+	}
+}
+
+// Issue is IssueReplacing under the lock h holds, or under one of its own where it holds none.
+func (h *Held) Issue(g Grant) (*Grant, *view.Error) {
+	if h == nil || h.release == nil {
+		return IssueReplacing(g, true)
+	}
+	return issueBy(rewrite, g, true)
 }
 
 // ClearFor empties the grant file and then runs transition — a change of
@@ -2540,8 +2592,8 @@ var lockStale = 5 * time.Second
 // typing one command at a time is true of the other people and false of the
 // MCP server, which is spending uses in another process the whole time — that
 // assumption is what let grant.revoke's unlocked round trip lose a revocation
-// to a concurrent Reserve. Writes go through Mutate, Reserve or refund, and
-// all three hold this.
+// to a concurrent Reserve. Writes go through Mutate, Reserve, refund or Held, and
+// all four hold this.
 //
 // The lock is a sentinel file, not flock(2): creating a name that cannot
 // already exist behaves identically on Linux and macOS.

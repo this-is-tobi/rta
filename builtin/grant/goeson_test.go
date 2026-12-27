@@ -47,7 +47,7 @@ type theGate struct {
 func (theGate) Moved() bool { return true }
 
 func (g theGate) Open() (func(), bool) {
-	release, _, verr := core.ReserveNaming(g.c, g.of.Args, core.Caller{Agent: g.of.Agent, Profile: g.of.Profile, Pin: g.of.Pin, Active: profile.Fence()})
+	release, _, verr := core.ReserveAtOnce(g.c, g.of.Args, core.Caller{Agent: g.of.Agent, Profile: g.of.Profile, Pin: g.of.Pin, Active: profile.Fence()})
 	return release, verr == nil
 }
 

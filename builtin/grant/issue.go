@@ -162,12 +162,13 @@ func RolesInForce() (string, *view.Error) {
 // parked call with the whole role its line belongs to. Same lines printed,
 // same ceiling per line, same one passphrase, same team-role rule.
 //
-// answered is the request of that call, and hold is run once nothing is left to ask or to
-// refuse, as the first grant is about to be written, and stops the issuance by what it
-// refuses. release undoes it, and is run where a later grant fails: the call is not answered
-// then, and none goes on by the grants that stand for as long as the queue is held.
+// answered is the request of that call, and hold is run with the grants once nothing is left to
+// ask or to refuse, as the first is about to be written, and stops the issuance by what it
+// refuses. It holds what is written, and what else has to be held meanwhile, in the order that
+// needs (consent.Held). release undoes the latter, and is run where a later grant fails: the call
+// is not answered then, and none goes on by the grants that stand for as long as the queue is held.
 func IssueRole(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy,
-	answered string, hold func() (release func(), _ *view.Error),
+	answered string, hold func(issuing []core.Grant) (grants *core.Held, release func(), _ *view.Error),
 ) (view.View, error) {
 	return issueBeside(ctx, req, catalog, artifact, refused, answered, hold)
 }
@@ -184,14 +185,17 @@ func EffectiveWindow(r role.Source) string { return windowWords(r) }
 var unlockPrompted = guard.UnlockPrompted
 
 // issueGrant is how a grant is written, a var so that a test can refuse one after another stood.
-var issueGrant = core.IssueReplacing
+var issueGrant = (*core.Held).Issue
 
 func runIssue(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy) (view.View, error) {
-	return issueBeside(ctx, req, catalog, artifact, refused, "", func() (func(), *view.Error) { return func() {}, nil })
+	return issueBeside(ctx, req, catalog, artifact, refused, "", func([]core.Grant) (*core.Held, func(), *view.Error) {
+		grants, verr := core.Hold()
+		return grants, func() {}, verr
+	})
 }
 
 func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy,
-	answered string, hold func() (release func(), _ *view.Error),
+	answered string, hold func(issuing []core.Grant) (grants *core.Held, release func(), _ *view.Error),
 ) (view.View, error) {
 	iss, verr := planIssue(req, catalog)
 	if verr != nil {
@@ -254,16 +258,23 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 			WithHint("`" + sf.Call("grant.roles", roleArg(src.Name)) + "` shows the lines; run again with " +
 				"--yes once read, or `" + sf.Call("grant.guard.on") + "` to be asked every time")
 	}
-	release, verr := hold()
+	// Asked now, and not with the notes on the lines: a plugin can be replaced for as long as the
+	// passphrase took. Before anything is held, since it reads what others write.
+	issuedOn := IssuedOn(prepared...)
+	grants, release, verr := hold(prepared)
 	if verr != nil {
 		return nil, verr
 	}
+	defer grants.Release()
 	goesOn, issued := reg.goOn(answered, prepared...), 0
 	var replaced []core.Grant
 	for _, g := range prepared {
-		old, verr := issueGrant(g, true)
+		old, verr := issueGrant(grants, g)
 		if verr != nil {
 			if issued > 0 {
+				// Both, for what is looked at next: a call goes on by a counted grant only
+				// where the grants are free.
+				grants.Release()
 				release()
 				return nil, view.Errorf(verr.Code, "%d of %d grants issued, then %q failed: %s%s",
 					issued, len(prepared), g.Target, verr.Message, goesOn.ofIssued(ctx, prepared[:issued])).
@@ -276,15 +287,14 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 			replaced = append(replaced, *old)
 		}
 	}
+	grants.Release()
 	// Beside the answer to a call the queue is held until that is written, so nothing goes on
 	// before this returns: whoever answers looks, once it let the queue go.
 	if answered != "" {
 		goesOn = GoingOn{}
 	}
 	goesOn, warnings := goesOn.After(ctx)
-	// Asked now, and not with the notes on the lines: a plugin can be replaced for as long as the
-	// passphrase took.
-	warnings = append(warnings, IssuedOn(prepared...)...)
+	warnings = append(warnings, issuedOn...)
 	var until time.Time
 	for _, g := range prepared {
 		if g.Expires.After(until) {
