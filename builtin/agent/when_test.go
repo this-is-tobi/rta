@@ -272,7 +272,7 @@ func TestWhenFollowsByDayOnEveryUsagePage(t *testing.T) {
 		rows []usage.Row
 		want []string
 	}{
-		{"priced calls", priced, []string{"spend", "byday", "when"}},
+		{"priced calls", priced, []string{"spend", "split", "byday", "when"}},
 		{"calls no price is known for", unpriced, []string{"spend", "when"}},
 		{"nothing", nil, []string{"spend"}},
 	} {

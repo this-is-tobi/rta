@@ -58,7 +58,9 @@ func usageCapabilities() []plugin.Capability {
 			", which a person states under " +
 			format.And(eachOne(stated, allowanceKey)) + ". Below the plans, what the calls in the " +
 			"CLIs' own histories spent, by CLI and model — tokens, and dollars at API list price from " +
-			"rta's dated table or hooks.prices — a line per CLI of its dollars by day, and a grid of " +
+			"rta's dated table or hooks.prices — what that cost went on, by who made the calls (the " +
+			"session itself or its subagents), how large their prompts were and what kind of token they " +
+			"were for, a line per CLI of its dollars by day, and a grid of " +
 			"when the model calls were made, by weekday and hour.",
 		Safety:     plugin.Read,
 		Idempotent: true,

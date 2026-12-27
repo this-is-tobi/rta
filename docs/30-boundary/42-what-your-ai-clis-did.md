@@ -571,19 +571,45 @@ The hooks hear a turn start and end but never what a model call cost, so the tok
 | GitHub Copilot CLI | each session's `events.jsonl` in `session-state`, with the credits and premium requests it counts |
 | Antigravity | the totals of its status line, once rta is the command that draws it (see [Plan headroom](#plan-headroom)): it keeps its history in a database of its own, so rta counts what each totals line adds to the one before |
 
-What is kept is numbers and names you chose, by the hour: a model, whether the call went on a plan or on your own key, the project's directory and a session's id, with the counts of input, cache writes, cache reads and output. Never a message, a tool's input or its output. A total is the figure the CLI wrote, so a call a CLI does not write down is not in it: Claude Code's own background calls are not in its transcripts, and what they spent is not counted.
+What is kept is numbers and names you chose, by the hour: a model, whether the call went on a plan or on your own key, the project's directory, a session's id, whether the session or a subagent made the call and which of four sizes its prompt was, with the counts of input, cache writes, cache reads and output. Never a message, a tool's input or its output. A total is the figure the CLI wrote, so a call a CLI does not write down is not in it: Claude Code's own background calls are not in its transcripts, and what they spent is not counted.
 
 ```sh
-rta agent usage                    # each plan, then what the last 7 days spent, a line per CLI by day, and when the calls were
+rta agent usage                    # each plan, then what the last 7 days spent, what it went on, a line per CLI by day, and when the calls were
 rta agent usage --since today      # today only; a span like 2d or a date like 2026-12-01 works too
 rta agent usage --cli claude       # one CLI's plan and spend
 rta agent usage --project rta      # one project's spend, by the name the session list shows
 rta agent usage --detail           # by project and price tier too, and the prices each row was worked out from
 ```
 
-The page has four parts. **Plans** is [what is left of each plan](#plan-headroom), with Copilot's credits this month and any limit that refused a request since the status line's last figures. **Spend** is a row for each CLI and model with its tokens by kind and its cost, the costliest first, and a title that says the total and the date the prices were checked. **By day** draws a line for each CLI of what it spent each day of the window, from the calls the Spend total counts, so that the lines add up to the title's figure, with the days named under the plot (`Dec 15`, `Dec 21`): the first and the last, and as many between as the width leaves room for. A day nothing was spent on is a point at zero and is named like any other, and a model whose calls have no price is not in the lines, which the title says (`without claude-opus-9, which has no price`); `-o md` gives each CLI the first and last day as `From` and `To`. **When** is a grid of the model calls made over the window, a row for each weekday, Monday first, and a column for each hour of the day, each cell shaded from a dot for none to a block for the busiest hour, with the hours named over the grid and a line under it that says where the peak is (`peak 48 calls (Tue 14)`), so that a person can see at a glance when the work happens. The hour it is now ends in a `◆`, which that line names (`◆ now (Tue 15)`). It counts calls and not tokens, because cache reads are so many that a grid of tokens would show what was read back and not when anyone was working, and because a call is the same thing in every CLI, so Claude Code's, Codex's and Copilot CLI's calls add up in one cell; it counts every call, whether or not a price is known for it, and is left out when the window holds none. `-o md` writes it as a table with a figure in each cell. Totals are kept by the hour in [UTC](../95-reference/10-glossary.md#acronyms), so in a time zone whose offset is not a whole number of hours (India, central Australia, Nepal) a day's line starts on the half hour, or quarter hour, nearest its midnight, and the grid counts an hour of the totals in the hour of your zone it starts in. Like the rest of `rta agent`, it answers a person: an agent over MCP cannot ask for it.
+The page has five parts. **Plans** is [what is left of each plan](#plan-headroom), with Copilot's credits this month and any limit that refused a request since the status line's last figures. **Spend** is a row for each CLI and model with its tokens by kind and its cost, the costliest first, and a title that says the total and the date the prices were checked. **What it went on** cuts that total three ways, described [below](#what-the-cost-went-on). **By day** draws a line for each CLI of what it spent each day of the window, from the calls the Spend total counts, so that the lines add up to the title's figure, with the days named under the plot (`Dec 15`, `Dec 21`): the first and the last, and as many between as the width leaves room for. A day nothing was spent on is a point at zero and is named like any other, and a model whose calls have no price is not in the lines, which the title says (`without claude-opus-9, which has no price`); `-o md` gives each CLI the first and last day as `From` and `To`. **When** is a grid of the model calls made over the window, a row for each weekday, Monday first, and a column for each hour of the day, each cell shaded from a dot for none to a block for the busiest hour, with the hours named over the grid and a line under it that says where the peak is (`peak 48 calls (Tue 14)`), so that a person can see at a glance when the work happens. The hour it is now ends in a `◆`, which that line names (`◆ now (Tue 15)`). It counts calls and not tokens, because cache reads are so many that a grid of tokens would show what was read back and not when anyone was working, and because a call is the same thing in every CLI, so Claude Code's, Codex's and Copilot CLI's calls add up in one cell; it counts every call, whether or not a price is known for it, and is left out when the window holds none. `-o md` writes it as a table with a figure in each cell. Totals are kept by the hour in [UTC](../95-reference/10-glossary.md#acronyms), so in a time zone whose offset is not a whole number of hours (India, central Australia, Nepal) a day's line starts on the half hour, or quarter hour, nearest its midnight, and the grid counts an hour of the totals in the hour of your zone it starts in. Like the rest of `rta agent`, it answers a person: an agent over MCP cannot ask for it.
 
 Counting a year of history for the first time takes seconds, so the page waits up to twenty for it and says how far it got if that was not enough (`counting your history — 40% read: the figures are what is read so far`). On the dashboard it reads a second at a time, newest first, and carries on at its next refresh. A history file or directory that is there and that your account cannot read (a mode set by hand, a volume that failed) is left out of every figure, and the page says how many there were.
+
+### What the cost went on
+
+A call sends the model the whole conversation again, from the cache or not, so what a session costs is mostly how long it had grown and how many calls were made on it, and not what was typed. The page cuts the Spend total three ways to show it:
+
+```
+WHAT IT WENT ON — BY CALLER, SIZE OF PROMPT AND KIND OF TOKEN ──────────────────────────────────────
+BY      PART                  CALLS  TOKENS     COST  SHARE
+caller  the session itself    1,204    150M   $96.40    45%
+caller  subagents             1,391    168M  $115.60    55%
+prompt  up to 100K tokens       611     41M   $31.80    15%
+prompt  100K to 200K tokens   1,226    128M   $84.80    40%
+prompt  200K to 500K tokens     758    149M   $95.40    45%
+tokens  input                     —     21K    $0.10    <1%
+tokens  cache write               —    9.9M   $76.20    36%
+tokens  cache read                —    306M   $82.70    39%
+tokens  output                    —    2.1M   $53.00    25%
+```
+
+- **caller** — whether the session itself made the call or a subagent it started. A task Codex runs on its own beside a session, such as a review, is counted with the subagents. When they are most of the cost, fewer of them or a cheaper model for them is what lowers it.
+- **prompt** — how much one call sent the model, cached or not: up to 100K tokens, to 200K, to 500K, or more. When the large ones are most of the cost, a new session for a new task, or compacting sooner, is what lowers it.
+- **tokens** — what each kind of token cost, where the Spend table says how many there were: reading a conversation back is most of the tokens and a much smaller part of the cost. Web searches, which are billed each, are a part of their own.
+
+Each cut adds up to the whole total, so the shares of one come to 100% and the shares of two are never added: a subagent's call with a long prompt is in a part of each. A model whose calls have no price is left out here as it is left out of the total, and the title says which.
+
+`not recorded` is what a CLI does not say of its calls: Antigravity hands over a session's cost whole, and calls counted by an rta from before it kept this say only what kind of token they were for. A cut nothing is known for is not shown.
 
 ### What a dollar figure is
 
@@ -613,7 +639,7 @@ The CLIs prune their own history, and Claude Code deletes a transcript after 30 
 
 - **The overview** has an `at API price` row, with today and this week from Monday and the two CLIs that spent most (`today $41 · this week $212 — Claude Code $180 · Codex $32`; the tile says `today $41 · week $212`). It gives way first when the compact answer would pass eight lines, and `--detail` always lists it. A week whose calls all lack a price says so, and where to state one.
 - **The session list** has a `Cost` column when a listed session has counted calls: `$4.10`, `$4.10+` when some of its calls have no price, `own key` or `no price` when none has, and `—` for a session with nothing counted.
-- **A session's page** has a `Usage` section, with its cost, how much of its input was read from the cache, Copilot's credits and premium requests, and the plan's windows when this session last moved them, and a `Usage by model` table below it with the tokens of each model and their cost.
+- **A session's page** has a `Usage` section, with its cost, how much of its input was read from the cache, Copilot's credits and premium requests, and the plan's windows when this session last moved them, a `Usage by model` table below it with the tokens of each model and their cost, and [what that cost went on](#what-the-cost-went-on), for that session alone.
 - **A metrics scrape** carries the tokens, the cost and the plan windows as series, as the CLIs' own files recorded them and not sealed: [Put it on a dashboard](../90-recipes/01-readme.md#put-it-on-a-dashboard).
 
 ## On the overview

@@ -149,7 +149,7 @@ func spendRows(rows []usage.Row, prices usage.Prices, group func(usage.Key) usag
 // provider, and under detail by project and tier too.
 func spendGroup(detail bool) func(usage.Key) usage.Key {
 	return func(k usage.Key) usage.Key {
-		k.Session = ""
+		k.Session, k.Caller, k.Prompt = "", "", ""
 		if !detail {
 			k.Project, k.Tier = "", ""
 		}
@@ -192,8 +192,8 @@ func projectName(root string) string {
 	return filepath.Base(root)
 }
 
-// spendPage is the Spend table, the By day chart below it and the When grid
-// under that, with what the figures are short of: a catch-up not done yet,
+// spendPage is the Spend table, what it went on, the By day chart below them and
+// the When grid under that, with what the figures are short of: a catch-up not done yet,
 // lines too long to read, history this account could not read, a tally that
 // could not be read and was counted again, or one that could not be saved.
 func spendPage(fig spendFigures, tallyErr error, rows []usage.Row, since time.Time, sinceNote string, detail bool, now time.Time) []view.Section {
@@ -238,6 +238,9 @@ func spendPage(fig spendFigures, tallyErr error, rows []usage.Row, since time.Ti
 	tbl.Warnings = append(warnings, tbl.Warnings...)
 	sec.View = tbl
 	out := []view.Section{sec}
+	if split, ok := splitSection(fig, rows, detail); ok {
+		out = append(out, split)
+	}
 	zone := timefmt.Zone()
 	if day, ok := byDaySection(fig, rows, since, detail, now, zone); ok {
 		out = append(out, day)
@@ -407,21 +410,9 @@ func byDaySection(fig spendFigures, rows []usage.Row, since time.Time, detail bo
 	for i, d := range days {
 		index[d] = i
 	}
-	// A group the table shows "—" for is out of its total, and out of the
-	// lines too: a chart that summed above "at least $X" beside it would
-	// say two things.
-	group := spendGroup(detail)
-	unpriced, without := map[usage.Key]bool{}, map[string]bool{}
-	for _, s := range spendRows(rows, fig.prices, group) {
-		if !s.Priced {
-			unpriced[s.Key], without[s.Model] = true, true
-		}
-	}
+	rows, without := pricedRows(fig, rows, detail)
 	spent := map[string][]float64{}
 	for _, r := range rows {
-		if !holdsSpend(r.Counts) || unpriced[group(r.Key)] {
-			continue
-		}
 		i, ok := index[day(r.Hour)]
 		if !ok {
 			continue
@@ -468,18 +459,7 @@ func byDaySection(fig spendFigures, rows []usage.Row, since time.Time, detail bo
 	for _, name := range names {
 		chart.Series = append(chart.Series, view.Series{Name: labelOf(name), Points: spent[name]})
 	}
-	title := fmt.Sprintf("By day — %s to %s", chart.Labels[0], chart.Labels[len(chart.Labels)-1])
-	// Said over the lines, since a day spent on a model with no price is drawn
-	// as a day nothing was spent on.
-	switch len(without) {
-	case 0:
-	case 1:
-		for model := range without {
-			title += ", without " + cmp.Or(model, "a model") + ", which has no price"
-		}
-	default:
-		title += ", without " + format.CountOf(len(without), "model") + " that have no price"
-	}
+	title := fmt.Sprintf("By day — %s to %s", chart.Labels[0], chart.Labels[len(chart.Labels)-1]) + withoutPrice(without)
 	return view.Section{ID: "byday", Title: title, View: chart}, true
 }
 
