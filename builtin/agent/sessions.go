@@ -379,8 +379,14 @@ func sessionTable(sessions []activity.Session, refs []string, projects projectNa
 
 func runSessionShow(_ context.Context, req plugin.Request) (view.View, error) {
 	now := time.Now()
-	found, verr := findSession(req.Surface(), strings.TrimSpace(req.String("session")), now)
+	name := strings.TrimSpace(req.String("session"))
+	found, verr := findSession(req.Surface(), name, now)
 	if verr != nil {
+		if verr.Code == codeSessionNotFound {
+			if page, ok := fromHistory(req, name, now); ok {
+				return page, nil
+			}
+		}
 		return nil, verr.WithInput("session")
 	}
 	s := found.Session
@@ -546,15 +552,9 @@ func sessionHead(s activity.Session, now time.Time, detail bool) string {
 	if s.Model != "" {
 		line += " · " + s.Model
 	}
-	end, until := format.ClockAt(s.Last, now), s.Last
+	end, until := endOf(s, now), s.Last
 	if s.Live(now) {
 		end, until = "now", now
-	} else if sameDay(s.Started, s.Last) {
-		end = s.Last.Local().Format("15:04")
-	} else if sameDay(s.Last, now) {
-		// A time alone is today's everywhere else, and beside a start on another
-		// day it reads as that day's.
-		end = s.Last.Local().Format("Jan 2 15:04")
 	}
 	line += " · " + format.ClockAt(s.Started, now) + " to " + end + " (" + format.Duration(until.Sub(s.Started)) + ")"
 	if modes := modesOf(s); modes != "" {
@@ -569,6 +569,19 @@ func sessionHead(s activity.Session, now time.Time, detail bool) string {
 		body += "\nsession " + s.ID
 	}
 	return body
+}
+
+// endOf is when s last spoke, as it reads beside when it started.
+func endOf(s activity.Session, now time.Time) string {
+	switch {
+	case sameDay(s.Started, s.Last):
+		return s.Last.Local().Format("15:04")
+	case sameDay(s.Last, now):
+		// A time alone is today's everywhere else, and beside a start on another
+		// day it reads as that day's.
+		return s.Last.Local().Format("Jan 2 15:04")
+	}
+	return format.ClockAt(s.Last, now)
 }
 
 // whatItDid is the session in counts: its calls by kind, the files, the

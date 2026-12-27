@@ -197,8 +197,8 @@ func projectName(root string) string {
 	return textclean.Name(filepath.Base(root))
 }
 
-// spendPage is the Spend table, what it went on, the By day chart below them and
-// the When grid under that, with what the figures are short of: a catch-up not done yet,
+// spendPage is the Spend table, what it went on, the sessions that cost the most, the By day
+// chart below them and the When grid under that, with what the figures are short of: a catch-up not done yet,
 // lines too long to read, history this account could not read, a tally that
 // could not be read and was counted again, or one that could not be saved.
 func spendPage(fig spendFigures, tallyErr error, rows []usage.Row, since time.Time, sinceNote string, detail bool, now time.Time) []view.Section {
@@ -245,6 +245,9 @@ func spendPage(fig spendFigures, tallyErr error, rows []usage.Row, since time.Ti
 	out := []view.Section{sec}
 	if split, ok := splitSection(fig, rows, detail); ok {
 		out = append(out, split)
+	}
+	if dearest, ok := costliest(fig, rows, now, detail); ok {
+		out = append(out, dearest)
 	}
 	zone := timefmt.Zone()
 	if day, ok := byDaySection(fig, rows, since, detail, now, zone); ok {

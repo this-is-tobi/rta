@@ -60,7 +60,8 @@ func usageCapabilities() []plugin.Capability {
 			"CLIs' own histories spent, by CLI and model — tokens, and dollars at API list price from " +
 			"rta's dated table or hooks.prices — what that cost went on, by project, who made the calls " +
 			"(the session itself or its subagents), how large their prompts were and what kind of token " +
-			"they were for, a line per CLI of its dollars by day, and a grid of " +
+			"they were for, the sessions that cost the most, which enter opens, a line per CLI of its " +
+			"dollars by day, and a grid of " +
 			"when the model calls were made, by weekday and hour.",
 		Safety:     plugin.Read,
 		Idempotent: true,
@@ -75,6 +76,10 @@ func usageCapabilities() []plugin.Capability {
 				Help: "only this CLI's plan and spend"},
 			{Name: "project", Type: plugin.String,
 				Help: "only the spend in this project, by the name the session list's Project column shows"},
+		},
+		// Bare, as the session list's own is: the row is the session.
+		Actions: []plugin.Action{
+			{Key: "enter", Label: "show", Target: "agent.session.show", Source: plugin.ActionRow, Section: costliestSection, Bare: true},
 		},
 		Run: runUsage,
 	}}
