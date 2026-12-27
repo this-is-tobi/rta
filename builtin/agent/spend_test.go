@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/plans"
@@ -151,6 +152,25 @@ func rowWith(t *testing.T, tbl view.Table, col, text string) map[string]string {
 	}
 	t.Fatalf("no row with %s %q in %v", col, text, tbl.Rows)
 	return nil
+}
+
+// The page names a project as the session list does, and --project takes that name on both: a
+// directory can be called anything, and a line break in its name began a line of the page.
+func TestAProjectIsNamedAlikeOnTheUsagePage(t *testing.T) {
+	home, at := planHome(t), recent()
+	const odd, shown = "evil\nstatus  fail", `"evil\nstatus  fail"`
+	appendJSONL(t, filepath.Join(home, ".claude", "projects", "-work-odd", "s1.jsonl"), map[string]any{
+		"type": "assistant", "sessionId": "s1", "cwd": projectIn(t, home, odd), "timestamp": stamp(at), "requestId": "req_a",
+		"message": map[string]any{"id": "msg_a", "model": "claude-opus-5-5", "content": []any{}, "usage": map[string]any{"input_tokens": 1000}},
+	})
+	recordActivity(t, hookEvent(at, "claude", "s1", activity.EventSessionStart, func(e *activity.Event) { e.Cwd = filepath.Join(home, "work", odd) }))
+	if got := cellOf(t, listSessions(t, nil), 0, "Project"); got != shown {
+		t.Fatalf("the list says %q", got)
+	}
+	tbl, _ := usagePageSections(t, map[string]any{"project": shown, "detail": true})["spend"].(view.Table)
+	if len(tbl.Rows) != 1 || cellOf(t, tbl, 0, "Project") != shown {
+		t.Errorf("--project %s shows %q", shown, tbl.Rows)
+	}
 }
 
 func TestUsagePageSpendsByCLIAndModel(t *testing.T) {

@@ -24,6 +24,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/plans"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/usage"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -193,7 +194,7 @@ func projectName(root string) string {
 	if root == "" {
 		return ""
 	}
-	return filepath.Base(root)
+	return textclean.Name(filepath.Base(root))
 }
 
 // spendPage is the Spend table, what it went on, the By day chart below them and
