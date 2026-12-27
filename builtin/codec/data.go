@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/this-is-tobi/rta/builtin/internal/turn"
 	"github.com/this-is-tobi/rta/internal/yamlguard"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -54,7 +55,19 @@ const (
 	// maxDataDepth bounds nesting, where a recursive reader would otherwise be
 	// as deep as the document asks: the same for every format as for YAML.
 	maxDataDepth = yamlguard.MaxNesting
+	// ownTurn is the longest text that is converted beside others. A longer one
+	// waits for dataTurn.
+	ownTurn = 64 << 10
 )
+
+// dataTurn is had by one large conversion at a time.
+//
+// The bounds above are one call's. A megabyte of YAML is read in 320 MB, and as
+// many values as a JSON text may hold in 190, for a second or two; and an MCP
+// server answers calls side by side, so eight of them from one agent, which needs
+// no grant for any, held 2.2 GB. A text short enough to take little is converted
+// at once, whatever else is going on.
+var dataTurn = turn.New()
 
 var dataFormats = []string{"json", "yaml", "ndjson", "csv", "tsv"}
 
@@ -97,6 +110,13 @@ func runData(ctx context.Context, req plugin.Request) (view.View, error) {
 	text, verr := dataValue(req)
 	if verr != nil {
 		return nil, verr
+	}
+	if len(text) > ownTurn {
+		release, err := dataTurn.Take(ctx)
+		if err != nil {
+			return nil, view.Errorf("codec.data.cancelled", "nothing was converted: the call ended while it waited its turn")
+		}
+		defer release()
 	}
 	from, to := req.String("from"), req.String("to")
 	tokens := maxYAMLTokens

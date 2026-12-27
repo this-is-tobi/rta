@@ -138,7 +138,7 @@ func TestOnlyALargeDerivationHandsItsMemoryBack(t *testing.T) {
 		t.Errorf("a store at work factor %d asked for %d collections, want none", ScryptWorkFactor, n)
 	}
 
-	release, err := takeTurn(t.Context())
+	release, err := scryptTurn.Take(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
