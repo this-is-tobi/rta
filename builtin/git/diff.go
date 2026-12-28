@@ -1181,7 +1181,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	idx, _ := repo.Storer.Index()
 	entryOf := indexLookup(idx)
 	var bumps []string
-	declared := readGitmodules(wt.Filesystem)
+	declared := readGitmodules(repo, wt.Filesystem, entryOf(gitmodules))
 	if len(paths) > maxDiffFiles {
 		paths, unseen = paths[:maxDiffFiles], len(paths)-maxDiffFiles
 	}
