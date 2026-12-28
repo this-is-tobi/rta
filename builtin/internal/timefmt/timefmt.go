@@ -56,8 +56,11 @@ var layouts = []string{
 	"2006-01-02T15:04",
 	"2006-01-02 15:04:05",
 	"2006-01-02 15:04",
-	"2006-01-02",
+	day,
 }
+
+// day is the spelling that names a day and no time in it, which is read as its start.
+const day = "2006-01-02"
 
 // Unit names the precision a bare number was read at. It is part of the
 // answer, not a detail: see ParseEpoch.
@@ -99,10 +102,37 @@ func ParseInstant(raw string, loc *time.Location) (time.Time, bool) {
 			if l == time.RFC3339 && offsetOutOfRange(raw) != "" {
 				return time.Time{}, false
 			}
+			if l == day {
+				typed, _ := time.Parse(l, raw)
+				t = StartOfDay(typed.Year(), typed.Month(), typed.Day(), loc)
+			}
 			return t, true
 		}
 	}
 	return time.Time{}, false
+}
+
+// StartOfDay is the first instant of a day in loc, d counted on past the end of the month as
+// time.Date counts it.
+//
+// Not always 00:00. Where the clocks go forward at midnight, as in Santiago, that day opens
+// at one o'clock, and time.Date answers its 00:00 with 23:00 of the day before: a note due
+// that day was due a day early. Where they go back over midnight there are two, and the day
+// opens with the first, whichever of them time.Date picks.
+func StartOfDay(y int, m time.Month, d int, loc *time.Location) time.Time {
+	wall := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	t := time.Date(y, m, d, 0, 0, 0, 0, loc)
+	start, end := t.ZoneBounds()
+	if t.Format(day) != wall.Format(day) {
+		return end
+	}
+	if !start.IsZero() {
+		_, offset := start.Add(-time.Second).Zone()
+		if first := wall.Add(-time.Duration(offset) * time.Second); first.Before(start) {
+			return first.In(loc)
+		}
+	}
+	return t
 }
 
 // SkippedWallClock reports whether raw, which ParseInstant read in loc without an
@@ -114,7 +144,9 @@ func ParseInstant(raw string, loc *time.Location) (time.Time, bool) {
 // 02:30` in Paris came back as 03:30 CEST with every row correct for an instant
 // the person did not name, and nothing to say it had been moved. An instant read
 // in the wrong hour is the failure this package's other refusals exist to
-// prevent. An RFC3339 stamp carries its own offset and cannot be skipped.
+// prevent. An RFC3339 stamp carries its own offset and cannot be skipped, and a day
+// named alone is skipped only where the zone left out all of it: one with no midnight
+// has a start all the same (StartOfDay).
 func SkippedWallClock(raw string, loc *time.Location) (time.Time, bool) {
 	raw = strings.TrimSpace(raw)
 	for _, l := range layouts {
@@ -129,7 +161,10 @@ func SkippedWallClock(raw string, loc *time.Location) (time.Time, bool) {
 		if err != nil {
 			continue
 		}
-		const wall = "2006-01-02 15:04:05"
+		wall := "2006-01-02 15:04:05"
+		if l == day {
+			wall, read = day, StartOfDay(typed.Year(), typed.Month(), typed.Day(), loc)
+		}
 		return typed, typed.Format(wall) != read.Format(wall)
 	}
 	return time.Time{}, false

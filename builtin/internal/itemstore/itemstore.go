@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/timefmt"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/filelock"
 	"github.com/this-is-tobi/rta/internal/paths"
@@ -236,13 +237,9 @@ func References(text string) []int {
 const DueForms = "today, tomorrow, a weekday, +3d, 2w, next-week, 10-20 or yyyy-mm-dd"
 
 // dueShorthands are the natural-language forms accepted alongside RFC3339
-// and "2006-01-02" — the same instinct as GitHub's date fields, kept tiny.
-var dueShorthands = map[string]func(time.Time) time.Time{
-	"today":     func(t time.Time) time.Time { return t },
-	"tomorrow":  func(t time.Time) time.Time { return t.AddDate(0, 0, 1) },
-	"nextweek":  func(t time.Time) time.Time { return t.AddDate(0, 0, 7) },
-	"next-week": func(t time.Time) time.Time { return t.AddDate(0, 0, 7) },
-}
+// and "2006-01-02", each as the days it is from today — the same instinct as
+// GitHub's date fields, kept tiny.
+var dueShorthands = map[string]int{"today": 0, "tomorrow": 1, "nextweek": 7, "next-week": 7}
 
 var (
 	// offsetRe is a number of days or weeks from today: 3d, +3d, 2w. Four
@@ -264,12 +261,12 @@ func ParseDue(raw string, now time.Time) (*time.Time, error) {
 		return nil, nil
 	}
 	key := strings.ToLower(strings.ReplaceAll(raw, " ", ""))
-	if shift, ok := dueShorthands[key]; ok {
-		d := dateOnly(shift(now))
+	if days, ok := dueShorthands[key]; ok {
+		d := daysOn(now, days)
 		return &d, nil
 	}
 	if wd, ok := weekday(key); ok {
-		d := dateOnly(nextWeekday(now, wd))
+		d := daysOn(now, (int(wd)-int(now.Weekday())+7)%7)
 		return &d, nil
 	}
 	if m := offsetRe.FindStringSubmatch(key); m != nil {
@@ -277,7 +274,7 @@ func ParseDue(raw string, now time.Time) (*time.Time, error) {
 		if m[2] == "w" {
 			n *= 7
 		}
-		d := dateOnly(now.AddDate(0, 0, n))
+		d := daysOn(now, n)
 		return &d, nil
 	}
 	if m := monthDayRe.FindStringSubmatch(key); m != nil {
@@ -285,8 +282,9 @@ func ParseDue(raw string, now time.Time) (*time.Time, error) {
 			return &d, nil
 		}
 	}
-	if t, err := time.ParseInLocation("2006-01-02", raw, now.Location()); err == nil {
-		return &t, nil
+	if t, err := time.Parse("2006-01-02", raw); err == nil {
+		d := timefmt.StartOfDay(t.Year(), t.Month(), t.Day(), now.Location())
+		return &d, nil
 	}
 	if t, err := time.Parse(time.RFC3339, raw); err == nil {
 		return &t, nil
@@ -300,9 +298,9 @@ func ParseDue(raw string, now time.Time) (*time.Time, error) {
 func nextMonthDay(now time.Time, month, day string) (time.Time, bool) {
 	mo, _ := strconv.Atoi(month)
 	dy, _ := strconv.Atoi(day)
-	today := dateOnly(now)
+	today := daysOn(now, 0)
 	for year := now.Year(); year <= now.Year()+4; year++ {
-		d := time.Date(year, time.Month(mo), dy, 0, 0, 0, 0, now.Location())
+		d := timefmt.StartOfDay(year, time.Month(mo), dy, now.Location())
 		if int(d.Month()) != mo || d.Day() != dy {
 			continue // 31-04, or a 29th of February in a year without one
 		}
@@ -313,8 +311,10 @@ func nextMonthDay(now time.Time, month, day string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func dateOnly(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+// daysOn is the start of the day n days after now's, counted on the calendar: the same time
+// of day n days on can be a reading the clock skips, which Go puts on the day before.
+func daysOn(now time.Time, n int) time.Time {
+	return timefmt.StartOfDay(now.Year(), now.Month(), now.Day()+n, now.Location())
 }
 
 // weekdays are the names a day can be given by: the whole word, its three
@@ -332,11 +332,6 @@ var weekdays = map[string]time.Weekday{
 func weekday(key string) (time.Weekday, bool) {
 	d, ok := weekdays[key]
 	return d, ok
-}
-
-func nextWeekday(from time.Time, target time.Weekday) time.Time {
-	days := (int(target) - int(from.Weekday()) + 7) % 7
-	return from.AddDate(0, 0, days)
 }
 
 // DaysUntil is how many days there are from now's to due's, each as the calendar
