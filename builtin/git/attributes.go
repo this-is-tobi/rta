@@ -4,6 +4,7 @@ import (
 	"bytes"
 	pathpkg "path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -18,8 +19,9 @@ import (
 
 // attributesRead is what one status has read of the files that give a path its
 // attributes, and how it matches a path against them: the .gitattributes of
-// each directory on the way to it and the repository's info/attributes, read as
-// the ignore files are and held to the same bounds, and the macros they define.
+// each directory on the way to it, the repository's info/attributes and the
+// files outside the repository (rootAttributeSources), read as the ignore files
+// are and held to the same bounds, and the macros they define.
 //
 // **go-git reads these files too, and its reader is not used.** It indexes past
 // the end of a slice for a line holding only a pair of quotes, and for a pattern
@@ -28,13 +30,12 @@ import (
 // first line it cannot read, where git passes over that one, and reads every
 // directory of the working tree before it answers for one path. A pattern here
 // is an ignore file's, which git reads and matches with the same code.
-//
-// The file core.attributesFile names, and the machine's own, are not read.
 type attributesRead struct {
 	left    patternsLeft
 	tree    billy.Filesystem
 	entryOf func(path string) *index.Entry
 	store   storer.EncodedObjectStorer
+	outside []attributeFile // as git reads them, the last winning
 	info    attributeFile
 	fold    bool
 	macros  map[string][]attribute
@@ -74,11 +75,12 @@ const (
 // is reports whether a was given that value, and not merely set.
 func (a attribute) is(value string) bool { return a.given == attributeValue && a.value == value }
 
-// newAttributesRead reads the repository-wide file at once, since its macros
-// reach every path; gitDir is the git directory it is in, nil for a repository
-// held in memory, which has none, and tree the working tree, nil for a bare one,
-// where git reads no .gitattributes.
-func newAttributesRead(tree, gitDir billy.Filesystem, entryOf func(string) *index.Entry, store storer.EncodedObjectStorer,
+// newAttributesRead reads the files that reach every path at once, since their
+// macros do too: outside, those that are not the repository's, and its own.
+// gitDir is the git directory that one is in, nil for a repository held in
+// memory, which has none, and tree the working tree, nil for a bare one, where
+// git reads no .gitattributes.
+func newAttributesRead(outside []rootSource, tree, gitDir billy.Filesystem, entryOf func(string) *index.Entry, store storer.EncodedObjectStorer,
 	fold bool, budget *statusBudget,
 ) *attributesRead {
 	r := &attributesRead{
@@ -89,28 +91,76 @@ func newAttributesRead(tree, gitDir billy.Filesystem, entryOf func(string) *inde
 		}},
 		dirs: map[string][]attributeFile{}, skipped: map[string]string{}, budget: budget,
 	}
-	// The root's before the repository's own, whose macros win over it.
-	r.chain("")
-	if gitDir != nil {
-		if content, why, err := r.left.read(gitDir, filepath.Join("info", "attributes"), true); err == nil {
-			r.info = r.parsed(".git/info/attributes", content, why, "", true)
+	// In the order git reads them, a later one's macro winning over an earlier
+	// one's, and held to the bounds in it, as the ignore files are (decideRoot).
+	for _, s := range outside {
+		if file := r.root(s); len(file.lines) > 0 {
+			r.outside = append(r.outside, file)
 		}
 	}
+	r.chain("")
+	if gitDir != nil {
+		r.info = r.root(rootSource{shown: ".git/info/attributes", fs: gitDir, name: filepath.Join("info", "attributes")})
+	}
 	return r
+}
+
+// root is the file at s, one that is not there as one that holds nothing.
+func (r *attributesRead) root(s rootSource) attributeFile {
+	if s.why != "" {
+		return r.parsed(s.shown, nil, s.why, "", true)
+	}
+	content, why, err := r.left.read(s.fs, s.name, true)
+	if err != nil {
+		return attributeFile{}
+	}
+	return r.parsed(s.shown, content, why, "", true)
+}
+
+// rootAttributeSources is the files outside the repository that git reads
+// attributes from for the working tree at root, each winning over the one
+// before: the machine's own (systemAttributeFiles), then the one
+// core.attributesFile names or git's default for it (namedSource).
+//
+// **They were not read.** A person who gives `text` or `-diff` to the files of
+// all their repositories there had git.status list such a file as modified for
+// its line endings, and git.diff show it line by line.
+func rootAttributeSources(configs []scopedConfig, cerr error, root string, files *repoFiles) []rootSource {
+	var out []rootSource
+	for _, p := range systemAttributeFiles() {
+		out = append(out, sourceAt(p, false, files)...)
+	}
+	return append(out, namedSource(configs, cerr, root, "attributesFile", "attributes", files)...)
+}
+
+// systemAttributeFiles is the gitattributes each build of git whose system
+// config is read (systemGitConfigs) keeps beside it, in the same order, Apple's
+// with the developer tools first; none where GIT_ATTR_NOSYSTEM is set true,
+// which GIT_CONFIG_NOSYSTEM has no say in, nor GIT_CONFIG_SYSTEM in where they
+// are.
+func systemAttributeFiles() []string {
+	if envBool("GIT_ATTR_NOSYSTEM") {
+		return nil
+	}
+	var out []string
+	for _, p := range slices.Concat(vendorConfigs(), systemGitConfigs) {
+		out = append(out, filepath.Join(filepath.Dir(p), "gitattributes"))
+	}
+	return out
 }
 
 // of is the attributes git gives path, by name, one that `!` puts back
 // included.
 //
 // **The last word is the first one found.** git asks the repository's own file,
-// then each .gitattributes from the path's directory up to the root, each from
-// its last line to its first and each line from its last attribute, and an
-// attribute once given is not given again. A macro gives its own where it is
-// set, at the place it is set.
+// then each .gitattributes from the path's directory up to the root, then those
+// outside the repository, each from its last line to its first and each line
+// from its last attribute, and an attribute once given is not given again. A
+// macro gives its own where it is set, at the place it is set.
 func (r *attributesRead) of(path string) map[string]attribute {
 	dir, name := pathpkg.Split(path)
 	chain := r.chain(dir)
-	if len(chain) == 0 && len(r.info.lines) == 0 {
+	if len(chain) == 0 && len(r.info.lines) == 0 && len(r.outside) == 0 {
 		return nil
 	}
 	given := map[string]attribute{}
@@ -132,8 +182,10 @@ func (r *attributesRead) of(path string) map[string]attribute {
 		}
 	}
 	ask(r.info)
-	for i := len(chain) - 1; i >= 0; i-- {
-		ask(chain[i])
+	for _, files := range [][]attributeFile{chain, r.outside} {
+		for _, file := range slices.Backward(files) {
+			ask(file)
+		}
 	}
 	return given
 }
