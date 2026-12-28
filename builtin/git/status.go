@@ -1,6 +1,7 @@
 package git
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	gitformat "github.com/go-git/go-git/v5/plumbing/format/config"
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
 	"github.com/go-git/go-git/v5/plumbing/format/index"
+	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -289,7 +291,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 		markIntentToAdd(idx, status)
 		if onDisk {
 			in := submodules{budget: budget, req: req, files: files, configs: configs, root: root, disk: newWorkingFiles(tree), depth: depth}
-			if notes, err = in.compare(idx, status, readGitmodules(wt.Filesystem)); err != nil {
+			if notes, err = in.compare(idx, status, readGitmodules(repo, wt.Filesystem, entryOf(gitmodules))); err != nil {
 				return nil, notes, err
 			}
 		}
@@ -379,8 +381,8 @@ func isUnmerged(s *git.FileStatus) bool {
 	return false
 }
 
-// submoduleIgnore is what the config files git reads, and the .gitmodules the
-// working tree holds (declared), say to leave out of a submodule's status: the
+// submoduleIgnore is what the config files git reads, and .gitmodules
+// (readGitmodules), say to leave out of a submodule's status: the
 // submodule's own setting in a config file over the one .gitmodules gives it,
 // and either over diff.ignoreSubmodules, the later of two files over the
 // earlier, as git reads them. One that .gitmodules does not declare has no name
@@ -415,19 +417,32 @@ type declaredSubmodule struct{ name, ignore string }
 // path. Read as git reads it for a status, from the working tree, and only if
 // it is a regular file of its own: git does not follow a .gitmodules that is a
 // link, and one that pointed elsewhere would make this read what the
-// repository does not hold.
-func readGitmodules(tree billy.Filesystem) map[string]declaredSubmodule {
+// repository does not hold. Where the working tree has none it is the staged one, the
+// index's entry for it, nil where there is none.
+func readGitmodules(repo *git.Repository, tree billy.Filesystem, staged *index.Entry) map[string]declaredSubmodule {
+	var f io.ReadCloser
 	info, err := tree.Lstat(gitmodules)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxConfigBytes {
-		return nil
+	switch {
+	case err == nil && info.Mode().IsRegular() && info.Size() <= maxConfigBytes:
+		f, err = tree.Open(gitmodules)
+	case errors.Is(err, os.ErrNotExist) && staged != nil:
+		var blob *object.Blob
+		if blob, err = repo.BlobObject(staged.Hash); err == nil && blob.Size <= maxConfigBytes {
+			f, err = blob.Reader()
+		}
 	}
-	f, err := tree.Open(gitmodules)
-	if err != nil {
+	if err != nil || f == nil {
 		return nil
 	}
 	defer func() { _ = f.Close() }()
+	// The one on disk was held to maxConfigWork when the repository was opened, and the
+	// staged one is by nothing yet.
+	content, err := io.ReadAll(io.LimitReader(f, maxConfigBytes))
+	if err != nil || new(configWork).add(content) != nil {
+		return nil
+	}
 	raw := gitformat.New()
-	if err := gitformat.NewDecoder(io.LimitReader(f, maxConfigBytes)).Decode(raw); err != nil {
+	if err := gitformat.NewDecoder(bytes.NewReader(content)).Decode(raw); err != nil {
 		return nil
 	}
 	out := map[string]declaredSubmodule{}

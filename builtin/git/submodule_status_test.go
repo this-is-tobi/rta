@@ -159,6 +159,72 @@ func TestStatusReadsTheIgnoreTheGitmodulesDeclares(t *testing.T) {
 	}
 }
 
+// git reads the one the index holds where the working tree has none, since one deleted on
+// disk, or left out by a sparse checkout, still says what to leave out. One that is there
+// and is no file of its own is not passed over for it.
+func TestStatusReadsTheStagedGitmodulesWhereNoneIsOnDisk(t *testing.T) {
+	parent, lib := checkoutWithSubmodule(t)
+	modules := filepath.Join(parent, ".gitmodules")
+	body, err := os.ReadFile(modules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, parent, ".gitmodules", string(body)+"\tignore = all\n")
+	byGit(t, parent, "add", ".gitmodules")
+	writeFile(t, lib, "lib.txt", "two\n")
+	if err := os.Remove(modules); err != nil {
+		t.Fatal(err)
+	}
+
+	rows := table(t, runStatus, req(t, parent, nil)).Rows
+	if want := porcelainRows(t, parent); len(rows) != want || rows[0][0] != ".gitmodules" {
+		t.Errorf("lists %v, where git lists %d: .gitmodules", rows, want)
+	}
+	// Nor does a diff name one whose move is staged, which a status does.
+	byGit(t, lib, "commit", "-qam", "two")
+	byGit(t, parent, "update-index", "--cacheinfo", "160000,"+strings.TrimSpace(byGit(t, lib, "rev-parse", "HEAD"))+",lib")
+	if theirs := byGit(t, parent, "diff", "--name-only", "HEAD"); theirs != ".gitmodules\n" {
+		t.Fatalf("git's diff names\n%s", theirs)
+	}
+	if body := text(t, runDiff, req(t, parent, nil)); strings.Contains(body, "submodule lib") {
+		t.Errorf("a diff names the submodule that is to be left out:\n%s", body)
+	}
+
+	repo, err := git.PlainOpen(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt, err := repo.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx, err := repo.Storer.Index()
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged := indexLookup(idx)(".gitmodules")
+	if got := readGitmodules(repo, wt.Filesystem, staged)["lib"].ignore; got != "all" {
+		t.Errorf("the staged one says to ignore %q, want all", got)
+	}
+	writeFile(t, parent, "large", string(body)+strings.Repeat("#", maxConfigBytes))
+	large := &index.Entry{Hash: plumbing.NewHash(strings.TrimSpace(byGit(t, parent, "hash-object", "-w", "large")))}
+	if got := readGitmodules(repo, wt.Filesystem, large); got != nil {
+		t.Errorf("%v is read of one past what a config may hold", got)
+	}
+	// Nor is one read that costs more than a config on disk may.
+	writeFile(t, parent, "sections", string(body)+strings.Repeat("[a]\nb = c\n", 10_001))
+	costly := &index.Entry{Hash: plumbing.NewHash(strings.TrimSpace(byGit(t, parent, "hash-object", "-w", "sections")))}
+	if got := readGitmodules(repo, wt.Filesystem, costly); got != nil {
+		t.Errorf("%v is read of one of more sections than a config may have", got)
+	}
+	if err := os.Symlink("elsewhere", modules); err != nil {
+		t.Fatal(err)
+	}
+	if got := readGitmodules(repo, wt.Filesystem, staged); got != nil {
+		t.Errorf("%v is read past a link, which git does not", got)
+	}
+}
+
 // A directory with no checkout in it, which is what a clone leaves of a submodule until
 // it is initialised, says nothing of the commit the submodule is at: git takes it as the
 // index has it, and lists nothing in it. Each was listed as moved, or as deleted, on disk
