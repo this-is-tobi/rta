@@ -556,7 +556,7 @@ func readLimit(name string, gitDir bool) int64 {
 		return maxConfigBytes
 	case name == "index":
 		return maxIndexBytes
-	case name == "packed-refs":
+	case name == "packed-refs", name == "shallow":
 		return maxPackedRefsBytes
 	case name == "HEAD" || strings.HasSuffix(name, "_HEAD") && !strings.Contains(name, "/"),
 		strings.HasPrefix(name, "refs/"):

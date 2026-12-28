@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/storer"
@@ -34,7 +33,8 @@ func logCapability() plugin.Capability {
 		Description: "The most recent commits reaching HEAD, newest first — hash, author, date and " +
 			"the message's own first line, each a table row rather than text to parse. `file` " +
 			"narrows it to commits that touched one path — a file, or anything beneath a " +
-			"directory — the structured equivalent of `git log -- <path>`.",
+			"directory — the structured equivalent of `git log -- <path>`. In a shallow clone it ends " +
+			"where the clone does, and says so.",
 		Agent: "The most recent commits reaching HEAD, newest first: hash, author, date and the message's first " +
 			"line. `file` narrows it to commits that touched a file, or anything beneath a directory.",
 		Inputs: []plugin.Field{
@@ -61,26 +61,30 @@ func runLog(ctx context.Context, req plugin.Request) (view.View, error) {
 		{Name: "Date", Kind: view.KindTimestamp},
 		{Name: "Message", Role: view.RoleTitle},
 	}, Empty: "no commits yet"}
-	opts := &git.LogOptions{Order: git.LogOrderCommitterTime}
-	narrowed := false
+	var touched func(string) bool
+	narrowed := ""
 	if file := req.String("file"); file != "" {
 		rel, verr := repoFile(repo, file, req.Surface(), req.Surface().InputName("file"))
 		if verr != nil {
 			return nil, verr.WithInput("file")
 		}
-		opts.PathFilter = within(rel)
+		touched = within(rel)
 		if rel != "." {
 			t.Empty = "no commit reaching HEAD touched " + rel
-			narrowed = true
+			narrowed = rel
 		}
 	}
 	// A repository with no commits yet has an empty history, as git.branches
 	// answers it has no branches, rather than go-git's "reference not found".
-	if _, err := repo.Head(); errors.Is(err, plumbing.ErrReferenceNotFound) {
+	head, err := repo.Head()
+	if errors.Is(err, plumbing.ErrReferenceNotFound) {
 		t.Empty = "no commits yet"
 		return t, nil
 	}
-	iter, err := repo.Log(opts)
+	if err != nil {
+		return nil, view.Errorf("git.log.failed", "reading log: %v", err)
+	}
+	iter, commits, err := historyOf(repo, head.Hash(), touched)
 	if err != nil {
 		return nil, view.Errorf("git.log.failed", "reading log: %v", err)
 	}
@@ -102,7 +106,14 @@ func runLog(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	if older {
 		t.More = true
-		t.Warnings = append(t.Warnings, olderCommits(req.Surface(), len(t.Rows), limit, narrowed))
+		t.Warnings = append(t.Warnings, olderCommits(req.Surface(), len(t.Rows), limit, narrowed != ""))
+		return t, nil
+	}
+	if commits.ended {
+		if narrowed != "" {
+			t.Empty = "no commit this shallow clone holds touched " + narrowed
+		}
+		t.Warnings = append(t.Warnings, shallowHistory())
 		return t, nil
 	}
 	t.Total = len(t.Rows)
@@ -218,7 +229,11 @@ func suggestCommits(_ context.Context, req plugin.Request) []string {
 		return nil
 	}
 	defer release(repo)
-	iter, err := repo.Log(&git.LogOptions{Order: git.LogOrderCommitterTime})
+	head, err := repo.Head()
+	if err != nil {
+		return nil
+	}
+	iter, _, err := historyOf(repo, head.Hash(), nil)
 	if err != nil {
 		return nil
 	}

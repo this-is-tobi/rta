@@ -40,8 +40,8 @@ func diffCapability() plugin.Capability {
 		Idempotent:   true,
 		Description: "Unified diff text. With no `commit`, every uncommitted change, staged and unstaged, " +
 			"against HEAD, refused as git.status.timeout past two seconds. " +
-			"`commit` diffs that commit against its parent, the root commit against the empty tree, a merge " +
-			"against its first parent; two arbitrary commits are not compared. " +
+			"`commit` diffs that commit against its parent, the root commit and the last one a shallow clone " +
+			"holds against the empty tree, a merge against its first parent; two arbitrary commits are not compared. " +
 			"`file` narrows either to one file or directory, and names the repository too: the one it is in, " +
 			"or itself where it is one, unless `path` names another. " +
 			"One diff reads at most 16 MiB of a file and 64 MiB in all, looks at no more than 10000 files and " +
@@ -261,13 +261,22 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	}
 	// Read through a store that holds rename detection to a budget, which
 	// the trees carry to it (renameReads): half the call's time, so that the
-	// lines of the files it pairs have the other half to be matched in.
-	renames := &renameReads{EncodedObjectStorer: repo.Storer, left: maxTotalDiffBytes,
+	// lines of the files it pairs have the other half to be matched in. And
+	// beneath it through the store that ends a shallow clone's history where
+	// git does, whose last commit is then one with no parent, and diffed as one.
+	commits, err := commitsOf(repo)
+	if err != nil {
+		return nil, view.Errorf("git.diff.failed", "reading where this shallow clone's history ends: %v", err)
+	}
+	renames := &renameReads{EncodedObjectStorer: commits, left: maxTotalDiffBytes,
 		deadline: earlier(deadline, time.Now().Add(matchTime/2))}
 	commit, err := object.GetCommit(renames, *hash)
 	if err != nil {
 		return nil, view.Errorf("git.diff.unresolved", "%s does not name a commit: %v", spec, err)
 	}
+	// Asked here, before the parent of a commit that has one is read: that one
+	// may be where the history ends.
+	last := commits.ended
 	toTree, err := commit.Tree()
 	if err != nil {
 		return nil, view.Errorf("git.diff.failed", "reading %s's tree: %v", spec, err)
@@ -351,6 +360,12 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 		body += fmt.Sprintf("%s is a merge: this is its diff against its first parent %s, as `git diff %s^1 %s` "+
 			"shows it, not the combined diff `git show` prints\n", shortHash(commit.Hash), shortHash(parent.Hash),
 			shortHash(commit.Hash), shortHash(commit.Hash))
+	}
+	// Said, as a merge's parent is: the patch reads as a commit that wrote every
+	// file it holds, which is what git shows of it and not what it did.
+	if body != "" && last {
+		body += fmt.Sprintf("%s is where this shallow clone's history ends: its parent is not here to compare it with, "+
+			"so each file it holds is shown as added, as `git show` shows it\n", shortHash(commit.Hash))
 	}
 	// Named in the diff's own shape, as the worktree diff names what it
 	// did not read.
