@@ -1150,9 +1150,12 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 		// **A file the status calls unmodified since it was staged is diffed as
 		// it was staged**, which is what git diffs: what is on disk is that file
 		// before git converted it, and only git can run it through a filter.
-		var staged *index.Entry
-		if e := entryOf(path); fs.Worktree == git.Unmodified && e != nil && kindOf(e.Mode) == filemode.Regular {
-			staged = e
+		var indexed, staged *index.Entry
+		if e := entryOf(path); e != nil && kindOf(e.Mode) == filemode.Regular {
+			indexed = e
+		}
+		if fs.Worktree == git.Unmodified {
+			staged = indexed
 		}
 		from, to := sideSizes(repo, before, path, disk)
 		if staged != nil {
@@ -1177,7 +1180,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 		if staged != nil {
 			fp, coarsely, ferr = diffStaged(before, path, staged, how[path].binary, deadline)
 		} else {
-			fp, coarsely, ferr = diffOneFile(tree, before, path, disk, how[path].binary, deadline, req.LinkTarget, trustMode, func(content string) string {
+			fp, coarsely, ferr = diffOneFile(tree, before, path, disk, how[path].binary, deadline, req.LinkTarget, trustMode, indexed, func(content string) string {
 				return convert.asStored(path, content, how[path])
 			})
 		}
@@ -1338,10 +1341,11 @@ func sideSizes(repo *git.Repository, head *headFiles, path string, disk os.FileI
 // now (empty for a file the worktree deleted). binary is what its attributes
 // call it (conversion). coarsely says the deadline cut the matching of its lines
 // short. tell is what the caller may be told a
-// link holds (readWorktreeEntry), and stored a file's content as git would
-// store it (conversions).
+// link holds (readWorktreeEntry), indexed the file the index holds at path, nil
+// where it holds none, and stored a file's content as git would store it
+// (conversions).
 func diffOneFile(tree boundDir, head *headFiles, path string, disk os.FileInfo, binary bool, deadline time.Time,
-	tell func(dir, target string) string, trustMode bool, stored func(content string) string,
+	tell func(dir, target string) string, trustMode bool, indexed *index.Entry, stored func(content string) string,
 ) (fp diff.FilePatch, coarsely bool, err error) {
 	from, oldContent, err := committed(head, path)
 	if err != nil {
@@ -1358,17 +1362,19 @@ func diffOneFile(tree boundDir, head *headFiles, path string, disk os.FileInfo, 
 		newContent = content
 		// The execute bit is the file's own, as git reads it, unless the
 		// filesystem is one where git is told not to trust it (core.fileMode
-		// off): then the mode HEAD has stands, as it did for every file. A
+		// off): then it is the one the index holds, where `git update-index
+		// --chmod` stages it, and a file the index does not hold has none. A
 		// script that gained its bit was a change the diff did not show,
-		// beside a status that listed it.
+		// beside a status that listed it, and so was one staged by hand while
+		// the mode HEAD has stood here.
 		if mode == filemode.Regular {
 			newContent = stored(content)
 			switch {
 			case trustMode && disk.Mode().Perm()&0o111 != 0:
 				mode = filemode.Executable
 			case trustMode:
-			case from != nil && from.mode != filemode.Symlink:
-				mode = from.mode
+			case indexed != nil:
+				mode = indexed.Mode
 			}
 		}
 		to = &diffFile{path: path, hash: plumbing.ZeroHash, mode: mode}

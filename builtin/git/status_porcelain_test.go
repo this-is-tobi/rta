@@ -3,6 +3,7 @@ package git
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -292,4 +293,60 @@ func TestTheExecuteBitIsAsGitTrustsIt(t *testing.T) {
 			asGit(t, dir)
 		})
 	}
+}
+
+// A mode staged by hand, which is how one is changed where core.fileMode is off,
+// is a change beside an edit of the file as it is alone. The diff kept the mode
+// HEAD has there, so the lines of a script were shown and not that it had been
+// made executable. What the index holds is asked for a file alone: one on disk
+// where it holds a link has no bit staged, and one it does not hold has none.
+func TestTheModeAFileIsStagedWithIsShownWhereTheDiskIsNotTrusted(t *testing.T) {
+	const before, after = "one\ntwo\n", "one\ntwo\nthree\n"
+	for _, trust := range []string{"false", "true"} {
+		t.Run("core.fileMode="+trust, func(t *testing.T) {
+			dir := t.TempDir()
+			byGit(t, dir, "init", "-q", ".")
+			byGit(t, dir, "config", "core.fileMode", trust)
+			tracked := []string{"gained.sh", "lost.sh", "kept.sh", "linked.sh", "out.sh"}
+			for _, f := range tracked {
+				writeFile(t, dir, f, before)
+			}
+			byGit(t, dir, "add", ".")
+			byGit(t, dir, "update-index", "--chmod=+x", "lost.sh", "kept.sh", "linked.sh", "out.sh")
+			byGit(t, dir, "commit", "-qm", "one")
+
+			writeFile(t, dir, "added.sh", before)
+			byGit(t, dir, "add", "added.sh")
+			byGit(t, dir, "update-index", "--chmod=+x", "gained.sh", "added.sh")
+			byGit(t, dir, "update-index", "--chmod=-x", "lost.sh")
+			blob := strings.TrimSpace(byGit(t, dir, "rev-parse", "HEAD:linked.sh"))
+			byGit(t, dir, "update-index", "--cacheinfo", "120000,"+blob+",linked.sh")
+			byGit(t, dir, "rm", "-q", "--cached", "out.sh")
+			for _, f := range append(tracked, "added.sh") {
+				writeFile(t, dir, f, after)
+			}
+			if err := os.Chmod(filepath.Join(dir, "kept.sh"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			got := unhashed(text(t, runDiff, req(t, dir, nil)))
+			// The one file git's diff leaves out, being untracked, and it is
+			// added with the mode git would give it.
+			untracked := "diff --git a/out.sh b/out.sh\nnew file mode 100644\nindex\n--- /dev/null\n+++ b/out.sh\n" +
+				"@@ -0,0 +1,3 @@\n+one\n+two\n+three\n"
+			if !strings.Contains(got, untracked) {
+				t.Errorf("the diff does not add out.sh as a file with no bit:\n%s", got)
+			}
+			got = strings.Replace(got, untracked, "", 1)
+			if want := unhashed(byGit(t, dir, "diff", "--no-renames", "HEAD")); got != want {
+				t.Errorf("the diff is\n%swhere git's is\n%s", got, want)
+			}
+		})
+	}
+}
+
+// unhashed is patch without the names of the blobs it is between, git giving one
+// to a file on disk where rta has none to give.
+func unhashed(patch string) string {
+	return regexp.MustCompile(`(?m)^index [0-9a-f]+\.\.[0-9a-f]+`).ReplaceAllString(patch, "index")
 }
