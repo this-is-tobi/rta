@@ -3,6 +3,7 @@ package audit
 import (
 	"context"
 	stdhttp "net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -73,13 +74,18 @@ type osvRecord struct {
 // anonymous one made every field addition a change to each literal that built
 // it, test fixtures included.
 type osvAffected struct {
-	Package osvPackage `json:"package"`
-	Ranges  []struct {
-		Events []map[string]string `json:"events"`
-	} `json:"ranges"`
+	Package           osvPackage `json:"package"`
+	Ranges            []osvRange `json:"ranges"`
 	EcosystemSpecific struct {
 		Imports []osvImport `json:"imports"`
 	} `json:"ecosystem_specific"`
+}
+
+// osvRange is one range of an affected package: the events of its versions, or of its
+// repository's commits.
+type osvRange struct {
+	Type   string              `json:"type"`
+	Events []map[string]string `json:"events"`
 }
 
 // osvImport is one affected import path inside a module — named for the reason
@@ -87,6 +93,10 @@ type osvAffected struct {
 type osvImport struct {
 	Path string `json:"path"`
 }
+
+// rangeOfCommits is the type of a range whose events are commits of a repository, which
+// stands beside the range of versions in many records and names nothing to upgrade to.
+const rangeOfCommits = "GIT"
 
 // severityRank orders the words, so "the worst one" is a comparison rather
 // than a table of special cases. Zero is "no severity published", which sorts
@@ -150,6 +160,9 @@ func fixedFor(rec osvRecord, name, ecosystem string) []string {
 			continue
 		}
 		for _, rng := range a.Ranges {
+			if rng.Type == rangeOfCommits {
+				continue
+			}
 			for _, ev := range rng.Events {
 				if v := ev["fixed"]; v != "" && !seen[v] {
 					seen[v] = true
@@ -571,12 +584,46 @@ func advisoryLine(c component, classes []vulnClass) string {
 	// carries it, and it is the longest thing that was competing for the
 	// budget.
 	line := worst.severity
-	if fixed := fixedFor(worst.rec, c.name, c.ecosystem); len(fixed) > 0 {
-		line += ", fixed in " + strings.Join(fixed, " or ")
+	if fixed := fixOfWorst(c, classes); fixed != "" {
+		line += ", " + fixed
 	} else if affects != "" {
 		line += ", " + affects
 	}
 	return line + " — " + count
+}
+
+// fixOfWorst says which version ends every advisory of the row's worst grade, and which one
+// ends the others too where that is a later one. "" is a grade nothing here fixes.
+//
+// Every one of the grade, and not the first: they are read as one, "critical, fixed in
+// 5.3.1", and somebody who moved to that version still had the second critical advisory.
+func fixOfWorst(c component, classes []vulnClass) string {
+	fixesOf := func(class vulnClass) []string { return fixedFor(class.rec, c.name, c.ecosystem) }
+	graded := 1
+	for graded < len(classes) && classes[graded].severity == classes[0].severity {
+		graded++
+	}
+	worst := classes[:graded]
+	if !slices.ContainsFunc(worst, func(class vulnClass) bool { return len(fixesOf(class)) > 0 }) {
+		return ""
+	}
+	fixed := oneFix(c, worst)
+	// Where they all list the same fixes, those are named as the record has them: one for
+	// each release line, which needs no order to be true.
+	line, first := fixed, fixesOf(worst[0])
+	if !slices.ContainsFunc(worst, func(class vulnClass) bool { return !slices.Equal(fixesOf(class), first) }) {
+		line = strings.Join(first, " or ")
+	}
+	if line == "" {
+		return "no single fix known"
+	}
+	line = "fixed in " + line
+	// The others that have a fix: one that has none is no reason to keep back the rest.
+	fixable := slices.DeleteFunc(slices.Clone(classes), func(class vulnClass) bool { return len(fixesOf(class)) == 0 })
+	if all := oneFix(c, fixable); fixed != "" && all != "" && all != fixed {
+		line += ", others in " + all
+	}
+	return line
 }
 
 // listIDsMax bounds the identifier list on a wholly ungraded row. Eighteen of

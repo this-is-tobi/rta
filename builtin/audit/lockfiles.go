@@ -443,6 +443,11 @@ func parsePipfileLock(data []byte, source string) ([]component, error) {
 // parseGemfileLock reads the GEM specs block. Indentation is the grammar
 // here: four spaces is a gem, six is one of that gem's requirements, and a
 // requirement carries a range rather than the resolved version.
+//
+// What follows the first dash of a version is the platform the gem was built for, as
+// Bundler itself reads the line: `1.18.9-x86_64-linux-gnu` is 1.18.9. Asked about whole it
+// is a version no advisory knows, which OSV orders before its own release, so a gem that
+// has the fix was reported as critical. A prerelease has no dash here: `1.0.0.rc1`.
 func parseGemfileLock(text, source string) []component {
 	var out []component
 	inSpecs := false
@@ -462,7 +467,7 @@ func parseGemfileLock(text, source string) []component {
 		if !ok {
 			continue
 		}
-		version := strings.TrimSuffix(strings.TrimSpace(rest), ")")
+		version, _, _ := strings.Cut(strings.TrimSuffix(strings.TrimSpace(rest), ")"), "-")
 		if name == "" || !isVersionish(version) {
 			continue
 		}

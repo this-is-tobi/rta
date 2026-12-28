@@ -23,9 +23,7 @@ func rec(id string, aliases []string, word, vector string, affected ...string) o
 	}
 	for i := 0; i+2 < len(affected)+1; i += 3 {
 		a := osvAffected{Package: osvPackage{Name: affected[i], Ecosystem: affected[i+1]}}
-		a.Ranges = append(a.Ranges, struct {
-			Events []map[string]string `json:"events"`
-		}{Events: []map[string]string{{"introduced": "0"}, {"fixed": affected[i+2]}}})
+		a.Ranges = append(a.Ranges, osvRange{Events: []map[string]string{{"introduced": "0"}, {"fixed": affected[i+2]}}})
 		r.Affected = append(r.Affected, a)
 	}
 	return r
