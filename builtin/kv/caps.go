@@ -235,7 +235,15 @@ func runGet(ctx context.Context, req plugin.Request) (view.View, error) {
 	out := req.String("out")
 	if out == "" {
 		value := string(e.Value)
-		return view.Text{Body: value, Syntax: view.SyntaxIn(value)}, nil
+		answer := view.Text{Body: value, Syntax: view.SyntaxIn(value)}
+		if what := notPrinted(req, value); what != "" {
+			verr := inexact(req.Surface(), "kv.get.inexact", key, what)
+			if program, _ := req.ReadByProgram(); program {
+				return nil, verr
+			}
+			answer.Warnings = []view.Error{*verr}
+		}
+		return answer, nil
 	}
 	if req.DryRun {
 		return view.Text{Body: fmt.Sprintf("would write %s (%s) to %s", textclean.Record(key), format.Bytes(len(e.Value)), out)}, nil
@@ -364,6 +372,15 @@ func runEnv(ctx context.Context, req plugin.Request) (view.View, error) {
 				WithHint(apart(req.Surface(), exposed, other, k))
 		}
 		from[name] = k
+		// Refused for a person too, for the reason above, and the NUL byte in JSON as
+		// well: no shell has a variable that holds one.
+		what := notPrinted(req, string(e.Value))
+		if what == "" && slices.Contains(e.Value, 0) {
+			what = "a NUL byte"
+		}
+		if what != "" {
+			return nil, inexact(req.Surface(), "kv.env.inexact", k, what)
+		}
 		if syntax == "export" {
 			sb.WriteString("export ")
 		}

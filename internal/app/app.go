@@ -2440,6 +2440,12 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	if piping {
 		req = req.WithPipedPrimary()
 	}
+	// A stored value is refused where a program would be handed another one than the store
+	// holds, and shown with a warning to a person: the handler knows which it answers with,
+	// and only here is it known who reads it.
+	if renderOpts.Format != cli.Pretty || !renderOpts.Screen {
+		req = req.WithProgramReading(renderOpts.Format == cli.JSON)
+	}
 	// A handler that has to show the person what they are about to do and wait
 	// for a yes is given a way to ask, where one can: a terminal, and an answer
 	// drawn for it. -o json and the other formats are a program's output however

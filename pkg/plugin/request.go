@@ -91,6 +91,8 @@ type Request struct {
 	Yes        bool
 
 	pipedPrimary bool
+	program      bool
+	exact        bool
 	confirm      func(card string) bool
 	confirmRoom  func(card string) bool
 	// temporary is the inputs whose path names a file written for this call
@@ -421,6 +423,24 @@ func (r Request) WithPipedPrimary() Request {
 
 // PipedPrimary is whether WithPipedPrimary was stamped.
 func (r Request) PipedPrimary() bool { return r.pipedPrimary }
+
+// WithProgramReading stamps that a program reads this call's answer: it goes to a pipe or
+// a file, or in a format made for one. exact is whether that format holds every character
+// of a text, as JSON does; the others are written without what a terminal acts on, a
+// carriage return among it. Called once, at the boundary, by the one surface that knows
+// where its output goes.
+//
+// A person told beside a value that part of it is not shown knows not to copy it. A program
+// reads the value and never the note, so a handler whose answer is a value as it is stored
+// refuses the call instead (ReadByProgram). Not carried across the plugin-host wire, as
+// WithPipedPrimary is not.
+func (r Request) WithProgramReading(exact bool) Request {
+	r.program, r.exact = true, exact
+	return r
+}
+
+// ReadByProgram is whether WithProgramReading was stamped, and with what.
+func (r Request) ReadByProgram() (program, exact bool) { return r.program, r.exact }
 
 // WithConfirmer stamps a way to put a yes-or-no question to the person running
 // this call. Called once, at the boundary, by the command line, and only when

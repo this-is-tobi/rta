@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/internal/clipboard"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -52,6 +53,12 @@ func runCopy(ctx context.Context, req plugin.Request) (view.View, error) {
 	e, ok := s.Entries[key]
 	if !ok {
 		return nil, notFound(req.Surface(), s, key, callOn(req.Surface(), "kv.copy"))
+	}
+	// A clipboard holds text: pbcopy reads its input in the encoding of the locale, and
+	// what is pasted from other bytes is not them.
+	if !utf8.Valid(e.Value) {
+		return nil, view.Errorf("kv.copy.binary", "%s is not text (%s), and a clipboard would not give it back unchanged", textclean.Record(key), e.Kind).
+			WithHint("`" + req.Surface().Call("kv.get", keyArg(key), plugin.Arg{Name: "out", Value: plugin.Placeholder("path")}) + "` writes it exactly")
 	}
 	size := format.Bytes(len(e.Value))
 	if req.DryRun {
