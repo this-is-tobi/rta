@@ -343,11 +343,13 @@ func writeStripped(b *strings.Builder, line string) {
 		}
 		at += from
 		from = at + 1
-		if from == len(line) || strings.IndexByte(stringOpeners, line[from]) < 0 {
+		opener := from + carriedOut(line[from:])
+		if opener == len(line) || strings.IndexByte(stringOpeners, line[opener]) < 0 {
 			continue
 		}
 		b.WriteString(ansi.Strip(line[:at]))
-		line, from = afterString(line[at:]), 0
+		b.WriteString(line[from:opener])
+		line, from = afterString(line[opener:]), 0
 	}
 	if strings.IndexByte(line, esc) >= 0 {
 		line = ansi.Strip(line)
@@ -355,13 +357,28 @@ func writeStripped(b *strings.Builder, line string) {
 	b.WriteString(line)
 }
 
-// afterString is what follows the string sequence s opens with, or everything after
-// its two opening bytes when nothing closes it: its text is then text, and dropping
-// it would hide it. The bytes that call a string off (another sequence, CAN, SUB) do
-// not close it, and BEL closes an OSC alone.
+// carriedOut is how many control characters s begins with that a terminal carries out
+// between an escape and what it opens, and reads on after: all but the escape itself and
+// the two that call a sequence off. `ESC RS ]` opens a title as `ESC ]` does, and read as
+// no opener it left the line to ansi.Strip, which took the rest of it for the title.
+func carriedOut(s string) int {
+	for i := range len(s) {
+		if c := s[i]; c >= 0x20 && c != 0x7f || strings.IndexByte(callsOff, c) >= 0 {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// callsOff is what ends a sequence before its end: another one, CAN and SUB.
+const callsOff = "\x1b\x18\x1a"
+
+// afterString is what follows the string sequence whose opener s begins with, or everything
+// after the opener when nothing closes it: its text is then text, and dropping it would hide
+// it. What calls a string off does not close it, and BEL closes an OSC alone.
 func afterString(s string) string {
-	opener, rest := s[1], s[2:]
-	ends := "\x1b\x18\x1a"
+	opener, rest := s[0], s[1:]
+	ends := callsOff
 	if opener == ']' {
 		ends += "\a"
 	}

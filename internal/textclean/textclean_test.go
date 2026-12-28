@@ -57,6 +57,16 @@ func TestASequenceThatIsNeverClosedKeepsTheTextAfterIt(t *testing.T) {
 		"a " + esc + "]" + esc + "]" + esc + "]b c":            "a b c",
 		"a " + esc + "]0;" + string(rune(0x201c)) + "quoted" + string(rune(0x201d)) + "\a b": "a  b",
 		"a " + esc + "]": "a ",
+		// A control character between the escape and what it opens is carried out by a
+		// terminal, which then reads on: the string is as open, and as little closed.
+		"a " + esc + "\x1e]0;tit b\nnext":              "a 0;tit b\nnext",
+		"a " + esc + "\x7f\x01Pq b\nnext":              "a q b\nnext",
+		"a " + esc + "\t]0;tit b":                      "a \t0;tit b",
+		"a " + esc + "\x1e]0;title\a b":                "a  b",
+		"a " + esc + "\x18]0;tit b":                    "a ]0;tit b",
+		"a " + esc + "\x1e" + esc + "\x1e]0;tit b\n..": "a 0;tit b\n..",
+		"a " + esc + "\x1e[31mred":                     "a red",
+		"a " + esc + "\x1e":                            "a ",
 	} {
 		for name, clean := range map[string]func(string) string{"Terminal": Terminal, "Model": Model} {
 			if got := clean(s); got != want {
