@@ -209,7 +209,7 @@ func TestACommitsDiffNamesADirectoryTheRepositoryHasLost(t *testing.T) {
 }
 
 // A directory that is lost is named, and one whose name would write to a terminal is
-// not: go-git refuses to look for a directory of that name before it is known to be lost.
+// refused as such, by its name as Go writes it.
 func TestACommitsDiffDoesNotPrintTheNameOfALostDirectoryRaw(t *testing.T) {
 	dir := editedSinceHEAD(t)
 	writeFile(t, dir, "one\x1b[31m/a.txt", "one\n")
@@ -217,8 +217,8 @@ func TestACommitsDiffDoesNotPrintTheNameOfALostDirectoryRaw(t *testing.T) {
 	byGit(t, dir, "commit", "-qm", "two")
 	loses(t, dir, "HEAD:one\x1b[31m")
 	v, err := runDiff(context.Background(), req(t, dir, map[string]any{"commit": "HEAD"}))
-	if err == nil || strings.Contains(err.Error(), "\x1b") {
-		t.Errorf("%q and %q, want a refusal without the name", v, err)
+	if verr := view.AsError(err, "test"); verr == nil || verr.Code != "git.path.control" || !strings.Contains(verr.Message, `"one\x1b[31m"`) {
+		t.Errorf("%q and %q, want a refusal with the name quoted", v, err)
 	}
 }
 
@@ -242,6 +242,33 @@ func TestACommitsDiffDoesNotTakeAFileForALostDirectory(t *testing.T) {
 		}
 	}
 	byGit(t, dir, "update-ref", "HEAD", strings.TrimSpace(byGit(t, dir, "commit-tree", "-m", "one", tree)))
+	if body := text(t, runDiff, req(t, dir, map[string]any{"commit": "HEAD"})); !strings.HasSuffix(body, "\n+one\n") {
+		t.Errorf("the file is not shown as one that was added:\n%s", body)
+	}
+}
+
+// A tree written by hand may give a directory the hash of nothing, which is the one the
+// side of a change that is not there has: with a name that has it given as a file, each
+// file a commit added was taken for that directory, and left out.
+func TestACommitsDiffDoesNotTakeAnAddedFileForADirectoryOfNoHash(t *testing.T) {
+	dir := t.TempDir()
+	byGit(t, dir, "init", "-q", ".")
+	writeFile(t, dir, "a.txt", "one\n")
+	byGit(t, dir, "add", ".")
+	blob, err := hex.DecodeString(strings.TrimSpace(byGit(t, dir, "rev-parse", ":a.txt")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	none := "40000 bad\x1b\x00" + strings.Repeat("\x00", 20)
+	for _, holds := range []string{none, "100644 a.txt\x00" + string(blob) + none} {
+		writeFile(t, dir, ".git/planted", holds)
+		tree := strings.TrimSpace(byGit(t, dir, "hash-object", "-w", "--literally", "-t", "tree", ".git/planted"))
+		args := []string{"commit-tree", "-m", "one", tree}
+		if holds != none {
+			args = append(args, "-p", "HEAD")
+		}
+		byGit(t, dir, "update-ref", "HEAD", strings.TrimSpace(byGit(t, dir, args...)))
+	}
 	if body := text(t, runDiff, req(t, dir, map[string]any{"commit": "HEAD"})); !strings.HasSuffix(body, "\n+one\n") {
 		t.Errorf("the file is not shown as one that was added:\n%s", body)
 	}

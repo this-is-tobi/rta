@@ -296,6 +296,95 @@ func TestACommitWithAControlCharacterInAPathIsNotToldToRenameIt(t *testing.T) {
 	}
 }
 
+// controlNamedDirectory is a repository whose one commit has a file beside a directory
+// whose name holds a control character, itself in one called sub, where the file next to
+// it is one a directory is sorted after and a file before.
+func controlNamedDirectory(t *testing.T, name string) string {
+	t.Helper()
+	dir := t.TempDir()
+	byGit(t, dir, "init", "-q", ".")
+	writeFile(t, dir, "sub/"+name+"/a.txt", "one\n")
+	writeFile(t, dir, "sub/"+name+".txt", "one\n")
+	writeFile(t, dir, "good.txt", "one\n")
+	byGit(t, dir, "add", ".")
+	byGit(t, dir, "commit", "-qm", "one")
+	return dir
+}
+
+// go-git looks a directory up by its name to go into it, and answered "directory not
+// found" for one of such a name. It is refused as a file of such a name is, and what the
+// hint says is done here.
+func TestADirectoryNamedWithAControlCharacterReadsOnceItsHintIsFollowed(t *testing.T) {
+	const bad = "bad\x1b[31mred"
+	dir := controlNamedDirectory(t, bad)
+	refused := func(run plugin.Handler, hint string) {
+		t.Helper()
+		v, err := run(context.Background(), req(t, dir, nil))
+		verr := view.AsError(err, "test")
+		if verr == nil || verr.Code != "git.path.control" || !strings.Contains(verr.Message, strconv.Quote("sub/"+bad)) || !strings.Contains(verr.Hint, hint) {
+			t.Fatalf("%v and %+v, want the directory refused by its name and a hint that says %q", v, verr, hint)
+		}
+	}
+	for _, run := range []plugin.Handler{runStatus, runDiff} {
+		refused(run, "`git ls-files` shows the path, `git mv` renames it, and this reads once that is committed")
+	}
+	byGit(t, dir, "mv", "sub/"+bad, "sub/good")
+	for _, run := range []plugin.Handler{runStatus, runDiff} {
+		refused(run, "`git status` shows the path, and this reads once its deletion is committed")
+	}
+	byGit(t, dir, "commit", "-qm", "as the hint has it")
+	table(t, runStatus, req(t, dir, nil))
+}
+
+// A commit is refused for one it changed something in, whether or not it still has it, and
+// for no other; and is read narrowed to what else it changed, but not to a file in it.
+func TestACommitIsRefusedForADirectoryNamedWithAControlCharacter(t *testing.T) {
+	const bad = "bad\x1b[31mred"
+	for name, change := range map[string]func(t *testing.T, dir string){
+		"with a file edited": func(t *testing.T, dir string) { writeFile(t, dir, "sub/"+bad+"/a.txt", "two\n") },
+		"removed":            func(t *testing.T, dir string) { byGit(t, dir, "rm", "-qr", "sub/"+bad) },
+		"at the root": func(t *testing.T, dir string) {
+			byGit(t, dir, "mv", "sub/"+bad, bad)
+			byGit(t, dir, "commit", "-qm", "moved")
+			writeFile(t, dir, bad+"/a.txt", "two\n")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := controlNamedDirectory(t, bad)
+			change(t, dir)
+			writeFile(t, dir, "good.txt", "two\n")
+			writeFile(t, dir, "new.txt", "one\n")
+			byGit(t, dir, "add", ".")
+			byGit(t, dir, "commit", "-qm", "two")
+			hash := strings.TrimSpace(byGit(t, dir, "rev-parse", "--short=7", "HEAD"))
+			in, hint := "sub/"+bad, "`git show "+hash+"` shows the path, and `file` narrows this"
+			if name == "at the root" {
+				in = bad
+			}
+			for _, file := range []string{"", in, in + "/a.txt"} {
+				narrow := map[string]any{"commit": "HEAD"}
+				if file != "" {
+					narrow["file"] = filepath.Join(dir, file)
+				}
+				v, err := runDiff(context.Background(), req(t, dir, narrow))
+				if verr := view.AsError(err, "test"); verr == nil || verr.Code != "git.path.control" ||
+					!strings.Contains(verr.Message, strconv.Quote(in)) || !strings.Contains(verr.Hint, hint) {
+					t.Errorf("narrowed to %q: %v and %+v, want the directory refused by its name", file, v, verr)
+				}
+			}
+			body := text(t, runDiff, req(t, dir, map[string]any{"commit": "HEAD", "file": filepath.Join(dir, "good.txt")}))
+			if !strings.HasSuffix(body, "\n-one\n+two\n") {
+				t.Errorf("narrowed to another file, the diff is\n%s", body)
+			}
+			writeFile(t, dir, "good.txt", "three\n")
+			byGit(t, dir, "commit", "-qm", "three", "good.txt")
+			if body := text(t, runDiff, req(t, dir, map[string]any{"commit": "HEAD"})); !strings.HasSuffix(body, "\n-two\n+three\n") {
+				t.Errorf("the diff of a commit that changed nothing in it is\n%s", body)
+			}
+		})
+	}
+}
+
 // lowerStatusTime holds one status to d.
 func lowerStatusTime(t *testing.T, d time.Duration) {
 	t.Helper()

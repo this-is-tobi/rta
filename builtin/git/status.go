@@ -19,7 +19,6 @@ import (
 	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
-	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	gitformat "github.com/go-git/go-git/v5/plumbing/format/config"
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
@@ -229,7 +228,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	// go-git's error is the answer.
 	head := headFilesOf(repo)
 	if head != nil {
-		storer = lostTrees{storer, map[plumbing.Hash]error{}}
+		storer = treesOf(storer)
 	}
 	root := wt.Filesystem.Root()
 	budget := &statusBudget{ctx: ctx, deadline: deadline}
