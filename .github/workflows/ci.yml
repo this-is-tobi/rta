@@ -77,7 +77,8 @@ jobs:
   #
   # The prose list is stated here rather than taken from the catalogue's
   # default: the reference floats with @v0, and what counts as prose decides
-  # which of this repository's gates run. It is that default and the chart.
+  # which of this repository's gates run. It is that default, the chart and
+  # the full image's Dockerfile.
   #
   # The chart is on it because prose, to the classifier, is what no gate
   # behind `code` reads, and nothing the linters, the builds, the images or the
@@ -91,6 +92,14 @@ jobs:
   # included. Both are tests that read prose, which test-prose runs for every
   # pull request the tests skip, so a change only under charts/ runs the chart's
   # own gates and those two packages, and nothing else.
+  #
+  # Dockerfile.full is on it for the same reason: rta is not compiled for that
+  # image, it is copied out of the released one, so no gate behind `code` has
+  # anything to say about it. bump-plugins.yml moves the pin in it after every
+  # release of a plugin, and each of those pull requests ran the whole suite on
+  # every platform. What does read it keeps running: the full-image group
+  # below builds the image and starts it, and the tests that hold its shape are
+  # in the two packages of test-prose.
   changes:
     name: Detect changed paths
     uses: this-is-tobi/github-workflows/.github/workflows/classify-changes.yml@v0
@@ -99,7 +108,7 @@ jobs:
     with:
       PROSE_PATTERNS: >-
         ["docs/*", "*.md", "LICENSE", "NOTICE", ".release-please-manifest.json",
-        "charts/*", ".github/ct.yaml"]
+        "charts/*", ".github/ct.yaml", "Dockerfile.full"]
       # Three groups, each read by its own gates through `groups`.
       #
       # chart names the files the chart's gates read, prose to every gate
