@@ -11,12 +11,15 @@ import (
 
 // getfsstat asked to wait has every mounted filesystem refresh its figures
 // before it returns, so the list of the mounts itself hung on the one that did
-// not answer, before any was asked for its size.
+// not answer, before any was asked for its size. What it says of a mount beside its
+// names is whether it can be written to.
 func TestTheMountsAreListedWithoutAskingThem(t *testing.T) {
 	table := []unix.Statfs_t{
 		mounted("/dev/disk3s1s1", "/", "apfs"),
 		mounted("//guest@nas/films", "/Volumes/films", "smbfs"),
 	}
+	table[0].Flags = unix.MNT_RDONLY | unix.MNT_LOCAL | unix.MNT_JOURNALED
+	table[1].Flags = unix.MNT_NOSUID | unix.MNT_NODEV
 	old := getfsstat
 	t.Cleanup(func() { getfsstat = old })
 	getfsstat = func(buf []unix.Statfs_t, flags int) (int, error) {
@@ -33,11 +36,12 @@ func TestTheMountsAreListedWithoutAskingThem(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []disk.PartitionStat{
-		{Device: "/dev/disk3s1s1", Mountpoint: "/", Fstype: "apfs"},
+		{Device: "/dev/disk3s1s1", Mountpoint: "/", Fstype: "apfs", Opts: []string{"ro"}},
 		{Device: "//guest@nas/films", Mountpoint: "/Volumes/films", Fstype: "smbfs"},
 	}
 	if !slices.EqualFunc(got, want, func(a, b disk.PartitionStat) bool {
-		return a.Device == b.Device && a.Mountpoint == b.Mountpoint && a.Fstype == b.Fstype
+		return a.Device == b.Device && a.Mountpoint == b.Mountpoint && a.Fstype == b.Fstype &&
+			slices.Equal(a.Opts, b.Opts)
 	}) {
 		t.Errorf("mounts = %+v, want %+v", got, want)
 	}

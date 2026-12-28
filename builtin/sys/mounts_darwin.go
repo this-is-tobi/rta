@@ -19,6 +19,9 @@ var getfsstat = unix.Getfsstat
 // share whose server was down, before any mount had been asked anything, and
 // there was no telling which. The names and the types asked for here never go
 // out of date, and the figures are asked for one mount at a time (mountReads).
+//
+// Of the flags of a mount, only that it is read-only is handed on, as the option
+// Linux writes for it (neverFills).
 func listMounts(context.Context, bool) ([]disk.PartitionStat, error) {
 	n, err := getfsstat(nil, unix.MNT_NOWAIT)
 	if err != nil {
@@ -32,10 +35,15 @@ func listMounts(context.Context, bool) ([]disk.PartitionStat, error) {
 	parts := make([]disk.PartitionStat, 0, n)
 	for i := range table[:n] {
 		m := &table[i]
+		var opts []string
+		if m.Flags&unix.MNT_RDONLY != 0 {
+			opts = []string{"ro"}
+		}
 		parts = append(parts, disk.PartitionStat{
 			Device:     unix.ByteSliceToString(m.Mntfromname[:]),
 			Mountpoint: unix.ByteSliceToString(m.Mntonname[:]),
 			Fstype:     unix.ByteSliceToString(m.Fstypename[:]),
+			Opts:       opts,
 		})
 	}
 	return parts, nil

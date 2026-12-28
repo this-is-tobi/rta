@@ -311,6 +311,30 @@ func inodeShare(fstype string, u *disk.UsageStat) (percent float64, counted bool
 	return u.InodesUsedPercent, true
 }
 
+// neverFills is what the status of p says where nothing can be written to it, and
+// "" for a filesystem that fills up as it is used.
+//
+// **Its share says nothing of running out of space.** An image is made the size of
+// what is in it, so a mounted ISO, a DMG or a snap is full from the day it is
+// mounted and for good, and graded by that it was a failure nobody could put right.
+// devfs, which only a listing of everything shows, is full in the same way and
+// holds nothing. A filesystem of memory is none of these: it does fill up.
+//
+// Read off the mount table, which is in hand, and never asked of the mount: that is
+// the question a dead share does not answer (mountReads). On Linux gopsutil says
+// "ro" where the mount or the filesystem under it is, so one the kernel made
+// read-only after an error is among them. Nothing can be written to it either, and
+// the table does not say which of the two it was.
+func neverFills(p disk.PartitionStat) string {
+	switch {
+	case p.Fstype == "devfs":
+		return "—"
+	case slices.Contains(p.Opts, "ro"):
+		return "read-only"
+	}
+	return ""
+}
+
 // mountedOnUse reports whether p is an autofs mount point: a place where a
 // filesystem is mounted when somebody first asks for it.
 //
