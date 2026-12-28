@@ -395,8 +395,17 @@ func ageIdentityFromSSH(raw any) (age.Identity, error) {
 // the data directory — a backup, a synced folder, a container volume — is
 // ciphertext and nothing else. Keeping the key next to what it opens is the
 // mistake that makes an encrypted store an encrypted store in name only.
-func defaultIdentity() string {
-	return filepath.Join(filepath.Dir(config.Path()), paths.KVIdentityFile)
+//
+// "" where there is no config directory (config.Beside), and then there is no such key:
+// neither one to open the store with nor a place to make one (noKeyPlace).
+func defaultIdentity() string { return config.Beside(paths.KVIdentityFile) }
+
+// noKeyPlace refuses to make a key where rta has no directory of its own to keep it in.
+func noKeyPlace() *view.Error {
+	return view.Errorf("kv.identity.nowhere",
+		"there is no config directory to keep a key in: neither HOME nor XDG_CONFIG_HOME names one").
+		WithHint("set RTA_CONFIG to where your config file is, or is to be, and the key is kept beside it — " +
+			"or lock the store to a key you have, which " + identityEnv + " names")
 }
 
 // identityPath resolves the private key to unlock with: the flag first, then
@@ -529,6 +538,9 @@ func generateIdentity(sf plugin.Surface, path string) (spec string, verr *view.E
 // writeIdentity makes an age key at path under header, which says what it opens,
 // and returns its public half.
 func writeIdentity(path, header string) (spec string, verr *view.Error) {
+	if path == "" {
+		return "", noKeyPlace()
+	}
 	// X25519, not a post-quantum key: age refuses to mix the two in one store,
 	// so a generated key could no longer join one locked to SSH or X25519 keys.
 	id, err := age.GenerateX25519Identity() //nolint:staticcheck // see above
@@ -947,6 +959,10 @@ func nameIdentity(sf plugin.Surface, specs []string, how string) string {
 // generatedKeyNote is where the key `kv init --generate` makes is looked for,
 // and what that means for a copy of the store.
 func generatedKeyNote() string {
+	if defaultIdentity() == "" {
+		return "the key `kv init --generate` made is beside the config file of where it was made, and there is no " +
+			"config directory here: set RTA_CONFIG, or name the key"
+	}
 	return "`kv init --generate` keeps its key at " + defaultIdentity() +
 		", where it is looked for without being told, so a backup of the store needs that file too"
 }
