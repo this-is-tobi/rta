@@ -1,11 +1,12 @@
 package grant
 
 import (
-	"bytes"
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/guard"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -74,34 +75,25 @@ func TestARoleSaysHowFarItReachesBeforeAfterAndInsteadOfIssuing(t *testing.T) {
 		return v.(view.Sections)
 	}
 
-	dry := issueKV(map[string]any{"role": "oncall", "agent": "probe"}, true)
-	if body := dry.Items[0].View.(view.Text).Body; !strings.Contains(body, "kv: "+breadthOfKV) || !strings.Contains(body, "kv: "+revealsOfKV) {
-		t.Errorf("the dry run reads\n%s", body)
+	want := []string{"kv: " + breadthOfKV, "kv: " + revealsOfKV}
+	guardOn(t, "correct horse")
+	unlock := unlockPrompted
+	t.Cleanup(func() { unlockPrompted = unlock })
+	unlockPrompted = func(plugin.Request) (guard.Signer, *view.Error) { return guard.Unlock("correct horse") }
+	if got := noted(t, issueKV(map[string]any{"role": "oncall", "agent": "probe"}, true)); !slices.EqualFunc(got, want, strings.HasPrefix) {
+		t.Errorf("the dry run warns\n%q, want\n%q", got, want)
 	}
-
-	issued := issueKV(map[string]any{"role": "oncall", "agent": "probe"}, false)
-	note := pair(receipt(issued), "note")
-	if !strings.Contains(note, "kv: "+breadthOfKV) || !strings.Contains(note, "kv: "+revealsOfKV) {
-		t.Errorf("the receipt reads\n%s", note)
-	}
-	if strings.Contains(note, "note: ") {
-		t.Errorf("the advisory is introduced by its own word twice: %s", note)
+	var issued view.View
+	listed := captureStderr(t, func() { issued = issueKV(map[string]any{"role": "oncall", "agent": "probe"}, false) })
+	if got := noted(t, issued); !slices.EqualFunc(got, want, strings.HasPrefix) {
+		t.Errorf("the receipt warns\n%q, want\n%q", got, want)
 	}
 
 	// And the page read before the passphrase is asked for.
-	iss, verr := planIssue(issueReq(map[string]any{"role": "oncall", "agent": "probe"}, false, false), reachCatalog)
-	if verr != nil {
-		t.Fatal(verr)
-	}
-	prepared, notes, verr := iss.build(plugin.SurfaceCLI, reachCatalog, builtIn, noneRefused, "test")
-	if verr != nil {
-		t.Fatal(verr)
-	}
-	var out bytes.Buffer
-	iss.listBeforeSigning(&out, plugin.SurfaceCLI, prepared, make([]string, len(prepared)), notes, nil)
-	for _, want := range []string{"kv for ", "kv.get db-password for ", "kv: " + breadthOfKV, "kv: " + revealsOfKV} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("the page before the passphrase reads\n%s\nwant %q", out.String(), want)
+	listed = strings.ReplaceAll(listed, "\n  │ ", " ")
+	for _, want := range append([]string{"kv for ", "kv.get db-password for "}, want...) {
+		if !strings.Contains(listed, want) {
+			t.Errorf("the page before the passphrase reads\n%s\nwant %q", listed, want)
 		}
 	}
 }

@@ -1363,7 +1363,10 @@ func issuedOnNotes(grants ...core.Grant) []string { return asNotes(IssuedOn(gran
 func asNotes(said []view.Error) []string {
 	notes := make([]string, len(said))
 	for i, e := range said {
-		notes[i] = "note: " + e.Message + " — " + e.Hint
+		notes[i] = "note: " + e.Message
+		if e.Hint != "" {
+			notes[i] += " — " + e.Hint
+		}
 	}
 	return notes
 }

@@ -225,8 +225,8 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 	plan, reg := planTable(prepared, replaces), registryView{catalog, artifact, refused}
 	wouldGo := reg.goOn(answered, prepared...).said
 	if req.DryRun {
-		would := iss.dryRun(sf, prepared, plan, notes, replacing, wouldGo)
-		would.Warnings = IssuedTogether(prepared...)
+		would := iss.dryRun(sf, prepared, plan, replacing, wouldGo)
+		would.Warnings = append(notes, IssuedTogether(prepared...)...)
 		return would, nil
 	}
 	if guard.Enabled() {
@@ -234,8 +234,10 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 			// On its rows, as what is said after it is: a role is often a team's file, and the
 			// records in it are whoever's wrote that.
 			var listed strings.Builder
-			iss.listBeforeSigning(&listed, sf, prepared, replaces, notes, replacing)
-			for _, n := range asNotes(IssuedTogether(prepared...)) {
+			iss.listBeforeSigning(&listed, sf, prepared, replaces, replacing)
+			// What the dry run and the receipt warn of, said before the passphrase too: it is the
+			// last place to stop.
+			for _, n := range asNotes(append(slices.Clone(notes), IssuedTogether(prepared...)...)) {
 				fmt.Fprintln(&listed, "  "+n)
 			}
 			BeforePassphrase(os.Stderr, strings.TrimSuffix(listed.String(), "\n"))
@@ -294,7 +296,7 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 		goesOn = GoingOn{}
 	}
 	goesOn, warnings := goesOn.After(ctx)
-	warnings = append(warnings, issuedOn...)
+	warnings = append(append(warnings, notes...), issuedOn...)
 	var until time.Time
 	for _, g := range prepared {
 		if g.Expires.After(until) {
@@ -309,7 +311,7 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 		// The bundle is named by what it is, so it has no "refreshed, not
 		// doubled" to claim: a grant it replaces may be a hand-issued one as
 		// readily as an earlier bundle, and the summary says which.
-		pairs := append(append(iss.environmentFacts(sf, notes, replaced, false), ends...),
+		pairs := append(append(iss.environmentFacts(sf, replaced, false), ends...),
 			view.Pair{Key: "take back", Value: takeBackBundle(sf, iss.env.name, iss.agent)})
 		return view.Sections{Items: []view.Section{
 			{ID: "environment", Title: "Environment", View: view.KeyValue{Pairs: pairs}},
@@ -335,9 +337,6 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 		pairs = append(pairs, view.Pair{Key: "replaced", Value: fmt.Sprintf("%d — the grants column says which", len(replaced))})
 	}
 	pairs = append(append(pairs, ends...), view.Pair{Key: "take back", Value: takeBack(sf, src.Name, agent)})
-	if len(notes) > 0 {
-		pairs = append(pairs, view.Pair{Key: "note", Value: strings.Join(notes, "\n")})
-	}
 	return view.Sections{Items: []view.Section{
 		{ID: "role", Title: "Role", View: view.KeyValue{Pairs: pairs}},
 		{ID: "grants", Title: "Grants", View: plan},
@@ -558,12 +557,27 @@ func (i issuance) lineTTL(l role.Line) (string, *view.Error) {
 	return i.ttl, nil
 }
 
-// build makes the grants, each exactly as a typed one is made and checked.
+// build makes the grants, each exactly as a typed one is made and checked,
+// with what is to be known of them beside: a window cut short, a connection
+// that no call can use, how far a line reaches, a row the policy left out.
+//
+// Each a warning, on every surface: nothing else of the answer says it, and the
+// TUI opens as a page only an answer that has one. What an answer states anyway
+// — the class of an environment, what no grant on a connection can be, what is
+// replaced — stays a fact of the receipt.
 func (i issuance) build(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy,
 	from string,
-) ([]core.Grant, []string, *view.Error) {
+) ([]core.Grant, []view.Error, *view.Error) {
 	var prepared []core.Grant
-	var notes []string
+	var notes []view.Error
+	note := func(s string) { notes = append(notes, view.Error{Code: "grant.note", Message: s, Advisory: true}) }
+	if i.env != nil {
+		for _, s := range i.env.skippedLines() {
+			note("skipped by policy: " + s)
+		}
+	}
+	var said []string
+	saidOf := map[string][]string{}
 	for _, l := range i.lines {
 		lineTTL, verr := i.lineTTL(l)
 		if verr != nil {
@@ -587,29 +601,33 @@ func (i issuance) build(sf plugin.Surface, catalog func() []plugin.Capability, a
 		if i.role != nil {
 			g.Role = i.role.Name
 		}
-		said := []string{cappedNote(n), inactiveProfileNote(g), unusableProfileNote(catalog, artifact, refused, g)}
+		about := []string{cappedNote(n), inactiveProfileNote(g), unusableProfileNote(catalog, artifact, refused, g)}
 		// How far a line reaches, said for a role's as it is for a typed grant: a
 		// role is read as a list of words, and `kv` among them is every capability
 		// of the store. A bundle's rows each name one capability.
 		if i.role != nil {
-			said = append(said, reachNotes(catalog, g)...)
+			about = append(about, reachNotes(catalog, g)...)
 		}
-		for _, s := range said {
+		for _, s := range about {
 			if s == "" {
 				continue
 			}
-			s = strings.TrimPrefix(s, "note: ")
-			switch {
-			case i.role != nil:
-				notes = append(notes, l.Raw+": "+s)
-			// Said once for a bundle: the window, the ceiling and the
-			// environment are the same on every row, and the same sentence
-			// a hundred times is a sentence nobody reads.
-			case !slices.Contains(notes, s):
-				notes = append(notes, s)
+			if saidOf[s] == nil {
+				said = append(said, s)
 			}
+			saidOf[s] = append(saidOf[s], l.Raw)
 		}
 		prepared = append(prepared, g)
+	}
+	// Once, and not on every line: a window that the policy cuts is cut for all
+	// of them, and the same sentence a hundred times is a sentence nobody reads.
+	// A role's names its lines, and the rows of a bundle are not anybody's.
+	for _, s := range said {
+		s, of := strings.TrimPrefix(s, "note: "), saidOf[s]
+		if i.role != nil {
+			s = few(of) + ": " + s
+		}
+		note(s)
 	}
 	return prepared, notes, nil
 }
@@ -622,10 +640,9 @@ func (i issuance) takeBack(sf plugin.Surface) string {
 	return sf.Call("grant.revoke", plugin.Arg{Name: "profile", Value: i.env.name}, plugin.Arg{Name: "agent", Value: i.agent})
 }
 
-// environmentFacts is the bundle's facts with what it replaces and what the
-// ceiling or the environment's state says about it, for the listing, the dry
-// run and the receipt alike. dry says nothing is issued yet.
-func (i issuance) environmentFacts(sf plugin.Surface, notes []string, replaced []core.Grant, dry bool) []view.Pair {
+// environmentFacts is the bundle's facts with what it replaces, for the
+// listing, the dry run and the receipt alike. dry says nothing is issued yet.
+func (i issuance) environmentFacts(sf plugin.Surface, replaced []core.Grant, dry bool) []view.Pair {
 	pairs := i.env.describe(sf, i.run, dry)
 	if s := replacedSummary(i.agent, replaced); s != "" {
 		key := "replaced"
@@ -634,17 +651,14 @@ func (i issuance) environmentFacts(sf plugin.Surface, notes []string, replaced [
 		}
 		pairs = append(pairs, view.Pair{Key: key, Value: s})
 	}
-	if len(notes) > 0 {
-		pairs = append(pairs, view.Pair{Key: "note", Value: strings.Join(notes, "\n")})
-	}
 	return pairs
 }
 
 // dryRun is what would be issued, as the receipt would say it, and waiting the calls that wait
 // for it.
-func (i issuance) dryRun(sf plugin.Surface, prepared []core.Grant, plan view.Table, notes []string, replacing []core.Grant, waiting string) view.Sections {
+func (i issuance) dryRun(sf plugin.Surface, prepared []core.Grant, plan view.Table, replacing []core.Grant, waiting string) view.Sections {
 	if i.env != nil {
-		pairs := i.environmentFacts(sf, notes, replacing, true)
+		pairs := i.environmentFacts(sf, replacing, true)
 		if waiting != "" {
 			pairs = append(pairs, view.Pair{Key: "waiting", Value: waiting})
 		}
@@ -653,13 +667,13 @@ func (i issuance) dryRun(sf plugin.Surface, prepared []core.Grant, plan view.Tab
 			{ID: "grants", Title: "Grants", View: plan},
 		}}
 	}
+	would := fmt.Sprintf("would issue %s to %s: %d %s for %s", i.role.Name, i.agent, len(prepared),
+		format.Plural(len(prepared), "grant", "grants"), format.Duration(i.window))
 	if waiting != "" {
-		notes = append(notes, waiting)
+		would += "\n" + waiting
 	}
 	return view.Sections{Items: []view.Section{
-		{ID: "role", Title: "Role", View: view.Text{Body: fmt.Sprintf(
-			"would issue %s to %s: %d %s for %s", i.role.Name, i.agent, len(prepared),
-			format.Plural(len(prepared), "grant", "grants"), format.Duration(i.window)) + noteLines(notes)}},
+		{ID: "role", Title: "Role", View: view.Text{Body: would}},
 		{ID: "grants", Title: "Grants", View: plan},
 	}}
 }
@@ -667,11 +681,11 @@ func (i issuance) dryRun(sf plugin.Surface, prepared []core.Grant, plan view.Tab
 // listBeforeSigning is what a person reads before the passphrase is asked
 // for: a role's lines one by one, or an environment's facts — which are what
 // there is to decide on when the lines are a hundred of the same shape.
-func (i issuance) listBeforeSigning(w io.Writer, sf plugin.Surface, prepared []core.Grant, replaces, notes []string, replacing []core.Grant) {
+func (i issuance) listBeforeSigning(w io.Writer, sf plugin.Surface, prepared []core.Grant, replaces []string, replacing []core.Grant) {
 	if i.env != nil {
 		fmt.Fprintf(w, "rta: environment %s would issue %s to %s:\n", i.env.name,
 			format.Count(len(prepared), "grant", "grants"), i.agent)
-		printPairs(w, i.environmentFacts(sf, notes, replacing, true))
+		printPairs(w, i.environmentFacts(sf, replacing, true))
 		return
 	}
 	fmt.Fprintf(w, "rta: role %s would issue %s to %s:\n", i.role.Name,
@@ -682,11 +696,6 @@ func (i issuance) listBeforeSigning(w io.Writer, sf plugin.Surface, prepared []c
 			line += " — replaces " + replaces[n]
 		}
 		fmt.Fprintln(w, line)
-	}
-	// What the dry run and the receipt say of the lines, said before the
-	// passphrase too: it is the last place to stop.
-	for _, n := range notes {
-		fmt.Fprintln(w, "  note: "+n)
 	}
 }
 
@@ -712,13 +721,6 @@ func replacedWords(old core.Grant) string {
 		return "role " + old.Role + ", issued " + format.Ago(old.Issued) + ", " + left + " left"
 	}
 	return "by hand, " + left + " left"
-}
-
-func noteLines(notes []string) string {
-	if len(notes) == 0 {
-		return ""
-	}
-	return "\n" + strings.Join(notes, "\n")
 }
 
 func issueLine(g core.Grant) string {
