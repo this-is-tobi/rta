@@ -146,7 +146,7 @@ func confirmApprove(r consent.Request, role, ttl string, reveals bool, server, g
 	// above the question it is the subject of.
 	card := allowCard(r, reveals, role != "" || ttl != "", server)
 	if goesOn != "" {
-		card += cardRow("waiting", strings.ReplaceAll(goesOn, "\n", "\n"+cardRow("", ""))) + "\n"
+		card += cardRow("waiting", goesOn) + "\n"
 	}
 	answer, _ := putQuestion(textclean.Terminal(card), approveQuestion(r, role, ttl)+" [y/N] ")
 	switch strings.ToLower(answer) {
@@ -210,7 +210,7 @@ func allowCard(r consent.Request, reveals, granting bool, server string) string 
 	if who := r.Who(); who != "" {
 		head += " — " + who + " asked " + format.Ago(r.AskedAt)
 	}
-	fmt.Fprintln(&b, head)
+	fmt.Fprintln(&b, underTheFirst(head))
 	row := func(label, value string) { fmt.Fprintln(&b, cardRow(label, value)) }
 	if r.Profile != "" {
 		row("connection", r.Profile)
@@ -261,7 +261,16 @@ func allowCard(r consent.Request, reveals, granting bool, server string) string 
 }
 
 // cardRow is a line of the card, value beside what it is.
-func cardRow(label, value string) string { return fmt.Sprintf("  %-10s  %s", label, value) }
+func cardRow(label, value string) string {
+	return fmt.Sprintf("  %-10s  %s", label, underTheFirst(value))
+}
+
+// underTheFirst is value with every line after its first behind the column that the values of
+// a card are in. An agent writes some of them and names others: a line of its own that began
+// where the lines of a card do was a second call on it, under the one that is asked about.
+func underTheFirst(value string) string {
+	return strings.ReplaceAll(value, "\n", "\n"+strings.Repeat(" ", 14))
+}
 
 // showCall is the command that has the whole of a call its card cut.
 func showCall(r consent.Request, server string) string {
