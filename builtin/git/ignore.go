@@ -23,6 +23,7 @@ import (
 	"github.com/go-git/go-git/v5/storage/filesystem"
 
 	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -819,7 +820,7 @@ func rootExcludeSources(repo *git.Repository, configs []scopedConfig, cerr error
 func namedSource(configs []scopedConfig, cerr error, root, key, byDefault string, files *repoFiles) []rootSource {
 	notRead := func(why string) []rootSource { return []rootSource{{shown: "core." + key, why: why}} }
 	noValue := valuelessIn(configs, "core", key)
-	switch p, writes, why := namedFile(configs, root, key, byDefault); {
+	switch p, writes, why := namedFile(files.req, configs, root, key, byDefault); {
 	case cerr != nil:
 		return notRead("reading the config that sets it: " + cerr.Error())
 	case noValue != "":
@@ -918,7 +919,7 @@ func sourceBeneath(files *repoFiles, judged string) (_ billy.Filesystem, name, w
 // with that unset. "" where it is set to nothing, which git reads as no file.
 // why is what keeps this from telling which file the value names
 // (configPathname).
-func namedFile(configs []scopedConfig, root, key, byDefault string) (path string, writes bool, why string) {
+func namedFile(req plugin.Request, configs []scopedConfig, root, key, byDefault string) (path string, writes bool, why string) {
 	set := false
 	for _, f := range configs {
 		if core := f.config.Raw.Section("core"); core.HasOption(key) {
@@ -929,7 +930,7 @@ func namedFile(configs []scopedConfig, root, key, byDefault string) (path string
 	case set && path == "":
 		return "", writes, ""
 	case set:
-		expanded, why := configPathname(path)
+		expanded, why := configPathname(req, path, writes)
 		if why != "" {
 			return "", writes, why
 		}
