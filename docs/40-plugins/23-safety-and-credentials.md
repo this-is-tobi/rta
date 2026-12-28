@@ -84,7 +84,7 @@ A plugin that talks to a service over HTTP sends its credential with every reque
 client := &http.Client{CheckRedirect: plugin.RedirectSameOrigin.CheckRedirect}
 ```
 
-It follows a redirect within the address the operator gave, such as a base path or a trailing slash behind a reverse proxy, at most five times, and only one that keeps a write a write. Anything else is refused as a `*plugin.RedirectRefusal` saying why. Word it for your reader with the setting that holds the address, and a sentence of your product's own when it sends redirects for a reason a reader should know:
+It follows a redirect within the address the operator gave, such as a base path or a trailing slash behind a reverse proxy, at most five times, and only one that keeps a write a write. Anything else is refused as a `*plugin.RedirectRefusal` saying why. Word it for your reader with the setting that holds the address and, when your product sends redirects for a reason a reader should know, that reason as a clause, `""` for none:
 
 ```go
 var refusal *plugin.RedirectRefusal
@@ -97,7 +97,7 @@ The refusal is coded `weather.redirect.refused`. It names where the answer point
 
 `plugin.RedirectReads` is for an API that is handed a credential in a request's body, as a token endpoint is a client secret or a password: a 307 or a 308 within the address would send it again, whole, to a path the server chose. A `GET` or a `HEAD` is followed as `plugin.RedirectSameOrigin` follows it, and any other request is sent once. Set it as the `Service`'s `Redirects`, and the refusal says why a write was not sent on where a read is.
 
-When your product sends redirects for a reason of its own, a `Service` says it for you. `RedirectCause` is that reason as a clause, `"a standby node answers what it cannot serve by naming the active node"`, and opens the hint of every refusal it can be behind: a redirect to another address, through a forward too, one down to plain HTTP, and one that loops. `RedirectHint` is a whole sentence for a redirect to another address met without a forward, and takes the place of the address the refusal would give there.
+When your product sends redirects for a reason of its own, a `Service` says it for you. `RedirectCause` is that reason as a clause, `"a standby node answers what it cannot serve by naming the active node"`, and opens the hint of every refusal it can be behind: a redirect to another address, through a forward too, one down to plain HTTP, and one that loops.
 
 When your plugin refuses a call for want of its credential, `plugin.CredentialSources(req, capability, input)` names where one goes the way this call reads it: the variable the host reads, which is the profile's own while a profile is in play and none for a labelled instance, the setting, and the store a profile maps from.
 

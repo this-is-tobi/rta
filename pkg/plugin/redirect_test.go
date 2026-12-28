@@ -232,9 +232,9 @@ func isReason(err error, reason RedirectReason) bool {
 	return errors.As(err, &refusal) && refusal.Reason == reason
 }
 
-// A refusal names the setting the way its reader changes it, gives the
-// product's own sentence for another address, and says the forward is why
-// when the call went through one.
+// A refusal names the setting the way its reader changes it, opens on why the
+// product redirects where it is told, and says the forward is why when the call
+// went through one.
 func TestARefusalSaysWhatToChangeWhereTheReaderChangesIt(t *testing.T) {
 	refusal := &RedirectRefusal{Status: 307, Method: "GET", Reason: RedirectElsewhere,
 		From: mustURL(t, "https://vault-0.internal:8200"), To: mustURL(t, "https://vault-1.internal:8200")}
@@ -245,11 +245,13 @@ func TestARefusalSaysWhatToChangeWhereTheReaderChangesIt(t *testing.T) {
 		!strings.HasPrefix(verr.Hint, "if the service answers there, what reaches it is --url https://vault-1.internal:8200;") {
 		t.Errorf("direct: %+v", verr)
 	}
-	if verr := refusal.Refusal(cli, "vault", "url", "a standby names the active node this way"); !strings.HasPrefix(verr.Hint, "a standby names the active node this way — ") {
-		t.Errorf("with the product's hint: %q", verr.Hint)
+	const cause = "a standby names the active node this way"
+	if got := refusal.Refusal(cli, "vault", "url", cause); got.Hint != cause+"; "+verr.Hint {
+		t.Errorf("with the product's cause: %q, want it in front of %q", got.Hint, verr.Hint)
 	}
 	forward := cli.WithProfile("prod", TunnelKube)
-	if verr := refusal.Refusal(forward, "vault", "url", "a standby names the active node this way"); !strings.Contains(verr.Hint, "outside the forward the profile opened") ||
+	if verr := refusal.Refusal(forward, "vault", "url", cause); !strings.HasPrefix(verr.Hint, cause+"; ") ||
+		!strings.Contains(verr.Hint, "outside the forward the profile opened") ||
 		!strings.Contains(verr.Message, "profile prod") {
 		t.Errorf("through a forward: %+v", verr)
 	}

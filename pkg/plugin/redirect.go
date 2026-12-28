@@ -135,21 +135,20 @@ func (p RedirectPolicy) CheckRedirect(next *http.Request, via []*http.Request) e
 
 // Refusal words e for req's reader under <namespace>.redirect.refused.
 // setting is the input that holds the service's URL, base path included, named
-// the way the reader changes it; hint is the product's own sentence for a
-// redirect to another address, what in the product sends one and what to point
-// at instead, "" for none. A forward is said to be why when the call went
-// through one, since its fix is the profile's.
+// the way the reader changes it; cause is what in the product sends a redirect,
+// a clause said where a Service's RedirectCause is, "" for none. A forward is
+// said to be why when the call went through one, since its fix is the profile's.
 //
 // The setting's value is read from req, to say what it has to be instead: the
 // whole of it, with the base path the service has at the new address, or, when
 // the redirect does not say, why it does not and no URL (movedTo).
-func (e *RedirectRefusal) Refusal(req Request, namespace, setting, hint string) *view.Error {
-	return e.refusal(req, namespace, setting, redirectWords{hint: hint})
+func (e *RedirectRefusal) Refusal(req Request, namespace, setting, cause string) *view.Error {
+	return e.refusal(req, namespace, setting, redirectWords{cause: cause})
 }
 
 // redirectWords are a product's own words for a refused redirect, each "" for
-// none: a Service's RedirectHint, RedirectCause and URLForm.
-type redirectWords struct{ hint, cause, form string }
+// none: a Service's RedirectCause and URLForm.
+type redirectWords struct{ cause, form string }
 
 // refusal is Refusal with everything a Service has to say of its product.
 func (e *RedirectRefusal) refusal(req Request, namespace, setting string, words redirectWords) *view.Error {
@@ -160,17 +159,14 @@ func (e *RedirectRefusal) refusal(req Request, namespace, setting string, words 
 	fix := e.because()
 	switch e.Reason {
 	case RedirectElsewhere:
-		follow := fix
 		switch {
 		case forward:
 			fix = "the address it named is the service's own, outside the forward the profile opened, and rta " +
 				"follows a redirect only within the address it was given: give the profile a connection that reaches it"
-		case words.hint != "":
-			fix = words.hint + " — " + follow
 		case moved != "":
-			fix = "if the service answers there, what reaches it is " + sf.SettingTo(setting, moved) + "; " + follow
+			fix = "if the service answers there, what reaches it is " + sf.SettingTo(setting, moved) + "; " + fix
 		default:
-			fix = unsaid + form + "; " + follow
+			fix = unsaid + form + "; " + fix
 		}
 	case RedirectUpgrade:
 		switch {
