@@ -485,13 +485,14 @@ func renameOptions() *object.DiffTreeOptions {
 }
 
 // detectRenames pairs a commit's deletions with its additions as renames: by
-// identical content (sameContent), then by similar content, as go-git does. Past the budget or the time renameReads holds the second to, past
+// identical content (sameContent), then by similar content (similarContent).
+// Past the budget or the time renameReads holds the second to, past
 // renameLimit, or where one of them cannot be read, only identical content pairs
 // them, which costs no read at all, and byHash says why. The file deleted and
 // the file added are then both shown, as they are when nothing was renamed.
 func detectRenames(changes object.Changes) (_ object.Changes, byHash string) {
 	settled, rest := sameContent(changes)
-	found, err := object.DetectRenames(rest, renameOptions())
+	found, err := similarContent(rest)
 	switch {
 	case errors.Is(err, errRenameBudget):
 		byHash = fmt.Sprintf("reads more than %d MiB", maxTotalDiffBytes>>20)
@@ -519,7 +520,7 @@ func detectRenames(changes object.Changes) (_ object.Changes, byHash string) {
 // content, as git pairs them before it compares any: each addition, in the order of the
 // paths, with the first deletion left that has its name in another directory, or else the
 // first one left, of the first hundred. rest is what may still be paired by similar
-// content, which go-git looks for among regular files alone; settled is all else.
+// content, as git looks for among files alone, not links or submodules; settled is all else.
 //
 // **go-git's own way of it lost files.** Where two or more of the deleted files had the
 // content of an added one, and none a name like it or the mode it has, the addition was
@@ -562,14 +563,46 @@ func sameContent(changes object.Changes) (settled, rest object.Changes) {
 	for _, c := range inOrder {
 		switch {
 		case paired[c]:
-		case c.From.Name == "" && c.To.TreeEntry.Mode != filemode.Regular,
-			c.To.Name == "" && c.From.TreeEntry.Mode != filemode.Regular:
+		case c.From.Name == "" && kindOf(c.To.TreeEntry.Mode) != filemode.Regular,
+			c.To.Name == "" && kindOf(c.From.TreeEntry.Mode) != filemode.Regular:
 			settled = append(settled, c)
 		default:
 			rest = append(rest, c)
 		}
 	}
 	return settled, rest
+}
+
+// similarContent pairs the files that changes, the rest sameContent leaves, added with
+// ones they deleted of similar content, as go-git's default options do.
+//
+// **go-git compares no file that is run**, only those of the one mode of a file that is
+// not: a script moved and edited was one file deleted and another added, and git.blame
+// gave each of its lines to the commit that moved it. git compares them all, so each is
+// handed over as a file that is not run, and has its own mode in what is handed back.
+func similarContent(changes object.Changes) (object.Changes, error) {
+	given := make(object.Changes, len(changes))
+	was := map[object.ChangeEntry]object.ChangeEntry{}
+	for i, c := range changes {
+		both := *c
+		for _, e := range []*object.ChangeEntry{&both.From, &both.To} {
+			if e.Name != "" && e.TreeEntry.Mode != filemode.Regular && kindOf(e.TreeEntry.Mode) == filemode.Regular {
+				own := *e
+				e.TreeEntry.Mode = filemode.Regular
+				was[*e] = own
+			}
+		}
+		given[i] = &both
+	}
+	found, err := object.DetectRenames(given, renameOptions())
+	for _, c := range found {
+		for _, e := range []*object.ChangeEntry{&c.From, &c.To} {
+			if own, changed := was[*e]; changed {
+				*e = own
+			}
+		}
+	}
+	return found, err
 }
 
 // unpaired counts the changes that add a file and the ones that delete one.
