@@ -210,6 +210,9 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 	if verr != nil {
 		return nil, verr
 	}
+	if answered == "" {
+		notes = append(iss.ofAgent(), notes...)
+	}
 	// What each line replaces, read before the lock so it can be shown
 	// before the passphrase. Advisory for that reason: only what Issue
 	// hands back from inside its locked callback is what actually went.
@@ -570,7 +573,7 @@ func (i issuance) build(sf plugin.Surface, catalog func() []plugin.Capability, a
 ) ([]core.Grant, []view.Error, *view.Error) {
 	var prepared []core.Grant
 	var notes []view.Error
-	note := func(s string) { notes = append(notes, view.Error{Code: "grant.note", Message: s, Advisory: true}) }
+	note := func(s string) { notes = append(notes, noteOf(s)) }
 	if i.env != nil {
 		for _, s := range i.env.skippedLines() {
 			note("skipped by policy: " + s)
@@ -604,9 +607,10 @@ func (i issuance) build(sf plugin.Surface, catalog func() []plugin.Capability, a
 		about := []string{cappedNote(n), inactiveProfileNote(g), unusableProfileNote(catalog, artifact, refused, g)}
 		// How far a line reaches, said for a role's as it is for a typed grant: a
 		// role is read as a list of words, and `kv` among them is every capability
-		// of the store. A bundle's rows each name one capability.
+		// of the store. A bundle's rows each name one capability, and the connection
+		// it is called on.
 		if i.role != nil {
-			about = append(about, reachNotes(catalog, g)...)
+			about = append(append(about, reachNotes(catalog, g)...), credentialNote(catalog, g), profilelessNote(catalog, g))
 		}
 		for _, s := range about {
 			if s == "" {
@@ -638,6 +642,22 @@ func (i issuance) takeBack(sf plugin.Surface) string {
 		return takeBack(sf, i.role.Name, i.agent)
 	}
 	return sf.Call("grant.revoke", plugin.Arg{Name: "profile", Value: i.env.name}, plugin.Arg{Name: "agent", Value: i.agent})
+}
+
+// ofAgent is what is to be known of the agent the grants are for, as build says it of the grants.
+// Asked before any is issued, since a name that holds a grant is one that is known. Not for the
+// answer to a waiting call, whose agent is known by it and whose receipt names the locks.
+func (i issuance) ofAgent() (notes []view.Error) {
+	for _, s := range []string{UnknownAgentNote(i.agent), lockedNote(i.agent, len(i.lines))} {
+		if s != "" {
+			notes = append(notes, noteOf(s))
+		}
+	}
+	return notes
+}
+
+func noteOf(said string) view.Error {
+	return view.Error{Code: "grant.note", Message: strings.TrimPrefix(said, "note: "), Advisory: true}
 }
 
 // environmentFacts is the bundle's facts with what it replaces, for the

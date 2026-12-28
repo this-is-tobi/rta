@@ -80,11 +80,11 @@ func TestARoleSaysHowFarItReachesBeforeAfterAndInsteadOfIssuing(t *testing.T) {
 	unlock := unlockPrompted
 	t.Cleanup(func() { unlockPrompted = unlock })
 	unlockPrompted = func(plugin.Request) (guard.Signer, *view.Error) { return guard.Unlock("correct horse") }
-	if got := noted(t, issueKV(map[string]any{"role": "oncall", "agent": "probe"}, true)); !slices.EqualFunc(got, want, strings.HasPrefix) {
+	if got := noted(t, issueKV(map[string]any{"role": "oncall", "agent": "test"}, true)); !slices.EqualFunc(got, want, strings.HasPrefix) {
 		t.Errorf("the dry run warns\n%q, want\n%q", got, want)
 	}
 	var issued view.View
-	listed := captureStderr(t, func() { issued = issueKV(map[string]any{"role": "oncall", "agent": "probe"}, false) })
+	listed := captureStderr(t, func() { issued = issueKV(map[string]any{"role": "oncall", "agent": "test"}, false) })
 	if got := noted(t, issued); !slices.EqualFunc(got, want, strings.HasPrefix) {
 		t.Errorf("the receipt warns\n%q, want\n%q", got, want)
 	}

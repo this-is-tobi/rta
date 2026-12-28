@@ -261,6 +261,7 @@ func TestACallGoesOnByACountedGrantOfARole(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				configDir, _ := roleSetup(t)
 				ownRole(t, configDir, "  dev:\n    grants:\n      - kv.get --max-uses 1\n      - kv.env\n")
+				connect(t, "claude")
 				request := served(t, waitingFor("claude", "kv.get", "db-password"))
 				if refused {
 					onlyOneIsWritten(t, 0)

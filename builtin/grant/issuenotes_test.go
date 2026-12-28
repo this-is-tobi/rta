@@ -115,3 +115,44 @@ func TestWhatIsIssuedOtherThanItWasAskedForIsSaidBeforeThePassphrase(t *testing.
 		t.Errorf("it warns %q, want of the policy and of the window", got)
 	}
 }
+
+// A typed grant is told of an agent that nobody has seen, of one that is locked, of a connection a
+// call would have to name and of a credential that a profile keeps from the agent. The same grant as
+// the line of a role was issued without a word of any.
+func TestARoleSaysOfItsLinesWhatATypedGrantSays(t *testing.T) {
+	both := func() []plugin.Capability { return append(envCatalog(), kvCatalog()...) }
+	for name, c := range map[string]struct {
+		role   string
+		config string
+		agent  string
+		locked bool
+		want   []string
+	}{
+		"an agent nobody has seen": {"      - kv.env db-password\n", "", "cluade", false, []string{
+			`no agent named "cluade" has connected, holds a grant or appears in the record — this machine knows claude, test (did you mean claude?)`}},
+		"an agent that is locked, once for its lines": {"      - kv.env db-password\n      - kv.get db-password\n", "", "claude", true, []string{
+			"agent claude is locked, so these grants do nothing until `rta lock rm claude`"}},
+		"a line that names no connection": {"      - db.vacuum\n      - kv.env db-password\n", envConfig, "claude", false, []string{
+			"db.vacuum: db has 1 profile (staging), and an agent's call on it must name one"}},
+		"a line that reads what a profile keeps": {"      - kv.get staging-db-password\n", hiddenCredentials, "claude", false, []string{
+			"kv.get staging-db-password: kv entry staging-db-password is kept from the agent by profiles prod and staging"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			configDir, _ := roleSetup(t)
+			writeFile(t, filepath.Join(configDir, "config.yaml"), c.config+"roles:\n  dev:\n    grants:\n"+c.role)
+			connect(t, "claude")
+			if c.locked {
+				freeze(t, c.agent)
+			}
+			for _, dry := range []bool{true, false} {
+				v, err := runIssue(context.Background(), issueReq(map[string]any{"role": "dev", "agent": c.agent}, dry, false), both, builtIn, noneRefused)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := noted(t, v); !slices.EqualFunc(got, c.want, strings.HasPrefix) {
+					t.Errorf("dry run %v: it warns\n%q, want\n%q", dry, got, c.want)
+				}
+			}
+		})
+	}
+}
