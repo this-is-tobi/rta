@@ -370,7 +370,8 @@ func runRestore(_ context.Context, req plugin.Request) (view.View, error) {
 	if verr != nil {
 		return nil, verr
 	}
-	seed, err := fromMnemonic(words)
+	// The list is in lower case, and a phone starts a line with a capital.
+	seed, err := fromMnemonic(strings.ToLower(words))
 	if err != nil {
 		return nil, view.Errorf("keys.restore.words", "%v", err).
 			WithHint("check the words are typed correctly, in order and space-separated, and came from " +

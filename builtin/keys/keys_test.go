@@ -284,6 +284,8 @@ func TestRestoredKeyMaterialIsIdenticalButThePemBytesAreNot(t *testing.T) {
 	}
 
 	out := filepath.Join(dir, "restored")
+	// A phone writes the first word of a line with a capital, and the list has none.
+	words = strings.ToUpper(words[:1]) + words[1:len(words)-1] + strings.ToUpper(words[len(words)-1:])
 	if _, err := runRestore(context.Background(), req(map[string]any{"out": out, "words": words})); err != nil {
 		t.Fatal(err)
 	}
