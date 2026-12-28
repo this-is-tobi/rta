@@ -330,7 +330,7 @@ func hooksDir(ctx context.Context, req plugin.Request, repo *git.Repository, fs 
 	case value == "":
 		return filesystemTop, base, ownedByOperator, warnings, nil
 	}
-	expanded, why := configPathname(value)
+	expanded, why := configPathname(req, value, !ownedByOperator)
 	if why != "" {
 		return "", "", false, nil, fmt.Errorf("the directory it names is not one this can tell, since %s", why)
 	}

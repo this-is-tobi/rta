@@ -290,7 +290,7 @@ func (r *configReading) expand(from scopedConfig, lines []configLine, depth int,
 		}
 		value, conditional, why, verdict, err := r.directive(cur, l)
 		if err == nil && verdict == follows {
-			value, why, err = includePath(cur, value)
+			value, why, err = includePath(r.req, cur, value)
 			if why != "" {
 				verdict = cannotTell
 			}
@@ -750,8 +750,8 @@ const (
 // from telling, and err what git stops at: a ~user it cannot expand, and a
 // relative path in its environment, which is no file ("relative config
 // includes must come from files").
-func includePath(f scopedConfig, value string) (path, why string, err error) {
-	expanded, why := configPathname(value)
+func includePath(req plugin.Request, f scopedConfig, value string) (path, why string, err error) {
+	expanded, why := configPathname(req, value, f.callerWrites())
 	switch {
 	case why == homeUnset:
 		return "", "", fmt.Errorf("%s includes %s, and %s (could not expand include path)", f.place(), value, why)
@@ -773,6 +773,7 @@ func includePath(f scopedConfig, value string) (path, why string, err error) {
 const (
 	homeUnset   = "HOME is not set for git to expand ~ by"
 	userUnknown = "its home directory is one this cannot look up"
+	userOutside = "the account it names has no home directory under the server's roots"
 )
 
 // configPathname is value, a path git's config holds, as git's
@@ -788,15 +789,31 @@ const (
 // a directory named ~ci in the working tree: git.hooks listed what was there
 // as the hooks git runs, and git.status applied a core.excludesFile under it
 // that git never reads.
-func configPathname(value string) (path, why string) {
+//
+// **Whether the machine has an account is not a caller's to ask.** Over MCP a config
+// the caller can write, as writes says this one is, named the home directory of any
+// ~user in the refusal of a file under it, and said of one there is not that it
+// cannot look it up. Now it gets one answer for both, unless that home is under the
+// roots (userOutside).
+func configPathname(req plugin.Request, value string, writes bool) (path, why string) {
 	if strings.HasPrefix(value, installPrefix) {
 		return "", prefixUnknown
 	}
 	expanded, ok := interpolatePath(value, false)
+	own := value == "~" || strings.HasPrefix(value, "~/")
+	if strings.HasPrefix(value, "~") && !own && writes && bounded(req) {
+		if ok {
+			_, where, _ := placeOf(req, expanded)
+			ok = where == readBeneath
+		}
+		if !ok {
+			return "", userOutside
+		}
+	}
 	switch {
 	case ok:
 		return expanded, ""
-	case value == "~" || strings.HasPrefix(value, "~/"):
+	case own:
 		return "", homeUnset
 	}
 	return "", userUnknown

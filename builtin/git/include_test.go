@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -406,6 +407,45 @@ func pipeOpened(t *testing.T, path string) (opened func() bool) {
 			_ = f.Close()
 		}
 		return false
+	}
+}
+
+// A config the caller of an MCP server can write names ~user, and what became of it
+// told whether the machine has that account and where its home directory is. Every
+// answer that reads such a path is the same for an account there is, as root is
+// everywhere, and for one there is not.
+func TestAnAccountOfTheMachineIsNotToldOfOverMCP(t *testing.T) {
+	machineConfig(t, "")
+	dir, repo := testRepo(t)
+	commitFileAt(t, repo, dir, "a.txt", "v1\n", "initial", time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
+	// What each of the two files may reach, without which nothing is said of it.
+	writeFile(t, dir, "a.txt", "v2\n")
+	writeFile(t, dir, "new.txt", "new\n")
+	const no = "nosuchaccount"
+	for _, set := range []string{"[core]\n\texcludesFile = ~%s/x\n", "[core]\n\tattributesFile = ~%s/x\n",
+		"[core]\n\thooksPath = ~%s/x\n", "[include]\n\tpath = ~%s/x\n"} {
+		answers := func(account string) string {
+			writeFile(t, dir, ".git/config", "[core]\n\tbare = false\n"+strings.Replace(set, "%s", account, 1))
+			return strings.ReplaceAll(answersOf(t, mcpReq(t, dir, dir)), "~"+account, "~"+no)
+		}
+		if there, not := answers("root"), answers(no); there != not {
+			t.Errorf("with %q, an account there is:\n%s\nand one there is not:\n%s", set, there, not)
+		} else if !strings.Contains(there, userOutside) {
+			t.Errorf("with %q, nothing says why:\n%s", set, there)
+		}
+	}
+
+	root, err := user.Lookup("root")
+	if err != nil {
+		t.Skip("no root to look up")
+	}
+	for name, r := range map[string]plugin.Request{"at a terminal": req(t, dir, nil), "under the roots": mcpReq(t, "/", dir)} {
+		if path, why := configPathname(r, "~root/x", true); path != root.HomeDir+"/x" || why != "" {
+			t.Errorf("%s, ~root/x is %q, %q", name, path, why)
+		}
+	}
+	if path, why := configPathname(mcpReq(t, dir, dir), "~root/x", false); path != root.HomeDir+"/x" || why != "" {
+		t.Errorf("in the operator's own config, ~root/x is %q, %q", path, why)
 	}
 }
 
