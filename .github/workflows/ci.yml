@@ -228,6 +228,11 @@ jobs:
       # ordering luck, no data races. All three have caught something real.
       TEST_COMMAND: make hard-tui SHARD=${{ matrix.shard }}
       RUNNERS: '[["ubuntu-latest"]]'
+      # The tests' own cache, apart from the one the linter and the builds read
+      # (cache.yml), in every job that runs them.
+      CACHE_DEPENDENCY_PATH: |
+        go.sum
+        go.mod
 
   test-race-app:
     name: Test (race detector, the commands ${{ matrix.shard }})
@@ -245,6 +250,9 @@ jobs:
     with:
       TEST_COMMAND: make hard-app SHARD=${{ matrix.shard }}
       RUNNERS: '[["ubuntu-latest"]]'
+      CACHE_DEPENDENCY_PATH: |
+        go.sum
+        go.mod
 
   test-race-rest:
     name: Test (race detector, the rest, ${{ matrix.part }})
@@ -262,6 +270,9 @@ jobs:
     with:
       TEST_COMMAND: make hard-rest PART=${{ matrix.part }}
       RUNNERS: '[["ubuntu-latest"]]'
+      CACHE_DEPENDENCY_PATH: |
+        go.sum
+        go.mod
 
   # What the race pass cannot run (the Makefile says which tests, and why).
   test-unraced:
@@ -274,6 +285,9 @@ jobs:
     with:
       TEST_COMMAND: make plain-unraced
       RUNNERS: '[["ubuntu-latest"]]'
+      CACHE_DEPENDENCY_PATH: |
+        go.sum
+        go.mod
 
   # The suite on arm64 Linux, and the profile, from one run over the whole
   # module. It is one measurement and not the sum of several, and the total is
@@ -300,7 +314,10 @@ jobs:
       # target. That gap hid a real bug (sys.cpu rendered a blank model on every
       # Pi and Graviton) until the suite was run in an arm64 container by hand;
       # the arm runner makes that reading automatic.
-      RUNNERS: '[["ubuntu-24.04-arm"]]'
+      RUNNERS: '[["ubuntu-26.04-arm"]]'
+      CACHE_DEPENDENCY_PATH: |
+        go.sum
+        go.mod
       COVERAGE: true
       # Most of this module is exercised from other packages' tests, which
       # reads as untested without this.
@@ -328,6 +345,9 @@ jobs:
     with:
       TEST_COMMAND: ${{ matrix.command }}
       RUNNERS: '[["macos-latest"]]'
+      CACHE_DEPENDENCY_PATH: |
+        go.sum
+        go.mod
 
   # The tests that read prose, for every pull request the test jobs skip.
   #
@@ -361,6 +381,9 @@ jobs:
     with:
       PACKAGES: ./internal/app ./internal/textclean
       RUNNERS: '[["ubuntu-latest"]]'
+      CACHE_DEPENDENCY_PATH: |
+        go.sum
+        go.mod
       RACE: false
       SHUFFLE: true
       COUNT: "1"
@@ -442,7 +465,7 @@ jobs:
     with:
       IMAGE_ARTIFACT: ${{ needs.build-docker.outputs.artifact-prefix }}-arm64
       COMMAND: --version
-      RUNS_ON: '["ubuntu-24.04-arm"]'
+      RUNS_ON: '["ubuntu-26.04-arm"]'
 
   # **The full image, built only when it changed.** It is a different build
   # of a different thing: every plugin the official index lists, installed
@@ -497,8 +520,8 @@ jobs:
     name: Check the binary size
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
-    # Not ubuntu-latest: cache.yml fills this image's cache with the builds, and
-    # the other's with the tests.
+    # The image the shared workflows name, and not ubuntu-latest: once that is a
+    # newer one, the builds cache.yml compiled are not found there.
     runs-on: ubuntu-26.04
     permissions:
       contents: read
