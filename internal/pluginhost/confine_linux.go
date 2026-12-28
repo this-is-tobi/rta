@@ -181,7 +181,7 @@ func strictPolicy(d DenySet, name string) []string {
 
 // homeForms is the home directory as a rule names it, or nothing where there is none.
 func homeForms() []string {
-	if h, err := os.UserHomeDir(); err == nil && h != "" {
+	if h := paths.Home(); h != "" {
 		return withTarget(h)
 	}
 	return nil
@@ -458,7 +458,7 @@ func confineLaunch(cmd *exec.Cmd, d DenySet, dir string) {
 // may hold what the rest of it holds. A plugin's own binary is allowed on its
 // own, wherever it was installed.
 func pathDirs(d DenySet) []string {
-	home, _ := os.UserHomeDir()
+	home := paths.Home()
 	var out []string
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
 		if !filepath.IsAbs(dir) {

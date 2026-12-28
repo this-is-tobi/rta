@@ -47,7 +47,7 @@ func CheckPath(raw string) (string, *view.Error) {
 		return "", bad("%s is not there to read: %v", p, err)
 	}
 	var homes []string
-	if home, _ := os.UserHomeDir(); home != "" {
+	if home := paths.Home(); home != "" {
 		for _, h := range withTarget(home) {
 			homes = append(homes, h, filepath.Join(dataVolume, h))
 		}

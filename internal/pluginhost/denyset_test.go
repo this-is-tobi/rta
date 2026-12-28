@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/this-is-tobi/rta/internal/credname"
+	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -481,5 +482,20 @@ func TestTheDenySetIsStableAcrossCalls(t *testing.T) {
 	if specHash(first) == specHash(granted) {
 		t.Error("a grant did not change the spec hash, so a granted plugin would " +
 			"reuse the process of an ungranted one")
+	}
+}
+
+// A service started without HOME, or with one that is no whole path, has its account's
+// credentials where they always are. Nothing was denied for them there.
+func TestCredentialsAreDeniedWhereHomeIsNotSet(t *testing.T) {
+	for _, home := range []string{"", "."} {
+		t.Setenv("HOME", home)
+		account := paths.Home()
+		if account == "" {
+			t.Skip("the account database has no home for this account")
+		}
+		if got, want := tier2()[plugin.NeedSSH], filepath.Join(account, ".ssh"); !slices.Contains(got, want) {
+			t.Errorf("with HOME=%q, the ssh need covers %q, want %q", home, got, want)
+		}
 	}
 }
