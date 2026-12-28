@@ -45,13 +45,13 @@ func parseSelector(s string) (cycleSelector, *view.Error) {
 	sel := cycleSelector{ranged: true}
 	var ok bool
 	if before != "" {
-		if sel.lo, ok = numericCycle(before); !ok {
+		if sel.lo, ok = numericCycle(withoutV(before)); !ok {
 			return cycleSelector{}, view.Errorf("eol.cycle.selector", "%q is not a number a range can start from", before).
 				WithHint("a range runs between numbered cycles — 13..16, 15.., ..16; a codename like bookworm is named on its own")
 		}
 	}
 	if after != "" {
-		if sel.hi, ok = numericCycle(after); !ok {
+		if sel.hi, ok = numericCycle(withoutV(after)); !ok {
 			return cycleSelector{}, view.Errorf("eol.cycle.selector", "%q is not a number a range can end at", after).
 				WithHint("a range runs between numbered cycles — 13..16, 15.., ..16; a codename like bookworm is named on its own")
 		}
@@ -71,7 +71,11 @@ func (sel cycleSelector) pick(releases []eolapi.Release) []eolapi.Release {
 		if r, found := findRelease(releases, sel.exact); found {
 			return []eolapi.Release{r}
 		}
-		if r, found := cycleOfVersion(releases, sel.exact); found {
+		version := withoutV(sel.exact)
+		if r, found := findRelease(releases, version); found {
+			return []eolapi.Release{r}
+		}
+		if r, found := cycleOfVersion(releases, version); found {
 			return []eolapi.Release{r}
 		}
 		return nil
@@ -114,6 +118,15 @@ func cycleOfVersion(releases []eolapi.Release, version string) (eolapi.Release, 
 		}
 	}
 	return eolapi.Release{}, false
+}
+
+// withoutV is a version without the v it is written with in a git tag and by `kubectl
+// version`, and any other name as it is.
+func withoutV(name string) string {
+	if len(name) > 1 && (name[0] == 'v' || name[0] == 'V') && name[1] >= '0' && name[1] <= '9' {
+		return name[1:]
+	}
+	return name
 }
 
 // numericCycle reads "15", "9.6" or "24.04" as components; anything else is

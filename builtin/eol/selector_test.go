@@ -118,7 +118,12 @@ func TestPickTakesAVersionForTheCycleItBelongsTo(t *testing.T) {
 		{"9.7", ""},
 		{"17.1", ""},
 		{"bookworm.1", ""},
-		{"v16.2", ""},
+		// `kubectl version` and a git tag write it with a v.
+		{"v16.2", "16"},
+		{"V1.29.4", "1.29"},
+		{"v24.04", "24.04"},
+		{"version", ""},
+		{"vbookworm", ""},
 		{"16a.2", ""},
 	} {
 		sel, verr := parseSelector(c.sel)
@@ -126,6 +131,19 @@ func TestPickTakesAVersionForTheCycleItBelongsTo(t *testing.T) {
 			t.Fatalf("parseSelector(%q): %v", c.sel, verr)
 		}
 		if got := names(sel.pick(releases)); got != c.want {
+			t.Errorf("pick(%q) = %q, want %q", c.sel, got, c.want)
+		}
+	}
+}
+
+// A range is written with it as well, and a cycle whose own name has one is found by it.
+func TestPickReadsAVersionsV(t *testing.T) {
+	for _, c := range []struct{ sel, want string }{{"v9.6..v16", "16,9.6"}, {"v3", "v3"}, {"3", "3"}} {
+		sel, verr := parseSelector(c.sel)
+		if verr != nil {
+			t.Fatalf("parseSelector(%q): %v", c.sel, verr)
+		}
+		if got := names(sel.pick(numbered("18", "16", "9.6", "v3", "3"))); got != c.want {
 			t.Errorf("pick(%q) = %q, want %q", c.sel, got, c.want)
 		}
 	}
