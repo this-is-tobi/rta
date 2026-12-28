@@ -435,13 +435,16 @@ FUZZ_TARGETS := internal/textclean:FuzzTerminal internal/textclean:FuzzModel \
 # and a failing input saved closer to how it was found.
 FUZZMINIMIZETIME ?= 5x
 
+# The targets after one that fails are fuzzed as well, or what it found hides what they
+# would have, for as long as nobody has fixed it.
 fuzz: ## Fuzz every hostile-input parser for FUZZTIME each
-	@for t in $(FUZZ_TARGETS); do \
+	@failed=""; for t in $(FUZZ_TARGETS); do \
 		pkg=$${t%%:*}; name=$${t#*:}; \
 		echo "==> $$pkg $$name"; \
 		go test ./$$pkg -run '^$$' -fuzz="^$$name\$$" -fuzztime=$(FUZZTIME) \
-			-fuzzminimizetime=$(FUZZMINIMIZETIME) || exit 1; \
-	done
+			-fuzzminimizetime=$(FUZZMINIMIZETIME) || failed="$$failed $$t"; \
+	done; \
+	if [ -n "$$failed" ]; then echo "fuzz: failed:$$failed"; exit 1; fi
 
 check: vet hard ## vet, then the hard test run
 
