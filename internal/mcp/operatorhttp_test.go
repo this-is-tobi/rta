@@ -7,12 +7,15 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/guard"
+	"github.com/this-is-tobi/rta/internal/lockdown"
 	"github.com/this-is-tobi/rta/internal/operator"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -495,5 +498,63 @@ func TestRefusalsAreClassifiedNotPaged(t *testing.T) {
 		if got := statusFor(code); got != want {
 			t.Errorf("statusFor(%s) = %d, want %d", code, got, want)
 		}
+	}
+}
+
+// A watch on the queue looks every few seconds for hours, and a dashboard at its status: the
+// log says that the key began to look, and not each time. A change is said every time, and so
+// is a read after a while without one.
+func TestAKeyThatKeepsLookingIsLoggedOnce(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	signer, roster := enrolled(t, "tobi")
+	var log bytes.Buffer
+	h := NewOperatorHandler(OperatorConfig{Roster: roster, URL: "https://lab.example.com", Stderr: &log})
+	call := func(verb string, payload []byte) int {
+		t.Helper()
+		asked := httptest.NewRecorder()
+		h.ServeHTTP(asked, httptest.NewRequest(http.MethodPost, "/operator/v1/challenge", nil))
+		var challenge struct{ Nonce string }
+		if err := json.Unmarshal(asked.Body.Bytes(), &challenge); err != nil {
+			t.Fatal(err)
+		}
+		body, err := json.Marshal(signer.Sign("https://lab.example.com", challenge.Nonce, verb, payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		answered := httptest.NewRecorder()
+		h.ServeHTTP(answered, httptest.NewRequest(http.MethodPost, "/operator/v1/call", bytes.NewReader(body)))
+		return answered.Code
+	}
+	said := func(verb string) int { return strings.Count(log.String(), "called "+verb+"\n") }
+	for range 3 {
+		call(operator.VerbStatus, nil)
+		call(operator.VerbLockList, nil)
+		call(operator.VerbLockRm, []byte(`{}`))
+	}
+	if said(operator.VerbStatus) != 1 || said(operator.VerbLockList) != 1 || said(operator.VerbLockRm) != 3 {
+		t.Errorf("want each read once and each change every time:\n%s", log.String())
+	}
+	// A key that is locked while it reads on is refused from then on, and that is said: the
+	// reads that were let through are the ones there is nothing to say of.
+	locked, _ := lockdown.Build("operator", "tobi", "a laptop is missing", "", "terminal")
+	if verr := lockdown.Add(locked); verr != nil {
+		t.Fatal(verr)
+	}
+	log.Reset()
+	for range 2 {
+		if code := call(operator.VerbStatus, nil); code != http.StatusForbidden {
+			t.Fatalf("a locked key was answered with %d", code)
+		}
+	}
+	if said(operator.VerbStatus) != 2 {
+		t.Errorf("the reads refused to a locked key are not all said:\n%s", log.String())
+	}
+	log.Reset()
+	was := readsApart
+	t.Cleanup(func() { readsApart = was })
+	readsApart = 0
+	call(operator.VerbStatus, nil)
+	if said(operator.VerbStatus) != 1 {
+		t.Errorf("a read after a while without one is not said:\n%s", log.String())
 	}
 }

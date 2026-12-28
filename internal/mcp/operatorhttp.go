@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/agentlog"
@@ -119,7 +120,7 @@ const maxEnvelopeBytes = 1 << 20
 // under /operator/v1/. Patterns carry the full path because the mount does
 // not strip the prefix.
 func NewOperatorHandler(cfg OperatorConfig) http.Handler {
-	h := &operatorHandler{cfg: cfg, nonces: operator.NewNonces(cfg.NonceTTL), locks: lockdown.NewPin()}
+	h := &operatorHandler{cfg: cfg, nonces: operator.NewNonces(cfg.NonceTTL), locks: lockdown.NewPin(), reads: map[string]time.Time{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /operator/v1/challenge", h.challenge)
 	mux.HandleFunc("POST /operator/v1/call", h.call)
@@ -130,6 +131,34 @@ type operatorHandler struct {
 	cfg    OperatorConfig
 	nonces *operator.Nonces
 	locks  *lockdown.Pin
+
+	mu sync.Mutex
+	// reads is when each key last made each read, for goesOn.
+	reads map[string]time.Time
+}
+
+// readsApart is how long a key has to leave a read alone for the next one to be logged again.
+// A variable, so that a test need not wait.
+var readsApart = time.Minute
+
+// goesOn is whether a verified call is one more of a read its key keeps making.
+//
+// `rta agent watch` looks at the queue every three seconds for as long as it is open, and a
+// dashboard at the status: a line for each buried what the log is read for, a refusal and a
+// change among them. The first says that somebody looks, and it is said again once they have
+// stopped for a while. One that is refused is said each time (call): a key that was locked or
+// ran out while it looked is what the log is read for. No key that is not enrolled gets here,
+// so neither does the map grow.
+func (h *operatorHandler) goesOn(fingerprint, verb string) bool {
+	if !operator.RoleRead.Allows(verb) {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now, key := time.Now(), fingerprint+" "+verb
+	last, known := h.reads[key]
+	h.reads[key] = now
+	return known && now.Sub(last) < readsApart
 }
 
 func (h *operatorHandler) logf(format string, args ...any) {
@@ -200,7 +229,11 @@ func (h *operatorHandler) call(w http.ResponseWriter, r *http.Request) {
 			id.Label, env.Fingerprint, env.Verb))
 		return
 	}
-	h.logf("%s (%s) called %s", id.Label, env.Fingerprint, env.Verb)
+	called := func() { h.logf("%s (%s) called %s", id.Label, env.Fingerprint, env.Verb) }
+	goesOn := h.goesOn(env.Fingerprint, env.Verb)
+	if !goesOn {
+		called()
+	}
 	// The row is written before the response leaves, never in a defer
 	// after it: a mutation the caller has seen acknowledged must already
 	// be in the record, or a crash between the two acknowledges an action
@@ -208,6 +241,9 @@ func (h *operatorHandler) call(w http.ResponseWriter, r *http.Request) {
 	// runs before the handler returns the result to the SDK.
 	rec := h.mutationEntry(env, id.Label)
 	status, answer := h.answer(env, id, rec)
+	if goesOn && status != http.StatusOK {
+		called()
+	}
 	if rec != nil {
 		record(rec.Entry)
 	}
