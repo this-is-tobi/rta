@@ -104,7 +104,8 @@ func (w Watch) at(ctx context.Context, client operatorid.Client, at console) (vi
 		return nil, first.verr
 	}
 	s := &watching{Watch: w, console: at, client: client, looks: make(chan look),
-		seen: map[string]bool{}, settled: map[string]bool{}, named: map[string]bool{}}
+		seen: map[string]bool{}, settled: map[string]bool{}, named: map[string]bool{},
+		unsure: map[string]time.Time{}}
 	s.began = s.now()
 	s.until = s.began.Add(w.For)
 	s.client.Still = s.over
@@ -177,11 +178,14 @@ func (s *watching) finish() {
 
 // look is one look at a server's queue.
 type look struct {
-	list operatorid.ConsentList
-	verr *view.Error
+	// began is when it was asked for: the list is no older than that, and may be no newer.
+	began time.Time
+	list  operatorid.ConsentList
+	verr  *view.Error
 }
 
 func lookAt(ctx context.Context, client operatorid.Client) (l look) {
+	l.began = time.Now()
 	l.verr = client.Call(ctx, operatorid.VerbConsentList, nil, &l.list)
 	return l
 }
@@ -202,6 +206,9 @@ type watching struct {
 	// said to be. Each of what the last look listed and of no other: a server that names new
 	// ones on every look would fill the memory of a watch that is open for hours.
 	seen, settled, named map[string]bool
+	// unsure is when an answer to an id may have gone astray. A look that was on its way by
+	// then lists the call as it was before the answer.
+	unsure map[string]time.Time
 	// away is that the last look did not reach the server.
 	away                   bool
 	came, approved, denied int
@@ -306,7 +313,7 @@ func (s *watching) take(ctx context.Context, l look) *view.Error {
 	s.waiting = s.waiting[:0]
 	fresh := false
 	for _, r := range l.list.Waiting {
-		if s.settled[r.ID] {
+		if s.settled[r.ID] || l.began.Before(s.unsure[r.ID]) {
 			continue
 		}
 		if _, verr := boundDigest(r, s.Server); verr != nil {
@@ -343,6 +350,7 @@ func (s *watching) forget(list operatorid.ConsentList) {
 	for _, known := range []map[string]bool{s.seen, s.settled, s.named} {
 		maps.DeleteFunc(known, func(id string, _ bool) bool { return !listed[id] })
 	}
+	maps.DeleteFunc(s.unsure, func(id string, _ time.Time) bool { return !listed[id] })
 }
 
 // unnamed is those of ids that were not said to be unanswerable, which they are from here on.
@@ -514,7 +522,7 @@ func (s *watching) unask(r consent.Request) {
 }
 
 // answer sends the person's answer and says what became of it. One that may not have arrived
-// is asked about again once a look finds that the call still waits; one the server refuses
+// is asked about again once a later look finds that the call still waits; one the server refuses
 // would be refused again; and one that the end overtook is said not to have gone out.
 func (s *watching) answer(ctx context.Context, r consent.Request, allow bool) {
 	digest, verr := boundDigest(r, s.Server)
@@ -529,6 +537,7 @@ func (s *watching) answer(ctx context.Context, r consent.Request, allow bool) {
 		}
 		s.fault(verr)
 		if slices.Contains(unheard, verr.Code) {
+			s.unsure[r.ID] = time.Now()
 			s.unask(r)
 		} else {
 			s.settle(r)
