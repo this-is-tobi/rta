@@ -293,6 +293,26 @@ func keyAsSecret(path, what string, s plugin.Surface) *view.Error {
 		WithHint("a public key or certificate goes in " + s.InputName("key") + ", which checks only the signatures its own type makes")
 }
 
+// namesKeyFile refuses a key that is the name of a file here, with how to give the text in
+// it: a key set and a certificate are files to whoever holds them, and every other command
+// line takes their names. Not for an agent, which would learn from the answer which files
+// this machine has.
+func namesKeyFile(raw string, s plugin.Surface) *view.Error {
+	if s == plugin.SurfaceMCP || !isFile(raw) {
+		return nil
+	}
+	hint := "open it and paste what it holds"
+	if s != plugin.SurfaceTUI {
+		hint = "`" + s.InputName("key") + ` "$(cat ` + plugin.ShellWord(raw) + ")\"` gives it"
+	}
+	return view.Errorf("codec.jwt.key", "%s is a file, and the key is the text in it", quote(raw)).WithHint(hint)
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
 // keysFrom reads the verification material a person supplied, and says what
 // it noticed on the way for the page to carry. A private key is accepted and
 // only its public half used: it is the caller's own machine, and refusing
@@ -308,6 +328,9 @@ func keysFrom(raw string, s plugin.Surface) ([]candidate, []string, *view.Error)
 	case strings.Contains(raw, "-----BEGIN"):
 		keys, verr := pemCandidates(raw)
 		return keys, nil, verr
+	}
+	if verr := namesKeyFile(raw, s); verr != nil {
+		return nil, nil, verr
 	}
 	// A key's DER in bare base64 is how Keycloak's console shows a realm's
 	// key. This hint used to send it to the secret, which is where a key
