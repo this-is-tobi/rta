@@ -463,6 +463,8 @@ Two facts carry the whole arrangement:
 - **`RTA_CONFIG` is the trust decision.** A config path somebody named is honoured in full; a `.rta.yaml` merely sitting in a cloned repository is not — its profiles are ignored, so a repository cannot ship a `prod` profile pointing at your cluster and wait for you to `cd` into it. Exporting the variable *is* the moment a person chooses to trust the team's file.
 - **Credentials stay personal even though the map is shared.** `kv:shop-staging-s3` names an entry in each member's own encrypted store — the file says *which* entry, each person runs `rta kv set shop-staging-s3` once with their own value. `kube:` references go further: the Secret is read from the cluster at call time with each member's own kubectl credentials, so [RBAC](../95-reference/10-glossary.md#acronyms) keeps deciding who can actually resolve the profile, and offboarding is the cluster access removal the team already does.
 
+rta keeps the keys it makes beside the config file, which is now in that repository. Put `kv.identity` and `kv-exposed.identity` in its `.gitignore` before anyone runs `rta kv init --generate` or `rta kv expose` there: whoever has a member's key can open a copy of that member's store.
+
 New machine, whole setup:
 
 ```bash

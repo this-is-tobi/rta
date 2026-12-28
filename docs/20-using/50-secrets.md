@@ -20,6 +20,8 @@ rta kv init --generate
 
 `--generate` makes a **dedicated age key for this store** and locks it to that. After it, nothing needs a flag and nothing needs typing: no passphrase, no `--identity`. And unlike your SSH login key, losing it costs you this store and nothing else. It is kept beside the config rather than beside the store so that a copy of the data directory is ciphertext and nothing else, which makes it the other half of a backup: on a machine that has the store and not the key, `kv list` answers `kv.identity.required`, and the hint names the file it looks for.
 
+A key that is there before the store is, from a backup for example, is what the first `rta kv set` locks the new store to, and the receipt names it. Not when other accounts can read it: `kv.identity.shared` asks you to `chmod 600` a key that is yours alone, or to name one with `--identity`. A key somebody committed beside a config you share looks just like that.
+
 ```bash
 rta kv init --identity ~/.ssh/id_ed25519     # a key you already have
 rta kv init --recipient age1abc...            # let somebody else read it too

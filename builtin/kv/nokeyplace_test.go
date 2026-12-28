@@ -83,6 +83,45 @@ func TestNoKeyIsMadeWhereThereIsNoConfigDirectory(t *testing.T) {
 	}
 }
 
+// **A key others can read is nobody's to lock a new store to unasked.** RTA_CONFIG can name a
+// file in a repository a team shares, and a key that was committed beside it is read by all
+// who have it. rta makes its own for the account alone, and git gives a file back to
+// everybody.
+func TestANewStoreIsNotLockedToAKeyOthersCanRead(t *testing.T) {
+	inAClone(t)
+	shared := t.TempDir()
+	t.Setenv("RTA_CONFIG", filepath.Join(shared, "rta.yaml"))
+	key := filepath.Join(shared, paths.KVIdentityFile)
+	if _, verr := writeIdentity(key, ""); verr != nil {
+		t.Fatal(verr)
+	}
+	if err := os.Chmod(key, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	set := func(more map[string]any) error {
+		values := map[string]any{"key": "prod-db", "value": "x", "passphrase": ""}
+		for k, v := range more {
+			values[k] = v
+		}
+		_, err := runSet(context.Background(), req(values, false))
+		return err
+	}
+	var verr *view.Error
+	if err := set(nil); !errors.As(err, &verr) || verr.Code != "kv.identity.shared" || !strings.Contains(verr.Hint, "chmod 600") {
+		t.Fatalf("a store locked to a key everybody reads: %v", err)
+	}
+	if fileExists(storePath()) {
+		t.Fatal("the refused call made the store")
+	}
+
+	if err := set(map[string]any{"identity": key}); err != nil {
+		t.Fatalf("a key somebody names is theirs to choose: %v", err)
+	}
+	if err := set(map[string]any{"key": "second"}); err != nil {
+		t.Errorf("a store that is made opens with it as before: %v", err)
+	}
+}
+
 func orNil(verr *view.Error) error {
 	if verr == nil {
 		return nil
