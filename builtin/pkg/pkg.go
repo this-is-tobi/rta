@@ -79,6 +79,10 @@ func runQuery(ctx context.Context, name string, args ...string) (stdout, stderr 
 	cmd.Stderr = &errBuf
 	cmd.Stdin = nil
 	cmd.Dir = workDir()
+	// `outdated` is one of the commands brew runs `brew update` before, once a day or
+	// more, which fetches its taps and can replace brew itself: a read, and a dashboard
+	// tile, did that. It has no flag for it.
+	cmd.Env = append(os.Environ(), "HOMEBREW_NO_AUTO_UPDATE=1")
 	cmd.WaitDelay = procgroup.WaitDelay
 	err = cmd.Run()
 	return out.String(), errBuf.String(), err

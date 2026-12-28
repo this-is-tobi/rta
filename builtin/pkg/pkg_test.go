@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -180,6 +181,49 @@ func TestEveryCapabilityIsForThePersonAtTheTerminal(t *testing.T) {
 		if !c.HumanOnly {
 			t.Errorf("%s is reachable over MCP", c.ID)
 		}
+	}
+}
+
+// brew lists what it holds at a version among what is outdated, and refuses to upgrade it:
+// the row offered `brew upgrade` for a package somebody had pinned.
+func TestAPinnedPackageIsSaidToBeHeldAndNotOfferedForUpgrade(t *testing.T) {
+	f := &fake{bins: map[string]bool{"brew": true}, answers: map[string]fakeAnswer{
+		"brew outdated --json=v2": {out: `{"formulae":[
+			{"name":"jq","installed_versions":["1.6"],"current_version":"1.7.1","pinned":true,"pinned_version":"1.6"},
+			{"name":"yq","installed_versions":["4.1"],"current_version":"4.2","pinned":false,"pinned_version":null}],
+			"casks":[{"name":"iterm2","installed_versions":["3.4"],"current_version":"3.5","pinned":true,"pinned_version":"3.4"}]}`},
+	}}
+	install(t, f)
+	v, err := outdatedCapability().Run(context.Background(), req(t, "pkg.outdated", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{
+		"jq": {"brew", "jq", "1.6", "1.7.1", "info pinned at 1.6", "-"}, "iterm2": {"brew", "iterm2", "3.4", "3.5", "info pinned at 3.4", "-"},
+		"yq": {"brew", "yq", "4.1", "4.2", "outdated", "brew upgrade yq"},
+	}
+	rows := v.(view.Table).Rows
+	if len(rows) != len(want) {
+		t.Fatalf("rows = %v", rows)
+	}
+	for _, r := range rows {
+		if !slices.Equal(r, want[r[1]]) {
+			t.Errorf("row %v, want %v", r, want[r[1]])
+		}
+	}
+	// What is held is not waiting for anybody.
+	if got := managerStatus(collect(context.Background(), newRegistryClient(), ""), "brew"); got != "outdated 1" {
+		t.Errorf("brew's own line is %q, want the one that can be upgraded counted", got)
+	}
+}
+
+// brew updates itself before it answers `outdated`, and a read changes nothing.
+func TestAReadDoesNotLetBrewUpdateItself(t *testing.T) {
+	out, _, err := runQuery(context.Background(), "sh", "-c", "echo $HOMEBREW_NO_AUTO_UPDATE$RTA_PKG_TEST")
+	t.Setenv("RTA_PKG_TEST", " kept")
+	kept, _, keptErr := runQuery(context.Background(), "sh", "-c", "echo $HOMEBREW_NO_AUTO_UPDATE$RTA_PKG_TEST")
+	if err != nil || keptErr != nil || out != "1\n" || kept != "1 kept\n" {
+		t.Errorf("a query is run with %q (%v), then %q (%v)", out, err, kept, keptErr)
 	}
 }
 

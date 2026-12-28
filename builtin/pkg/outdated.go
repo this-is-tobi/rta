@@ -75,11 +75,12 @@ func managerStatus(l listing, name string) string {
 }
 
 // countFor is how many packages name has behind, a row saying one could not
-// be read not among them.
+// be read not among them, nor one that is held where it is: nothing is waiting
+// to be done about that one.
 func (l listing) countFor(name string) int {
 	n := 0
 	for _, r := range l.rows {
-		if r.Manager == name && r.Broken == "" {
+		if r.Manager == name && r.Broken == "" && r.Pinned == "" {
 			n++
 		}
 	}
@@ -116,7 +117,8 @@ func outdatedCapability() plugin.Capability {
 			"against their registry, with the names taken from the machine and never " +
 			"from a caller. Every row carries the exact upgrade command, with sudo in " +
 			"front where the manager needs root — rta prints it and never runs sudo " +
-			"itself. A manager that failed to answer is a row too.",
+			"itself, and none for a package brew has pinned. brew answers as of its last " +
+			"`brew update`. A manager that failed to answer is a row too.",
 		Inputs: []plugin.Field{managerField()},
 		// The package table is where somebody decides to take an upgrade, so
 		// taking it is one key from the row. Columns `target` and `package` are
@@ -173,6 +175,10 @@ func outdatedTable(l listing) view.Table {
 	for _, r := range l.rows {
 		if r.Broken != "" {
 			t.Add(view.Plain(r.Manager), view.Plain(r.Name), view.Plain("-"), view.Plain("-"), view.Plain("fail "+r.Manager+": "+r.Broken), view.Plain("-"))
+			continue
+		}
+		if r.Pinned != "" {
+			t.Add(view.Plain(r.Manager), view.Plain(r.Name), view.Plain(r.Current), view.Plain(r.Latest), view.Plain("info pinned at "+r.Pinned), view.Plain("-"))
 			continue
 		}
 		m, _ := managerByName(r.Manager)

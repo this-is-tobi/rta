@@ -1,8 +1,10 @@
 package pkg
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -18,27 +20,27 @@ func brewManager() manager {
 			if verr != nil {
 				return nil, verr
 			}
+			type behind struct {
+				Name      string   `json:"name"`
+				Installed []string `json:"installed_versions"`
+				Current   string   `json:"current_version"`
+				Pinned    bool     `json:"pinned"`
+				PinnedAt  string   `json:"pinned_version"`
+			}
 			var doc struct {
-				Formulae []struct {
-					Name      string   `json:"name"`
-					Installed []string `json:"installed_versions"`
-					Current   string   `json:"current_version"`
-				} `json:"formulae"`
-				Casks []struct {
-					Name      string   `json:"name"`
-					Installed []string `json:"installed_versions"`
-					Current   string   `json:"current_version"`
-				} `json:"casks"`
+				Formulae []behind `json:"formulae"`
+				Casks    []behind `json:"casks"`
 			}
 			if err := json.Unmarshal([]byte(out), &doc); err != nil {
 				return nil, view.Errorf("pkg.brew.unreadable", "brew outdated --json=v2 could not be read: %v", err)
 			}
 			var rows []outdated
-			for _, f := range doc.Formulae {
-				rows = append(rows, outdated{Manager: "brew", Name: f.Name, Current: last(f.Installed), Latest: f.Current})
-			}
-			for _, c := range doc.Casks {
-				rows = append(rows, outdated{Manager: "brew", Name: c.Name, Current: last(c.Installed), Latest: c.Current})
+			for _, p := range slices.Concat(doc.Formulae, doc.Casks) {
+				row := outdated{Manager: "brew", Name: p.Name, Current: last(p.Installed), Latest: p.Current}
+				if p.Pinned {
+					row.Pinned = cmp.Or(p.PinnedAt, row.Current)
+				}
+				rows = append(rows, row)
 			}
 			return rows, nil
 		},

@@ -26,6 +26,9 @@ type outdated struct {
 	// cannot, and failing the whole manager for that hid what the others
 	// have behind.
 	Broken string
+	// Pinned is the version the person holds the package at, which its manager
+	// lists as behind and will not upgrade. Only brew sets it.
+	Pinned string
 }
 
 // manager is one package manager this built-in can read and drive.
