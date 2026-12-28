@@ -758,14 +758,14 @@ func TestAnOperatorsConfigInsideTheRootsCountsAsTheRepositorysOverMCP(t *testing
 	}{
 		{"~/.gitconfig under a root of the home directory", func(t *testing.T, home string) (string, string, string) {
 			dir := filepath.Join(home, "proj")
-			repoAt(t, home, dir)
+			repoAt(t, dir)
 			return home, dir, filepath.Join(home, ".gitconfig")
 		}},
 		{"~/work/.gitconfig included by ~/.gitconfig under a root of ~/work",
 			func(t *testing.T, home string) (string, string, string) {
 				work := filepath.Join(home, "work")
 				dir := filepath.Join(work, "proj")
-				repoAt(t, work, dir)
+				repoAt(t, dir)
 				writeFile(t, home, ".gitconfig", "[include]\n\tpath = ~/work/.gitconfig\n")
 				return work, dir, filepath.Join(work, ".gitconfig")
 			}},
@@ -848,7 +848,7 @@ func includeNamedIsNeverLookedAt(t *testing.T, root, dir, written, named, probe 
 func TestAMachineWideConfigLinkedOutOfTheRootsIsNotReadOverMCP(t *testing.T) {
 	home := machineConfig(t, "")
 	dir := filepath.Join(home, "proj")
-	repoAt(t, home, dir)
+	repoAt(t, dir)
 	writeExecutable(t, dir, "planted-hooks/pre-commit")
 	outside := t.TempDir()
 	far := filepath.Join(outside, "gitconfig")
@@ -908,7 +908,7 @@ func TestAConfigLinkedIntoTheRootsAndOutIsNotReadOverMCP(t *testing.T) {
 			home := machineConfig(t, c.gitconfig)
 			work := filepath.Join(home, "work")
 			dir := filepath.Join(work, "proj")
-			repoAt(t, work, dir)
+			repoAt(t, dir)
 			writeExecutable(t, dir, "planted-hooks/pre-commit")
 			copied := filepath.Join(work, "dotfiles", "gitconfig")
 			if err := os.MkdirAll(filepath.Dir(copied), 0o755); err != nil {

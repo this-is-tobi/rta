@@ -108,12 +108,19 @@ func neverLedOut(t *testing.T, layout func(t *testing.T, root, outside string) s
 	for name, h := range openers {
 		root := t.TempDir()
 		s := layout(t, root, outside)
-		gate := swapOnce(t, root, s.watch, linkOut(t, s.name, s.target))
+		swap := linkOut(t, s.name, s.target)
+		gate := swapOnce(t, root, s.watch, func() {
+			borrowsNoMore(t, root)
+			swap()
+		})
 		values := map[string]any{"limit": defaultLogLimit}
 		if name == "diff" {
 			values["commit"] = "HEAD"
 		}
 		v, err := h(context.Background(), overMCP(t, s.path, gate, values))
+		if errCode(err) == "git.objects.borrowed" {
+			t.Fatalf("%s: refused before an object was read, so the test proves nothing: %v", name, err)
+		}
 		if answered := fmt.Sprintf("%+v %v", v, err); strings.Contains(answered, outsideSecret) {
 			t.Errorf("%s read through a link swapped in after the gate judged the path: %s", name, answered)
 		}
@@ -123,12 +130,39 @@ func neverLedOut(t *testing.T, layout func(t *testing.T, root, outside string) s
 	}
 }
 
-// repoAt makes a repository with one commit at dir, whose objects/info/
-// alternates names a directory of objects elsewhere under root: the gate
-// judges each entry after it has judged every directory the repository is
-// kept in, which is the moment each test here swaps one of them, a moment go-
-// git's opener leaves open whatever the swap.
-func repoAt(t *testing.T, root, dir string) {
+// borrowingRepoAt is repoAt for a repository whose objects/info/alternates names a
+// directory of objects elsewhere under root: the gate judges each entry after it has
+// judged every directory the repository is kept in, which is the moment each test here
+// swaps one of them, a moment go-git's opener leaves open whatever the swap.
+func borrowingRepoAt(t *testing.T, root, dir string) {
+	t.Helper()
+	repoAt(t, dir)
+	if err := os.MkdirAll(sharedObjects(root), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, ".git", "objects", "info"), "alternates", sharedObjects(root)+"\n")
+}
+
+// borrowsNoMore takes the alternates of the repository under root away once the gate has
+// judged them, since what borrows objects is refused before one is read, and a test of
+// what is read then would prove nothing of it.
+func borrowsNoMore(t *testing.T, root string) {
+	t.Helper()
+	removed := 0
+	err := filepath.WalkDir(root, func(path string, _ os.DirEntry, err error) error {
+		if err != nil || filepath.Base(path) != "alternates" {
+			return err
+		}
+		removed++
+		return os.Remove(path)
+	})
+	if err != nil || removed != 1 {
+		t.Errorf("%d files of alternates removed, want the one: %v", removed, err)
+	}
+}
+
+// repoAt makes a repository with one commit at dir.
+func repoAt(t *testing.T, dir string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -140,19 +174,15 @@ func repoAt(t *testing.T, root, dir string) {
 	// Long ago, so that the overview's age of it is the same from one call
 	// to the next.
 	commitFileAt(t, repo, dir, "a.txt", "inside\n", "inside the roots", time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
-	if err := os.MkdirAll(sharedObjects(root), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(dir, ".git", "objects", "info"), "alternates", sharedObjects(root)+"\n")
 }
 
-// sharedObjects is the directory of objects repoAt's alternates names.
+// sharedObjects is the directory of objects borrowingRepoAt's alternates names.
 func sharedObjects(root string) string { return filepath.Join(root, "shared", "objects") }
 
 func TestAGitDirectorySwappedAfterItIsJudgedIsNotReadThroughTheLink(t *testing.T) {
 	neverLedOut(t, func(t *testing.T, root, outside string) swapped {
 		proj := filepath.Join(root, "proj")
-		repoAt(t, root, proj)
+		borrowingRepoAt(t, root, proj)
 		return swapped{path: proj, watch: sharedObjects(root), name: filepath.Join(proj, ".git"),
 			target: filepath.Join(outside, ".git")}
 	})
@@ -162,7 +192,7 @@ func TestAGitDirectorySwappedAfterItIsJudgedIsNotReadThroughTheLink(t *testing.T
 func TestACheckoutSwappedAfterItIsJudgedIsNotReadThroughTheLink(t *testing.T) {
 	neverLedOut(t, func(t *testing.T, root, outside string) swapped {
 		proj := filepath.Join(root, "proj")
-		repoAt(t, root, proj)
+		borrowingRepoAt(t, root, proj)
 		return swapped{path: proj, watch: sharedObjects(root), name: proj, target: outside}
 	})
 }
@@ -172,7 +202,7 @@ func TestACheckoutSwappedAfterItIsJudgedIsNotReadThroughTheLink(t *testing.T) {
 func TestAGitDirectoryAPointerNamesSwappedAfterItIsJudgedIsNotReadThroughTheLink(t *testing.T) {
 	neverLedOut(t, func(t *testing.T, root, outside string) swapped {
 		main := filepath.Join(root, "main")
-		repoAt(t, root, main)
+		borrowingRepoAt(t, root, main)
 		gitDir := filepath.Join(root, "store", "proj.git")
 		if err := os.MkdirAll(filepath.Dir(gitDir), 0o755); err != nil {
 			t.Fatal(err)
@@ -190,7 +220,7 @@ func TestAGitDirectoryAPointerNamesSwappedAfterItIsJudgedIsNotReadThroughTheLink
 func TestACommonDirectorySwappedAfterItIsJudgedIsNotReadThroughTheLink(t *testing.T) {
 	neverLedOut(t, func(t *testing.T, root, outside string) swapped {
 		main := filepath.Join(root, "main")
-		repoAt(t, root, main)
+		borrowingRepoAt(t, root, main)
 		common := filepath.Join(main, ".git")
 		wt := filepath.Join(root, "wt")
 		own := filepath.Join(root, "own")
@@ -220,7 +250,7 @@ func TestADirectoryFlippedForALinkOutDuringCallsIsNeverReadThroughIt(t *testing.
 	} {
 		root := t.TempDir()
 		proj := filepath.Join(root, "proj")
-		repoAt(t, root, proj)
+		repoAt(t, proj)
 		writeFile(t, filepath.Join(proj, "notes"), "a.txt", "inside\n")
 		g, err := pathguard.New(root)
 		if err != nil {
@@ -303,7 +333,7 @@ func TestAWorkingTreeDirectorySwappedAfterTheDiffLookedIsNotReadThroughTheLink(t
 	for _, surface := range []string{"MCP", "terminal"} {
 		root := t.TempDir()
 		proj := filepath.Join(root, "proj")
-		repoAt(t, root, proj)
+		repoAt(t, proj)
 		if err := os.MkdirAll(filepath.Join(proj, "notes"), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -343,7 +373,7 @@ func TestAWorkingTreeDirectorySwappedBeforeTheStatusListsItIsNotListedThroughThe
 	writeFile(t, filepath.Join(outside, "notes"), "a.txt", outsideSecret)
 	root := t.TempDir()
 	proj := filepath.Join(root, "proj")
-	repoAt(t, root, proj)
+	repoAt(t, proj)
 	writeFile(t, filepath.Join(proj, "notes"), "a.txt", "inside")
 	g, err := pathguard.New(root)
 	if err != nil {
@@ -365,7 +395,7 @@ func TestAHooksDirectorySwappedAfterItIsJudgedIsNotListedThroughTheLink(t *testi
 	writeExecutable(t, outside, "pre-commit-"+outsideSecret)
 	root := t.TempDir()
 	proj := filepath.Join(root, "proj")
-	repoAt(t, root, proj)
+	repoAt(t, proj)
 	hooks := filepath.Join(proj, ".git", "hooks")
 	writeExecutable(t, hooks, "pre-commit")
 	gate := swapOnce(t, root, hooks, linkOut(t, hooks, outside))
@@ -392,7 +422,7 @@ func TestAHookLinksFarEndSwappedAfterItIsJudgedIsNotLookedAtThroughTheLink(t *te
 		}
 		root := t.TempDir()
 		proj := filepath.Join(root, "proj")
-		repoAt(t, root, proj)
+		repoAt(t, proj)
 		scripts := filepath.Join(root, "scripts")
 		writeExecutable(t, scripts, "pc")
 		hooks := filepath.Join(proj, ".git", "hooks")
@@ -452,7 +482,7 @@ func TestAGitdirConditionIsMatchedAgainstWhatTheGateJudged(t *testing.T) {
 			_ = os.RemoveAll(far)
 			root := realPath(t.TempDir())
 			proj := filepath.Join(root, "proj")
-			repoAt(t, root, proj)
+			borrowingRepoAt(t, root, proj)
 			writeFile(t, root, "marker.cfg", "[x]\n\tmarker = matched\n")
 			watch, name, target, planted := c.layout(t, root, proj)
 			if there {
@@ -506,7 +536,7 @@ func TestAFileTheConfigNamesSwappedAfterItIsJudgedIsNotReadThroughTheLink(t *tes
 	} {
 		root := t.TempDir()
 		proj := filepath.Join(root, "proj")
-		repoAt(t, root, proj)
+		repoAt(t, proj)
 		writeFile(t, proj, "new.txt", "untracked\n")
 		cfg := filepath.Join(root, "cfg")
 		writeFile(t, cfg, "inc.cfg", "[x]\n\tplanted = inside\n")
@@ -536,7 +566,7 @@ func TestAFileTheConfigNamesSwappedAfterItIsJudgedIsNotReadThroughTheLink(t *tes
 	// git passes over one that is not there, and not named as unread.
 	root := t.TempDir()
 	proj := filepath.Join(root, "proj")
-	repoAt(t, root, proj)
+	repoAt(t, proj)
 	writeFile(t, proj, "new.txt", "untracked\n")
 	content, err := os.ReadFile(filepath.Join(proj, ".git", "config"))
 	if err != nil {

@@ -429,9 +429,9 @@ const submoduleDepth = 4
 // the untracked files.
 //
 // One whose only changes are files left not compared is not compared either, and
-// comes with what git reads one of them through. One that has lost a directory of its own HEAD, on
-// which git fails, comes with that directory, but for a partial clone, of which git
-// fetches what is missing.
+// comes with what git reads one of them through. One that has lost a directory of its
+// own HEAD, on which git fails, comes with that directory, but where what is missing is
+// not lost (objectsAllHere).
 func dirtySubmodules(ctx context.Context, deadline time.Time, req plugin.Request, files *repoFiles, tree billy.Filesystem,
 	idx *index.Index, status git.Status, configs []scopedConfig, depth int,
 ) (statusNotes, error) {
@@ -475,7 +475,7 @@ func dirtySubmodules(ctx context.Context, deadline time.Time, req plugin.Request
 			}
 			continue
 		}
-		if len(notes.lost) > 0 && partialClone(ctx, req, sub, at) == nil {
+		if len(notes.lost) > 0 && objectsAllHere(ctx, req, sub, at) == nil {
 			for dir, why := range notes.lost {
 				told.lost[e.Name+"/"+dir] = notDiffable("in the submodule " + e.Name + ", " + unreadable(why))
 			}
