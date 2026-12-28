@@ -22,7 +22,8 @@ type narrowed struct{ to string }
 
 func (n narrowed) whole() bool { return n.to == "." }
 
-// paths are the ones of paths a diff of n shows, in their order.
+// paths are the ones of paths a diff of n shows, in their order: the ones in it, and a
+// repository that is listed whole (nestedRepositories) and that it is in.
 func (n narrowed) paths(paths []string) []string {
 	if n.whole() {
 		return paths
@@ -30,7 +31,7 @@ func (n narrowed) paths(paths []string) []string {
 	holds := within(n.to)
 	var out []string
 	for _, p := range paths {
-		if holds(p) {
+		if holds(p) || strings.HasSuffix(p, "/") && strings.HasPrefix(n.to, p) {
 			out = append(out, p)
 		}
 	}

@@ -220,7 +220,7 @@ func TestADiffFindsTheRepositoryOfItsFile(t *testing.T) {
 		"a repository with no checkout":   {map[string]any{"file": bare, "commit": "master"}, []string{"a.txt"}},
 		"a clone inside this checkout":    {map[string]any{"file": nested}, []string{"n.txt"}},
 		"a file of that clone":            {map[string]any{"file": filepath.Join(nested, "n.txt")}, []string{"n.txt"}},
-		"the repository rta is run in":    {map[string]any{"file": here}, []string{"here.txt", "nested/n.txt"}},
+		"the repository rta is run in":    {map[string]any{"file": here}, []string{"here.txt"}},
 		"a file of the one rta is run in": {map[string]any{"file": "here.txt"}, []string{"here.txt"}},
 	} {
 		txt, err := diffOf(t, tc.in)

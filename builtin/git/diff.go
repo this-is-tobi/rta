@@ -1192,7 +1192,9 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	convert := newConversions(req, repo, wt.Filesystem, entryOf, configs, cerr, attributeTime)
 	how := make(map[string]conversion, len(paths))
 	for _, path := range paths {
-		how[path] = convert.of(path)
+		if !strings.HasSuffix(path, "/") {
+			how[path] = convert.of(path)
+		}
 	}
 	switch verr := attributeTime.refusal(wt.Filesystem.Root()); {
 	case ctx.Err() != nil:
@@ -1214,6 +1216,10 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 		if fs.Worktree == git.Untracked && mayIgnore(reach, path) {
 			skipped = append(skipped, withheld{path, "untracked under an ignore file that was not applied, " +
 				"which may ignore it"})
+			continue
+		}
+		if strings.HasSuffix(path, "/") {
+			skipped = append(skipped, withheld{path, "it is a repository of its own, and not tracked"})
 			continue
 		}
 		if fs.Worktree == notCompared {
