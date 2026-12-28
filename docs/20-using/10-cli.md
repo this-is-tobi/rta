@@ -323,6 +323,7 @@ The authoritative reference for anything, and the one that goes deeper than `--h
 rta explain              # every capability, one row each
 rta explain sys          # what is under a plugin, or under any ID prefix
 rta explain sys.cpu      # one, in full
+rta explain sys cpu      # the same: the words of the command do as well
 ```
 
 ```

@@ -474,7 +474,7 @@ func TestAUsageMistakeIsCodedAndExitsTwo(t *testing.T) {
 		{"demo", "item", "pick", "--name", "x"},  // a positional given as a flag
 		{"demo", "nope"},                         // an unknown command in a group
 		{"nope"},                                 // an unknown command at the root
-		{"explain", "a", "b", "c"},               // cobra's own argument check
+		{"explain", "a.b", "c"},                  // cobra's own argument check
 		{"demo", "item", "list", "-o", "xml"},    // an --output nothing renders
 		{"completion", "zsh", "extra"},           // cobra's own command, an argument too many
 		{"completion", "nosuch"},                 // and a shell it does not know

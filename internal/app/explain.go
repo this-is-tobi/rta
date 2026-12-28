@@ -32,9 +32,17 @@ func newExplainCommand(reg *registry.Registry, opts *globalOpts) *cobra.Command 
 			"With a capability ID (e.g. sys.cpu), prints its full card:\n" +
 			"summary, safety class, inputs, and CLI/MCP invocation forms.\n" +
 			"With a plugin (sys) or the start of an ID (net.hosts), lists the\n" +
-			"capabilities under it.",
-		Args: cobra.MaximumNArgs(1),
-		ValidArgsFunction: func(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
+			"capabilities under it. The words of the command do as well: sys cpu.",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if spelled(args) {
+				return nil
+			}
+			return cobra.MaximumNArgs(1)(cmd, args)
+		},
+		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+			if len(args) > 0 {
+				return nextWords(reg, args), cobra.ShellCompDirectiveNoFileComp
+			}
 			caps := reg.Capabilities()
 			ids := make([]cobra.Completion, 0, len(caps))
 			for _, c := range caps {
@@ -51,7 +59,8 @@ func newExplainCommand(reg *registry.Registry, opts *globalOpts) *cobra.Command 
 			if len(args) == 0 {
 				return cli.Render(cmd.OutOrStdout(), listingView(reg.Capabilities(), reg.Refused()), renderOpts)
 			}
-			c, ok := reg.Capability(args[0])
+			id := strings.Join(args, ".")
+			c, ok := reg.Capability(id)
 			if !ok {
 				// A plugin, or the start of an ID, is a question with an answer
 				// in this command: what is under it. It was "unknown
@@ -60,12 +69,12 @@ func newExplainCommand(reg *registry.Registry, opts *globalOpts) *cobra.Command 
 				//
 				// Not for the ID of a capability rta refuses, whatever is under it:
 				// the question was about that one, and the refusal is its answer.
-				if _, waits := reg.RefusedCapability(args[0]); !waits {
-					if under, refused := capabilitiesUnder(reg, args[0]); len(under)+len(refused) > 0 {
+				if _, waits := reg.RefusedCapability(id); !waits {
+					if under, refused := capabilitiesUnder(reg, id); len(under)+len(refused) > 0 {
 						return cli.Render(cmd.OutOrStdout(), listingView(under, refused), renderOpts)
 					}
 				}
-				ve := capabilityNotFound(reg, args[0])
+				ve := capabilityNotFound(reg, id)
 				_ = drawError(cmd.ErrOrStderr(), ve, renderOpts)
 				// Marked, because it has just been printed. Returning it bare
 				// made `rta explain <typo>` print the same error twice, in two
@@ -75,6 +84,37 @@ func newExplainCommand(reg *registry.Registry, opts *globalOpts) *cobra.Command 
 			return cli.Render(cmd.OutOrStdout(), cardView(reg, c), renderOpts)
 		},
 	}
+}
+
+// spelled reports whether args are the words of a command, `kv get` for kv.get.
+// A first word with a dot in it is an ID already, and what follows one is an
+// argument too many.
+func spelled(args []string) bool {
+	return len(args) > 1 && !strings.Contains(args[0], ".")
+}
+
+// nextWords is the words that can follow args in a command, each with its
+// summary where it ends one.
+func nextWords(reg *registry.Registry, args []string) []cobra.Completion {
+	if strings.Contains(args[0], ".") {
+		return nil
+	}
+	prefix := strings.Join(args, ".")
+	var words []cobra.Completion
+	seen := map[string]bool{}
+	under, _ := capabilitiesUnder(reg, prefix)
+	for _, c := range under {
+		word, more, _ := strings.Cut(strings.TrimPrefix(c.ID, prefix+"."), ".")
+		if seen[word] {
+			continue
+		}
+		seen[word] = true
+		if more == "" {
+			word = cobra.CompletionWithDesc(word, c.Summary)
+		}
+		words = append(words, word)
+	}
+	return words
 }
 
 // capabilitiesUnder is the capabilities whose ID is prefix or begins with it
