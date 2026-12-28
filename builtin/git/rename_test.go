@@ -167,3 +167,75 @@ func TestABlameFollowsAFileWithTheContentOfTwoDeletedOnes(t *testing.T) {
 		t.Errorf("the lines are blamed on %v, want %s", got, want)
 	}
 }
+
+// go-git goes into no directory whose name holds a control character, and a blame that
+// looked for a rename beside one failed with "directory not found". No path is in its
+// answer, so it goes on there, as git does, out of such a directory and into one.
+func TestABlameGoesOnBesideANameThatHoldsAControlCharacter(t *testing.T) {
+	const bad = "bad\x1b[31mred"
+	lines := strings.Repeat("a line\n", 9)
+	for name, c := range map[string]struct {
+		was, is string // the file blamed, before and after the commit that moves it
+		moved   string // and what it holds after
+		and     func(t *testing.T, dir string)
+	}{
+		"which moved": {was: "one.txt", is: "two.txt", moved: lines, and: func(t *testing.T, dir string) { byGit(t, dir, "mv", "sub", "other") }},
+		"which was removed, the file edited": {was: "one.txt", is: "two.txt", moved: lines + "more\n", and: func(t *testing.T, dir string) {
+			byGit(t, dir, "rm", "-qr", "sub")
+		}},
+		"which is a file's, the file edited": {was: "one.txt", is: "two.txt", moved: lines + "more\n", and: func(t *testing.T, dir string) {
+			byGit(t, dir, "rm", "-qr", bad+".txt")
+		}},
+		"which it was in":             {was: "sub/" + bad + "/one.txt", is: "two.txt", moved: lines},
+		"which it was in, and edited": {was: "sub/" + bad + "/one.txt", is: "two.txt", moved: lines + "more\n"},
+		"which it is in":              {was: "one.txt", is: "sub/" + bad + "/two.txt", moved: lines + "more\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			byGit(t, dir, "init", "-q", ".")
+			writeFile(t, dir, c.was, lines)
+			writeFile(t, dir, "sub/"+bad+"/a.txt", "unlike\n")
+			writeFile(t, dir, bad+".txt", "unlike that\n")
+			byGit(t, dir, "add", ".")
+			byGit(t, dir, "commit", "-qm", "one")
+			byGit(t, dir, "mv", c.was, c.is)
+			writeFile(t, dir, c.is, c.moved)
+			if c.and != nil {
+				c.and(t, dir)
+			}
+			byGit(t, dir, "add", ".")
+			byGit(t, dir, "commit", "-qm", "two")
+			var want []string
+			for line := range strings.Lines(byGit(t, dir, "blame", "--root", "-s", "-l", c.is)) {
+				want = append(want, line[:7])
+			}
+			if want[0] == strings.TrimSpace(byGit(t, dir, "rev-parse", "--short=7", "HEAD")) {
+				t.Fatalf("git finds no rename: %v", want)
+			}
+			if got := hashesOf(table(t, runBlame, req(t, dir, map[string]any{"file": dir + "/" + c.is}))); !slices.Equal(got, want) {
+				t.Errorf("the lines are blamed on\n%v, and by git on\n%v", got, want)
+			}
+		})
+	}
+}
+
+// Nor is a directory that both commits have the same looked into for a rename: one the
+// repository has lost, with nothing of the file in it, is none of the blame's business.
+func TestABlameGoesOnBesideALostDirectoryNothingChangedIn(t *testing.T) {
+	dir := t.TempDir()
+	byGit(t, dir, "init", "-q", ".")
+	writeFile(t, dir, "one.txt", "one\n")
+	writeFile(t, dir, "sub/a.txt", "unlike\n")
+	byGit(t, dir, "add", ".")
+	byGit(t, dir, "commit", "-qm", "one")
+	byGit(t, dir, "mv", "one.txt", "two.txt")
+	byGit(t, dir, "commit", "-qm", "two")
+	loses(t, dir, "HEAD:sub")
+	want := strings.TrimSpace(byGit(t, dir, "rev-parse", "--short=7", "HEAD~1"))
+	if theirs := byGit(t, dir, "blame", "--root", "-s", "-l", "HEAD", "--", "two.txt"); !strings.HasPrefix(theirs, want) {
+		t.Fatalf("git blames the line otherwise:\n%s", theirs)
+	}
+	if got := hashesOf(table(t, runBlame, req(t, dir, map[string]any{"file": dir + "/two.txt"}))); !slices.Equal(got, []string{want}) {
+		t.Errorf("the line is blamed on %v, want %s", got, want)
+	}
+}
