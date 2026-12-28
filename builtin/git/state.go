@@ -639,7 +639,10 @@ func branchUpstreams(ctx context.Context, req plugin.Request, repo *git.Reposito
 // A path a merge left unresolved is counted once, as unmerged, and first: it
 // is neither staged nor merely modified, and it is the count that says the
 // next step is to resolve something rather than to commit.
-type treeCounts struct{ unmerged, staged, modified, untracked int }
+//
+// A file only git can compare, after a filter this does not run (notCompared),
+// is counted last and as that: nobody knows that there is anything to do of it.
+type treeCounts struct{ unmerged, staged, modified, untracked, notCompared int }
 
 func countTree(status git.Status) treeCounts {
 	var c treeCounts
@@ -654,14 +657,18 @@ func countTree(status git.Status) treeCounts {
 		case s.Staging != git.Unmodified:
 			c.staged++
 		}
-		if s.Worktree != git.Unmodified && s.Worktree != git.Untracked {
+		switch s.Worktree {
+		case git.Unmodified, git.Untracked:
+		case notCompared:
+			c.notCompared++
+		default:
 			c.modified++
 		}
 	}
 	return c
 }
 
-func (c treeCounts) String() string { return c.first(4) }
+func (c treeCounts) String() string { return c.first(5) }
 
 // onTile is the counts in as many words as a tile's line holds: the first two, or
 // one beside the warning that unmerged paths are, and the rest added up. All four
@@ -681,7 +688,7 @@ func (c treeCounts) first(n int) string {
 	for _, k := range []struct {
 		n    int
 		word string
-	}{{c.unmerged, "unmerged"}, {c.staged, "staged"}, {c.modified, "modified"}, {c.untracked, "untracked"}} {
+	}{{c.unmerged, "unmerged"}, {c.staged, "staged"}, {c.modified, "modified"}, {c.untracked, "untracked"}, {c.notCompared, "not compared"}} {
 		switch {
 		case k.n == 0:
 		case len(parts) < n:

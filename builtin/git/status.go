@@ -44,16 +44,19 @@ func statusCapability() plugin.Capability {
 			"is listed as git lists it (UU, AA, UD, DU). A staged move with the content unchanged is one row, " +
 			"`R` with `old -> new` in Path; with an edit it stays a `D` and an `A`. A submodule moved to " +
 			"another commit, or with a change inside it, is listed as modified, honouring its ignore setting. " +
+			"A file is compared with its line endings as git stores them (.gitattributes, core.autocrlf); one git " +
+			"reads through a filter first, as git-lfs has it do, is `not compared` where its bytes differ, since " +
+			"a filter is a program and none is run. " +
 			"It ignores what git ignores (.gitignore, info/exclude, core.excludesFile) up to 1 MiB and 10000 " +
 			"patterns; a pattern file past that, or a .gitignore that is a symbolic link, is skipped with a " +
 			"warning. Past two seconds it " +
 			"is refused as git.status.timeout, never answered with a cleaner tree.",
-		Agent: "One row per path with a staged change, an unstaged change, or neither yet. A path a merge " +
-			"stopped on is listed as git lists it (UU, AA, UD, DU); a staged move with unchanged content is " +
-			"one `R` row, `old -> new` in Path. A submodule at another commit or with changes inside is " +
-			"modified. Ignore files apply, up to 1 MiB and 10000 patterns; a larger one, or a .gitignore " +
-			"that is a symbolic link, is skipped with a warning. Past two seconds it is refused as " +
-			"git.status.timeout, never answered with a cleaner tree.",
+		Agent: "One row per staged, unstaged or untracked path. A path a merge stopped on is listed as git lists " +
+			"it (UU, AA, UD, DU); a staged move with unchanged content is one `R` row, `old -> new` in Path. " +
+			"A submodule at another commit or changed inside is modified. `not compared` is a file git reads " +
+			"through a filter, which is never run here. Ignore files apply, up to 1 MiB and 10000 patterns; a " +
+			"larger one, or a symlinked .gitignore, is skipped with a warning. Past two seconds it is refused " +
+			"as git.status.timeout, never answered with a cleaner tree.",
 		Inputs: []plugin.Field{
 			pathField("repository path, or a subdirectory of one"),
 		},
@@ -86,7 +89,9 @@ func pathCell(root, path string, s *git.FileStatus, surface plugin.Surface) view
 
 // statusLetters mirrors `git status --porcelain`'s own two-column
 // vocabulary exactly, so a row here reads the same way to someone who
-// already knows the CLI's output.
+// already knows the CLI's output. The one state git has no letter for, since
+// it never leaves a file in it, is in words, which nobody takes for a letter
+// they do not know.
 var statusLetters = map[git.StatusCode]string{
 	git.Unmodified:         " ",
 	git.Untracked:          "?",
@@ -97,6 +102,7 @@ var statusLetters = map[git.StatusCode]string{
 	git.Renamed:            "R",
 	git.Copied:             "C",
 	git.UpdatedButUnmerged: "U",
+	notCompared:            "not compared",
 }
 
 func statusLetter(c git.StatusCode) string {
@@ -117,7 +123,7 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, view.Errorf("git.status.worktree", "no working tree here: %v", err).
 			WithHint("a bare repository has no working tree to report on").WithInput("path")
 	}
-	status, ignored, err := worktreeStatus(ctx, statusDeadline(ctx), repo, wt, req)
+	status, notes, err := worktreeStatus(ctx, statusDeadline(ctx), repo, wt, req)
 	if err != nil {
 		return nil, statusFailed("git.status.failed", err)
 	}
@@ -143,12 +149,22 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 			view.Plain(statusLetter(fs.Worktree)))
 	}
 	t.Total = len(t.Rows)
-	if len(ignored) > 0 {
+	if n := len(notes.ignores); n > 0 {
 		t.Warnings = append(t.Warnings, view.Error{
 			Code:    "git.status.ignore",
-			Message: ignored.sentence(format.Plural(len(ignored), "what it ignores", "what they ignore") + " is listed as untracked"),
+			Message: notes.ignores.sentence("ignore file", format.Plural(n, "what it ignores", "what they ignore")+" is listed as untracked"),
 			Hint:    "`git status` lists what git ignores; git itself applies none of a pattern file past 100 MB",
 		})
+	}
+	if n := len(notes.attributes); n > 0 {
+		t.Warnings = append(t.Warnings, view.Error{
+			Code:    "git.status.attributes",
+			Message: notes.attributes.sentence("attribute file", notes.attributes.asOnDisk()),
+			Hint:    "`git status` compares each file as git stores it",
+		})
+	}
+	if len(notes.filters) > 0 {
+		t.Warnings = append(t.Warnings, filteredWarning(notes.filters))
 	}
 	return t, nil
 }
@@ -167,10 +183,21 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 // All of it is held to deadline, and to ctx, and refused past either
 // (statusBudget): the error is then the refusal, a *view.Error, which the
 // caller hands on as it is (statusFailed).
+//
+// And each file go-git compared by its bytes is compared as git compares it,
+// its line endings as git stores them (conversions).
 func worktreeStatus(ctx context.Context, deadline time.Time, repo *git.Repository, wt *git.Worktree,
 	req plugin.Request,
-) (git.Status, unapplied, error) {
+) (git.Status, statusNotes, error) {
 	return worktreeStatusAt(ctx, deadline, repo, wt, req, 0)
+}
+
+// statusNotes is what a status could not settle, for its reader to be told
+// beside it: the ignore files and the attribute files it did not apply, and the
+// filter of each file it left not compared (notCompared).
+type statusNotes struct {
+	ignores, attributes unapplied
+	filters             map[string]string
 }
 
 // worktreeStatusAt is worktreeStatus for a working tree depth submodules down,
@@ -178,7 +205,8 @@ func worktreeStatus(ctx context.Context, deadline time.Time, repo *git.Repositor
 // (dirtySubmodules).
 func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Repository, wt *git.Worktree,
 	req plugin.Request, depth int,
-) (git.Status, unapplied, error) {
+) (git.Status, statusNotes, error) {
+	var notes statusNotes
 	storer := repo.Storer
 	store, onDisk := repo.Storer.(*filesystem.Storage)
 	if onDisk {
@@ -191,13 +219,14 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	defer files.close()
 	read := newIgnoresRead(rootExcludeSources(repo, configs, cerr, root, files),
 		cerr == nil && ignoreCase(configs), wt.Filesystem, budget)
-	reader, err := git.Open(storer, statusFiles{Filesystem: wt.Filesystem, budget: budget})
+	var opened []string
+	reader, err := git.Open(storer, statusFiles{Filesystem: wt.Filesystem, budget: budget, opened: &opened})
 	if err != nil {
-		return nil, nil, err
+		return nil, notes, err
 	}
 	bounded, err := reader.Worktree()
 	if err != nil {
-		return nil, nil, err
+		return nil, notes, err
 	}
 	bounded.Excludes = []gitignore.Pattern{keepEverything{}}
 	status, err := bounded.Status()
@@ -206,36 +235,45 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	// read refused so: a file it could not open to hash is one it calls
 	// modified.
 	if verr := budget.refusal(root); verr != nil {
-		return nil, nil, verr
+		return nil, notes, verr
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, notes, err
 	}
 	read.dropIgnored(status)
-	if idx, err := repo.Storer.Index(); err == nil {
+	idx, err := repo.Storer.Index()
+	if err != nil {
+		idx = nil
+	} else {
 		restoreRootIgnore(wt.Filesystem, idx, status, budget)
 		markUnmerged(idx, status)
 		markIntentToAdd(idx, status)
 		if onDisk {
-			if err := dirtySubmodules(ctx, deadline, req, files, wt.Filesystem, idx, status, configs, depth); err != nil {
-				return nil, nil, err
+			if notes.filters, err = dirtySubmodules(ctx, deadline, req, files, wt.Filesystem, idx, status, configs, depth); err != nil {
+				return nil, notes, err
 			}
 		}
 	}
 	if onDisk {
 		tree, err := worktreeDir(req, wt)
 		if err != nil {
-			return nil, nil, err
+			return nil, notes, err
 		}
 		kindChanges(repo, tree, status, budget)
+		if idx != nil {
+			how := newConversions(repo, wt.Filesystem, indexLookup(idx), configs, cerr, budget)
+			maps.Copy(notes.filters, how.settle(status, opened))
+			notes.attributes = how.attributes.unapplied()
+		}
 	}
 	if verr := budget.refusal(root); verr != nil {
-		return nil, nil, verr
+		return nil, notes, verr
 	}
 	if name, found := firstControlPath(maps.Keys(status)); found {
-		return nil, nil, controlPathError{name}
+		return nil, notes, controlPathError{name}
 	}
-	return status, read.unapplied(), nil
+	notes.ignores = read.unapplied()
+	return status, notes, nil
 }
 
 // Which stages an index holds for a path, as bits: the common ancestor's,
@@ -326,11 +364,15 @@ const submoduleDepth = 4
 // submodule's ignore in the working tree's .gitmodules or in a config file, and
 // diff.ignoreSubmodules, all and dirty leaving the content out and untracked
 // the untracked files.
+//
+// One whose only changes are files a filter leaves not compared is not compared
+// either, and comes with that filter.
 func dirtySubmodules(ctx context.Context, deadline time.Time, req plugin.Request, files *repoFiles, tree billy.Filesystem,
 	idx *index.Index, status git.Status, configs []scopedConfig, depth int,
-) error {
+) (map[string]string, error) {
+	filters := map[string]string{}
 	if depth >= submoduleDepth {
-		return nil
+		return filters, nil
 	}
 	root := tree.Root()
 	declared := readGitmodules(tree)
@@ -359,31 +401,40 @@ func dirtySubmodules(ctx context.Context, deadline time.Time, req plugin.Request
 			release(sub)
 			continue
 		}
-		inner, _, err := worktreeStatusAt(ctx, deadline, sub, subWT, req, depth+1)
+		inner, notes, err := worktreeStatusAt(ctx, deadline, sub, subWT, req, depth+1)
 		release(sub)
 		if err != nil {
 			var refused *view.Error
 			if errors.As(err, &refused) {
-				return err
+				return nil, err
 			}
 			continue
 		}
-		for _, fs := range inner {
+		state := git.Unmodified
+		for path, fs := range inner {
 			if ignore == "untracked" && fs.Worktree == git.Untracked && fs.Staging == git.Untracked {
 				continue
 			}
 			if fs.Worktree == git.Unmodified && fs.Staging == git.Unmodified {
 				continue
 			}
-			if status[e.Name] == nil {
-				status[e.Name] = &git.FileStatus{Staging: git.Unmodified, Worktree: git.Modified}
-			} else {
-				status[e.Name].Worktree = git.Modified
+			if fs.Worktree == notCompared && fs.Staging == git.Unmodified {
+				state, filters[e.Name] = notCompared, notes.filters[path]
+				continue
 			}
+			state = git.Modified
+			delete(filters, e.Name)
 			break
 		}
+		switch {
+		case state == git.Unmodified:
+		case status[e.Name] == nil:
+			status[e.Name] = &git.FileStatus{Staging: git.Unmodified, Worktree: state}
+		default:
+			status[e.Name].Worktree = state
+		}
 	}
-	return nil
+	return filters, nil
 }
 
 // submoduleIgnore is what the config files git reads, and the .gitmodules the

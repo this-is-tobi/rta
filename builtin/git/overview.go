@@ -259,7 +259,7 @@ func (p *overviewPage) workingTree(ctx context.Context, req plugin.Request, repo
 	if err != nil {
 		return nil //nolint:nilerr // a bare repository has no working tree, and a line saying so would be about nothing
 	}
-	status, ignored, err := worktreeStatus(ctx, statusDeadline(ctx), repo, wt, req)
+	status, notes, err := worktreeStatus(ctx, statusDeadline(ctx), repo, wt, req)
 	var refused *view.Error
 	switch {
 	case errors.As(err, &refused) && refused.Code == statusTimeout:
@@ -291,14 +291,22 @@ func (p *overviewPage) workingTree(ctx context.Context, req plugin.Request, repo
 	counts := countTree(status)
 	p.count("unmerged", counts.unmerged)
 	p.count("staged", counts.staged)
-	p.count("modified", counts.modified)
+	// A file left not compared may be one more, so 0 is no count of them.
+	if known(counts.modified, counts.notCompared > 0) {
+		p.count("modified", counts.modified)
+	}
 	p.count("untracked", counts.untracked)
 	said := counts.String()
 	switch {
 	case p.tile:
 		said = counts.onTile()
-	case len(ignored) > 0:
-		said += ", " + format.CountOf(len(ignored), "ignore file") + " not applied"
+	default:
+		if n := len(notes.ignores); n > 0 {
+			said += ", " + format.CountOf(n, "ignore file") + " not applied"
+		}
+		if n := len(notes.attributes); n > 0 {
+			said += ", " + format.CountOf(n, "attribute file") + " not applied"
+		}
 	}
 	if counts.unmerged == 0 {
 		p.line("working tree", said, "")

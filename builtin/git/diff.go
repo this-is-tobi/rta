@@ -45,10 +45,10 @@ func diffCapability() plugin.Capability {
 			"`file` narrows either to one file or directory, and names the repository too: the one it is in, " +
 			"or itself where it is one, unless `path` names another. " +
 			"One diff reads at most 16 MiB of a file and 64 MiB in all, looks at no more than 10000 files and " +
-			"spends two seconds matching lines; the lines after the patch name each file left out or diffed " +
-			"coarsely. An untracked file under an ignore file `git.status` did not apply is named, never shown. " +
-			"Over MCP a link in the working tree is diffed only where it names a place under " +
-			"the roots.",
+			"spends two seconds matching lines; the lines after the patch name each file left out, one git reads " +
+			"through a filter among them, since none is run, or diffed coarsely. An untracked file under an " +
+			"ignore file `git.status` did not apply is named, never shown. Over MCP a link in the working tree " +
+			"is diffed only where it names a place under the roots.",
 		Agent: "Unified diff text: every uncommitted change, staged and unstaged, against HEAD, or with " +
 			"`commit` that commit against its parent (a merge's first, the empty tree for the root); two " +
 			"arbitrary commits are not compared. Limits: 16 MiB per file, 64 MiB and 10000 files in all, two " +
@@ -989,7 +989,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 		return nil, view.Errorf("git.diff.worktree", "no working tree here: %v", err).
 			WithHint("a bare repository has no working tree to diff")
 	}
-	status, ignored, err := worktreeStatus(ctx, statusDeadline(ctx), repo, wt, req)
+	status, notes, err := worktreeStatus(ctx, statusDeadline(ctx), repo, wt, req)
 	switch {
 	case err != nil && ctx.Err() != nil:
 		return nil, interrupted("the working tree")
@@ -1030,12 +1030,28 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	if len(paths) > maxDiffFiles {
 		paths, unseen = paths[:maxDiffFiles], len(paths)-maxDiffFiles
 	}
+	// Decided for every file before any is diffed, on a time of their own: the
+	// matching of the lines may use up the call's, and is then coarser, which a
+	// file's attributes cannot be.
+	attributeTime := &statusBudget{ctx: ctx, deadline: statusDeadline(ctx)}
+	convert := newConversions(repo, wt.Filesystem, entryOf, configs, cerr, attributeTime)
+	how := make(map[string]conversion, len(paths))
+	for _, path := range paths {
+		how[path] = convert.of(path)
+	}
+	switch verr := attributeTime.refusal(wt.Filesystem.Root()); {
+	case ctx.Err() != nil:
+		return nil, interrupted("the working tree")
+	case verr != nil:
+		return nil, verr
+	}
+	var filtered []string
 	// **An untracked file an ignore file that was not applied reaches is
 	// named, never shown.** It is one the repository may keep out of git on
 	// purpose, a .env beside the .gitignore that lists it, and git never
 	// shows it: a caller who can pad that .gitignore past what one status
 	// reads could otherwise have this diff show them the file whole.
-	reach := ignored.reach()
+	reach := notes.ignores.reach()
 	for _, path := range paths {
 		if ctx.Err() != nil {
 			return nil, interrupted("the working tree")
@@ -1043,6 +1059,10 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 		if status[path].Worktree == git.Untracked && mayIgnore(reach, path) {
 			skipped = append(skipped, withheld{path, "untracked under an ignore file that was not applied, " +
 				"which may ignore it"})
+			continue
+		}
+		if status[path].Worktree == notCompared {
+			filtered = append(filtered, path)
 			continue
 		}
 		disk := files.at(path)
@@ -1063,7 +1083,21 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 			skipped = append(skipped, withheld{path, refusedBy(verr)})
 			continue
 		}
+		if how[path].filter != "" && status[path].Worktree == git.Modified {
+			skipped = append(skipped, withheld{path, behindFilter(how[path].filter)})
+			continue
+		}
+		// **A file the status calls unmodified since it was staged is diffed as
+		// it was staged**, which is what git diffs: what is on disk is that file
+		// before git converted it, and only git can run it through a filter.
+		var staged *index.Entry
+		if e := entryOf(path); status[path].Worktree == git.Unmodified && e != nil && kindOf(e.Mode) == filemode.Regular {
+			staged = e
+		}
 		from, to := sideSizes(repo, head, path, disk)
+		if staged != nil {
+			to, _ = repo.Storer.EncodedObjectSize(staged.Hash)
+		}
 		switch {
 		case from > maxDiffBytes || to > maxDiffBytes:
 			large = append(large, path)
@@ -1077,7 +1111,16 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 		// still the answer: it returned on the first, so an untracked link to
 		// a directory — bazel-out, a `current` pointing at a release — left
 		// the caller with no patch at all, for a file git diffs as one line.
-		fp, coarsely, ferr := diffOneFile(tree, head, path, disk, deadline, req.LinkTarget, trustMode)
+		var fp diff.FilePatch
+		var coarsely bool
+		var ferr error
+		if staged != nil {
+			fp, coarsely, ferr = diffStaged(head, path, staged, deadline)
+		} else {
+			fp, coarsely, ferr = diffOneFile(tree, head, path, disk, deadline, req.LinkTarget, trustMode, func(content string) string {
+				return convert.asStored(path, content, how[path])
+			})
+		}
 		// The gate's refusal at the open is named as the gate's refusal by
 		// name above is: rta's own state reached by another name — a hard
 		// link, or the file moved onto this one — is refused by the file's
@@ -1108,10 +1151,14 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	// caller asked what changed, and a file too large to show, or one it may
 	// not read, is part of the answer rather than a row quietly missing from
 	// it. git.status names the same paths to the same caller.
-	body += notDiffed(large, skipped) + pastBudget(cut) + notLookedAt(unseen) + matchedCoarsely(coarse)
-	if len(ignored) > 0 {
-		body += ignored.sentence("the untracked files "+format.Plural(len(ignored), "it reaches", "they reach")+
+	body += notDiffed(large, skipped) + filteredFiles(filtered, notes.filters) + pastBudget(cut) + notLookedAt(unseen) +
+		matchedCoarsely(coarse)
+	if n := len(notes.ignores); n > 0 {
+		body += notes.ignores.sentence("ignore file", "the untracked files "+format.Plural(n, "it reaches", "they reach")+
 			" are named rather than diffed") + "\n"
+	}
+	if unread := convert.attributes.unapplied(); len(unread) > 0 {
+		body += unread.sentence("attribute file", unread.asOnDisk()) + "\n"
 	}
 	return textOrEmpty(body, only), nil
 }
@@ -1229,21 +1276,14 @@ func sideSizes(repo *git.Repository, head *headFiles, path string, disk os.FileI
 // content (empty for a file HEAD never had) against what's on disk right
 // now (empty for a file the worktree deleted). coarsely says the deadline
 // cut the matching of its lines short. tell is what the caller may be told a
-// link holds (readWorktreeEntry).
+// link holds (readWorktreeEntry), and stored a file's content as git would
+// store it (conversions).
 func diffOneFile(tree boundDir, head *headFiles, path string, disk os.FileInfo, deadline time.Time,
-	tell func(dir, target string) string, trustMode bool,
+	tell func(dir, target string) string, trustMode bool, stored func(content string) string,
 ) (fp diff.FilePatch, coarsely bool, err error) {
-	var from *diffFile
-	oldContent := ""
-	if e := head.entry(path); e != nil {
-		body, readable, err := head.contents(e)
-		if err != nil {
-			return nil, false, err
-		}
-		if readable {
-			oldContent = body
-			from = &diffFile{path: path, hash: e.Hash, mode: e.Mode}
-		}
+	from, oldContent, err := committed(head, path)
+	if err != nil {
+		return nil, false, err
 	}
 
 	var to *diffFile
@@ -1260,6 +1300,7 @@ func diffOneFile(tree boundDir, head *headFiles, path string, disk os.FileInfo, 
 		// script that gained its bit was a change the diff did not show,
 		// beside a status that listed it.
 		if mode == filemode.Regular {
+			newContent = stored(content)
 			switch {
 			case trustMode && disk.Mode().Perm()&0o111 != 0:
 				mode = filemode.Executable
@@ -1270,7 +1311,45 @@ func diffOneFile(tree boundDir, head *headFiles, path string, disk os.FileInfo, 
 		}
 		to = &diffFile{path: path, hash: plumbing.ZeroHash, mode: mode}
 	}
+	fp, coarsely = patchOf(from, to, oldContent, newContent, deadline)
+	return fp, coarsely, nil
+}
 
+// diffStaged is diffOneFile for a file that is on disk as it was staged,
+// against what the index holds of it.
+func diffStaged(head *headFiles, path string, staged *index.Entry, deadline time.Time) (diff.FilePatch, bool, error) {
+	from, oldContent, err := committed(head, path)
+	if err != nil {
+		return nil, false, err
+	}
+	newContent, readable, err := head.contents(&object.TreeEntry{Hash: staged.Hash, Mode: staged.Mode})
+	if err != nil {
+		return nil, false, err
+	}
+	if !readable {
+		return nil, false, notDiffable("the repository does not hold what was staged")
+	}
+	fp, coarsely := patchOf(from, &diffFile{path: path, hash: staged.Hash, mode: staged.Mode}, oldContent, newContent, deadline)
+	return fp, coarsely, nil
+}
+
+// committed is the side of a patch HEAD has of path and its content, nil and
+// empty for a file it never had.
+func committed(head *headFiles, path string) (*diffFile, string, error) {
+	e := head.entry(path)
+	if e == nil {
+		return nil, "", nil
+	}
+	body, readable, err := head.contents(e)
+	if err != nil || !readable {
+		return nil, "", err
+	}
+	return &diffFile{path: path, hash: e.Hash, mode: e.Mode}, body, nil
+}
+
+// patchOf is the patch between two sides of a file, nil for one with nothing
+// to show. coarsely says the deadline cut the matching of its lines short.
+func patchOf(from, to *diffFile, oldContent, newContent string, deadline time.Time) (fp diff.FilePatch, coarsely bool) {
 	if oldContent == newContent {
 		// **The same text is not the same change.** A file made executable,
 		// a file added with nothing in it and one emptied and removed all have
@@ -1281,19 +1360,19 @@ func diffOneFile(tree boundDir, head *headFiles, path string, disk os.FileInfo, 
 		// empty was a change the answer to "what changed in them" left out.
 		switch {
 		case from == nil && to == nil, from != nil && to != nil && from.mode == to.mode:
-			return nil, false, nil
+			return nil, false
 		case from != nil && to != nil:
 			// The same content, so the same blob: the encoder then writes the
 			// mode lines and nothing else, as git does for a mode-only change.
 			to.hash = from.hash
 		}
-		return &filePatch{from: from, to: to, bare: true}, false, nil
+		return &filePatch{from: from, to: to, bare: true}, false
 	}
 	if isBinary(oldContent) || isBinary(newContent) {
-		return &filePatch{from: from, to: to, binary: true}, false, nil
+		return &filePatch{from: from, to: to, binary: true}, false
 	}
 	lines := diffLines(oldContent, newContent, deadline)
-	return &filePatch{from: from, to: to, chunks: lines.chunks()}, lines.cut, nil
+	return &filePatch{from: from, to: to, chunks: lines.chunks()}, lines.cut
 }
 
 // readWorktreeEntry is the content git diffs for what is at path, and the
