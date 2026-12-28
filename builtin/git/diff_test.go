@@ -636,6 +636,23 @@ func TestDiffNamesASubmoduleRemovedAndOneAdded(t *testing.T) {
 	}
 }
 
+// A repository with no commit yet has files to diff all the same, and what was
+// staged of them is read from it, in a directory or not: git.diff read it through
+// the tree of a HEAD that is not there, and panicked.
+func TestDiffShowsWhatIsStagedBeforeTheFirstCommit(t *testing.T) {
+	dir := t.TempDir()
+	byGit(t, dir, "init", "-q", ".")
+	for _, f := range []string{"a.txt", "sub/b.txt", "sub/edited.txt"} {
+		writeFile(t, dir, f, "one\n")
+	}
+	byGit(t, dir, "add", ".")
+	writeFile(t, dir, "sub/edited.txt", "one\ntwo\n")
+	const nothing = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" // the tree of no files, which git knows without holding it
+	if got, want := unhashed(text(t, runDiff, req(t, dir, nil))), unhashed(byGit(t, dir, "diff", "--no-renames", nothing)); got != want {
+		t.Errorf("the diff is\n%swhere git's is\n%s", got, want)
+	}
+}
+
 // linksToldAsUnder is a confined request whose surface tells a link's target
 // as the MCP bridge tells it: as written where it names a place under root,
 // and as leading outside otherwise (plugin.Request.LinkTarget).
