@@ -107,15 +107,13 @@ func runBlame(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	result, err := blame(ctx, store, commit, file, matchDeadline(ctx))
 	var over *historyTooLarge
-	var lost *lostParent
 	switch {
 	case ctx.Err() != nil:
 		return nil, view.Errorf("git.blame.cancelled", "the blame of %s was interrupted", file)
 	case errors.As(err, &over):
 		return nil, toolarge("%s: blaming it reads %s", file, over)
-	case errors.As(err, &lost):
-		return nil, view.Errorf("git.blame.failed", "%s: %v", file, lost).
-			WithHint("`git fsck` lists what this repository has lost, and `git fetch --refetch` may bring it back")
+	case errors.Is(err, plumbing.ErrObjectNotFound):
+		return nil, view.Errorf("git.blame.failed", "%s: %v", file, err).WithHint(lostWayOut)
 	case err != nil && isDirectoryAt(commit, file):
 		// "file not found" for a directory that is there blamed the wrong
 		// thing: it was found, and it is not a file.
@@ -212,6 +210,10 @@ type boundedHistory struct {
 	storer.EncodedObjectStorer
 	read     int64
 	deadline time.Time
+	// lostTree is the last tree asked for that is not here. Said so to whoever
+	// asked, and kept too, since go-git's comparison of two trees takes a
+	// directory it cannot read for an empty one (renamedFrom).
+	lostTree plumbing.Hash
 }
 
 // errPastDeadline is a blame reading its history past the call's deadline.
@@ -240,7 +242,11 @@ func (s *boundedHistory) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (
 			}
 		}
 	}
-	return s.EncodedObjectStorer.EncodedObject(t, h)
+	o, err := s.EncodedObjectStorer.EncodedObject(t, h)
+	if t == plumbing.TreeObject && errors.Is(err, plumbing.ErrObjectNotFound) {
+		s.lostTree = h
+	}
+	return o, err
 }
 
 // historyTooLarge is a blob past the bound boundedHistory holds each one to,
@@ -332,11 +338,14 @@ func isDirectoryAt(commit *object.Commit, path string) bool {
 func blame(ctx context.Context, store *boundedHistory, head *object.Commit, path string, deadline time.Time) (
 	*blameResult, error,
 ) {
-	file, err := head.File(path)
+	entry, err := entryAt(store, head, path)
 	if err != nil {
 		return nil, err
 	}
-	content, err := file.Contents()
+	if entry == nil || !entry.Mode.IsFile() {
+		return nil, object.ErrFileNotFound
+	}
+	content, err := versionIn(store, head, entry.Hash)
 	if err != nil {
 		return nil, err
 	}
@@ -384,7 +393,7 @@ type originKey struct {
 }
 
 type blameWalk struct {
-	store    storer.EncodedObjectStorer
+	store    *boundedHistory
 	deadline time.Time
 	result   *blameResult
 	queue    originQueue
@@ -441,11 +450,7 @@ func (w *blameWalk) pass(ctx context.Context, o *origin) (finished bool, _ error
 	if err != nil {
 		return false, err
 	}
-	tree, err := o.commit.Tree()
-	if err != nil {
-		return false, err
-	}
-	own, err := tree.FindEntry(o.path)
+	own, err := entryAt(w.store, o.commit, o.path)
 	if err != nil {
 		return false, err
 	}
@@ -461,11 +466,7 @@ func (w *blameWalk) pass(ctx context.Context, o *origin) (finished bool, _ error
 		if len(left) == 0 {
 			break
 		}
-		prev, err := p.commit.File(p.path)
-		if err != nil {
-			return false, err
-		}
-		content, err := prev.Contents()
+		content, err := versionIn(w.store, p.commit, p.blob)
 		if err != nil {
 			return false, err
 		}
@@ -505,53 +506,84 @@ func takeShared(runs []lineRun, suspects []suspect, taken *[]suspect) []suspect 
 	return left
 }
 
-// lostParent is a commit that child names as its parent and that is not here,
-// where the history does not end.
+// entryAt is what commit holds at path, nil where it holds nothing there.
 //
-// **The lines it had were blamed on child, which did not write them.** git does so
-// too, and says beside its answer that it could not read the commit. Who wrote a
-// line is all a blame is read for, so one that cannot tell is refused, as git.log is
-// where it needs the same commit.
-type lostParent struct {
-	commit, child plumbing.Hash
+// A directory at a time, each read only where the entry above it is one: go-git's
+// FindEntry asks for the tree of whatever has the name, and answers of a file that
+// was there before the directory as it does of a tree the repository has lost.
+func entryAt(store storer.EncodedObjectStorer, commit *object.Commit, path string) (*object.TreeEntry, error) {
+	tree, err := commit.Tree()
+	if err != nil {
+		return nil, lostAs(err, "the tree of "+shortHash(commit.Hash), commit.TreeHash)
+	}
+	for from := 0; ; {
+		name, _, deeper := strings.Cut(path[from:], "/")
+		// Of one name it reads no other tree, and fails where the name is not there.
+		entry, _ := tree.FindEntry(name)
+		if entry == nil || deeper && entry.Mode != filemode.Dir {
+			return nil, nil
+		}
+		if !deeper {
+			return entry, nil
+		}
+		from += len(name)
+		if tree, err = object.GetTree(store, entry.Hash); err != nil {
+			return nil, lostAs(err, "the directory "+path[:from]+" in "+shortHash(commit.Hash), entry.Hash)
+		}
+		from++
+	}
 }
 
-func (e *lostParent) Error() string {
-	return fmt.Sprintf("commit %s, the parent of %s, is missing from this repository", e.commit, shortHash(e.child))
+// versionIn is the content of the blamed file in commit, which holds it as blob.
+func versionIn(store storer.EncodedObjectStorer, commit *object.Commit, blob plumbing.Hash) (string, error) {
+	b, err := object.GetBlob(store, blob)
+	if err != nil {
+		return "", lostAs(err, "its version in "+shortHash(commit.Hash), blob)
+	}
+	return blobContent(b)
 }
 
 // parentVersions is each parent of o's commit that holds the file, in the
 // commit's order, under its own name or the one it was renamed from. The last
 // commit a shallow clone holds has none (commitStore), so the lines stop there,
-// as git's do. A parent missing anywhere else is one the repository has lost
-// (lostParent).
+// as git's do.
+//
+// **A parent missing anywhere else is one the repository has lost**, and its lines
+// were blamed on o's commit, which did not write them. git does so too, and says
+// beside its answer that it could not read the commit. Who wrote a line is all a
+// blame is read for, so one that cannot tell is refused, as git.log is where it needs
+// the same commit.
 func (w *blameWalk) parentVersions(ctx context.Context, o *origin) ([]parentVersion, error) {
 	var out []parentVersion
 	var tree *object.Tree
 	for _, h := range o.commit.ParentHashes {
 		p, err := object.GetCommit(w.store, h)
 		if errors.Is(err, plumbing.ErrObjectNotFound) {
-			return nil, &lostParent{commit: h, child: o.commit.Hash}
+			return nil, &lostObject{fmt.Sprintf("commit %s, the parent of %s,", h, shortHash(o.commit.Hash))}
 		}
 		if err != nil {
 			return nil, err
 		}
-		ptree, err := p.Tree()
+		entry, err := entryAt(w.store, p, o.path)
 		if err != nil {
 			return nil, err
 		}
-		if entry, err := ptree.FindEntry(o.path); err == nil {
+		if entry != nil {
 			if entry.Mode.IsFile() {
 				out = append(out, parentVersion{commit: p, path: o.path, blob: entry.Hash})
 			}
 			continue
+		}
+		ptree, err := p.Tree()
+		if err != nil {
+			return nil, err
 		}
 		if tree == nil {
 			if tree, err = o.commit.Tree(); err != nil {
 				return nil, err
 			}
 		}
-		from, blob, err := renamedFrom(ctx, w.deadline, ptree, tree, o.path)
+		from, blob, err := renamedFrom(ctx, w.store, w.deadline, ptree, tree, o.path)
 		if err != nil {
 			return nil, err
 		}
@@ -573,9 +605,13 @@ func (w *blameWalk) parentVersions(ctx context.Context, o *origin) ([]parentVers
 // deadline, as those reads do: an octopus merge that added the file compares
 // its tree with each parent's, and each comparison of a tree of a million
 // files costs a second.
-func renamedFrom(ctx context.Context, deadline time.Time, parent, tree *object.Tree, path string) (
+//
+// A directory the repository has lost is one the file may have come from, or one
+// whose files all look removed, and what is lost is said rather than either.
+func renamedFrom(ctx context.Context, store *boundedHistory, deadline time.Time, parent, tree *object.Tree, path string) (
 	string, plumbing.Hash, error,
 ) {
+	const compared = " compared to find what it was renamed from"
 	bounded, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	changes, err := object.DiffTreeWithOptions(bounded, parent, tree, renameOptions())
@@ -583,7 +619,13 @@ func renamedFrom(ctx context.Context, deadline time.Time, parent, tree *object.T
 		if ctx.Err() == nil && bounded.Err() != nil {
 			return "", plumbing.ZeroHash, errPastDeadline
 		}
+		if errors.Is(err, plumbing.ErrObjectNotFound) {
+			err = &lostObject{"a file" + compared}
+		}
 		return "", plumbing.ZeroHash, err
+	}
+	if !store.lostTree.IsZero() {
+		return "", plumbing.ZeroHash, lostAs(plumbing.ErrObjectNotFound, "a directory"+compared, store.lostTree)
 	}
 	for _, ch := range changes {
 		if ch.To.Name == path && ch.From.Name != "" && ch.From.TreeEntry.Mode.IsFile() {
