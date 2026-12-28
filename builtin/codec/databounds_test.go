@@ -215,7 +215,7 @@ func TestDataReadsAliases(t *testing.T) {
 		"a: !mine [1]\nb: !mine x\nc: !!map {d: 3}\n":       `{"a":[1],"b":"x","c":{"d":3}}`,
 		"1: a\ntrue: b\n~: c\n0x10: d\n":                    `{"1":"a","true":"b","null":"c","16":"d"}`,
 		"a: |\n  x\n  y\nb: >-\n  x\n  y\n":                 `{"a":"x\ny\n","b":"x y"}`,
-		"a: .inf\nb: .nan\nc: 0x1F\nd: 1.5e3\ne: -0.5\n":    `{"a":"+Inf","b":"NaN","c":31,"d":1500,"e":-0.5}`,
+		"c: 0x1F\nd: 1.5e3\ne: -0.5\n":                      `{"c":31,"d":1500,"e":-0.5}`,
 		"a: 1\n---\n---\n# nothing\n---\nb: 2\n---\nnull\n": `[{"a":1},{"b":2},null]`,
 		"%YAML 1.2\n---\na: 1\n":                            `{"a":1}`,
 		"a: &x 1\n---\nb: *x\n":                             `[{"a":1},{"b":1}]`,
@@ -259,5 +259,32 @@ func TestDataMergeKeys(t *testing.T) {
 	if _, err := convert(t, "a:\n  <<: 1\n", map[string]any{"from": "yaml"}); dataCode(err) != "codec.data.invalid" ||
 		!strings.Contains(err.Error(), "a.<<") || !strings.Contains(err.Error(), "number") {
 		t.Errorf("a merge key of a number: %v", err)
+	}
+}
+
+// YAML's three numbers that are no decimal were written `+Inf` and `NaN`, which YAML reads
+// back as text: a limit of infinity became a word.
+func TestDataKeepsTheNumbersOnlyYAMLHas(t *testing.T) {
+	const value = "a: .inf\nb: -.inf\nc: .nan\nd: [.INF, \".inf\"]\n.inf: e\n"
+	const want = "a: .inf\nb: -.inf\nc: .nan\nd:\n  - .inf\n  - \".inf\"\n\".inf\": e\n"
+	got, err := convert(t, value, map[string]any{"from": "yaml", "to": "yaml"})
+	if err != nil || got != want {
+		t.Errorf("YAML to YAML is %q (%v)\nwant %q", got, err, want)
+	}
+	if again, err := convert(t, got, map[string]any{"from": "yaml", "to": "yaml"}); err != nil || again != want {
+		t.Errorf("read again it is %q (%v)", again, err)
+	}
+	// A cell is text whatever it holds, and one that spells a number is no formula.
+	if got, err := convert(t, "- {a: -.inf, b: .nan}\n", map[string]any{"from": "yaml", "to": "csv"}); err != nil || got != "a,b\n-.inf,.nan\n" {
+		t.Errorf("as CSV it is %q (%v)", got, err)
+	}
+	for _, to := range []string{"json", "ndjson"} {
+		_, err := convert(t, "a: [1, -.inf]\n", map[string]any{"from": "yaml", "to": to})
+		if dataCode(err) != "codec.data.number" || !strings.Contains(err.Error(), "-.inf") {
+			t.Errorf("to %s: %v, want it said that JSON has no such number", to, err)
+		}
+	}
+	if _, err := convert(t, "- a: [.nan]\n", map[string]any{"from": "yaml", "to": "csv"}); dataCode(err) != "codec.data.number" {
+		t.Errorf("a list in a cell, which is JSON: %v, want it refused", err)
 	}
 }
