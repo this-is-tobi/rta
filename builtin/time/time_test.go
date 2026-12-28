@@ -213,6 +213,24 @@ func TestAWallClockTheZoneSkippedIsRefusedNotMoved(t *testing.T) {
 	}
 }
 
+// A day named alone is its first instant, and was refused as a time that never showed where
+// the clocks go forward at midnight.
+func TestADayWithNoMidnightIsAnsweredFromItsFirstInstant(t *testing.T) {
+	santiago, err := stdtime.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Skip("no tz database to read America/Santiago from")
+	}
+	inZone(t, santiago)
+
+	got, _, verr := resolve("2026-09-06", reference)
+	if verr != nil || got.Format(stdtime.RFC3339) != "2026-09-06T01:00:00-03:00" {
+		t.Errorf("the day is read as %s (%v), want its first instant", got.Format(stdtime.RFC3339), verr)
+	}
+	if _, _, verr := resolve("2026-09-06 00:00", reference); verr == nil || verr.Code != "time.at.skipped" {
+		t.Errorf("its midnight = %+v, want time.at.skipped", verr)
+	}
+}
+
 // The other half of the clock changing: the night it goes back, 02:30 shows
 // twice. Go reads it as one of the two and said nothing of the other, so the
 // answer was right for an instant the person may not have meant and gave no

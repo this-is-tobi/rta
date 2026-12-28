@@ -210,6 +210,38 @@ func TestADayIsCountedOnTheCalendar(t *testing.T) {
 	}
 }
 
+// Santiago's clocks go from midnight to one o'clock on 2027-09-05, and every form of that
+// day was kept as an hour of the day before.
+func TestADueDateIsItsDayWhereTheClocksGoForwardAtMidnight(t *testing.T) {
+	santiago, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Skipf("no zone database here: %v", err)
+	}
+	// Half past midnight, a reading the day the clocks change has not.
+	for _, at := range []time.Time{
+		time.Date(2027, 9, 4, 0, 30, 0, 0, santiago), time.Date(2027, 9, 4, 15, 0, 0, 0, santiago),
+	} {
+		for _, raw := range []string{"tomorrow", "+1d", "sunday", "09-05", "2027-09-05"} {
+			due, err := ParseDue(raw, at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := due.Format(time.RFC3339); got != "2027-09-05T01:00:00-03:00" {
+				t.Errorf("%s, asked at %s, is due %s, want the first instant of the day", raw, at.Format("15:04"), got)
+			}
+			if days := DaysUntil(*due, at); days != 1 {
+				t.Errorf("%s is %d days on, want 1", raw, days)
+			}
+		}
+	}
+	if due, err := ParseDue("today", time.Date(2027, 9, 5, 9, 0, 0, 0, santiago)); err != nil || due.Format("2006-01-02") != "2027-09-05" {
+		t.Errorf("today is due %v (%v), want the day itself", due, err)
+	}
+	if due, err := ParseDue("next-week", time.Date(2027, 8, 29, 0, 30, 0, 0, santiago)); err != nil || due.Format("2006-01-02") != "2027-09-05" {
+		t.Errorf("next week is due %v (%v), want the same day of it", due, err)
+	}
+}
+
 func TestDueStatus(t *testing.T) {
 	now := time.Date(2026, 8, 18, 12, 0, 0, 0, time.UTC)
 	day := func(offset int) *time.Time {
