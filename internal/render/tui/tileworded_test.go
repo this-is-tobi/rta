@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -89,7 +90,7 @@ func TestATilesRunNamesTheProfileItsSettingIsIn(t *testing.T) {
 		return nil, view.Errorf("demo.tls.ca.expired", "the CA expired").
 			WithHint(req.Surface().SettingName("ca-file") + " names a copy: export it again").WithInput("ca-file")
 	})
-	c.Run = plugin.GuardInputs(c)
+	c.Run = registry.GuardInputs(c)
 	tm := tileCmd(tile{cap: c}, statedConfig{}, "ohmlab",
 		map[string]any{"ca-file": "/srv/ca.crt"}, config.Connection{})().(tileMsg)
 	if tm.err == nil || tm.err.Hint != "profile ohmlab's `ca-file` names a copy: export it again" {
@@ -108,7 +109,7 @@ func TestATilesRefusalBeforeItsRunNamesItsEntry(t *testing.T) {
 	})
 	c.Inputs = append(c.Inputs, plugin.Field{Name: "tls", Type: plugin.Bool, Local: true,
 		Config: "tls", Endpoint: plugin.EndpointTLS, Help: "TLS"})
-	c.Run = plugin.GuardInputs(c)
+	c.Run = registry.GuardInputs(c)
 
 	fenced := config.Connection{Only: map[string]any{"mode": []any{"on"}}}
 	tm := tileCmd(tile{cap: c, values: map[string]any{"mode": "off"}}, statedConfig{}, "ohmlab", nil, fenced)().(tileMsg)
@@ -134,7 +135,7 @@ func TestATilesRefusalOfAProfilesValueOffersNoRunOfOne(t *testing.T) {
 		ran = true
 		return view.Text{Body: "ran"}, nil
 	})
-	c.Run = plugin.GuardInputs(c)
+	c.Run = registry.GuardInputs(c)
 	tm := tileCmd(tile{cap: c}, statedConfig{}, "ohmlab",
 		map[string]any{"mode": "sideways"}, config.Connection{})().(tileMsg)
 	if ran || tm.err == nil || tm.err.Code != "core.input.option" {

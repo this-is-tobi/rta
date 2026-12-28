@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/checkout/remotes"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -61,8 +62,8 @@ func forgeRegistry(t *testing.T) *registry.Registry {
 // checkedOut is the test in a clone whose one remote is acme/api on GitHub.
 func checkedOut(t *testing.T) {
 	t.Helper()
-	previous := plugin.SetCheckout(func() []plugin.Remote { return []plugin.Remote{{Host: "github.com", Path: "acme/api"}} })
-	t.Cleanup(func() { plugin.SetCheckout(previous) })
+	previous := remotes.Set(func() []remotes.Remote { return []remotes.Remote{{Host: "github.com", Path: "acme/api"}} })
+	t.Cleanup(func() { remotes.Set(previous) })
 }
 
 // A page opened in a clone by the number of its run alone found the repository there, and

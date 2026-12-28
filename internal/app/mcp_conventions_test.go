@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/mcp"
+	"github.com/this-is-tobi/rta/internal/textclean/frame"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -21,7 +22,7 @@ import (
 // not framed, being rta's own, and rta's lines begin at the safety class.
 func authored(t *testing.T, description string) string {
 	t.Helper()
-	open, closing := plugin.AuthoredOpen+"\n", "\n"+plugin.AuthoredClose
+	open, closing := frame.Open+"\n", "\n"+frame.Close
 	if rest, framed := strings.CutPrefix(description, open); framed {
 		text, _, ok := strings.Cut(rest, closing)
 		if !ok {

@@ -1,7 +1,6 @@
 package plugin
 
 import (
-	"context"
 	"fmt"
 	"regexp"
 	"slices"
@@ -53,7 +52,7 @@ import (
 // declares — of a shape its accessor cannot read, not one of its Options, or
 // outside its Min and Max — or nil. An input nobody supplied is not its
 // question, nor one present as nil, which says the same thing: whether the
-// call may go without it is CheckRequired's, and for an input the call may go
+// call may go without it is Missing's, and for an input the call may go
 // without, the handler is where a field with no Default decides what nothing
 // means. Kept apart because this one is also asked of a single value, before
 // the rest of the call is known (internal/toolcall).
@@ -721,15 +720,6 @@ func (c Capability) heldWarnings(ws []view.Error, keep func(Field) bool) ([]view
 	return out, true
 }
 
-// CheckRequired reports the first input a request must carry and does not —
-// see Missing — or nil, named the way the request's surface names it.
-func CheckRequired(c Capability, req Request) *view.Error {
-	if missing := Missing(c, req.Values(), req.Surface()); len(missing) > 0 {
-		return MissingInput(c, missing[0], req.Surface())
-	}
-	return nil
-}
-
 // MissingInput is the host's refusal of a call arriving through s without f.
 // One code on every surface, core.input.missing, beside core.input.type,
 // .option and .range: the CLI's refusal of a config-backed input nothing
@@ -810,36 +800,6 @@ func missingWords(c Capability, f Field, s Surface) *view.Error {
 			WithHint("fill in " + s.InputName(f.Name) + config)
 	}
 	return view.Errorf(code, "%s needs %s", call, s.FieldName(f))
-}
-
-// CheckRequest is everything GuardInputs holds a call to — what it must carry,
-// then what each value declares — for a caller that has to refuse before the
-// handler rather than through it: the MCP bridge, which refunds a grant's use
-// for a call no handler ran, and sdktest, which drives a declaration with no
-// registry in front of it.
-func CheckRequest(c Capability, req Request) *view.Error {
-	if verr := CheckRequired(c, req); verr != nil {
-		return verr
-	}
-	return CheckInputs(c, req)
-}
-
-// GuardInputs is c's handler with CheckRequest in front of it, or the handler
-// itself when c declares no input, since there is then nothing to carry and
-// nothing to hold. The registry installs it on every capability it holds,
-// which is what makes the check the host's rather than something each
-// surface has to remember.
-func GuardInputs(c Capability) Handler {
-	run := c.Run
-	if run == nil || len(c.Inputs) == 0 {
-		return run
-	}
-	return func(ctx context.Context, req Request) (view.View, error) {
-		if verr := CheckRequest(c, req); verr != nil {
-			return nil, verr
-		}
-		return run(ctx, req)
-	}
 }
 
 // durationBounds is Bounds for a Duration: the declared text of each bound as

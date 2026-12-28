@@ -109,7 +109,11 @@ func TestTheHostsRefusalsNameTheInputTheyRefuse(t *testing.T) {
 		}
 	}
 	for _, s := range []Surface{SurfaceCLI, SurfaceTUI, SurfaceMCP} {
-		verr := CheckRequired(c, NewRequest(nil, false, false).WithSurface(s))
+		missing := Missing(c, nil, s)
+		if len(missing) != 1 {
+			t.Fatalf("%s: missing %+v, want name alone", s, missing)
+		}
+		verr := MissingInput(c, missing[0], s)
 		if verr == nil || verr.Code != "core.input.missing" || verr.Input != "name" {
 			t.Errorf("%s: a required input left out = %+v, want core.input.missing naming name", s, verr)
 		}

@@ -25,8 +25,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/this-is-tobi/rta/internal/textclean/frame"
 	"github.com/this-is-tobi/rta/internal/textclean/glyph"
-	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 // Terminal removes what a terminal would act on.
@@ -172,8 +172,8 @@ func Model(s string) string {
 	// By sense rather than by bytes: the reader is a model, and "─── end of
 	// plugin-written text ───" with a third dash closes the block as
 	// convincingly as the literal while matching no ReplaceAll. See
-	// plugin.StripFrames.
-	return plugin.StripFrames(out)
+	// frame.Strip.
+	return frame.Strip(out)
 }
 
 // Deceives reports whether s would display as something other than what it

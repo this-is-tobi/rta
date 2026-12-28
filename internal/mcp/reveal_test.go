@@ -12,6 +12,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/textclean/frame"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -223,7 +224,7 @@ func TestTheDescriptionOfARevealSaysWhatItReturnsInTheHostsVoice(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("a reveal does not say what it returns:\n%s", text)
 	}
-	if !strings.Contains(text[:i], plugin.AuthoredClose) {
+	if !strings.Contains(text[:i], frame.Close) {
 		t.Errorf("the sentence stands inside the plugin's block, where the plugin could write it:\n%s", text)
 	}
 	if strings.Contains(agentText(show, nil, true), "stored value itself") {

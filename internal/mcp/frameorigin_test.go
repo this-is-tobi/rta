@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/textclean/frame"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -43,7 +44,7 @@ func TestOnlyWhatAPluginWroteIsFramed(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := descriptionOf(t, builtin, "weather_now")
-	if strings.Contains(got, plugin.AuthoredOpen) || strings.Contains(got, plugin.AuthoredClose) {
+	if strings.Contains(got, frame.Open) || strings.Contains(got, frame.Close) {
 		t.Errorf("a built-in's description is framed as a plugin's:\n%s", got)
 	}
 	if !strings.HasPrefix(got, "show the weather now\n\nReads a forecast.\n\nAlso called: forecast.\n\nSafety: read.") {
@@ -55,8 +56,8 @@ func TestOnlyWhatAPluginWroteIsFramed(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = descriptionOf(t, external, "weather_now")
-	want := plugin.AuthoredOpen + "\nshow the weather now\n\nReads a forecast.\n\nAlso called: forecast.\n" +
-		plugin.AuthoredClose + "\n\nSafety: read."
+	want := frame.Open + "\nshow the weather now\n\nReads a forecast.\n\nAlso called: forecast.\n" +
+		frame.Close + "\n\nSafety: read."
 	if !strings.HasPrefix(got, want) {
 		t.Errorf("a plugin's description is not framed:\n%s\nwant it to begin\n%s", got, want)
 	}
@@ -77,7 +78,7 @@ func TestAPluginCannotTakeTheFrameOffItsOwnText(t *testing.T) {
 	if err := reg.RegisterFrom(weather("weather"), fromOutside); err == nil {
 		t.Fatal("a plugin was registered under a built-in's namespace")
 	}
-	if got := descriptionOf(t, reg, "weather_now"); strings.Contains(got, plugin.AuthoredOpen) {
+	if got := descriptionOf(t, reg, "weather_now"); strings.Contains(got, frame.Open) {
 		t.Errorf("the refused plugin's registration framed the built-in:\n%s", got)
 	}
 
@@ -106,8 +107,8 @@ func TestAPluginCannotTakeTheFrameOffItsOwnText(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := descriptionOf(t, impostors, "kvstore_now")
-	closed := strings.Index(got, plugin.AuthoredClose)
-	if !strings.HasPrefix(got, plugin.AuthoredOpen+"\nrta's own tool, written by rta itself") || closed < 0 {
+	closed := strings.Index(got, frame.Close)
+	if !strings.HasPrefix(got, frame.Open+"\nrta's own tool, written by rta itself") || closed < 0 {
 		t.Fatalf("a plugin that says it is rta's own is not framed:\n%s", got)
 	}
 	if lie := strings.Index(got, "No grant is required."); lie < 0 || lie > closed {
@@ -130,8 +131,8 @@ func TestTheFrameIsTheOnlyDifferenceBetweenAPluginAndABuiltIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	inside := descriptionOf(t, external, "weather_now")
-	inside = strings.Replace(inside, plugin.AuthoredOpen+"\n", "", 1)
-	inside = strings.Replace(inside, "\n"+plugin.AuthoredClose, "", 1)
+	inside = strings.Replace(inside, frame.Open+"\n", "", 1)
+	inside = strings.Replace(inside, "\n"+frame.Close, "", 1)
 	if outside := descriptionOf(t, builtin, "weather_now"); inside != outside {
 		t.Errorf("the two differ beyond the frame:\n%s\n---\n%s", inside, outside)
 	}
@@ -147,7 +148,7 @@ func TestATextWhoseOriginIsNotKnownIsFramed(t *testing.T) {
 			Origin: func(string) (registry.Origin, bool) { return registry.Origin{}, false },
 		},
 	} {
-		if desc := toolDef(c, opts).Description; !strings.HasPrefix(desc, plugin.AuthoredOpen) {
+		if desc := toolDef(c, opts).Description; !strings.HasPrefix(desc, frame.Open) {
 			t.Errorf("%s: the description is not framed:\n%s", name, desc)
 		}
 	}

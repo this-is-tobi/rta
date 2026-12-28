@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/this-is-tobi/rta/pkg/format"
 )
 
 func TestParseDuration(t *testing.T) {
@@ -193,7 +195,7 @@ func TestADurationFromTheOperatorIsHeldInsideTheRange(t *testing.T) {
 // host accepts, and one that matched "30" would advertise the one spelling it
 // refuses.
 func TestTheDurationPatternMatchesWhatTheParserAccepts(t *testing.T) {
-	pattern := regexp.MustCompile(DurationPattern)
+	pattern := regexp.MustCompile(format.DurationPattern)
 	for _, text := range []string{"30s", "5m", "1h30m", "2d", "1w", "1.5h", "100ms", "10us", "10µs", "10μs", "0", "1d12h"} {
 		if !pattern.MatchString(text) {
 			t.Errorf("the pattern refuses %q", text)

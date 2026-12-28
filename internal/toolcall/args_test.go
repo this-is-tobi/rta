@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -500,7 +501,7 @@ func TestADurationIsPublishedAsAStringWithItsGrammarAndRange(t *testing.T) {
 	}}
 	props := InputSchema(c, nil, nil)["properties"].(map[string]any)
 	wait := props["wait"].(map[string]any)
-	if wait["type"] != "string" || wait["pattern"] != plugin.DurationPattern {
+	if wait["type"] != "string" || wait["pattern"] != format.DurationPattern {
 		t.Errorf("wait is %v, want a string with the duration pattern", wait)
 	}
 	for _, want := range []string{"how long to wait", "with its unit", "from 1s to 5m"} {
@@ -509,7 +510,7 @@ func TestADurationIsPublishedAsAStringWithItsGrammarAndRange(t *testing.T) {
 		}
 	}
 	age := props["age"].(map[string]any)
-	if strings.Contains(age["description"].(string), "from ") || age["pattern"] != plugin.DurationPattern {
+	if strings.Contains(age["description"].(string), "from ") || age["pattern"] != format.DurationPattern {
 		t.Errorf("age is %v, want the pattern and no range", age)
 	}
 }

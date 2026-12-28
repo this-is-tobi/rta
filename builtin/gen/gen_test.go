@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -88,7 +89,7 @@ func TestACountOutsideItsRangeIsRefused(t *testing.T) {
 		if c.ID != "gen.password" && c.ID != "gen.uuid" {
 			continue
 		}
-		guarded := plugin.GuardInputs(c)
+		guarded := registry.GuardInputs(c)
 		for _, n := range []int{0, -3, maxCount + 1} {
 			in := plugin.Resolve(c, plugin.Inputs{Caller: map[string]any{"count": n}})
 			_, err := guarded(context.Background(), plugin.NewRequest(in, false, false))

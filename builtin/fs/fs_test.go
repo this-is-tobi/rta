@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -372,7 +373,7 @@ func TestUsageDepthIsZeroOrMore(t *testing.T) {
 			usage = c
 		}
 	}
-	guarded := plugin.GuardInputs(usage)
+	guarded := registry.GuardInputs(usage)
 	call := func(depth int) error {
 		in := plugin.Resolve(usage, plugin.Inputs{Caller: map[string]any{"path": t.TempDir(), "depth": depth}})
 		_, err := guarded(context.Background(), plugin.NewRequest(in, false, false))

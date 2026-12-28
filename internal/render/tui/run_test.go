@@ -93,7 +93,7 @@ func TestARefusedConfigValueNamesTheKeyItCameFrom(t *testing.T) {
 			return view.Text{Body: req.String("encoding")}, nil
 		},
 	}
-	c.Run = plugin.GuardInputs(c)
+	c.Run = registry.GuardInputs(c)
 	cfg := statedConfig{values: map[string]any{"encoding": "b64"}}
 	const want = "which the config's plugins.demo.encoding sets"
 

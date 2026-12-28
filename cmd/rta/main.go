@@ -14,6 +14,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/app"
 	"github.com/this-is-tobi/rta/internal/checkout"
+	"github.com/this-is-tobi/rta/internal/checkout/remotes"
 	_ "github.com/this-is-tobi/rta/internal/collector"
 	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
@@ -22,7 +23,6 @@ import (
 	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/stdio"
-	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 // version and commit are set by the linker at release time
@@ -168,7 +168,7 @@ func main() {
 	// command that resolves no such input opens none of its files; `mcp serve`
 	// replaces it with one held to its roots, or with none over HTTP.
 	if wd, err := os.Getwd(); err == nil {
-		plugin.SetCheckout(checkout.Remotes(wd, nil))
+		remotes.Set(checkout.Remotes(wd, nil))
 	}
 
 	// External plugins, before the command tree is built: cobra materializes

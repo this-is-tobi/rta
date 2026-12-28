@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -197,7 +198,7 @@ func TestConfigSchemaDescribesADurationAsTextWithAGrammar(t *testing.T) {
 		}
 	}
 	timeout := pluginSchema(reg, http)["properties"].(map[string]any)["timeout"].(map[string]any)
-	if timeout["type"] != "string" || timeout["pattern"] != plugin.DurationPattern || timeout["default"] != "30s" {
+	if timeout["type"] != "string" || timeout["pattern"] != format.DurationPattern || timeout["default"] != "30s" {
 		t.Errorf("http timeout = %v, want a string with the duration grammar defaulting to 30s", timeout)
 	}
 	if d := timeout["description"].(string); !strings.Contains(d, "30s") || !strings.Contains(d, "from 1s to 10m") {

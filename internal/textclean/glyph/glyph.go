@@ -5,14 +5,14 @@
 // and the TUI's spelling of a call (plugin.Surface.Call), which quotes a
 // box's value holding one.
 //
-// A package of its own because they could not share the rule otherwise:
-// textclean reads pkg/plugin, and pkg/plugin quotes the commands its hints
-// name with shellquote, so pkg/plugin or shellquote reading textclean would
-// be a cycle. A copy in each is how they came to disagree. shellquote asked
-// unicode.IsPrint alone, so a record ending in a Hangul filler was shown
-// quoted, its filler named, on the refusal that handed on a grant command
-// with the same record in plain single quotes — reading as the bare record,
-// which is not the one the command grants.
+// A package of its own because they could not share the rule otherwise: every
+// plugin is built with pkg/plugin, and with shellquote, which quotes the
+// commands its hints name, and textclean would bring the terminal's libraries
+// and the pattern of every credential into each. A copy in each is how they came
+// to disagree. shellquote asked unicode.IsPrint alone, so a record ending in a
+// Hangul filler was shown quoted, its filler named, on the refusal that handed on
+// a grant command with the same record in plain single quotes — reading as the
+// bare record, which is not the one the command grants.
 package glyph
 
 import (

@@ -684,7 +684,7 @@ func (c Capability) validate(ns string) error {
 		// Required says a call has to carry the input; a Default says what it
 		// is when a call does not. Together they are two answers to one
 		// question, and every surface read a different one. The host fills
-		// the default before it looks for what is missing (CheckRequired runs
+		// the default before it looks for what is missing (Missing runs
 		// on the resolved values), so the refusal Required promises never
 		// comes. The MCP schema listed the input as one an agent must send
 		// while publishing the value it would get by sending nothing, and the

@@ -13,6 +13,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/inputgroup"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/recent"
 	"github.com/this-is-tobi/rta/internal/render/picture"
@@ -148,7 +149,7 @@ func originWords(from plugin.Source) string {
 // per group, in the order each name first appears in the declaration: the call's
 // own inputs that declare a group, and after them the connection — a host, a port,
 // a database, how to verify the server, and the credential the environment
-// supplies, each in the group it declares or the one plugin.Group falls back to.
+// supplies, each in the group it declares or the one inputgroup.Of falls back to.
 // The inputs of one name are one block wherever they came from, so a call's input
 // that names a group a connection input is in sits with it.
 //
@@ -157,7 +158,7 @@ func originWords(from plugin.Source) string {
 // block above it. An input in no group, a call's own, is under none.
 //
 // A connection input is one the operator's config states or the environment
-// supplies (plugin.Connection), and an input with a default from the config that an
+// supplies (inputgroup.Connection), and an input with a default from the config that an
 // agent may also give (a limit, a prefix) is the call's own: it is only in a block
 // when it says so.
 func blocked(c plugin.Capability, fs []plugin.Field) (ordered []plugin.Field, firsts map[string]string) {
@@ -173,18 +174,18 @@ func blocked(c plugin.Capability, fs []plugin.Field) (ordered []plugin.Field, fi
 		members[name] = append(members[name], f)
 	}
 	for _, f := range fs {
-		if plugin.Connection(c, f) {
+		if inputgroup.Connection(c, f) {
 			continue
 		}
-		if group := plugin.Group(c, f); group != "" {
+		if group := inputgroup.Of(c, f); group != "" {
 			join(group, f)
 		} else {
 			own = append(own, f)
 		}
 	}
 	for _, f := range fs {
-		if plugin.Connection(c, f) {
-			join(plugin.Group(c, f), f)
+		if inputgroup.Connection(c, f) {
+			join(inputgroup.Of(c, f), f)
 		}
 	}
 	if len(names) == 0 {

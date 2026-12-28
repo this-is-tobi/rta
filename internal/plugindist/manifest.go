@@ -23,6 +23,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 
+	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -607,7 +608,7 @@ func (m Manifest) SafetyLine() string {
 	// a profile, and "none needs a grant" is said with the clause that makes
 	// it true of the one that does: a person choosing a plugin from this line
 	// is told the cautious thing about a plugin that may talk to a service.
-	parts = append(parts, plugin.GrantNeedLine(grants, true))
+	parts = append(parts, grant.NeedLine(grants, true))
 	if len(m.Needs) > 0 {
 		asks := make([]string, len(m.Needs))
 		for i, n := range m.Needs {

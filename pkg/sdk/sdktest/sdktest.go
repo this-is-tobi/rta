@@ -570,7 +570,7 @@ func drive(t reporter, p plugin.Plugin, cfg config, dir string, inputs map[strin
 		}
 
 		// The check the host puts in front of every handler it registers
-		// (plugin.GuardInputs), so the suite runs what the host would run.
+		// (internal/registry), so the suite runs what the host would run.
 		// Without it a WithInputs value outside a field's range or options
 		// reached the handler here — `limit: 0` on a field bounded 1..100 —
 		// while `rta` refuses it before the handler runs, and the suite

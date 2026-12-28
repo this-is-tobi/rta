@@ -22,38 +22,27 @@ func optionCap(run Handler) Capability {
 	}
 }
 
-// A closed set is held to: a value naming none of its options is refused
-// before the handler sees it, naming the input and the set.
+// A closed set is held to: a value naming none of its options is refused,
+// naming the input and the set.
 func TestAValueOutsideItsOptionsIsRefused(t *testing.T) {
-	ran := false
-	guarded := GuardInputs(optionCap(func(context.Context, Request) (view.View, error) {
-		ran = true
-		return nil, nil
-	}))
+	c := optionCap(nil)
 	for _, values := range []map[string]any{
 		{"encoding": "b64"},
 		{"tags": []string{"red", "green"}},
 	} {
-		_, err := guarded(context.Background(), NewRequest(values, false, false))
-		verr := view.AsError(err, "test")
-		if err == nil || verr.Code != "core.input.option" {
-			t.Errorf("%v: err = %v, want core.input.option", values, err)
+		verr := CheckInputs(c, NewRequest(values, false, false))
+		if verr == nil || verr.Code != "core.input.option" {
+			t.Errorf("%v: err = %v, want core.input.option", values, verr)
 			continue
 		}
 		if !strings.Contains(verr.Message, "`rta demo token` takes one of") {
 			t.Errorf("message = %q", verr.Message)
 		}
 	}
-	if ran {
-		t.Error("the handler ran on a refused value")
-	}
 	// An empty value is not a choice, and a field without Options is not
 	// checked at all.
-	if _, err := guarded(context.Background(), NewRequest(map[string]any{"encoding": "", "free": "anything"}, false, false)); err != nil {
-		t.Errorf("empty and free-form values were refused: %v", err)
-	}
-	if !ran {
-		t.Error("the handler did not run on valid values")
+	if verr := CheckInputs(c, NewRequest(map[string]any{"encoding": "", "free": "anything"}, false, false)); verr != nil {
+		t.Errorf("empty and free-form values were refused: %v", verr)
 	}
 }
 
@@ -153,18 +142,17 @@ func TestResolveSpellsAnOptionTheWayItIsDeclared(t *testing.T) {
 // tile's with: was refused as naming no option, where `--tags Red` ran.
 // Each keeps its shape.
 func TestResolveSpellsAListOptionAsDeclaredWhateverItsShape(t *testing.T) {
-	var seen []string
-	c := optionCap(func(_ context.Context, r Request) (view.View, error) { seen = r.StringSlice("tags"); return nil, nil })
+	c := optionCap(nil)
 	c.Inputs[1].Config = "tags" // so a profile may fill it
-	guarded := GuardInputs(c)
 	for _, v := range []any{[]any{"Red", "BLUE"}, "Red"} {
 		for _, in := range []Inputs{{Caller: map[string]any{"tags": v}}, {Profile: map[string]any{"tags": v}, ProfileName: "p"}} {
-			seen = nil
 			resolved := Resolve(c, in)
-			if _, err := guarded(context.Background(), NewRequest(resolved, false, false)); err != nil {
-				t.Errorf("%#v: %v", v, err)
+			req := NewRequest(resolved, false, false)
+			if verr := CheckInputs(c, req); verr != nil {
+				t.Errorf("%#v: %v", v, verr)
 				continue
 			}
+			seen := req.StringSlice("tags")
 			if seen[0] != "red" || (len(seen) > 1 && seen[1] != "blue") {
 				t.Errorf("%#v: the handler read %v", v, seen)
 			}
@@ -213,40 +201,6 @@ func TestOptionsAreDeclaredOnTextAlone(t *testing.T) {
 		if err := p.Validate(); err != nil {
 			t.Errorf("%s: Options on a %s were refused: %v", f.Name, f.Type, err)
 		}
-	}
-}
-
-// A required input with no value reaches no handler, on any surface — absent,
-// nil, empty text or an empty list, each of which the handler would read as
-// nobody having given it. A form that forgot to ask for it is held here.
-func TestAMissingRequiredInputIsRefusedBeforeTheHandler(t *testing.T) {
-	ran := false
-	c := Capability{ID: "demo.pick", Summary: "picks", Safety: Read,
-		Inputs: []Field{
-			{Name: "kinds", Type: StringSlice, Required: true, Options: []string{"table", "view"}},
-			{Name: "limit", Type: Int, Required: true},
-		},
-		Run: func(context.Context, Request) (view.View, error) { ran = true; return nil, nil },
-	}
-	guarded := GuardInputs(c)
-	for _, s := range []Surface{SurfaceUnknown, SurfaceCLI, SurfaceTUI, SurfaceMCP} {
-		for _, kinds := range []any{nil, []string{}, []any{}, ""} {
-			values := map[string]any{"limit": 3}
-			if kinds != nil {
-				values["kinds"] = kinds
-			}
-			_, err := guarded(context.Background(), NewRequest(values, false, false).WithSurface(s))
-			if verr := view.AsError(err, "test"); err == nil || verr.Code != "core.input.missing" {
-				t.Errorf("%q, kinds %#v: err = %v, want core.input.missing", s, kinds, err)
-			}
-		}
-	}
-	// 0 is a number somebody gave, not the absence of one.
-	if _, err := guarded(context.Background(), NewRequest(map[string]any{"kinds": "view", "limit": 0}, false, false)); err != nil {
-		t.Errorf("a zero was read as missing: %v", err)
-	}
-	if !ran {
-		t.Error("the handler did not run with every input given")
 	}
 }
 
@@ -348,27 +302,6 @@ func TestAPipedInputIsRequiredWhereThereIsNoPipe(t *testing.T) {
 	}
 }
 
-// What must be there is asked before what each value declares, so a call
-// missing an input and carrying a bad value elsewhere is told what it lacks.
-func TestCheckRequestAsksForWhatIsMissingFirst(t *testing.T) {
-	c := optionCap(nil)
-	c.Inputs = append(c.Inputs, Field{Name: "name", Type: String, Required: true})
-	verr := CheckRequest(c, NewRequest(map[string]any{"encoding": "b64"}, false, false))
-	if verr == nil || verr.Code != "core.input.missing" {
-		t.Errorf("err = %v, want core.input.missing", verr)
-	}
-	verr = CheckRequest(c, NewRequest(map[string]any{"encoding": "b64", "name": "x"}, false, false))
-	if verr == nil || verr.Code != "core.input.option" {
-		t.Errorf("err = %v, want core.input.option once nothing is missing", verr)
-	}
-}
-
-func TestGuardInputsLeavesAnUnguardedHandlerAlone(t *testing.T) {
-	if GuardInputs(Capability{ID: "demo.none"}) != nil {
-		t.Error("a nil handler became non-nil")
-	}
-}
-
 // A default outside its own set would be refused on every call that leaves
 // the input alone, so the declaration is refused instead, where its author
 // sees it.
@@ -464,10 +397,8 @@ func TestARefusedValueFromConfigOrAProfileSaysWhereItCameFrom(t *testing.T) {
 // false the same way. Refused now, on every surface, naming the config key
 // and never the value.
 func TestAValueOfAShapeTheAccessorCannotReadIsRefused(t *testing.T) {
-	ran := false
 	c := Capability{
 		ID: "db.status", Summary: "s", Safety: Read,
-		Run: func(context.Context, Request) (view.View, error) { ran = true; return nil, nil },
 		Inputs: []Field{
 			{Name: "tls", Type: String, Default: "preferred", Config: "tls", Local: true,
 				Options: []string{"false", "preferred", "true", "skip-verify"}},
@@ -476,7 +407,6 @@ func TestAValueOfAShapeTheAccessorCannotReadIsRefused(t *testing.T) {
 			{Name: "out", Type: Path, Config: "out"},
 		},
 	}
-	guarded := GuardInputs(c)
 	// Named as each surface names them: tls and rtls are Local, which an
 	// agent's schema hides, so to an agent they are named bare rather than
 	// as arguments it does not have.
@@ -508,10 +438,9 @@ func TestAValueOfAShapeTheAccessorCannotReadIsRefused(t *testing.T) {
 	} {
 		for _, surface := range []Surface{SurfaceCLI, SurfaceMCP, SurfaceTUI} {
 			req := ResolveRequest(c, Inputs{Config: map[string]any{tc.key: tc.value}}, false, false).WithSurface(surface)
-			_, err := guarded(context.Background(), req)
-			verr := view.AsError(err, "test")
-			if err == nil || verr.Code != "core.input.type" {
-				t.Errorf("%s %v over %s: %v, want core.input.type", tc.key, tc.value, surface, err)
+			verr := CheckInputs(c, req)
+			if verr == nil || verr.Code != "core.input.type" {
+				t.Errorf("%s %v over %s: %v, want core.input.type", tc.key, tc.value, surface, verr)
 				continue
 			}
 			if want := tc.want[surface] + ", which the config's plugins.db." + tc.key + " sets"; verr.Message != want {
@@ -521,9 +450,6 @@ func TestAValueOfAShapeTheAccessorCannotReadIsRefused(t *testing.T) {
 				t.Errorf("the value was echoed: %q", verr.Message)
 			}
 		}
-	}
-	if ran {
-		t.Error("the handler ran on a value it would have read as the zero")
 	}
 	// A block under a config key is a section, not a value, and is not
 	// read at all; from a profile it is a value, and refused.
@@ -549,8 +475,8 @@ func TestAValueOfAShapeTheAccessorCannotReadIsRefused(t *testing.T) {
 		{"tags": []any{"a", 1}},
 		{"tags": []string{"a"}},
 	} {
-		if _, err := guarded(context.Background(), NewRequest(values, false, false)); err != nil {
-			t.Errorf("%v was refused: %v", values, err)
+		if verr := CheckInputs(c, NewRequest(values, false, false)); verr != nil {
+			t.Errorf("%v was refused: %v", values, verr)
 		}
 	}
 }

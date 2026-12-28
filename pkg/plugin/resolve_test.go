@@ -106,17 +106,9 @@ func TestResolveRefusesAnIntegerThatDoesNotFit(t *testing.T) {
 // --port 70000` reported on port 65535. Refused now, with the range named;
 // the edges are inside it.
 func TestAnOutOfRangeNumberIsRefusedRatherThanMoved(t *testing.T) {
-	ran := false
 	c := numeric()
-	c.Run = func(context.Context, Request) (view.View, error) { ran = true; return nil, nil }
-	guarded := GuardInputs(c)
 	call := func(values map[string]any) *view.Error {
-		t.Helper()
-		_, err := guarded(context.Background(), NewRequest(Resolve(c, Inputs{Caller: values}), false, false))
-		if err == nil {
-			return nil
-		}
-		return view.AsError(err, "test")
+		return CheckInputs(c, NewRequest(Resolve(c, Inputs{Caller: values}), false, false))
 	}
 	for _, in := range []any{0, -5, 301, 9000} {
 		verr := call(map[string]any{"timeout": in})
@@ -129,9 +121,6 @@ func TestAnOutOfRangeNumberIsRefusedRatherThanMoved(t *testing.T) {
 		if verr := call(map[string]any{"ratio": in}); verr == nil || verr.Code != "core.input.range" {
 			t.Errorf("ratio %v was accepted", in)
 		}
-	}
-	if ran {
-		t.Error("the handler ran on an out-of-range value")
 	}
 	for _, values := range []map[string]any{{"timeout": 1}, {"timeout": 300}, {"ratio": 0.0}, {"ratio": 1.0}, {"limit": -3}} {
 		if verr := call(values); verr != nil {
@@ -152,10 +141,7 @@ func TestAnOutOfRangeNumberIsRefusedRatherThanMoved(t *testing.T) {
 // exited; so did a config file quoting the timeout. Refused now, before the
 // handler: as a range on a bounded field, as a type on an unbounded one.
 func TestANumberNoAccessorCanReadIsRefused(t *testing.T) {
-	ran := false
 	c := numeric()
-	c.Run = func(context.Context, Request) (view.View, error) { ran = true; return nil, nil }
-	guarded := GuardInputs(c)
 	for _, tc := range []struct {
 		input string
 		v     any
@@ -169,38 +155,37 @@ func TestANumberNoAccessorCanReadIsRefused(t *testing.T) {
 		{"limit", "15", "core.input.type"},
 		{"limit", math.NaN(), "core.input.type"},
 	} {
-		_, err := guarded(context.Background(), NewRequest(Resolve(c, Inputs{Caller: map[string]any{tc.input: tc.v}}), false, false))
-		verr := view.AsError(err, "test")
-		if err == nil || verr.Code != tc.code {
-			t.Errorf("%s = %T(%v): %v, want %s", tc.input, tc.v, tc.v, err, tc.code)
+		verr := CheckInputs(c, NewRequest(Resolve(c, Inputs{Caller: map[string]any{tc.input: tc.v}}), false, false))
+		if verr == nil || verr.Code != tc.code {
+			t.Errorf("%s = %T(%v): %v, want %s", tc.input, tc.v, tc.v, verr, tc.code)
 		}
-	}
-	if ran {
-		t.Error("the handler ran on a number it would have read as 0")
 	}
 	// Named as text, so "0" is not mistaken for the number it spells — and
 	// text holding a number inside the range is not told about the range:
 	// `limit: "3"` was refused as "takes a limit from 1 to 1000, not "3"",
 	// which sent the operator to change a number that was right.
 	for _, v := range []any{"0", "30"} {
-		_, err := guarded(context.Background(), NewRequest(map[string]any{"timeout": v}, false, false))
-		verr := view.AsError(err, "test")
-		if err == nil || verr.Message != "`rta x y` takes a whole number from 1 to 300 for --timeout, not text" {
-			t.Errorf("%q: err = %v, want the value named as text", v, err)
+		verr := CheckInputs(c, NewRequest(map[string]any{"timeout": v}, false, false))
+		if verr == nil {
+			t.Errorf("%q was accepted", v)
+			continue
+		}
+		if verr.Message != "`rta x y` takes a whole number from 1 to 300 for --timeout, not text" {
+			t.Errorf("%q: err = %v, want the value named as text", v, verr)
 		}
 		if !strings.Contains(verr.Hint, "without quotes") {
 			t.Errorf("%q: hint %q", v, verr.Hint)
 		}
 	}
 	// A number is shown: what is wrong with it is its value.
-	_, err := guarded(context.Background(), NewRequest(map[string]any{"timeout": uint64(math.MaxUint64)}, false, false))
-	if err == nil || !strings.Contains(view.AsError(err, "test").Message, "not 18446744073709551615") {
-		t.Errorf("err = %v, want the number shown", err)
+	verr := CheckInputs(c, NewRequest(map[string]any{"timeout": uint64(math.MaxUint64)}, false, false))
+	if verr == nil || !strings.Contains(verr.Message, "not 18446744073709551615") {
+		t.Errorf("err = %v, want the number shown", verr)
 	}
 	// From the operator's config, the hint says what to write there, which
 	// the readdressed hint dropped.
 	c.Inputs[2].Config = "limit"
-	verr := CheckInputs(c, ResolveRequest(c, Inputs{Config: map[string]any{"limit": "15"}}, false, false).WithSurface(SurfaceCLI))
+	verr = CheckInputs(c, ResolveRequest(c, Inputs{Config: map[string]any{"limit": "15"}}, false, false).WithSurface(SurfaceCLI))
 	if verr == nil {
 		t.Fatal("a config number written as text was accepted")
 	}
@@ -209,8 +194,8 @@ func TestANumberNoAccessorCanReadIsRefused(t *testing.T) {
 		t.Errorf("config text: %v / %q", verr, verr.Hint)
 	}
 	// A present nil says nothing was given, as an absent key does.
-	if _, err := guarded(context.Background(), NewRequest(map[string]any{"limit": nil}, false, false)); err != nil {
-		t.Errorf("a nil value was refused: %v", err)
+	if verr := CheckInputs(c, NewRequest(map[string]any{"limit": nil}, false, false)); verr != nil {
+		t.Errorf("a nil value was refused: %v", verr)
 	}
 }
 
@@ -222,18 +207,15 @@ func TestANumberNoAccessorCanReadIsRefused(t *testing.T) {
 func TestANilValueLeavesTheLayerUnderItStanding(t *testing.T) {
 	c := numeric()
 	c.Inputs[0].Config = "timeout" // so a profile may fill it
-	got := -1
-	c.Run = func(_ context.Context, r Request) (view.View, error) { got = r.Int("timeout"); return nil, nil }
-	guarded := GuardInputs(c)
 	for _, in := range []Inputs{
 		{Caller: map[string]any{"timeout": nil}},
 		{Profile: map[string]any{"timeout": nil}, ProfileName: "p"},
 	} {
-		got = -1
-		if _, err := guarded(context.Background(), NewRequest(Resolve(c, in), false, false)); err != nil {
-			t.Errorf("%+v: %v", in, err)
+		req := NewRequest(Resolve(c, in), false, false)
+		if verr := CheckInputs(c, req); verr != nil {
+			t.Errorf("%+v: %v", in, verr)
 		}
-		if got != 10 {
+		if got := req.Int("timeout"); got != 10 {
 			t.Errorf("%+v: the handler read timeout %d, want the default 10", in, got)
 		}
 	}

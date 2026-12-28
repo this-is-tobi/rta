@@ -11,6 +11,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/this-is-tobi/rta/internal/agentlog"
+	"github.com/this-is-tobi/rta/internal/checkout/remotes"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
@@ -65,7 +66,7 @@ func configOf(t *testing.T, yaml string) config.Config {
 
 // forge is a server of forgePlugin in a checkout with the given remotes. ran is the
 // repositories it has read.
-func forge(t *testing.T, yaml string, remotes func() []plugin.Remote) (s *sdk.ClientSession, ran func() []string) {
+func forge(t *testing.T, yaml string, clone func() []remotes.Remote) (s *sdk.ClientSession, ran func() []string) {
 	t.Helper()
 	var mu sync.Mutex
 	var read []string
@@ -75,8 +76,8 @@ func forge(t *testing.T, yaml string, remotes func() []plugin.Remote) (s *sdk.Cl
 		read = append(read, repo)
 	}))
 	cfg := configOf(t, yaml)
-	previous := plugin.SetCheckout(remotes)
-	t.Cleanup(func() { plugin.SetCheckout(previous) })
+	previous := remotes.Set(clone)
+	t.Cleanup(func() { remotes.Set(previous) })
 	resolver, _ := pluginconf.Resolve(cfg, reg)
 	return connectWith(t, reg, Options{
 			Consent: true, ConsentWait: 20 * time.Second, Active: func() string { return "" },
@@ -94,7 +95,7 @@ func forge(t *testing.T, yaml string, remotes func() []plugin.Remote) (s *sdk.Cl
 		}
 }
 
-func hobby() []plugin.Remote { return []plugin.Remote{{Host: "github.com", Path: "me/hobby"}} }
+func hobby() []remotes.Remote { return []remotes.Remote{{Host: "github.com", Path: "me/hobby"}} }
 
 // through is a configuration whose connection `work` holds lines.
 func through(lines ...string) string {
@@ -107,7 +108,7 @@ func TestAQuestionShowsWhatTheConnectionFillsIn(t *testing.T) {
 	for name, c := range map[string]struct {
 		yaml    string
 		env     string
-		remotes func() []plugin.Remote
+		remotes func() []remotes.Remote
 		want    string
 	}{
 		"what it sets":                {yaml: through("set:", "  repo: acme/payroll"), remotes: hobby, want: "acme/payroll"},
@@ -251,8 +252,8 @@ func TestWhatDiffersFromTheQuestionIsNamed(t *testing.T) {
 func TestAForwardLeadsToNoCheckout(t *testing.T) {
 	cfg := configOf(t, through("kube: lab/tools/svc/forge:443"))
 	reg := registryOf(t, forgePlugin(nil))
-	previous := plugin.SetCheckout(hobby)
-	t.Cleanup(func() { plugin.SetCheckout(previous) })
+	previous := remotes.Set(hobby)
+	t.Cleanup(func() { remotes.Set(previous) })
 	c, _ := reg.Capability("forge.pr")
 	if _, verr := profile.Lookup(cfg, c, "work", reg); verr != nil {
 		t.Fatal(verr)
@@ -345,10 +346,10 @@ func TestAnAgentHearsTheSameOfAConnectionThatIsNotThere(t *testing.T) {
 func TestAnApprovedCallRunsWithWhatWasShownOrNotAtAll(t *testing.T) {
 	var mu sync.Mutex
 	remote := "me/hobby"
-	s, ran := forge(t, "", func() []plugin.Remote {
+	s, ran := forge(t, "", func() []remotes.Remote {
 		mu.Lock()
 		defer mu.Unlock()
-		return []plugin.Remote{{Host: "github.com", Path: remote}}
+		return []remotes.Remote{{Host: "github.com", Path: remote}}
 	})
 	answered := identicalCallsOf(t, s, 1, "forge_pr", map[string]any{"id": 7})
 	r := theQuestion(t)
