@@ -286,7 +286,7 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	last := commits.ended
 	toTree, err := commit.Tree()
 	if err != nil {
-		return nil, view.Errorf("git.diff.failed", "reading %s's tree: %v", spec, err)
+		return nil, treeUnread(spec, commit, err)
 	}
 	// The root commit is diffed against the empty tree — a nil one, which
 	// DiffTree reads as having nothing in it — so every file it holds is
@@ -298,11 +298,15 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	switch {
 	case err == nil:
 		if fromTree, err = parent.Tree(); err != nil {
-			return nil, view.Errorf("git.diff.failed", "reading %s's parent's tree: %v", spec, err)
+			return nil, treeUnread(spec, parent, err)
 		}
 	case !errors.Is(err, object.ErrParentNotFound):
 		return nil, view.Errorf("git.diff.failed", "finding %s's parent: %v", spec, err)
 	}
+	// From here on, and not for the two trees above: without one of them there is
+	// nothing to compare, and without a directory in one there is the rest.
+	trees := lostTrees{repo.Storer, map[plumbing.Hash]error{}}
+	commits.EncodedObjectStorer = trees
 	// The options Commit.Patch uses, rename detection included, so a commit
 	// with a parent is diffed exactly as it was before the root one was. The
 	// request's context, though, where Commit.Patch uses a background one: a
@@ -311,7 +315,10 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	changes, err := object.DiffTreeWithOptions(ctx, fromTree, toTree, nil)
 	var byHash string
 	var bumps []string
+	var lost lostDirs
 	if err == nil {
+		changes, lost = trees.between(parent, commit, changes)
+		lost = only.lost(lost)
 		bumps = submoduleBumps(only.changes(changes))
 		// Before the diff is narrowed: a file that moved is one change of two
 		// names only while both are here to be paired.
@@ -324,7 +331,7 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	case err != nil:
 		return nil, readFailed("git.diff.failed", "diffing "+spec, committedWayOut(shortHash(commit.Hash)), err)
 	}
-	if !only.whole() && len(changes) == 0 {
+	if !only.whole() && len(changes) == 0 && len(lost) == 0 {
 		if verr := only.unknown(req, repo, shortHash(commit.Hash), toTree, fromTree); verr != nil {
 			return nil, verr
 		}
@@ -377,9 +384,12 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	}
 	// Named in the diff's own shape, as the worktree diff names what it
 	// did not read.
-	body += notDiffed(large, refused) + pastBudget(cut) + notLookedAt(unseen) + matchedCoarsely(coarse) + unread
+	body += notDiffed(large, refused) + lost.String() + pastBudget(cut) + notLookedAt(unseen) + matchedCoarsely(coarse) + unread
 	if byHash != "" {
 		body += "renames matched by identical content only: matching them by similar content " + byHash + "\n"
+	}
+	if len(lost) > 0 {
+		body += lostWayOut + "\n"
 	}
 	// An empty patch is the answer, and the sentence is what a person is
 	// told in its place (view.Text.Empty), for the reason a clean working
@@ -392,6 +402,13 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	// that kept that parent's side.
 	return view.Text{Body: body, Syntax: "diff", Empty: shortHash(commit.Hash) + " changed nothing this can show — " +
 		"an empty commit, or a merge that kept its first parent's tree"}, nil
+}
+
+// treeUnread is the refusal of a diff of the commit spec names where the whole tree of
+// c, that commit or its parent, could not be read.
+func treeUnread(spec string, c *object.Commit, err error) *view.Error {
+	return view.Errorf("git.diff.failed", "reading %s: %v", spec, lostAs(err, "the tree of "+shortHash(c.Hash), c.TreeHash)).
+		WithHint(lostWayOut)
 }
 
 // renameReads is the object store a --commit diff reads the commit and its

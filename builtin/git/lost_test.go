@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -132,6 +133,129 @@ func TestADiffWhereHEADHasANameThatBeginsWithASlashAnswers(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Error("git.diff has not answered")
+	}
+}
+
+// go-git reads a directory whose tree is lost as the end of the one it is in, so the
+// diff of a commit left out what changed there and in every file sorted after it, and
+// said nothing. git fails on one that changed, and does not look at one that did not.
+func TestACommitsDiffNamesADirectoryTheRepositoryHasLost(t *testing.T) {
+	dir := t.TempDir()
+	byGit(t, dir, "init", "-q", ".")
+	files := []string{"a.txt", "sub/b.txt", "sub/deep/c.txt", "sub/z.txt", "z.txt"}
+	write := func(content string, names ...string) {
+		for _, f := range names {
+			writeFile(t, dir, f, content+f+"\n")
+		}
+		byGit(t, dir, "add", ".")
+		byGit(t, dir, "commit", "-qm", "next")
+	}
+	write("one ", append(files, "same/s.txt")...)
+	write("two ", append(files, "added/n.txt")...)
+	for name, c := range map[string]struct {
+		lost    []string
+		file    string
+		said    []string // of the object lost first
+		without []string
+	}{
+		"in the commit":         {lost: []string{"HEAD:sub/deep"}, said: []string{"sub/deep/ not compared: what HEAD has in it"}, without: []string{"sub/deep/c.txt"}},
+		"in its parent":         {lost: []string{"HEAD~1:sub/deep"}, said: []string{"sub/deep/ not compared: what HEAD~1 has in it"}, without: []string{"sub/deep/c.txt"}},
+		"in both":               {lost: []string{"HEAD:sub/deep", "HEAD~1:sub/deep"}, said: []string{"sub/deep/ not compared: what HEAD has in it"}, without: []string{"sub/deep/c.txt"}},
+		"with one in it":        {lost: []string{"HEAD:sub"}, said: []string{"sub/ not compared: what HEAD has in it"}, without: []string{"sub/b.txt", "sub/deep/c.txt", "sub/z.txt"}},
+		"added":                 {lost: []string{"HEAD:added"}, said: []string{"added/ not compared: what HEAD has in it"}, without: []string{"added/n.txt"}},
+		"unchanged":             {lost: []string{"HEAD:same"}},
+		"the file is in it":     {lost: []string{"HEAD:sub/deep"}, file: "sub/deep/c.txt", said: []string{"sub/deep/ not compared: what HEAD has in it"}, without: append(files, "added/n.txt")},
+		"it is in the file":     {lost: []string{"HEAD:sub/deep"}, file: "sub", said: []string{"sub/deep/ not compared: what HEAD has in it"}, without: []string{"a.txt", "added/n.txt", "sub/deep/c.txt", "z.txt"}},
+		"the file is elsewhere": {lost: []string{"HEAD:sub/deep"}, file: "z.txt", without: []string{"a.txt", "added/n.txt", "sub/b.txt", "sub/deep/c.txt", "sub/z.txt"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			was := dir
+			dir := filepath.Join(t.TempDir(), "copy")
+			if err := os.CopyFS(dir, os.DirFS(was)); err != nil {
+				t.Fatal(err)
+			}
+			object := ""
+			for i := range c.lost {
+				object = loses(t, dir, c.lost[len(c.lost)-1-i])
+			}
+			values := map[string]any{"commit": "HEAD"}
+			if c.file != "" {
+				values["file"] = filepath.Join(dir, filepath.FromSlash(c.file))
+			}
+			body := text(t, runDiff, req(t, dir, values))
+			tail := ""
+			for _, said := range c.said {
+				for _, commit := range []string{"HEAD~1", "HEAD"} {
+					said = strings.Replace(said, commit, strings.TrimSpace(byGit(t, dir, "rev-parse", "--short=7", commit)), 1)
+				}
+				tail += said + ", object " + object + ", is missing from this repository\n"
+			}
+			if tail != "" {
+				tail += lostWayOut + "\n"
+			}
+			if !strings.HasSuffix(body, tail) || strings.Count(body, "missing from") != len(c.said) {
+				t.Errorf("the diff does not end with\n%sand say it once:\n%s", tail, body)
+			}
+			for _, f := range append(files, "added/n.txt") {
+				if shown := strings.Contains(body, " b/"+f+"\n"); shown == slices.Contains(c.without, f) {
+					t.Errorf("%s is shown: %v, in\n%s", f, shown, body)
+				}
+			}
+		})
+	}
+}
+
+// A directory that is lost is named, and one whose name would write to a terminal is
+// not: go-git refuses to look for a directory of that name before it is known to be lost.
+func TestACommitsDiffDoesNotPrintTheNameOfALostDirectoryRaw(t *testing.T) {
+	dir := editedSinceHEAD(t)
+	writeFile(t, dir, "one\x1b[31m/a.txt", "one\n")
+	byGit(t, dir, "add", ".")
+	byGit(t, dir, "commit", "-qm", "two")
+	loses(t, dir, "HEAD:one\x1b[31m")
+	v, err := runDiff(context.Background(), req(t, dir, map[string]any{"commit": "HEAD"}))
+	if err == nil || strings.Contains(err.Error(), "\x1b") {
+		t.Errorf("%q and %q, want a refusal without the name", v, err)
+	}
+}
+
+// A tree written by hand may hold the very entry a lost one is given in its place, and
+// has lost nothing.
+func TestACommitsDiffDoesNotTakeAFileForALostDirectory(t *testing.T) {
+	dir := t.TempDir()
+	byGit(t, dir, "init", "-q", ".")
+	writeFile(t, dir, "a.txt", "one\n")
+	byGit(t, dir, "add", ".")
+	blob, err := hex.DecodeString(strings.TrimSpace(byGit(t, dir, "rev-parse", ":a.txt")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := ""
+	for _, holds := range []string{"100644 " + lostMark, "40000 sub"} {
+		writeFile(t, dir, ".git/planted", holds+"\x00"+string(blob))
+		tree = strings.TrimSpace(byGit(t, dir, "hash-object", "-w", "--literally", "-t", "tree", ".git/planted"))
+		if blob, err = hex.DecodeString(tree); err != nil {
+			t.Fatal(err)
+		}
+	}
+	byGit(t, dir, "update-ref", "HEAD", strings.TrimSpace(byGit(t, dir, "commit-tree", "-m", "one", tree)))
+	if body := text(t, runDiff, req(t, dir, map[string]any{"commit": "HEAD"})); !strings.HasSuffix(body, "\n+one\n") {
+		t.Errorf("the file is not shown as one that was added:\n%s", body)
+	}
+}
+
+// Of a commit whose own tree is lost there is nothing to tell, nor of one whose
+// parent's is: every file would be one it added.
+func TestACommitWhoseTreeIsLostIsNotDiffed(t *testing.T) {
+	for _, commit := range []string{"HEAD", "HEAD~1"} {
+		dir := editedSinceHEAD(t)
+		byGit(t, dir, "commit", "-qam", "two")
+		want := "reading HEAD: the tree of " + strings.TrimSpace(byGit(t, dir, "rev-parse", "--short=7", commit)) +
+			", object " + loses(t, dir, commit+"^{tree}") + ", is missing from this repository"
+		_, err := runDiff(context.Background(), req(t, dir, map[string]any{"commit": "HEAD"}))
+		if verr, ok := err.(*view.Error); !ok || verr.Code != "git.diff.failed" || verr.Message != want || verr.Hint != lostWayOut {
+			t.Errorf("%v, want git.diff.failed:\n%s", err, want)
+		}
 	}
 }
 
