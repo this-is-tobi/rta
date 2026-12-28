@@ -233,7 +233,7 @@ func TestACommitPatchIsGoGitsPatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, coarse, err := commitPatch(t.Context(), repo, changes, time.Now().Add(time.Hour))
+	got, coarse, err := commitPatch(t.Context(), repo, changes, nil, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
