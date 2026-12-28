@@ -707,8 +707,9 @@ func TestAReplacementThatHasBegunIsNotCutShort(t *testing.T) {
 
 // rta exits on its own a few seconds after a signal, and not in the middle of one.
 func TestRtaDoesNotExitInTheMiddleOfAReplacement(t *testing.T) {
-	latch := filepath.Join(t.TempDir(), "go")
-	run, calls := replacement(t, context.Background(), "while [ ! -e "+latch+" ]; do sleep 0.02; done", aicli.Server{Command: "old"})
+	dir := t.TempDir()
+	latch := filepath.Join(dir, "go")
+	run, calls := replacement(t, context.Background(), "while [ -d "+dir+" ] && [ ! -e "+latch+" ]; do sleep 0.02; done", aicli.Server{Command: "old"})
 	done := make(chan error, 1)
 	go func() { _, err := run.all(); done <- err }()
 	for len(calls()) == 0 {

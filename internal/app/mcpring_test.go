@@ -106,7 +106,7 @@ func TestRingAsksWhetherTerminalNotifierMay(t *testing.T) {
 	}{
 		"yes":       {`echo rang >> "$dir/clickable"; /bin/sleep 0.3; echo authorized > "$dir/word"`, 20 * time.Second, notify.TerminalNotifier, "brings back com.example.Editor"},
 		"no":        {`echo denied > "$dir/word"; exit 3`, 20 * time.Second, notify.Osascript, "macOS does not let it"},
-		"no answer": {`while [ ! -e "$dir/over" ]; do /bin/sleep 0.05; done`, 200 * time.Millisecond, notify.Osascript, "macOS still asks"},
+		"no answer": {`awaits "$dir/over"`, 200 * time.Millisecond, notify.Osascript, "macOS still asks"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			shown := aDesktop(t, `: > "$shown"`,

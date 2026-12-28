@@ -206,7 +206,7 @@ esac`})
 // sent it again waits on the same question, for which nobody was rung where the notifier was
 // not up yet.
 func TestTheDoorbellRingsForTheCallThatStillWaits(t *testing.T) {
-	dir := notifier(t, `: > "$dir/started"; while [ ! -e "$dir/go" ]; do sleep 0.05; done; : > "$dir/rang"`+"\n")
+	dir := notifier(t, `: > "$dir/started"; awaits "$dir/go"; : > "$dir/rang"`+"\n")
 	s := connect(t, Options{Consent: true, ConsentNotify: true, ConsentWait: 25 * time.Second})
 	ctx, giveUp := context.WithCancel(t.Context())
 	first := make(chan struct{})

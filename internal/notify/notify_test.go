@@ -186,7 +186,7 @@ func TestAQuestionNobodyHasAnsweredIsLeftOpen(t *testing.T) {
 		t.Skip("no notifier on Linux asks")
 	}
 	dir := testenv.Programs(t, map[string]string{TerminalNotifier: allowed("not requested yet",
-		`echo $$ > "$dir/part"; /bin/mv "$dir/part" "$dir/pid"; while [ ! -e "$dir/yes" ]; do /bin/sleep 0.05; done; : > "$dir/shown"`)})
+		`echo $$ > "$dir/part"; /bin/mv "$dir/part" "$dir/pid"; awaits "$dir/yes"; : > "$dir/shown"`)})
 	if got := Clickable(context.Background()); got != Unasked {
 		t.Fatalf("the permission reads %q", got)
 	}

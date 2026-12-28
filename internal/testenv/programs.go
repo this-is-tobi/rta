@@ -10,7 +10,7 @@ import (
 
 // Programs puts a program under each of those names alone on PATH, which runs its body in sh
 // with $dir as the directory they are in, and answers that directory. None is a machine that
-// has none of them.
+// has none of them. A body waits for a file with `awaits`, never with a loop of its own.
 //
 // **One script under every name, reading its body from a file beside it.** macOS looks at an
 // executable it has not seen before it runs it, up to seconds on a busy machine, and a test

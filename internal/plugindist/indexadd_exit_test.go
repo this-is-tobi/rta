@@ -23,7 +23,7 @@ func slowClone(t *testing.T) (cloned, release func()) {
 	body := "#!/bin/sh\ngit \"$@\" || exit $?\nfor a in \"$@\"; do\n" +
 		"  if [ \"$a\" = clone ]; then\n" +
 		"    : > '" + mark + "'\n" +
-		"    while [ ! -e '" + gate + "' ]; do sleep 0.05; done\n" +
+		"    while [ -d '" + dir + "' ] && [ ! -e '" + gate + "' ]; do sleep 0.05; done\n" +
 		"    break\n  fi\ndone\n"
 	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
