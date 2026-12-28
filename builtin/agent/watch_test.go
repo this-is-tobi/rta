@@ -657,6 +657,46 @@ func TestAnAnswerThatFails(t *testing.T) {
 	}
 }
 
+// **A look from before the answer says nothing about it.** One on its way while the person
+// typed came back with the call still in it, and the watch asked again about a call that
+// had just been answered, on the word of a list older than the answer.
+func TestALookFromBeforeAnAnswerDoesNotAskAgain(t *testing.T) {
+	var mu sync.Mutex
+	looks := 0
+	underWay, answered, later := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	client := labFake(t, func(verb string, _ []byte) (int, any) {
+		if verb == operatorid.VerbConsentAnswer {
+			close(answered)
+			return http.StatusBadGateway, "no backend"
+		}
+		mu.Lock()
+		looks++
+		n := looks
+		mu.Unlock()
+		switch {
+		case n == 2:
+			close(underWay)
+			<-answered
+		case n > 2:
+			<-later
+		}
+		return http.StatusOK, operatorid.ConsentList{Waiting: []consent.Request{waitingCall("0a1b2c3d", "note.add")}}
+	})
+	release := sync.OnceFunc(func() { close(later) })
+	t.Cleanup(release)
+	w := watch(t, client)
+	w.awaits(t, question, 1)
+	<-underWay
+	w.types("y")
+	w.awaits(t, "may have been carried out", 1)
+	time.Sleep(10 * watchEvery)
+	if n := strings.Count(w.reads(), question); n != 1 {
+		t.Errorf("asked %d times on a look that began before the answer", n)
+	}
+	release()
+	w.awaits(t, question, 2)
+}
+
 // A request that does not describe the call it is bound to is named once and never put to
 // the person, and neither is one the server itself kept off its queue.
 func TestAWatchNeverAsksAboutADishonestRequest(t *testing.T) {
