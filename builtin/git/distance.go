@@ -56,17 +56,36 @@ const (
 // four behind, each side had two commits, one of them absent, and it read "2 ahead,
 // 2 behind". Where the two histories end before they meet, nothing here can tell
 // what is ahead of what.
+//
+// **A history ends where the shallow list says, whatever is still here** (commitStore).
+// A fetch with a depth shortens one whose commits stay, git counts to the end the list
+// gives it, and this went on to count what git no longer reads. The parents of a listed
+// commit are taken as commits that are not here: the two histories meet at one that both
+// sides reach, and nothing is counted past one that a single side does.
 func distanceOf(repo *git.Repository, tip, other plumbing.Hash) distance {
 	if tip == other {
 		return distance{}
 	}
-	w := commitWalk{repo: repo, met: map[plumbing.Hash]*walked{}}
+	commits, err := commitsOf(repo)
+	if err != nil {
+		return distance{cut: true}
+	}
+	w := commitWalk{repo: repo, last: commits.last, met: map[plumbing.Hash]*walked{}}
 	w.reach(tip, ours)
 	w.reach(other, theirs)
 	followed := w.follow()
 	var d distance
+	beyond := map[plumbing.Hash]side{}
 	for _, c := range w.met {
 		if c.absent && c.from != both {
+			return distance{cut: true}
+		}
+		for _, parent := range c.beyond {
+			beyond[parent] |= c.from
+		}
+	}
+	for _, from := range beyond {
+		if from != both {
 			return distance{cut: true}
 		}
 	}
@@ -101,7 +120,9 @@ func atLeast(n int, more bool) string {
 type walked struct {
 	when    time.Time
 	parents []plumbing.Hash
-	from    side
+	// beyond is the parents of a commit the history ends at, which are not followed.
+	beyond []plumbing.Hash
+	from   side
 	// followed says its parents were given what it is reached from.
 	followed bool
 	// absent is a commit another names as its parent and the repository has not got.
@@ -110,6 +131,7 @@ type walked struct {
 
 type commitWalk struct {
 	repo  *git.Repository
+	last  map[plumbing.Hash]bool // where the history ends (commitStore)
 	met   map[plumbing.Hash]*walked
 	queue newestFirst // what was met and is not followed, but for the absent
 }
@@ -157,6 +179,9 @@ func (w *commitWalk) reach(h plumbing.Hash, s side) {
 				continue
 			}
 			c.when, c.parents = commit.Committer.When, commit.ParentHashes
+			if w.last[h] {
+				c.parents, c.beyond = nil, c.parents
+			}
 			heap.Push(&w.queue, c)
 		case c.from|s != c.from:
 			c.from |= s
