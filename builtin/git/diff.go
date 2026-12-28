@@ -11,6 +11,7 @@ import (
 	"os"
 	pathpkg "path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -221,11 +222,13 @@ func refusedBy(verr *view.Error) string { return "the path gate refuses it (" + 
 func notDiffed(large []string, skipped []withheld) string {
 	var b strings.Builder
 	sort.Strings(large)
-	for _, p := range large {
+	// A file taken out of the index and kept is two changes under one name, and
+	// may be too large, or refused, in both.
+	for _, p := range slices.Compact(large) {
 		fmt.Fprintf(&b, "%s changed, larger than %d MiB and not diffed\n", p, maxDiffBytes>>20)
 	}
 	sort.Slice(skipped, func(i, j int) bool { return skipped[i].path < skipped[j].path })
-	for _, w := range skipped {
+	for _, w := range slices.Compact(skipped) {
 		fmt.Fprintf(&b, "%s changed, not diffed: %s\n", w.path, w.why)
 	}
 	return b.String()
@@ -1052,21 +1055,32 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	// shows it: a caller who can pad that .gitignore past what one status
 	// reads could otherwise have this diff show them the file whole.
 	reach := notes.ignores.reach()
-	for _, path := range paths {
+	for path, fs := range changesOf(status, paths) {
 		if ctx.Err() != nil {
 			return nil, interrupted("the working tree")
 		}
-		if status[path].Worktree == git.Untracked && mayIgnore(reach, path) {
+		if fs.Worktree == git.Untracked && mayIgnore(reach, path) {
 			skipped = append(skipped, withheld{path, "untracked under an ignore file that was not applied, " +
 				"which may ignore it"})
 			continue
 		}
-		if status[path].Worktree == notCompared {
+		if fs.Worktree == notCompared {
 			filtered = append(filtered, path)
 			continue
 		}
-		disk := files.at(path)
-		if from, link := gitlinkAt(head, entryOf, path); link {
+		disk, before := files.at(path), head
+		linked := disk != nil && disk.Mode()&os.ModeSymlink != 0
+		switch {
+		case fs.Staging == git.Untracked:
+			// HEAD may have a file at its name, which another change deletes.
+			before = nil
+		case fs.Staging == git.Deleted && fs.Worktree == git.Unmodified:
+			// **What is on disk at the path is no part of its deletion**: it is an
+			// untracked file, shown as one, or one git ignores, which is not shown
+			// for having been tracked once, a file of secrets least of all.
+			disk = nil
+		}
+		if from, link := gitlinkAt(before, entryOf, path); link {
 			if heads == nil {
 				heads = submoduleHeads(repo, wt)
 			}
@@ -1079,11 +1093,11 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 			}
 			continue
 		}
-		if verr := gate(gatedAt(path, disk != nil && disk.Mode()&os.ModeSymlink != 0)); verr != nil {
+		if verr := gate(gatedAt(path, linked)); verr != nil {
 			skipped = append(skipped, withheld{path, refusedBy(verr)})
 			continue
 		}
-		if how[path].filter != "" && status[path].Worktree == git.Modified {
+		if how[path].filter != "" && fs.Worktree == git.Modified {
 			skipped = append(skipped, withheld{path, behindFilter(how[path].filter)})
 			continue
 		}
@@ -1091,10 +1105,10 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 		// it was staged**, which is what git diffs: what is on disk is that file
 		// before git converted it, and only git can run it through a filter.
 		var staged *index.Entry
-		if e := entryOf(path); status[path].Worktree == git.Unmodified && e != nil && kindOf(e.Mode) == filemode.Regular {
+		if e := entryOf(path); fs.Worktree == git.Unmodified && e != nil && kindOf(e.Mode) == filemode.Regular {
 			staged = e
 		}
-		from, to := sideSizes(repo, head, path, disk)
+		from, to := sideSizes(repo, before, path, disk)
 		if staged != nil {
 			to, _ = repo.Storer.EncodedObjectSize(staged.Hash)
 		}
@@ -1115,9 +1129,9 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 		var coarsely bool
 		var ferr error
 		if staged != nil {
-			fp, coarsely, ferr = diffStaged(head, path, staged, deadline)
+			fp, coarsely, ferr = diffStaged(before, path, staged, deadline)
 		} else {
-			fp, coarsely, ferr = diffOneFile(tree, head, path, disk, deadline, req.LinkTarget, trustMode, func(content string) string {
+			fp, coarsely, ferr = diffOneFile(tree, before, path, disk, deadline, req.LinkTarget, trustMode, func(content string) string {
 				return convert.asStored(path, content, how[path])
 			})
 		}
