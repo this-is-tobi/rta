@@ -1242,6 +1242,7 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 		}
 	}
 	attachProgramCommands(nsCmds["kv"], opts)
+	attachWatchCommand(nsCmds["agent"], opts)
 	if only == "" {
 		attachOwnCommands(root, reg, version, opts)
 	}

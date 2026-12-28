@@ -45,6 +45,7 @@ var commandKeywords = map[string][]string{
 	"rta agent log":         {"history", "record", "calls"},
 	"rta agent approve":     {"allow", "accept"},
 	"rta agent deny":        {"reject"},
+	"rta agent watch":       {"follow", "listen", "stay"},
 	"rta grant allow":       {"permit", "authorize"},
 	"rta lock add":          {"freeze", "block"},
 	"rta lock rm":           {"unlock", "unfreeze", "unblock"},

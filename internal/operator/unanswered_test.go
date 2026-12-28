@@ -7,7 +7,36 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/pkg/view"
 )
+
+// A caller that may sign for a while only is asked again once the challenge is here, and
+// nothing is signed when it says no.
+func TestNothingIsSignedWhenTheCallerSaysNoMore(t *testing.T) {
+	freshHome(t)
+	s, verr := Init("p")
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		_, _ = io.WriteString(w, `{"nonce":"n"}`)
+	}))
+	defer srv.Close()
+	over := view.Errorf("test.over", "over")
+	c := Client{URL: srv.URL, Signer: s, Still: func() *view.Error {
+		asked = append(asked, "still")
+		return over
+	}}
+	if verr := c.Call(context.Background(), VerbConsentAnswer, nil, nil); verr != over {
+		t.Errorf("the call ended with %v", verr)
+	}
+	if got := strings.Join(asked, " "); got != "/operator/v1/challenge still" {
+		t.Errorf("asked %q, want the challenge and then the caller", got)
+	}
+}
 
 // A call that changes something and was delivered may have been carried out, whatever became
 // of its answer. "cannot reach", with a hint about the url, left a grant that stands to

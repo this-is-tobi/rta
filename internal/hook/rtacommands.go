@@ -35,7 +35,7 @@ var rtaCommands = sync.OnceValue(func() []RTACommand {
 	for _, g := range []struct{ group, verbs string }{
 		{"grant", "allow issue renew revoke"},
 		{"grant guard", "on off remote"},
-		{"agent", "approve deny"},
+		{"agent", "approve deny watch"},
 		{"lock", "add rm"},
 		// A server an agent registers is handed an entry of the store, and its
 		// answers go to that agent.

@@ -110,8 +110,7 @@ var questionSize = stdio.QuestionSize
 // the arguments and the preview are the agent's, and a line of theirs that the terminal
 // wraps goes on where a line of the card begins.
 func askLine(in io.Reader, out io.Writer, card, prompt string) (string, error) {
-	cols, _ := questionSize()
-	fmt.Fprint(out, textclean.Rows(charset.Shown(os.Getenv, card+prompt), cols, charset.ASCIIOnly(os.Getenv)))
+	fmt.Fprint(out, onRows(card+prompt))
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil {
 		// A closed input ends no line of its own, and what is written next
@@ -119,6 +118,12 @@ func askLine(in io.Reader, out io.Writer, card, prompt string) (string, error) {
 		fmt.Fprintln(out)
 	}
 	return strings.TrimSpace(line), err
+}
+
+// onRows is text as it stands on the terminal a question is put on.
+func onRows(text string) string {
+	cols, _ := questionSize()
+	return textclean.Rows(charset.Shown(os.Getenv, text), cols, charset.ASCIIOnly(os.Getenv))
 }
 
 // confirmApprove shows a person at a terminal the call they are about to
@@ -205,6 +210,12 @@ func agentOr(agent string) string {
 // arguments and the preview are the agent's to make long, and what they scroll off
 // a short terminal is the top.
 func allowCard(r consent.Request, reveals, granting bool, server string) string {
+	return cardWith(r, reveals, granting, server, showCall(r, server))
+}
+
+// cardWith is allowCard where show, and not a command of its own, is what has the whole of a
+// call that the card cuts.
+func cardWith(r consent.Request, reveals, granting bool, server, show string) string {
 	var b strings.Builder
 	head := agentcall.Named(r.Cap, r.Scopes)
 	if who := r.Who(); who != "" {
@@ -215,7 +226,6 @@ func allowCard(r consent.Request, reveals, granting bool, server string) string 
 	if r.Profile != "" {
 		row("connection", r.Profile)
 	}
-	show := showCall(r, server)
 	args, cut := argLines(r, show)
 	for i, line := range args {
 		label := ""
@@ -232,7 +242,7 @@ func allowCard(r consent.Request, reveals, granting bool, server string) string 
 	}
 	body := r.Preview
 	if body == "" {
-		body = notPreviewedBrief(r, cut, reveals, server)
+		body = notPreviewedBrief(r, cut, reveals, server, show)
 	}
 	lines := strings.Split(strings.TrimRight(body, "\n"), "\n")
 	const most = 12
@@ -472,7 +482,7 @@ func kvWarning(r consent.Request) string {
 // notPreviewedBrief is notPreviewed for a card, which has a line for it and
 // not the paragraph the detail page gives: the same three reasons, in the
 // words a question has room for.
-func notPreviewedBrief(r consent.Request, cut, reveals bool, server string) string {
+func notPreviewedBrief(r consent.Request, cut, reveals bool, server, show string) string {
 	what := "a " + r.Safety + " call"
 	switch {
 	case server != "":
@@ -482,7 +492,7 @@ func notPreviewedBrief(r consent.Request, cut, reveals bool, server string) stri
 	}
 	switch {
 	case r.Safety != string(plugin.Destructive) && cut:
-		return "no preview — " + what + ", and the arguments above are cut: " + showCall(r, server) + " has all of them" + r.Less()
+		return "no preview — " + what + ", and the arguments above are cut: " + show + " has all of them" + r.Less()
 	case r.Safety != string(plugin.Destructive):
 		return "no preview — " + what + ", so the capability and arguments above are all of it" + r.Less()
 	case r.Profile != "":

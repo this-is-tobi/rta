@@ -80,6 +80,11 @@ var examples = map[string][]string{
 		"rta agent approve 5473aa62             # this call, and nothing wider",
 		"rta agent approve 5473aa62 --ttl 15m   # and the same question for 15m",
 	},
+	"rta agent watch": {
+		"rta agent watch --server work            # one passphrase, then every call",
+		"rta agent watch --server work --notify   # and ring the desktop",
+		"rta agent watch --server work --for 4h",
+	},
 	"rta agent show": {
 		"rta agent show 5473aa62   # everything about it, and what it would do",
 	},
