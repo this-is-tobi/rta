@@ -321,7 +321,7 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	case ctx.Err() != nil:
 		return nil, interrupted(shortHash(commit.Hash))
 	case err != nil:
-		return nil, readFailed("git.diff.failed", "diffing "+spec, err)
+		return nil, readFailed("git.diff.failed", "diffing "+spec, committedWayOut(shortHash(commit.Hash)), err)
 	}
 	if !only.whole() && len(changes) == 0 {
 		if verr := only.unknown(req, repo, shortHash(commit.Hash), toTree, fromTree); verr != nil {
@@ -330,7 +330,7 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 		return view.Text{Syntax: "diff", Empty: shortHash(commit.Hash) + " changed nothing in " + only.to}, nil
 	}
 	if name, found := firstControlPath(changeNames(changes)); found {
-		return nil, controlPathRefusal("diffing "+spec, name)
+		return nil, controlPathRefusal("diffing "+spec, name, committedWayOut(shortHash(commit.Hash)))
 	}
 	changes, large, refused, cut, unseen := boundChanges(repo, changes, gate)
 	binary, unread := calledBinary(ctx, req, repo, changes)
@@ -339,7 +339,7 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	case ctx.Err() != nil:
 		return nil, interrupted(shortHash(commit.Hash))
 	case err != nil:
-		return nil, readFailed("git.diff.failed", "diffing "+spec, err)
+		return nil, readFailed("git.diff.failed", "diffing "+spec, committedWayOut(shortHash(commit.Hash)), err)
 	}
 	// **go-git renders nothing at all for a submodule pointer change.**
 	// Measured, not assumed: for a commit that only bumps a submodule, the
