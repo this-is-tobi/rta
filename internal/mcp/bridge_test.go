@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -2454,4 +2455,33 @@ func TestRefusedArtifactsAreReportedAtServerStartup(t *testing.T) {
 			t.Errorf("problem = %q, names %s %d times, want both mentions", got, listed, n)
 		}
 	})
+}
+
+// A refusal names what it refuses, twice where the hint is a command with it: an agent that
+// sent 200 kB as the name of a key was sent 400 kB back, and pays for each of them.
+func TestARefusalOfAVeryLongArgumentIsNotAsLong(t *testing.T) {
+	long := strings.Repeat("é", 100_000)
+	told := func(e *view.Error) view.Error {
+		t.Helper()
+		var got view.Error
+		if err := json.Unmarshal([]byte(errResult(e).Content[0].(*sdk.TextContent).Text), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := told(view.Errorf("core.grant.required", "kv_get needs a grant for %s, which only a person gives", long).
+		WithHint("ask for `rta grant allow kv.get --scope " + long + "`, then call again"))
+	for what, c := range map[string]struct{ text, begins, ends string }{
+		"message": {got.Message, "kv_get needs a grant for é", "é, which only a person gives"},
+		"hint":    {got.Hint, "ask for `rta grant allow kv.get --scope é", "é`, then call again"},
+	} {
+		if len(c.text) > mostToldOfAFailure+100 || !strings.HasPrefix(c.text, c.begins) || !strings.HasSuffix(c.text, c.ends) ||
+			!strings.Contains(c.text, " left out)") || strings.ContainsRune(c.text, utf8.RuneError) {
+			t.Errorf("the %s is %d bytes: %.60q … %q", what, len(c.text), c.text, c.text[max(0, len(c.text)-60):])
+		}
+	}
+	whole := strings.Repeat("a", mostToldOfAFailure)
+	if got := told(view.Errorf("core.x", "%s", whole)); got.Message != whole {
+		t.Errorf("a message of the most that is told was cut to %d bytes", len(got.Message))
+	}
 }
