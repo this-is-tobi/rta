@@ -472,6 +472,7 @@ func TestASubmoduleWhoseHEADCannotBeReadIsNotCompared(t *testing.T) {
 }
 
 // Each submodule in another is a status of its own, so they are followed only so far down.
+// What is deeper is said not to be compared: read as unchanged, it hid what git lists.
 func TestSubmodulesAreFollowedFourDeep(t *testing.T) {
 	parent, _ := nestedRepository(t)
 	at := []string{parent}
@@ -486,12 +487,24 @@ func TestSubmodulesAreFollowedFourDeep(t *testing.T) {
 		byGit(t, at[i], "add", ".")
 		byGit(t, at[i], "commit", "-q", "--allow-empty", "-m", "two")
 	}
-	for i, want := range map[int]string{5: "", 4: " M inner\n"} {
+	for i, want := range map[int]string{5: " n inner\n", 4: " M inner\n"} {
 		writeFile(t, at[i], "i.txt", "two\n")
 		if got := porcelain(table(t, runStatus, req(t, parent, nil))); got != want {
 			t.Errorf("with a change %d deep, the status lists %q, want %q", i, got, want)
 		}
 		byGit(t, at[i], "checkout", "-q", ".")
+	}
+	const why = "submodules are followed 4 deep, and one is deeper than that"
+	if tbl := table(t, runStatus, req(t, parent, nil)); len(tbl.Warnings) != 1 ||
+		tbl.Warnings[0].Message != "1 submodule not compared: inner ("+why+")" {
+		t.Errorf("the warnings are %+v, want %q", tbl.Warnings, why)
+	}
+	if body := text(t, runDiff, req(t, parent, nil)); body != "inner not compared: "+why+"\n" {
+		t.Errorf("the diff is\n%s", body)
+	}
+	byGit(t, parent, "config", "diff.ignoreSubmodules", "dirty")
+	if got := porcelain(table(t, runStatus, req(t, parent, nil))); got != "" {
+		t.Errorf("where what is in a submodule is left out, the status lists\n%s", got)
 	}
 }
 
