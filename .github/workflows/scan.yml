@@ -68,13 +68,24 @@ jobs:
 
   # The parsers that read hostile bytes, fuzzed for real. A pull request runs
   # only each target's seed corpus; the mutating run costs minutes and finds
-  # what a seed cannot, so it lives on the schedule. `make fuzz` is the list
-  # of targets, so a parser gaining one joins this without a change here.
+  # what a seed cannot, so it lives on the schedule. `make fuzz` finds the
+  # targets, so a parser gaining one joins this without a change here.
+  #
+  # Three runners, because the targets are fuzzed one after the other, each for
+  # its own FUZZTIME on every core: the time is the number of targets, and it only
+  # grows. fail-fast off, so that what one slice finds does not end the others.
+  # The limit is about twice what a slice takes, where GitHub's own is six hours: a
+  # target that hangs is one more thing to find, and is cut.
   fuzz:
-    name: Fuzz the hostile-input parsers
+    name: Fuzz the hostile-input parsers (${{ matrix.slice }}/3)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [1, 2, 3]
     steps:
     - name: Checks-out repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,7 +100,7 @@ jobs:
         cache: false
 
     - name: Fuzz
-      run: make fuzz FUZZTIME=90s
+      run: make fuzz FUZZTIME=90s SHARD=${{ matrix.slice }}/3
 
   # The image people actually pull, as it is on the registry: base-image
   # advisories land here, and they land on a schedule of their own that no
