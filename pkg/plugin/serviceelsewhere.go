@@ -132,7 +132,7 @@ func (s Service) refusedElsewhere(req Request, product string, target *url.URL, 
 	if verr := s.certificateElsewhere(req, product, target, ca, proxy, err); verr != nil {
 		return verr
 	}
-	if clientWanted(err) {
+	if clientAlert(err) != "" {
 		if verr := s.proxyWants(host, proxy, target); verr != nil {
 			return verr
 		}

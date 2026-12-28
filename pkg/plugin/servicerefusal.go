@@ -169,8 +169,8 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 		return s.presenting(req, rejected.WithHint("a certificate is checked for "+s.nameChecked(req)+"its dates and the "+
 			"use it was issued for, as well as for who issued it"), err)
 	}
-	if clientWanted(err) {
-		return s.wantsClient(req, endpoint, proxy, target)
+	if alert := clientAlert(err); alert != "" {
+		return s.wantsClient(req, endpoint, alert, proxy, target)
 	}
 	unroutable, refused := DialUnroutable(err), DialRefused(err)
 	var netErr net.Error
@@ -448,26 +448,46 @@ func (s Service) unvouched(req Request, endpoint string) *view.Error {
 		req.Reached(endpoint), setting).WithHint(hint).WithInput("ca-file")
 }
 
-// clientWanted reports whether err is a server's that takes no caller without a
-// client certificate, which TLS 1.3 has an alert for. The server sends it once the
-// client's side of the handshake is over, so Go reports it from the first read, and
-// a call with a body to send may fail on the write instead, with nothing of it.
+// noClientCert is the alert TLS 1.3 has for a caller that sent no certificate.
+const noClientCert = "certificate required"
+
+// clientAlerts are the alerts a server has for what is wrong with a caller's
+// certificate, as Go spells them. A client that is sent one of them is always the one
+// it is about: the server's own certificate is for the client to judge.
+var clientAlerts = []string{noClientCert, "bad certificate", "unsupported certificate", "revoked certificate",
+	"expired certificate", "unknown certificate", "unknown certificate authority"}
+
+// clientAlert is what a server that ended the call said of the client's certificate, or
+// "" when err is of anything else. Over TLS 1.3 the server says it once the client's
+// side of the handshake is over, so Go reports it from the first read, and a call with a
+// body to send may fail on the write instead, with nothing of it.
 //
 // By how the error ends, which is how Go spells an alert that was received and how a
 // driver that flattened one keeps it: a server's own words are quoted, or have words
-// after them. TLS 1.2 has no such alert, and a server says the one it has for any
-// handshake it did not like.
-func clientWanted(err error) bool {
-	return strings.HasSuffix(err.Error(), "remote error: tls: certificate required")
+// after them. TLS 1.2 has no alert for a certificate that never came. Some servers call
+// that a bad one, and the others say the one they have for any handshake they did not
+// like, which is not read as this.
+func clientAlert(err error) string {
+	said := err.Error()
+	for _, alert := range clientAlerts {
+		if strings.HasSuffix(said, "remote error: tls: "+alert) {
+			return alert
+		}
+	}
+	return ""
 }
 
-// wantsClient is the refusal of a call that a server wanting a client certificate
-// ended, or the https:// proxy on the way to it: Go says the same of both, and with
-// nothing of whose it is (AtProxy), since the proxy too says it after the handshake.
+// wantsClient is the refusal of a call that a server wanting a client certificate, or
+// another one than it was sent, ended with alert, or the https:// proxy on the way to
+// it: Go says the same of both, and with nothing of whose it is (AtProxy), since the
+// proxy too says it after the handshake.
 //
 // **Beside such a proxy the server's client certificate is never the cure.** The
 // proxy would be presented it (sharedWithProxy), and may be what asked.
-func (s Service) wantsClient(req Request, endpoint string, proxy, target *url.URL) *view.Error {
+//
+// One that was sent and not accepted ends .auth.failed, as any credential does, so that
+// a tile stops asking with it.
+func (s Service) wantsClient(req Request, endpoint, alert string, proxy, target *url.URL) *view.Error {
 	at := req.Reached(endpoint)
 	if verr := s.proxyWants(at, proxy, target); verr != nil {
 		return verr
@@ -480,6 +500,12 @@ func (s Service) wantsClient(req Request, endpoint string, proxy, target *url.UR
 	case s.tlsSettings(req).cert == "":
 		return view.Errorf(s.Namespace+".tls.client.required", "%s %s", at, wants+none).
 			WithHint(sf.SettingName("cert-file", "key-file") + " name one and its key, issued by a CA that " + s.Product +
+				" takes client certificates from").WithInput("cert-file")
+	}
+	if alert != noClientCert {
+		return view.Errorf(s.Namespace+".tls.client.auth.failed", "%s refused the client certificate in %s: %s", at,
+			sf.SettingName("cert-file"), alert).
+			WithHint("name one that is still valid, meant for a client, and issued by a CA that " + s.Product +
 				" takes client certificates from").WithInput("cert-file")
 	}
 	// Sent nothing, and not refused what it was sent: that is another alert.

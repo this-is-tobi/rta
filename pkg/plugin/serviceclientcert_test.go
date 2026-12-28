@@ -103,6 +103,62 @@ func TestAServerThatWantsAClientCertificateSaysSo(t *testing.T) {
 	}
 }
 
+// A certificate that was sent and not accepted is another failure than none sent,
+// and what is wrong with it is in the server's alert alone: read as any other failure
+// it was "could not reach", about a server that had read the certificate.
+func TestAServerThatRefusesTheClientCertificateSaysWhy(t *testing.T) {
+	useProxy(t, "")
+	ca, caKey := issue(t, nil, nil, time.Hour, true)
+	cert, key := issue(t, ca, caKey, time.Hour, false)
+	srv := wantingAClient(t, cert, key, ca)
+	namesake, namesakeKey := issue(t, nil, nil, time.Hour, true)
+	stranger, strangerKey := issue(t, namesake, namesakeKey, time.Hour, false)
+	expired, expiredKey := issue(t, ca, caKey, -time.Minute, false)
+	svc := weatherService
+	svc.ClientCert = true
+	for _, tc := range []struct {
+		name, reason string
+		cert         *x509.Certificate
+		key          *ecdsa.PrivateKey
+	}{
+		{"issued by another CA of the same name", "unknown certificate authority", stranger, strangerKey},
+		{"past its date", "expired certificate", expired, expiredKey},
+		{"issued for a server", "bad certificate", cert, key},
+	} {
+		req := asked(map[string]any{"url": srv.URL, "ca-file": writePEM(t, "CERTIFICATE", ca.Raw),
+			"cert-file": writePEM(t, "CERTIFICATE", tc.cert.Raw), "key-file": keyPEM(t, tc.key)})
+		client, verr := svc.HTTPClient(req)
+		if verr != nil {
+			t.Errorf("%s: %+v, want a client", tc.name, verr)
+			continue
+		}
+		verr = svc.Refusal(req, calling(t, client, srv.URL))
+		if codeOf(verr) != "weather.tls.client.auth.failed" || verr.Input != "cert-file" || len(verr.Presented) != 0 ||
+			verr.Message != srv.URL+" refused the client certificate in --cert-file: "+tc.reason ||
+			verr.Hint != "name one that is still valid, meant for a client, and issued by a CA that Weather takes client certificates from" {
+			t.Errorf("%s: %+v, want weather.tls.client.auth.failed saying %q", tc.name, verr, tc.reason)
+		}
+	}
+}
+
+// Every alert there is about a certificate is about the client's, since the server's own
+// is what the client judges. With none sent, it is how a server that speaks no TLS 1.3
+// says that it wants one.
+func TestEveryAlertAboutACertificateIsAboutTheClients(t *testing.T) {
+	given := asked(map[string]any{"address": "127.0.0.1:6379", "tls": true, "cert-file": "/c.pem", "key-file": "/k.pem"})
+	none := asked(map[string]any{"address": "127.0.0.1:6379", "tls": true})
+	for _, alert := range []string{"bad certificate", "unsupported certificate", "revoked certificate",
+		"expired certificate", "unknown certificate", "unknown certificate authority"} {
+		err := errorString("handshake with 127.0.0.1:6379: remote error: tls: " + alert)
+		if verr := redisService.Refusal(given, err); codeOf(verr) != "redis.tls.client.auth.failed" || !strings.HasSuffix(verr.Message, ": "+alert) {
+			t.Errorf("%s, of one that was given: %+v, want redis.tls.client.auth.failed", alert, verr)
+		}
+		if verr := redisService.Refusal(none, err); codeOf(verr) != "redis.tls.client.required" || !strings.HasSuffix(verr.Message, "was given none") {
+			t.Errorf("%s, with none given: %+v, want redis.tls.client.required", alert, verr)
+		}
+	}
+}
+
 // A driver that keeps the alert's words and nothing under them says the same
 // thing. A server's own words in the middle of another failure do not.
 func TestAWantedClientCertificateIsReadByHowTheFailureEnds(t *testing.T) {
