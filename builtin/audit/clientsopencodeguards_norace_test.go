@@ -5,6 +5,7 @@ package audit
 import (
 	"fmt"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -88,7 +89,8 @@ func TestWhatIsBehindALongListIsSaid(t *testing.T) {
 
 // Thousands of agents go by the same rules and the same policies, and each is asked about: what
 // is the same for all of them is made ready once, and a file of a megabyte is not one that keeps
-// the audit busy. By the clock, with much room, since that is what a repository can take.
+// the audit busy. In time, with much room, since that is what a repository can take, and in the
+// processor's: by the clock, a machine with a build beside the test failed it.
 func TestAFileOfAMegabyteIsGradedInTheTimeOfOne(t *testing.T) {
 	const own, home = ".opencode/plugins/", "~/.config/opencode/plugins/"
 	list := func(n int, entry func(i int) string) string {
@@ -140,14 +142,24 @@ func TestAFileOfAMegabyteIsGradedInTheTimeOfOne(t *testing.T) {
 			openCodeAt(t, map[string]string{"opencode.json": asksAll})
 			openCodeHere(t, map[string]string{"opencode.json": tc.project})
 			linksHere(t, tc.links)
-			began := time.Now()
+			began := processorTime(t)
 			rows := agentRowList(t)
-			if took := time.Since(began); took > 8*time.Second {
-				t.Errorf("it took %s", took)
+			if took := processorTime(t) - began; took > 8*time.Second {
+				t.Errorf("it took the processor %s", took)
 			}
 			if got := len(rowsNamed(rows, "edits")); (got > 0) != (tc.row == "edits") {
 				t.Errorf("%d rows of edits, want one of %q", got, tc.row)
 			}
 		})
 	}
+}
+
+// processorTime is what this process has had of the processor so far.
+func processorTime(t *testing.T) time.Duration {
+	t.Helper()
+	var used syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &used); err != nil {
+		t.Fatal(err)
+	}
+	return time.Duration(used.Utime.Nano() + used.Stime.Nano())
 }
