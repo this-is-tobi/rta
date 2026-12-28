@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/format/index"
+
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -256,6 +259,164 @@ func TestACommitWhoseTreeIsLostIsNotDiffed(t *testing.T) {
 		if verr, ok := err.(*view.Error); !ok || verr.Code != "git.diff.failed" || verr.Message != want || verr.Hint != lostWayOut {
 			t.Errorf("%v, want git.diff.failed:\n%s", err, want)
 		}
+	}
+}
+
+// Every file of a directory of HEAD whose tree is lost was listed as added, and so was
+// each one sorted after it in the directory that one is in, which are as HEAD has them.
+// The rest is what git listed before the tree was lost.
+func TestStatusNamesADirectoryOfHEADTheRepositoryHasLost(t *testing.T) {
+	for rev, c := range map[string]struct {
+		edit func(t *testing.T, dir string)
+		want string
+	}{
+		"HEAD:sub/deep": {want: " M a.txt\nA  new.txt\n M sub/b.txt\n M sub/deep/c.txt\n A sub/deep/empty.txt\n?? sub/deep/untracked.txt\n"},
+		"HEAD:sub":      {want: " M a.txt\nA  new.txt\n M sub/b.txt\n M sub/deep/c.txt\n A sub/deep/empty.txt\n?? sub/deep/untracked.txt\n"},
+		// Nothing of it is in the index, so no file in it is what tells that it is lost.
+		"HEAD:sub/deep of none": {
+			edit: func(t *testing.T, dir string) { byGit(t, dir, "rm", "-rfq", "sub/deep") },
+			want: " M a.txt\nA  new.txt\n M sub/b.txt\n?? sub/deep/untracked.txt\n",
+		},
+		// What the disk has, and the index does not, is not what HEAD has of it.
+		"HEAD:sub/deep under a file": {
+			edit: func(t *testing.T, dir string) {
+				byGit(t, dir, "rm", "-rfq", "sub/deep")
+				if err := os.RemoveAll(filepath.Join(dir, "sub", "deep")); err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, dir, "sub/deep", "a file now\n")
+				byGit(t, dir, "add", "sub/deep")
+			},
+			want: " M a.txt\nA  new.txt\n M sub/b.txt\nA  sub/deep\n",
+		},
+	} {
+		t.Run(rev, func(t *testing.T) {
+			dir := editedSinceHEAD(t)
+			writeFile(t, dir, "sub/z.txt", "same\n")
+			byGit(t, dir, "add", "sub/z.txt")
+			byGit(t, dir, "commit", "-qm", "two")
+			writeFile(t, dir, "new.txt", "new\n")
+			writeFile(t, dir, "sub/deep/staged.txt", "new\n")
+			byGit(t, dir, "add", "new.txt", "sub/deep/staged.txt")
+			writeFile(t, dir, "sub/deep/empty.txt", "")
+			byGit(t, dir, "add", "-N", "sub/deep/empty.txt")
+			if c.edit != nil {
+				c.edit(t, dir)
+			}
+			rev, _, _ := strings.Cut(rev, " ")
+			object := loses(t, dir, rev)
+
+			tbl := table(t, runStatus, req(t, dir, nil))
+			if got := porcelain(tbl); got != c.want {
+				t.Errorf("the status lists\n%swant\n%s", got, c.want)
+			}
+			said := strings.TrimPrefix(rev, "HEAD:") + "/ (what HEAD has in it, object " + object + ", is missing from this repository)"
+			if len(tbl.Warnings) != 1 || tbl.Warnings[0].Code != "git.status.lost" || tbl.Warnings[0].Hint != lostWayOut ||
+				tbl.Warnings[0].Message != "1 directory not compared with HEAD, so what is staged in it is not listed: "+said {
+				t.Errorf("the warnings are %+v, want one of %s", tbl.Warnings, said)
+			}
+		})
+	}
+}
+
+// What a merge left undecided is told by the index alone, whatever HEAD has there.
+func TestStatusListsWhatIsUnmergedInALostDirectory(t *testing.T) {
+	dir := editedSinceHEAD(t)
+	repo, err := git.PlainOpen(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx, err := repo.Storer.Index()
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob := idx.Entries[0].Hash
+	for _, stage := range []index.Stage{index.OurMode, index.TheirMode} {
+		idx.Entries = append(idx.Entries, &index.Entry{Name: "sub/deep/both.txt", Hash: blob, Mode: 0o100644, Stage: stage})
+	}
+	if err := repo.Storer.SetIndex(idx); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "sub/deep/both.txt", "ours and theirs\n")
+	want := changedByGit(t, dir)
+	loses(t, dir, "HEAD:sub/deep")
+	if got := porcelain(table(t, runStatus, req(t, dir, nil))); got != want || !strings.Contains(want, "AA sub/deep/both.txt\n") {
+		t.Errorf("the status lists\n%swhere git listed, before the directory was lost\n%s", got, want)
+	}
+}
+
+// However many are lost, the warning is one, and names the first five.
+func TestStatusCountsTheDirectoriesPastTheFifth(t *testing.T) {
+	dirs := lostDirs{}
+	for _, dir := range []string{"a", "b", "c", "d", "e", "f"} {
+		dirs[dir] = &lostObject{"its tree"}
+	}
+	got := dirs.warning().Message
+	if !strings.HasPrefix(got, "6 directories not compared with HEAD, so what is staged in them is not listed: a/ (its tree is missing") ||
+		!strings.HasSuffix(got, "e/ (its tree is missing from this repository) and 1 more") {
+		t.Error(got)
+	}
+}
+
+// With nothing else to list, neither the status, the diff nor the overview says that the
+// working tree is clean: nobody can tell.
+func TestAStatusOfNothingButALostDirectoryIsNotClean(t *testing.T) {
+	dir := editedSinceHEAD(t)
+	writeFile(t, dir, "z.txt", "one\n")
+	byGit(t, dir, "add", ".")
+	byGit(t, dir, "commit", "-qm", "two")
+	loses(t, dir, "HEAD:sub")
+
+	if tbl := table(t, runStatus, req(t, dir, nil)); len(tbl.Rows) != 0 || strings.Contains(tbl.Empty, "clean") || len(tbl.Warnings) != 1 {
+		t.Errorf("the status is %+v", tbl)
+	}
+	for file, want := range map[string]int{"": 1, "sub": 1, "sub/deep/c.txt": 1, "a.txt": 0} {
+		values := map[string]any{}
+		if file != "" {
+			values["file"] = filepath.Join(dir, filepath.FromSlash(file))
+		}
+		body := text(t, runDiff, req(t, dir, values))
+		if got := strings.Count(body, "sub/ not compared: what HEAD has in it"); got != want || strings.HasSuffix(body, lostWayOut+"\n") != (want > 0) {
+			t.Errorf("the diff of %q names the directory %d times, want %d:\n%s", file, got, want, body)
+		}
+	}
+	kv, err := runOverview(context.Background(), req(t, dir, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pairValue(t, kv, "working tree"); got != "1 not compared" {
+		t.Errorf("the overview says %q", got)
+	}
+	numbers := kv.(view.KeyValue).Numbers
+	if n, counted := numbers["staged"]; counted {
+		t.Errorf("the overview counts %v staged, and a directory was not compared", n)
+	}
+	if n, counted := numbers["modified"]; !counted || n != 0 {
+		t.Errorf("the overview counts %v modified (%v), want 0: the disk was compared", n, counted)
+	}
+}
+
+// A submodule's status is part of the one it is in, and so is what it could not
+// compare. One that is a partial clone has lost nothing.
+func TestStatusNamesADirectoryASubmoduleHasLost(t *testing.T) {
+	parent, lib := checkoutWithSubmodule(t)
+	writeFile(t, lib, "sub/a.txt", "one\n")
+	byGit(t, lib, "add", ".")
+	byGit(t, lib, "commit", "-qm", "two")
+	byGit(t, parent, "add", "lib")
+	object := strings.TrimSpace(byGit(t, lib, "rev-parse", "HEAD:sub"))
+	if err := os.Remove(filepath.Join(parent, ".git", "modules", "lib", "objects", object[:2], object[2:])); err != nil {
+		t.Fatal(err)
+	}
+	want := "1 directory not compared with HEAD, so what is staged in it is not listed: lib/sub/ (in the submodule lib, " +
+		"what HEAD has in it, object " + object + ", is missing from this repository)"
+	tbl := table(t, runStatus, req(t, parent, nil))
+	if got := porcelain(tbl); got != "M  lib\n" || len(tbl.Warnings) != 1 || tbl.Warnings[0].Message != want {
+		t.Errorf("the status lists %q and warns %+v, want lib moved and\n%s", got, tbl.Warnings, want)
+	}
+	byGit(t, lib, "config", "remote.origin.promisor", "true")
+	if tbl := table(t, runStatus, req(t, parent, nil)); len(tbl.Warnings) != 0 {
+		t.Errorf("the status warns %+v of what git fetches", tbl.Warnings)
 	}
 }
 

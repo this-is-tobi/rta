@@ -7,10 +7,14 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/storage"
+
+	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // lostObject is an object this repository names and does not hold, where it is no
@@ -51,7 +55,8 @@ const lostMark = "/"
 // directory and all that is sorted after it went unread, and no error said so: a commit's
 // diff left them out, or showed them as added where its parent had lost the tree. With a
 // tree in its place the walk goes on, and comes back with a change of lostMark in each
-// directory that is lost and that differs, git reading no other.
+// directory that is lost and that differs, git reading no other. A status is the same walk
+// from HEAD to the index, and listed as added what HEAD has.
 type lostTrees struct {
 	storage.Storer
 	// why is why each could not be read, by which the entry it was given is told from
@@ -92,6 +97,32 @@ func (s lostTrees) between(from, to *object.Commit, changes object.Changes) (obj
 	return slices.DeleteFunc(changes, func(c *object.Change) bool { return lost.hold(changePath(c)) }), lost
 }
 
+// takeLost takes out of status, read through lostTrees, what it says is staged of a
+// directory of HEAD that could not be read, and gives each such directory to lost.
+//
+// Every file the index holds there reads as added, with nothing to compare it to. What
+// is changed on disk since is still said: that is compared with the index.
+func (h *headFiles) takeLost(status git.Status, lost lostDirs) {
+	if h == nil {
+		return
+	}
+	for path := range status {
+		if dir, marked := strings.CutSuffix(path, "/"+lostMark); marked && h.tree(dir) == nil {
+			delete(status, path)
+		}
+	}
+	for path, fs := range status {
+		switch {
+		case fs.Staging != git.Added || isUnmerged(fs) || !h.lost.hold(path):
+		case fs.Worktree == git.Unmodified:
+			delete(status, path)
+		default:
+			fs.Staging = git.Unmodified
+		}
+	}
+	maps.Copy(lost, h.lost)
+}
+
 // lostDirs is each directory of a tree that could not be read, by its path, and why.
 type lostDirs map[string]error
 
@@ -117,4 +148,22 @@ func (l lostDirs) String() string {
 		fmt.Fprintf(&b, "%s/ not compared: %s\n", dir, unreadable(l[dir]))
 	}
 	return b.String()
+}
+
+// warning is a status's for them.
+func (l lostDirs) warning() view.Error {
+	var named []string
+	for _, dir := range slices.Sorted(maps.Keys(l)) {
+		named = append(named, dir+"/ ("+unreadable(l[dir])+")")
+	}
+	more := ""
+	if n := len(named); n > 5 {
+		named, more = named[:5], fmt.Sprintf(" and %d more", n-5)
+	}
+	return view.Error{
+		Code: "git.status.lost",
+		Message: fmt.Sprintf("%s not compared with HEAD, so what is staged in %s is not listed: %s%s",
+			format.CountOf(len(l), "directory"), format.Plural(len(l), "it", "them"), strings.Join(named, ", "), more),
+		Hint: lostWayOut,
+	}
 }

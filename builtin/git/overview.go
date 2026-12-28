@@ -290,12 +290,16 @@ func (p *overviewPage) workingTree(ctx context.Context, req plugin.Request, repo
 	pairRenames(repo, status)
 	counts := countTree(status)
 	p.count("unmerged", counts.unmerged)
-	p.count("staged", counts.staged)
-	// A file left not compared may be one more, so 0 is no count of them.
+	// A directory of HEAD left not compared may hold one more, and a file left so be
+	// one, so 0 is no count of them.
+	if known(counts.staged, len(notes.lost) > 0) {
+		p.count("staged", counts.staged)
+	}
 	if known(counts.modified, counts.notCompared > 0) {
 		p.count("modified", counts.modified)
 	}
 	p.count("untracked", counts.untracked)
+	counts.notCompared += len(notes.lost)
 	said := counts.String()
 	switch {
 	case p.tile:

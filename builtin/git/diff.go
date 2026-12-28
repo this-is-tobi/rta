@@ -975,13 +975,6 @@ func (h *headFiles) entry(path string) *object.TreeEntry {
 	return h.find(t, name)
 }
 
-// unread reports whether path is in a directory of HEAD that could not be read, so
-// that entry finding nothing there does not say that HEAD has nothing.
-func (h *headFiles) unread(path string) bool {
-	h.entry(path)
-	return h.lost.hold(path)
-}
-
 // contents is what the blob e names holds; what is how it is named where the
 // repository has lost it.
 func (h *headFiles) contents(what string, e *object.TreeEntry) (string, error) {
@@ -1078,7 +1071,8 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 		return nil, statusFailed("git.diff.failed", err)
 	}
 	paths, unseen := only.paths(changedPaths(status)), 0
-	if len(paths) == 0 {
+	dirs := only.lost(notes.lost)
+	if len(paths) == 0 && len(dirs) == 0 {
 		if !only.whole() {
 			if verr := only.unknown(req, repo, "HEAD", headTree(repo)); verr != nil {
 				return nil, verr
@@ -1152,7 +1146,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 			unread = append(unread, path)
 			continue
 		}
-		if head.unread(path) {
+		if dirs.hold(path) {
 			continue
 		}
 		disk, before := files.at(path), head
@@ -1270,7 +1264,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	// caller asked what changed, and a file too large to show, or one it may
 	// not read, is part of the answer rather than a row quietly missing from
 	// it. git.status names the same paths to the same caller.
-	body += notDiffed(large, skipped) + head.lost.String() + filesNotCompared(unread, notes.through) + pastBudget(cut) +
+	body += notDiffed(large, skipped) + dirs.String() + filesNotCompared(unread, notes.through) + pastBudget(cut) +
 		notLookedAt(unseen) + matchedCoarsely(coarse)
 	if n := len(notes.ignores); n > 0 {
 		body += notes.ignores.sentence("ignore file", "the untracked files "+format.Plural(n, "it reaches", "they reach")+
@@ -1280,7 +1274,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 		body += unread.sentence("attribute file", unread.asOnDisk()+", and one "+
 			format.Plural(len(unread), "it calls", "they call")+" binary shown by its lines") + "\n"
 	}
-	if lost || len(head.lost) > 0 {
+	if lost || len(dirs) > 0 {
 		body += lostWayOut + "\n"
 	}
 	return textOrEmpty(body, only), nil

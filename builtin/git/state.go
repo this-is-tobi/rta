@@ -644,7 +644,8 @@ func branchUpstreams(ctx context.Context, req plugin.Request, repo *git.Reposito
 // listed: a commit removes it, and it is then not tracked.
 //
 // A file only git can compare, after what this does not read it through
-// (notCompared), is counted last and as that: nobody knows that there is anything to do of it.
+// (notCompared), is counted last and as that: nobody knows that there is anything to
+// do of it. So is a directory of HEAD the repository has lost.
 type treeCounts struct{ unmerged, staged, modified, untracked, notCompared int }
 
 func countTree(status git.Status) treeCounts {
