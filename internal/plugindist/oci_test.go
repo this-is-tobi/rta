@@ -535,3 +535,29 @@ func TestARegistrysRequestsAreToldByTheHostTheyWereSentTo(t *testing.T) {
 	}
 	redirecttest.Told(t, verr.Message)
 }
+
+// **A digest names one manifest.** A registry that answers with another is not taken at its
+// word: what `rta plugin manifest` reads here is the checksum every later install trusts.
+func TestAReferenceByDigestIsTheManifestThatHashesToIt(t *testing.T) {
+	r := newFakeRegistry(t, []byte("plugin"))
+	overHTTP(t)
+	r.manifest = fmt.Sprintf(`{"schemaVersion":2,"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":%q,"size":6}]}`, r.digest)
+	named := func(digest string) string { return strings.TrimSuffix(r.ref(), ":1.0.0") + "@" + digest }
+
+	layer, verr := ociResolve(context.Background(), named(fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(r.manifest)))))
+	if verr != nil || layer.Digest != r.digest {
+		t.Fatalf("the manifest asked for: %+v, %v", layer, verr)
+	}
+	other := named("sha256:" + strings.Repeat("0", 64))
+	if layer, verr := ociResolve(context.Background(), other); verr == nil || !strings.Contains(verr.Message, "another manifest") {
+		t.Errorf("another manifest was taken: %+v, %v", layer, verr)
+	}
+	into, err := os.Create(filepath.Join(t.TempDir(), "artifact"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer into.Close()
+	if _, verr := Fetch(context.Background(), other, into); verr == nil {
+		t.Error("and its bytes were fetched")
+	}
+}

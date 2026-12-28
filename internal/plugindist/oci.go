@@ -2,6 +2,7 @@ package plugindist
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -205,6 +206,16 @@ func ociResolve(ctx context.Context, raw string) (ociLayer, *view.Error) {
 	if int64(len(doc)) > ociManifestCap {
 		return ociLayer{}, view.Errorf("plugin.install.oci",
 			"%s: the manifest is over the %d MB cap", raw, ociManifestCap>>20)
+	}
+	// A reference by digest names one manifest, and what the registry says is under it is
+	// that manifest or it is not. Taken at its word, a registry could have `rta plugin
+	// manifest` write the checksum of other bytes into an index, for every later install.
+	if asked := ref.ref; ociDigestRe.MatchString(asked) {
+		if got := fmt.Sprintf("sha256:%x", sha256.Sum256(doc)); got != asked {
+			return ociLayer{}, view.Errorf("plugin.install.oci",
+				"%s: the registry answered with another manifest, %s", raw, got).
+				WithHint("nothing was taken from it; a proxy that rewrites manifests does this as well as a registry that is not to be trusted")
+		}
 	}
 	var m ociManifest
 	if err := json.Unmarshal(doc, &m); err != nil {
