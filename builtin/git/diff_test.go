@@ -589,6 +589,53 @@ func TestDiffWorktreeNamesAMovedSubmoduleByItsCommits(t *testing.T) {
 	}
 }
 
+// A submodule only the index records, where the disk has no directory for one, is
+// no side of a diff against HEAD: what is, is the file HEAD has and the one on
+// disk. The status lists each of the three, and the diff said nothing of them.
+func TestDiffShowsAFileWhereOnlyTheIndexHasASubmodule(t *testing.T) {
+	dir := t.TempDir()
+	byGit(t, dir, "init", "-q", ".")
+	writeFile(t, dir, "edited.txt", "one\n")
+	writeFile(t, dir, "removed.txt", "one\n")
+	byGit(t, dir, "add", ".")
+	byGit(t, dir, "commit", "-qm", "one")
+	at := strings.TrimSpace(byGit(t, dir, "rev-parse", "HEAD"))
+	for _, f := range []string{"added.txt", "edited.txt", "removed.txt"} {
+		byGit(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+at+","+f)
+	}
+	writeFile(t, dir, "added.txt", "two\n")
+	writeFile(t, dir, "edited.txt", "two\n")
+	if err := os.Remove(filepath.Join(dir, "removed.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := unhashed(text(t, runDiff, req(t, dir, nil))), unhashed(byGit(t, dir, "diff", "--no-renames", "HEAD")); got != want {
+		t.Errorf("the diff is\n%swhere git's is\n%s", got, want)
+	}
+}
+
+// One HEAD records whose directory is gone is a submodule removed, and one the
+// index alone records, with its checkout on disk, a submodule added.
+func TestDiffNamesASubmoduleRemovedAndOneAdded(t *testing.T) {
+	parent, lib := checkoutWithSubmodule(t)
+	at := strings.TrimSpace(byGit(t, lib, "rev-parse", "HEAD"))
+	aside := filepath.Join(t.TempDir(), "lib")
+	if err := os.Rename(lib, aside); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := text(t, runDiff, req(t, parent, nil)), "submodule lib removed, was "+at[:7]+"\n"; got != want {
+		t.Errorf("the diff is\n%swant\n%s", got, want)
+	}
+	if err := os.Rename(aside, lib); err != nil {
+		t.Fatal(err)
+	}
+	byGit(t, parent, "update-index", "--force-remove", "lib")
+	byGit(t, parent, "commit", "-qm", "without lib")
+	byGit(t, parent, "update-index", "--add", "--cacheinfo", "160000,"+at+",lib")
+	if got, want := text(t, runDiff, req(t, parent, nil)), "submodule lib added at "+at[:7]+"\n"; got != want {
+		t.Errorf("the diff is\n%swant\n%s", got, want)
+	}
+}
+
 // linksToldAsUnder is a confined request whose surface tells a link's target
 // as the MCP bridge tells it: as written where it names a place under root,
 // and as leading outside otherwise (plugin.Request.LinkTarget).

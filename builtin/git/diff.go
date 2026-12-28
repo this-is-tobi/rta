@@ -1126,7 +1126,10 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 			// for having been tracked once, a file of secrets least of all.
 			disk = nil
 		}
-		if from, link := gitlinkAt(before, entryOf, path); link {
+		// A submodule that only the index records, and that has no directory on
+		// disk, is neither side of this diff: the file HEAD has there is, and
+		// the one on disk.
+		if from, link := gitlinkAt(before, entryOf, path); link && (!from.IsZero() || disk != nil && disk.IsDir()) {
 			if heads == nil {
 				heads = submoduleHeads(repo, wt)
 			}
