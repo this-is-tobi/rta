@@ -58,4 +58,4 @@ jobs:
       SHUFFLE: true
       COUNT: "1"
       CACHE: false
-      RUNNERS: '[["ubuntu-latest"], ["macos-latest"], ["ubuntu-24.04-arm"]]'
+      RUNNERS: '[["ubuntu-latest"], ["macos-latest"], ["ubuntu-26.04-arm"]]'

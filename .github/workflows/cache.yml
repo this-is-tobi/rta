@@ -6,15 +6,15 @@
 # gigabyte that nothing read, until the repository was over the 10 GB GitHub
 # keeps. This compiles on main what those jobs compile, and runs no test.
 #
-# setup-go names a cache after the runner image, Go's version and go.sum, and
-# never replaces one: a run that finds it saves nothing. So it fills one when a
-# dependency moves, and the daily run is for what no push announces: a new
-# runner image, or a cache GitHub removed.
+# setup-go names a cache after the runner image, Go's version and the files it is
+# given, and never replaces one: a run that finds it saves nothing. So it fills
+# one when a dependency moves, and the daily run is for what no push announces: a
+# new runner image, or a cache GitHub removed.
 #
-# Two Linux images, two caches, and the split is on purpose. The tests run on
-# ubuntu-latest, and the linter, the builds and the scan on the image the shared
-# workflows default to. One cache for all of them would take twice as long to
-# restore, for jobs that read half of it.
+# Two caches on Linux, and the split is on purpose. The linter, the builds and the
+# scan read the one named after go.sum, which every shared workflow defaults to,
+# and the tests one named after go.mod as well. One cache for all of them would
+# take twice as long to restore, for jobs that read half of it.
 #
 # Nothing that ships reads these: release-go.yml sets Go up without a cache, and
 # the images compile inside their own build.
@@ -49,7 +49,7 @@ jobs:
       matrix:
         include:
         - { runner: ubuntu-latest, command: make cache-race cache-plain }
-        - { runner: ubuntu-24.04-arm, command: make cache-plain }
+        - { runner: ubuntu-26.04-arm, command: make cache-plain }
         - { runner: macos-latest, command: make cache-plain }
     uses: this-is-tobi/github-workflows/.github/workflows/test-go.yml@v0
     permissions:
@@ -57,6 +57,9 @@ jobs:
     with:
       TEST_COMMAND: ${{ matrix.command }}
       RUNNERS: ${{ format('[["{0}"]]', matrix.runner) }}
+      CACHE_DEPENDENCY_PATH: |
+        go.sum
+        go.mod
 
   builds:
     name: Compile the builds

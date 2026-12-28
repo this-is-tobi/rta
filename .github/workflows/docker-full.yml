@@ -119,7 +119,7 @@ jobs:
     with:
       IMAGE_ARTIFACT: ${{ needs.build.outputs.artifact-prefix }}-arm64
       COMMAND: --version
-      RUNS_ON: '["ubuntu-24.04-arm"]'
+      RUNS_ON: '["ubuntu-26.04-arm"]'
 
   attest:
     name: Attest full Docker image
