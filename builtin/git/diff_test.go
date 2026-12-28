@@ -636,6 +636,70 @@ func TestDiffNamesASubmoduleRemovedAndOneAdded(t *testing.T) {
 	}
 }
 
+// asBumps is a patch git made with each submodule in it named as git.diff names one,
+// after the files.
+func asBumps(t *testing.T, patch string) string {
+	t.Helper()
+	var files, bumps strings.Builder
+	for _, part := range strings.SplitAfter(strings.ReplaceAll(patch, "\ndiff --git ", "\n\x00diff --git "), "\x00") {
+		part = strings.TrimSuffix(part, "\x00")
+		if !strings.Contains(part, "Subproject commit ") {
+			files.WriteString(part)
+			continue
+		}
+		name, _, _ := strings.Cut(strings.TrimPrefix(part, "diff --git a/"), " ")
+		var side [2]plumbing.Hash
+		for i, sign := range []string{"\n-", "\n+"} {
+			if _, after, found := strings.Cut(part, sign+"Subproject commit "); found {
+				side[i] = plumbing.NewHash(after[:40])
+			}
+		}
+		bumps.WriteString(submoduleLine(name, side[0], side[1]) + "\n")
+	}
+	if files.Len() > 0 && bumps.Len() > 0 {
+		files.WriteString("\n")
+	}
+	return files.String() + bumps.String()
+}
+
+// A directory with no checkout in it is a submodule at the commit the index records,
+// as one is that was cloned and never initialised, and a file HEAD has where the
+// submodule is now is deleted. The diff said nothing of a file replaced so, nor of a
+// submodule added or moved in the index alone, and of one checked out in place of a
+// file, not that the file went.
+func TestDiffShowsASubmoduleWithNoCheckoutAsTheIndexHasIt(t *testing.T) {
+	parent, lib := checkoutWithSubmodule(t)
+	writeFile(t, parent, "replaced.txt", "one\n")
+	writeFile(t, parent, "checkedout.txt", "two\n")
+	byGit(t, parent, "add", ".")
+	byGit(t, parent, "update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("3", 40)+",unlinked")
+	byGit(t, parent, "commit", "-qm", "files")
+	at := strings.TrimSpace(byGit(t, parent, "rev-parse", "HEAD"))
+	if err := os.RemoveAll(lib); err != nil {
+		t.Fatal(err)
+	}
+	byGit(t, parent, "rm", "-q", "replaced.txt", "checkedout.txt")
+	for _, dir := range []string{"lib", "replaced.txt", "added"} {
+		if err := os.Mkdir(filepath.Join(parent, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		byGit(t, parent, "update-index", "--add", "--cacheinfo", "160000,"+at+","+dir)
+	}
+	// And one the index has a file for, over a directory, is no submodule any more.
+	blob := strings.TrimSpace(byGit(t, parent, "rev-parse", "HEAD:replaced.txt"))
+	byGit(t, parent, "update-index", "--cacheinfo", "100644,"+blob+",unlinked")
+	if err := os.Mkdir(filepath.Join(parent, "unlinked"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	byGit(t, parent, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add",
+		filepath.Join(filepath.Dir(parent), "origin"), "checkedout.txt")
+
+	got := unhashed(text(t, runDiff, req(t, parent, nil)))
+	if want := asBumps(t, unhashed(byGit(t, parent, "diff", "--no-renames", "HEAD"))); got != want || strings.Count(want, "\nsubmodule ") != 5 {
+		t.Errorf("the diff is\n%swhere git's is\n%s", got, want)
+	}
+}
+
 // A repository with no commit yet has files to diff all the same, and what was
 // staged of them is read from it, in a directory or not: git.diff read it through
 // the tree of a HEAD that is not there, and panicked.
