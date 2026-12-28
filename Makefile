@@ -399,33 +399,22 @@ lint: $(GOLANGCI) ## golangci-lint, with .golangci.yml's linters, as the host an
 	$(GOLANGCI) run ./...
 	GOOS=linux $(GOLANGCI) run ./...
 
-# The parsers that read hostile bytes — terminal and model text cleaning, the
-# masking of what the AI CLIs report, the path gate, an index's OCI
-# reference, the token file, the roster, the YAML anchor check, the mail
-# domain a grant is written from, the mail grader that reads a third party's
-# zone and the terminal output debug.ansi explains — the hook receiver, which
-# reads whatever an AI CLI sends it, an address as a question says it back, the
-# reader of JSON with comments, held against the parser of the CLIs whose files
-# it reads, the scanner that colours whatever text an answer holds, the reader
-# of the pictures one holds, and the terminal UI, which is sent whatever a
-# keyboard can, each with a Fuzz target beside its tests.
-# `go test` runs their seed corpora on every ordinary run; this is the
-# mutating run, which a pull request does not pay for and the scheduled scan
-# does. FUZZTIME is per target.
+# Every fuzz target of the module: the parsers that read hostile bytes, the ones that
+# decide what a question or a receipt says of a command, and the terminal UI, which is
+# sent whatever a keyboard can. `go test` runs their seed corpora on every ordinary run;
+# this is the mutating run, which a pull request does not pay for and the scheduled scan
+# does.
+#
+# The targets are read from the test files, by the shape Go itself knows one by, and not
+# from a list here. There was one, and a target written beside its parser and left off it
+# was fuzzed by nobody, with nothing to say so.
+#
+# FUZZTIME is per target. FUZZ takes the targets whose name holds that text, to look into
+# one; a text that no name holds is an error and not a pass. SHARD=i/n takes the i-th of n
+# slices, dealt out by turns as the test slices above are, for as many runners: a target
+# has every core of the one it runs on, so two on one runner would share its time and not
+# save any. The slices together are every target.
 FUZZTIME ?= 20s
-FUZZ_TARGETS := internal/textclean:FuzzTerminal internal/textclean:FuzzModel \
-	internal/textclean:FuzzSecrets internal/textclean:FuzzAddress \
-	internal/hook:FuzzReceive \
-	internal/pathguard:FuzzCheck internal/plugindist:FuzzParseOCIRef \
-	internal/plugindist:FuzzParseManifest \
-	internal/mcp:FuzzLoadTokenFile internal/operator:FuzzLoadRoster \
-	internal/yamlguard:FuzzParse \
-	builtin/audit:FuzzGradeMail builtin/audit:FuzzMailDomain \
-	builtin/debug:FuzzExplainAnsi internal/jsonc:FuzzStrip \
-	internal/render/tui:FuzzFormKeys \
-	internal/render/tui:FuzzAppKeys \
-	internal/render/syntax:FuzzEveryByteIsInOneRun \
-	internal/render/picture:FuzzReadingAPicture
 
 # FUZZMINIMIZETIME bounds how long each new input is minimized. Go's default
 # is 60 s for every input that finds new coverage, during which nothing is
@@ -436,15 +425,25 @@ FUZZ_TARGETS := internal/textclean:FuzzTerminal internal/textclean:FuzzModel \
 FUZZMINIMIZETIME ?= 5x
 
 # The targets after one that fails are fuzzed as well, or what it found hides what they
-# would have, for as long as nobody has fixed it.
-fuzz: ## Fuzz every hostile-input parser for FUZZTIME each
-	@failed=""; for t in $(FUZZ_TARGETS); do \
+# would have, for as long as nobody has fixed it. What was found is printed: Go writes
+# the input to a file beside the test and says its name, and a runner is thrown away with
+# the file.
+fuzz: ## Fuzz every target for FUZZTIME each (FUZZ=text for some, SHARD=i/n for a slice)
+	@targets=$$(grep -r -E '^func Fuzz[A-Za-z0-9_]*[(]' --include='*_test.go' . | \
+	    sed -E 's/^(.*)\/[^/]*_test\.go:func ([A-Za-z0-9_]+).*/\1:\2/' | \
+	    grep -E ':[A-Za-z0-9_]*$(FUZZ)[A-Za-z0-9_]*$$' | sort | \
+	    awk -v s="$(or $(SHARD),1/1)" 'BEGIN { split(s, p, "/") } (NR - 1) % p[2] == p[1] - 1'); \
+	test -n "$$targets" || { echo "fuzz: FUZZ=$(FUZZ) SHARD=$(SHARD) holds no target"; exit 1; }; \
+	failed=""; for t in $$targets; do \
 		pkg=$${t%%:*}; name=$${t#*:}; \
 		echo "==> $$pkg $$name"; \
-		go test ./$$pkg -run '^$$' -fuzz="^$$name\$$" -fuzztime=$(FUZZTIME) \
+		go test $$pkg -run '^$$' -fuzz="^$$name\$$" -fuzztime=$(FUZZTIME) \
 			-fuzzminimizetime=$(FUZZMINIMIZETIME) || failed="$$failed $$t"; \
 	done; \
-	if [ -n "$$failed" ]; then echo "fuzz: failed:$$failed"; exit 1; fi
+	test -n "$$failed" || exit 0; \
+	git ls-files --others --exclude-standard -- '*/testdata/fuzz/*' | \
+		while IFS= read -r input; do echo "==> $$input"; cat "$$input"; done; \
+	echo "fuzz: failed:$$failed"; exit 1
 
 check: vet hard ## vet, then the hard test run
 
