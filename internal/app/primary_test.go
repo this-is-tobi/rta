@@ -93,3 +93,41 @@ func TestAValueThatLostACharacterIsNotWrittenAlone(t *testing.T) {
 		t.Errorf("a pipe was handed %q (%v), want the value as it is stored", out, err)
 	}
 }
+
+// A handler whose answer is a value as it is stored refuses where a program would be
+// handed another one, so it is told who reads it, and whether the format holds it whole.
+func TestAHandlerIsToldThatAProgramReadsItsAnswer(t *testing.T) {
+	var program, exact bool
+	reg := registry.New()
+	if err := reg.Register(plugin.Plugin{Name: "mint", Summary: "makes a value", Capabilities: []plugin.Capability{{
+		ID: "mint.key.get", Summary: "get a key", Safety: plugin.Read,
+		Run: func(_ context.Context, req plugin.Request) (view.View, error) {
+			program, exact = req.ReadByProgram()
+			return view.Text{Body: "k-1"}, nil
+		},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		format                   string
+		screen                   bool
+		wantProgram, wantExactly bool
+	}{
+		{"pretty", false, true, false}, {"pretty", true, false, false},
+		{"json", false, true, true}, {"json", true, true, true},
+		{"yaml", true, true, false}, {"csv", true, true, false}, {"md", true, true, false},
+	} {
+		t.Run(tc.format, func(t *testing.T) {
+			if tc.screen {
+				onATerminal(t)
+			}
+			if _, _, err := run(t, reg, "mint", "key", "get", "-o", tc.format); err != nil {
+				t.Fatal(err)
+			}
+			if program != tc.wantProgram || exact != tc.wantExactly {
+				t.Errorf("on a terminal %v: a program reads it %v, exactly %v; want %v, %v",
+					tc.screen, program, exact, tc.wantProgram, tc.wantExactly)
+			}
+		})
+	}
+}
