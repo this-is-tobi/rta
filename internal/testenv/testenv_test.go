@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/internal/aicli"
 )
@@ -267,5 +268,34 @@ func TestProgramsAreThereForATestThatHasMoved(t *testing.T) {
 	out, err := exec.Command("stand-in", "hello").Output()
 	if err != nil || !strings.HasPrefix(string(out), "hello from /") {
 		t.Errorf("the program answered %q, %v", out, err)
+	}
+}
+
+// A notifier outlives what started it on purpose, and one that waited for the end of its test
+// waited for ever: its directory goes with the test, right after the file it looks for.
+func TestAProgramThatWaitsEndsWithItsTest(t *testing.T) {
+	var waits *exec.Cmd
+	t.Run("a test", func(t *testing.T) {
+		dir := ProgramsFirst(t, map[string]string{"waits": `: > "$dir/started"; awaits "$dir/never"`})
+		waits = exec.Command(filepath.Join(dir, "waits"))
+		if err := waits.Start(); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if _, err := os.Stat(filepath.Join(dir, "started")); err == nil {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the program never started")
+			}
+		}
+	})
+	ended := make(chan error, 1)
+	go func() { ended <- waits.Wait() }()
+	select {
+	case <-ended:
+	case <-time.After(20 * time.Second):
+		_ = waits.Process.Kill()
+		t.Error("the program still waits, and its test is over")
 	}
 }
