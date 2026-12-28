@@ -799,8 +799,11 @@ func renderPretty(w io.Writer, v view.View, opts Options, st styles) error {
 // notes stream, marked "#" as the notes of a value piped alone are
 // (PrintPrimary). A host with no notes stream has nowhere to put them that is
 // not the file.
+//
+// The line breaks a body ends with are the data's too, and are dropped on a screen alone.
 func prettyText(w io.Writer, t view.Text, st styles, notes io.Writer) error {
 	body := strings.TrimRight(t.Body, "\n")
+	ends := t.Body[len(body):]
 	switch {
 	case body == "":
 		// Nothing, not a blank line: an empty text is an answer with
@@ -817,6 +820,12 @@ func prettyText(w io.Writer, t view.Text, st styles, notes io.Writer) error {
 	default:
 		drawn, syntax := st.document(body, t.Syntax, st.width)
 		if _, err := fmt.Fprintln(w, st.paintCode(st.flow(drawn), drawn, syntax)); err != nil {
+			return err
+		}
+		ends = strings.TrimPrefix(ends, "\n")
+	}
+	if !st.screen && !t.Markdown {
+		if _, err := io.WriteString(w, ends); err != nil {
 			return err
 		}
 	}
