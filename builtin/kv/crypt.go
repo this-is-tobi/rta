@@ -798,6 +798,11 @@ func writeKeys(req plugin.Request, embedded []string) (recipients []age.Recipien
 	}
 
 	identity := identityPath(req)
+	if !fileExists(storePath()) {
+		if verr := notOthersKey(req, identity); verr != nil {
+			return nil, nil, nil, verr
+		}
+	}
 	if identity == "" && !fileExists(storePath()) && askWhoReads(req) {
 		if _, verr := generateIdentity(req.Surface(), defaultIdentity()); verr != nil {
 			return nil, nil, nil, verr
@@ -844,6 +849,27 @@ func writeKeys(req plugin.Request, embedded []string) (recipients []age.Recipien
 	}
 	recipients, verr = recipientsFor(want)
 	return recipients, want, want, verr
+}
+
+// notOthersKey refuses to lock a store not made yet to a key that rta found and other
+// accounts can read.
+//
+// The key beside the config is taken without being named, and RTA_CONFIG can put the config
+// in a repository a team shares: a key committed there would be the lock of each member's own
+// store, and all of them have it. rta makes the key for the account alone, and git gives a
+// file back with the mode of any other. A key somebody named is theirs to choose, and one
+// this call made is not looked at: a file system may keep no modes.
+func notOthersKey(req plugin.Request, identity string) *view.Error {
+	if identity == "" || req.Bool("generate") || req.String("identity") != "" || os.Getenv(identityEnv) != "" {
+		return nil
+	}
+	if info, err := os.Stat(identity); err == nil && info.Mode().Perm()&0o077 != 0 {
+		return view.Errorf("kv.identity.shared",
+			"%s can be read by other accounts, so a new store is not locked to it without being told to", identity).
+			WithHint("if the key is yours alone, `chmod 600 " + plugin.ShellWord(identity) + "` says so — or " +
+				identityName(req.Surface()) + " names the key to lock the store to")
+	}
+	return nil
 }
 
 // mergeSpec adds a recipient unless the same key is already in the set.
