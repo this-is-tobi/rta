@@ -1,11 +1,14 @@
 package git
 
 import (
+	"fmt"
+
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/storer"
 
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -28,6 +31,8 @@ import (
 // the listed commit all the same.
 type commitStore struct {
 	storer.EncodedObjectStorer
+	// last is the listed commits, but for a root commit once it is read: a
+	// clone may be just as deep as its history, and that one ends nothing.
 	last map[plumbing.Hash]bool
 	// ended says a listed commit was read, and that it does name a parent: what
 	// was walked is not the whole of the history.
@@ -55,7 +60,11 @@ func (s *commitStore) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plu
 	if err := c.Decode(o); err != nil {
 		return nil, err
 	}
-	s.ended = s.ended || c.NumParents() > 0
+	if c.NumParents() == 0 {
+		delete(s.last, h)
+		return o, nil
+	}
+	s.ended = true
 	c.ParentHashes = nil
 	parentless := &plumbing.MemoryObject{}
 	if err := c.Encode(parentless); err != nil {
@@ -107,4 +116,15 @@ func shallowHistory() view.Error {
 		Message: "this is a shallow clone: the history continues past the commits it holds",
 		Hint:    "`git fetch --unshallow` brings the rest of it here",
 	}
+}
+
+// shallowBlame is shallowHistory for a blame, of which as many lines as it is given
+// carry a commit this clone's history ends at: they are in that commit, and it may
+// not be the one that wrote them.
+func shallowBlame(lines int) view.Error {
+	said := shallowHistory()
+	said.Code = "git.blame.shallow"
+	said.Message += fmt.Sprintf(", and %s may be older than the commit shown for %s",
+		format.CountOf(lines, "line"), format.Plural(lines, "it", "them"))
+	return said
 }

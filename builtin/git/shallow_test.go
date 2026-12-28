@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -207,6 +208,99 @@ func TestTheLastCommitOfAShallowCloneIsDiffedAsGitShowsIt(t *testing.T) {
 	}
 }
 
+// blameOf is the blame of a.txt in dir, and the commit of each of its lines as git
+// names it.
+func blameOf(t *testing.T, dir string, values map[string]any) (tbl view.Table, byGits []string) {
+	t.Helper()
+	for _, line := range strings.Split(strings.TrimSpace(byGit(t, dir, "blame", "-l", "--root", "a.txt")), "\n") {
+		byGits = append(byGits, strings.TrimPrefix(line, "^")[:7])
+	}
+	values["file"] = filepath.Join(dir, "a.txt")
+	return table(t, runBlame, req(t, dir, values)), byGits
+}
+
+// hashesOf is the commit each row of a blame carries.
+func hashesOf(tbl view.Table) []string {
+	var out []string
+	for _, row := range tbl.Rows {
+		out = append(out, fmt.Sprint(row[1]))
+	}
+	return out
+}
+
+// A line older than what a shallow clone holds is blamed on the last commit here,
+// as git blames it, and the blame says how many of the lines it shows may be older
+// than that. The others are certain, and so is every line once the rest is here.
+func TestABlameOfAShallowCloneSaysWhichLinesMayBeOlder(t *testing.T) {
+	src, repo := testRepo(t)
+	content := ""
+	for _, line := range []string{"one\n", "two\n", "three\n", "four\n"} {
+		content += line
+		commitFile(t, repo, src, "a.txt", content, "adds "+line)
+	}
+	dir := cloneOfDepth(t, src, 2)
+	tbl, want := blameOf(t, dir, map[string]any{})
+	if got := hashesOf(tbl); !slices.Equal(got, want) {
+		t.Errorf("the lines are blamed on %v, and git blames them on %v", got, want)
+	}
+	if len(tbl.Warnings) != 1 || tbl.Warnings[0].Code != "git.blame.shallow" ||
+		!strings.Contains(tbl.Warnings[0].Message, "3 lines may be older") ||
+		!strings.Contains(tbl.Warnings[0].Hint, "git fetch --unshallow") {
+		t.Errorf("warnings = %+v, want git.blame.shallow naming the 3 lines and the way out", tbl.Warnings)
+	}
+	if last, _ := blameOf(t, dir, map[string]any{"from": 4}); len(last.Warnings) != 0 {
+		t.Errorf("the last line was written in a commit whose parent is here, and it warns %+v", last.Warnings)
+	}
+	byGit(t, dir, "fetch", "-q", "--unshallow")
+	tbl, want = blameOf(t, dir, map[string]any{})
+	if got := hashesOf(tbl); !slices.Equal(got, want) || len(tbl.Warnings) != 0 {
+		t.Errorf("once the rest is fetched: %v and %+v, want %v and no warning", got, tbl.Warnings, want)
+	}
+}
+
+// A blame ends where the shallow list says, as the log does: a parent that is here
+// behind a listed commit is not asked, and a listed commit that has no parent
+// ends nothing, so its lines are certain.
+func TestABlameEndsWhereTheShallowListSays(t *testing.T) {
+	dir, repo := testRepo(t)
+	root := commitFile(t, repo, dir, "a.txt", "one\n", "root")
+	middle := commitFile(t, repo, dir, "a.txt", "one\ntwo\n", "middle")
+	commitFile(t, repo, dir, "a.txt", "one\ntwo\nthree\n", "newest")
+	for _, c := range []struct {
+		at     plumbing.Hash
+		warned int
+	}{{middle, 1}, {root, 0}} {
+		endsAt(t, dir, c.at)
+		tbl, want := blameOf(t, dir, map[string]any{})
+		if got := hashesOf(tbl); !slices.Equal(got, want) || got[0] != shortHash(c.at) {
+			t.Errorf("a history that ends at %s: %v, and git has %v", shortHash(c.at), got, want)
+		}
+		if len(tbl.Warnings) != c.warned {
+			t.Errorf("a history that ends at %s: warnings %+v, want %d", shortHash(c.at), tbl.Warnings, c.warned)
+		}
+	}
+}
+
+// A parent that is missing and not where the history ends is one the repository
+// lost. Its lines were blamed on the commit after it, which did not write them,
+// as if that were known.
+func TestABlameThatNeedsALostCommitNamesIt(t *testing.T) {
+	dir, repo := testRepo(t)
+	lost := commitFile(t, repo, dir, "a.txt", "one\n", "first").String()
+	commitFile(t, repo, dir, "a.txt", "one\ntwo\n", "second")
+	if err := os.Remove(filepath.Join(dir, ".git", "objects", lost[:2], lost[2:])); err != nil {
+		t.Fatal(err)
+	}
+	_, err := runBlame(context.Background(), req(t, dir, map[string]any{"file": filepath.Join(dir, "a.txt")}))
+	verr, ok := err.(*view.Error)
+	if !ok || verr.Code != "git.blame.failed" || !strings.Contains(verr.Message, lost) {
+		t.Fatalf("a blame that needs a lost commit: %v, want git.blame.failed naming %s", err, lost)
+	}
+	if !strings.Contains(verr.Hint, "git fsck") || !strings.Contains(verr.Hint, "git fetch --refetch") || verr.Input != "" {
+		t.Errorf("hint %q on input %q, want what shows it and what may bring it back, on none", verr.Hint, verr.Input)
+	}
+}
+
 // A shallow list past the bound its like are held to is not read.
 func TestAShallowListPastItsBoundIsRefused(t *testing.T) {
 	dir, repo := testRepo(t)
@@ -215,5 +309,9 @@ func TestAShallowListPastItsBoundIsRefused(t *testing.T) {
 	if _, err := runLog(context.Background(), req(t, dir, map[string]any{"limit": 20})); err == nil ||
 		!strings.Contains(err.Error(), "larger than") {
 		t.Errorf("a shallow list past its bound: %v", err)
+	}
+	if _, err := runBlame(context.Background(), req(t, dir, map[string]any{"file": filepath.Join(dir, "a.txt")})); err == nil ||
+		!strings.Contains(err.Error(), "larger than") {
+		t.Errorf("a blame under a shallow list past its bound: %v", err)
 	}
 }

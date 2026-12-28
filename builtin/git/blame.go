@@ -33,7 +33,8 @@ func blameCapability() plugin.Capability {
 			"a version of it over 16 MiB, or a history of more than 64 MiB in all, rather than read " +
 			"it. It spends at most two seconds on that history: a line it has not traced by then " +
 			"carries the commit it had reached, marked ^ as git marks a boundary, meaning the line " +
-			"is at least that old.",
+			"is at least that old. In a shallow clone a line older than the clone carries the last " +
+			"commit it holds, and a warning says how many may be.",
 		Agent: "One row per line: who last changed it, when, and the commit. `from` and `limit` show a " +
 			"window of the lines, and the total is the file's length. Refuses a version of the file over " +
 			"16 MiB, or a history over 64 MiB. It spends at most two seconds on history: a line not traced " +
@@ -66,7 +67,13 @@ func runBlame(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	// Through a store that bounds what the blame reads, so that the whole of
 	// the history it walks is held to it, and not only HEAD (boundedHistory).
-	store := &boundedHistory{EncodedObjectStorer: repo.Storer}
+	// And beneath it through the one that ends a shallow clone's history where
+	// git does (commitStore).
+	commits, err := commitsOf(repo)
+	if err != nil {
+		return nil, view.Errorf("git.blame.failed", "reading where this shallow clone's history ends: %v", err)
+	}
+	store := &boundedHistory{EncodedObjectStorer: commits}
 	commit, err := object.GetCommit(store, head.Hash())
 	if err != nil {
 		return nil, view.Errorf("git.blame.failed", "reading HEAD commit: %v", err)
@@ -100,11 +107,15 @@ func runBlame(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	result, err := blame(ctx, store, commit, file, matchDeadline(ctx))
 	var over *historyTooLarge
+	var lost *lostParent
 	switch {
 	case ctx.Err() != nil:
 		return nil, view.Errorf("git.blame.cancelled", "the blame of %s was interrupted", file)
 	case errors.As(err, &over):
 		return nil, toolarge("%s: blaming it reads %s", file, over)
+	case errors.As(err, &lost):
+		return nil, view.Errorf("git.blame.failed", "%s: %v", file, lost).
+			WithHint("`git fsck` lists what this repository has lost, and `git fetch --refetch` may bring it back")
 	case err != nil && isDirectoryAt(commit, file):
 		// "file not found" for a directory that is there blamed the wrong
 		// thing: it was found, and it is not a file.
@@ -139,13 +150,16 @@ func runBlame(ctx context.Context, req plugin.Request) (view.View, error) {
 	if limit := req.Int("limit"); limit > 0 {
 		last = min(total, first+limit)
 	}
-	boundary := 0
+	boundary, shallow := 0, 0
 	for i := first; i < last; i++ {
 		l := result.lines[i]
 		hash := shortHash(l.commit.Hash)
-		if l.boundary {
+		switch {
+		case l.boundary:
 			hash = "^" + hash
 			boundary++
+		case commits.last[l.commit.Hash]:
+			shallow++
 		}
 		t.Add(view.Count(i+1), view.Plain(hash), view.Plain(l.commit.Author.Name),
 			view.Ago(l.commit.Author.When), view.Plain(result.text(i)))
@@ -158,6 +172,9 @@ func runBlame(ctx context.Context, req plugin.Request) (view.View, error) {
 				"marked ^: each is at least that old, and may be older", format.CountOf(boundary, "line"), matchTime),
 			Hint: req.Surface().CapabilityWith("git.log", "file") + " names the commits that touched it",
 		})
+	}
+	if shallow > 0 {
+		t.Warnings = append(t.Warnings, shallowBlame(shallow))
 	}
 	return t, nil
 }
@@ -488,17 +505,33 @@ func takeShared(runs []lineRun, suspects []suspect, taken *[]suspect) []suspect 
 	return left
 }
 
+// lostParent is a commit that child names as its parent and that is not here,
+// where the history does not end.
+//
+// **The lines it had were blamed on child, which did not write them.** git does so
+// too, and says beside its answer that it could not read the commit. Who wrote a
+// line is all a blame is read for, so one that cannot tell is refused, as git.log is
+// where it needs the same commit.
+type lostParent struct {
+	commit, child plumbing.Hash
+}
+
+func (e *lostParent) Error() string {
+	return fmt.Sprintf("commit %s, the parent of %s, is missing from this repository", e.commit, shortHash(e.child))
+}
+
 // parentVersions is each parent of o's commit that holds the file, in the
-// commit's order, under its own name or the one it was renamed from. A
-// parent missing from the object store — a shallow clone's boundary — holds
-// nothing this can read, so the lines stop at o's commit, as git's do.
+// commit's order, under its own name or the one it was renamed from. The last
+// commit a shallow clone holds has none (commitStore), so the lines stop there,
+// as git's do. A parent missing anywhere else is one the repository has lost
+// (lostParent).
 func (w *blameWalk) parentVersions(ctx context.Context, o *origin) ([]parentVersion, error) {
 	var out []parentVersion
 	var tree *object.Tree
 	for _, h := range o.commit.ParentHashes {
 		p, err := object.GetCommit(w.store, h)
 		if errors.Is(err, plumbing.ErrObjectNotFound) {
-			continue
+			return nil, &lostParent{commit: h, child: o.commit.Hash}
 		}
 		if err != nil {
 			return nil, err
