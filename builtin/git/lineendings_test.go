@@ -88,11 +88,18 @@ func numbered(body string) string {
 // it: its status, and the lines of its diff against HEAD.
 func asGit(t *testing.T, dir string) {
 	t.Helper()
-	if got, want := porcelain(table(t, runStatus, req(t, dir, nil))), changedByGit(t, dir); got != want {
-		t.Errorf("the status is\n%swhere git's is\n%s", got, want)
-	}
+	listedAsGit(t, dir)
 	if got, want := numbered(text(t, runDiff, req(t, dir, nil))), byGit(t, dir, "diff", "--no-renames", "--numstat", "HEAD"); got != want {
 		t.Errorf("the diff changes\n%swhere git's changes\n%s", got, want)
+	}
+}
+
+// listedAsGit is asGit for the status alone, where the diff shows more than
+// git's: the files that are not tracked.
+func listedAsGit(t *testing.T, dir string) {
+	t.Helper()
+	if got, want := porcelain(table(t, runStatus, req(t, dir, nil))), changedByGit(t, dir); got != want {
+		t.Errorf("the status is\n%swhere git's is\n%s", got, want)
 	}
 }
 

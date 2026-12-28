@@ -185,7 +185,8 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 // caller hands on as it is (statusFailed).
 //
 // And each file go-git compared by its bytes is compared as git compares it,
-// its line endings as git stores them (conversions).
+// its line endings as git stores them (conversions), and one git was told not
+// to look at is left out (leaveOutMarked).
 func worktreeStatus(ctx context.Context, deadline time.Time, repo *git.Repository, wt *git.Worktree,
 	req plugin.Request,
 ) (git.Status, statusNotes, error) {
@@ -210,7 +211,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	storer := repo.Storer
 	store, onDisk := repo.Storer.(*filesystem.Storage)
 	if onDisk {
-		storer = submodulesOnDisk{store}
+		storer = unmarkedIndex{submodulesOnDisk{store}}
 	}
 	root := wt.Filesystem.Root()
 	budget := &statusBudget{ctx: ctx, deadline: deadline}
@@ -264,6 +265,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 			how := newConversions(repo, wt.Filesystem, indexLookup(idx), configs, cerr, budget)
 			maps.Copy(notes.filters, how.settle(status, opened))
 			notes.attributes = how.attributes.unapplied()
+			leaveOutMarked(store, idx, status, notes.filters, configs)
 		}
 	}
 	if verr := budget.refusal(root); verr != nil {
