@@ -88,13 +88,13 @@ func refusedBy(t *testing.T, svc Service, base, path string, to func(self string
 // A redirect that does not say where the service is now leaves its reader to
 // write the url, so what a url holds is said beside it. Not beside one that gives
 // the whole url, which would then read as one of two, nor through a forward,
-// where url is the host's to fill. And a hint of the product's own keeps the
-// place it had, in front of the url the redirect gave.
+// where url is the host's to fill. Why the product redirects takes the place of
+// neither.
 func TestARedirectThatSaysNoURLIsToldWhatOneHolds(t *testing.T) {
 	secured := func(self string) string { return strings.Replace(self, "http:", "https:", 1) }
 	const page, form = "/login?state=s3cret", "; --url is the API's base, https://<host>/api/v3 for a server of your own"
-	never, hinted := weatherService, weatherService
-	never.Redirects, hinted.RedirectHint = RedirectNever, "a mirror answers so: point url at the first one"
+	never, mirrored := weatherService, weatherService
+	never.Redirects, mirrored.RedirectCause = RedirectNever, "a mirror names the first one"
 	for _, tc := range []struct {
 		name    string
 		svc     Service
@@ -114,8 +114,10 @@ func TestARedirectThatSaysNoURLIsToldWhatOneHolds(t *testing.T) {
 			[]Tunnel{TunnelKube}, "outside the forward", false},
 		{"over https, through a forward", weatherService, func(self string) string { return secured(self) + page },
 			[]Tunnel{TunnelKube}, "`tunnel-tls: true`", false},
-		{"another host, with a hint of the product's", hinted, func(string) string { return "https://sso.internal" + page }, nil,
-			"a mirror answers so: point url at the first one — rta follows", false},
+		{"another host's page, and why", mirrored, func(string) string { return "https://sso.internal" + page }, nil,
+			"a mirror names the first one; the path changed too", true},
+		{"another host, the path kept, and why", mirrored, func(string) string { return "https://moved.internal/api/v3/items" }, nil,
+			"a mirror names the first one; if the service answers there, what reaches it is --url https://moved.internal/api/v3;", false},
 		{"nothing said", vaultService, func(string) string { return "https://sso.internal" + page }, nil, "the path changed too", false},
 	} {
 		verr := refusedBy(t, tc.svc, "/api/v3", "/items", tc.to, tc.through...)
@@ -227,8 +229,6 @@ func TestWhyAProductRedirectsIsSaidOfEveryRedirectItCanBeBehind(t *testing.T) {
 	const cause = "a mirror answers what it cannot serve by naming the first one"
 	mirrored := weatherService
 	mirrored.RedirectCause = cause
-	hinted := mirrored
-	hinted.RedirectHint = "point url at the first one"
 	direct := asked(map[string]any{"url": "https://weather.internal/api/v3"})
 	through := forwarded(map[string]any{"url": "https://127.0.0.1:5000"})
 	for _, tc := range []struct {
@@ -241,8 +241,7 @@ func TestWhyAProductRedirectsIsSaidOfEveryRedirectItCanBeBehind(t *testing.T) {
 		says   string
 	}{
 		{"another address", mirrored, direct, RedirectElsewhere, "https://first.internal", true, "--url https://first.internal/api/v3;"},
-		{"another address, and a hint", hinted, direct, RedirectElsewhere, "https://first.internal", true, "; point url at the first one — rta follows"},
-		{"another address, through a forward", hinted, through, RedirectElsewhere, "https://first.internal", true, "outside the forward"},
+		{"another address, through a forward", mirrored, through, RedirectElsewhere, "https://first.internal", true, "outside the forward"},
 		{"down to plain HTTP", mirrored, direct, RedirectDowngrade, "http://weather.internal", true, "theirs to fix"},
 		{"a loop", mirrored, direct, RedirectLoop, "https://weather.internal", true, "redirects in a loop"},
 		{"up to HTTPS", mirrored, direct, RedirectUpgrade, "https://weather.internal", false, "in the clear"},

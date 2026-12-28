@@ -71,17 +71,12 @@ type Service struct {
 	// Redirects is an HTTP API's redirect policy; the zero value is
 	// RedirectSameOrigin.
 	Redirects RedirectPolicy
-	// RedirectHint, when set, is said beside a refused redirect to another
-	// address: what in this product sends one, and what to point url at
-	// instead.
-	RedirectHint string
 	// RedirectCause, when set, says what in this product sends a redirect, as a
 	// clause of its own: "a standby node answers what it cannot serve by naming the
 	// active node". It opens the hint of every refused redirect it can be behind:
 	// one to another address, through a forward too, one down to plain HTTP and one
-	// that loops. RedirectHint is said of the first alone, reached without a
-	// forward, and takes the place of the url the redirect gave, which this leaves
-	// where it was.
+	// that loops. What the refusal offers follows it as it would stand alone, the
+	// url the redirect gave among it.
 	RedirectCause string
 	// ResponseTimeout is how long HTTPClient's requests wait for a response's
 	// headers, 30 seconds when zero. An API that answers one request only once
