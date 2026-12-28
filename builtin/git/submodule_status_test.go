@@ -412,6 +412,65 @@ func TestARepositoryInAnotherIsNotFollowedOutOfTheRoots(t *testing.T) {
 	}
 }
 
+// A submodule whose HEAD could not be read was listed as nothing, which is one that is
+// unchanged. What it lacks may be lost, or be with the remote of a partial clone or in
+// another repository, where git finds it: it is said not to be compared, and why.
+func TestASubmoduleWhoseHEADCannotBeReadIsNotCompared(t *testing.T) {
+	elsewhere := filepath.Join(t.TempDir(), "objects")
+	for name, c := range map[string]struct {
+		lacks string
+		is    func(t *testing.T, lib, store string)
+		why   string
+	}{
+		"its commit is lost": {"HEAD", nil, "reading status: object not found"},
+		"its tree is lost":   {"HEAD^{tree}", nil, "reading status: object not found"},
+		"its commit is with the remote": {"HEAD", func(t *testing.T, lib, _ string) {
+			byGit(t, lib, "config", "remote.origin.promisor", "true")
+		}, "it is a partial clone"},
+		"a directory is with the remote": {"HEAD:sub", func(t *testing.T, lib, _ string) {
+			byGit(t, lib, "config", "remote.origin.promisor", "true")
+		}, "it is a partial clone"},
+		"its tree is borrowed": {"HEAD^{tree}", func(t *testing.T, _, store string) {
+			writeFile(t, store, "info/alternates", elsewhere+"\n")
+		}, "it keeps part of its objects in another repository"},
+		"a directory is borrowed": {"HEAD:sub", func(t *testing.T, _, store string) {
+			writeFile(t, store, "info/alternates", elsewhere+"\n")
+		}, "it keeps part of its objects in another repository"},
+		"a file in it cannot be named": {"", func(t *testing.T, lib, _ string) {
+			writeFile(t, lib, "bad\x1b[31mred.txt", "one\n")
+		}, `reading status: a path in this repository holds a control character: "bad\x1b[31mred.txt"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			parent, lib := checkoutWithSubmodule(t)
+			store := filepath.Join(parent, ".git", "modules", "lib", "objects")
+			writeFile(t, lib, "sub/a.txt", "one\n")
+			byGit(t, lib, "add", ".")
+			byGit(t, lib, "commit", "-qm", "two")
+			byGit(t, parent, "commit", "-qam", "two")
+			if c.lacks != "" {
+				object := strings.TrimSpace(byGit(t, lib, "rev-parse", c.lacks))
+				if err := os.Remove(filepath.Join(store, object[:2], object[2:])); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.is != nil {
+				c.is(t, lib, store)
+			}
+			tbl := table(t, runStatus, req(t, parent, nil))
+			if got := porcelain(tbl); got != " n lib\n" || len(tbl.Warnings) != 1 {
+				t.Fatalf("the status lists %q and warns %+v, want lib not compared", got, tbl.Warnings)
+			}
+			said := tbl.Warnings[0].Message
+			if !strings.HasPrefix(said, "1 submodule not compared: lib ("+c.why) || strings.Contains(said, elsewhere) {
+				t.Errorf("the warning is %q, want %q and no place on this machine", said, c.why)
+			}
+			if body := text(t, runDiff, req(t, parent, nil)); !strings.Contains(body, "lib not compared: "+c.why) || strings.Contains(body, elsewhere) {
+				t.Errorf("the diff does not say that lib is not compared, %q:\n%s", c.why, body)
+			}
+		})
+	}
+}
+
 // Each submodule in another is a status of its own, so they are followed only so far down.
 func TestSubmodulesAreFollowedFourDeep(t *testing.T) {
 	parent, _ := nestedRepository(t)

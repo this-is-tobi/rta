@@ -510,7 +510,8 @@ func TestAStatusOfNothingButALostDirectoryIsNotClean(t *testing.T) {
 }
 
 // A submodule's status is part of the one it is in, and so is what it could not
-// compare. One that is a partial clone, or that borrows objects, has lost nothing.
+// compare. One that is a partial clone, or that borrows objects, has lost nothing, and is
+// not compared (TestASubmoduleWhoseHEADCannotBeReadIsNotCompared).
 func TestStatusNamesADirectoryASubmoduleHasLost(t *testing.T) {
 	parent, lib := checkoutWithSubmodule(t)
 	writeFile(t, lib, "sub/a.txt", "one\n")
@@ -526,15 +527,6 @@ func TestStatusNamesADirectoryASubmoduleHasLost(t *testing.T) {
 	tbl := table(t, runStatus, req(t, parent, nil))
 	if got := porcelain(tbl); got != "M  lib\n" || len(tbl.Warnings) != 1 || tbl.Warnings[0].Message != want {
 		t.Errorf("the status lists %q and warns %+v, want lib moved and\n%s", got, tbl.Warnings, want)
-	}
-	byGit(t, lib, "config", "remote.origin.promisor", "true")
-	if tbl := table(t, runStatus, req(t, parent, nil)); len(tbl.Warnings) != 0 {
-		t.Errorf("the status warns %+v of what git fetches", tbl.Warnings)
-	}
-	byGit(t, lib, "config", "--unset", "remote.origin.promisor")
-	writeFile(t, parent, ".git/modules/lib/objects/info/alternates", filepath.Join(filepath.Dir(parent), "origin", ".git", "objects")+"\n")
-	if tbl := table(t, runStatus, req(t, parent, nil)); len(tbl.Warnings) != 0 {
-		t.Errorf("the status warns %+v of what is in another repository", tbl.Warnings)
 	}
 }
 
