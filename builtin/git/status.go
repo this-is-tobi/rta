@@ -284,7 +284,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 		return nil, notes, verr
 	}
 	if name, found := firstControlPath(maps.Keys(status)); found {
-		return nil, notes, controlPathError{name, status[name].Worktree == git.Untracked}
+		return nil, notes, controlPathError{name, status[name]}
 	}
 	notes.ignores = read.unapplied()
 	return status, notes, nil
@@ -524,7 +524,7 @@ func statusFailed(code string, err error) *view.Error {
 	if errors.As(err, &verr) {
 		return verr
 	}
-	return readFailed(code, "reading status", err)
+	return readFailed(code, "reading status", trackedWayOut, err)
 }
 
 // readFailed is why a read of the repository's files failed, as a capability
@@ -540,15 +540,12 @@ func statusFailed(code string, err error) *view.Error {
 // control character": which side of the comparison "from" was, and what to do
 // about it, left for the reader to work out. The path is named, escaped, and
 // so is the way out: git lists it and git renames it. The refusal is rta's own
-// now (controlPathRefusal), and what go-git still words so is put the same way.
-func readFailed(code, what string, err error) *view.Error {
+// now (controlPathRefusal), and what go-git still words so is put the same way,
+// with wayOut.
+func readFailed(code, what, wayOut string, err error) *view.Error {
 	var listed controlPathError
 	if errors.As(err, &listed) {
-		refusal := controlPathRefusal(what, listed.name)
-		if listed.untracked {
-			return refusal.WithHint(controlPathHint("git status", "mv"))
-		}
-		return refusal
+		return controlPathRefusal(what, listed.name, listed.wayOut())
 	}
 	const phrase = "contains control character"
 	if msg := err.Error(); strings.Contains(msg, phrase) {
@@ -558,7 +555,7 @@ func readFailed(code, what string, err error) *view.Error {
 				name = quoted
 			}
 		}
-		return controlPathRefusal(what, name)
+		return controlPathRefusal(what, name, wayOut)
 	}
 	return view.Errorf(code, "%s: %v", what, err)
 }
@@ -575,21 +572,26 @@ func readFailed(code, what string, err error) *view.Error {
 // Refused when the path is one that would be shown, then, and not for one left
 // in HEAD that nothing lists.
 //
-// The way out is git's own for a file git tracks. One it does not, `git mv`
-// refuses to rename and `git ls-files` does not show, so it is told of the two
-// commands that do (readFailed).
-func controlPathRefusal(what, name string) *view.Error {
+// The way out is not the same for each: a file git tracks (trackedWayOut), one it
+// does not, or not any more (controlPathError.wayOut), and one a commit holds
+// (committedWayOut).
+func controlPathRefusal(what, name, wayOut string) *view.Error {
 	named := ""
 	if name != "" {
 		named = " " + strconv.Quote(name)
 	}
 	return view.Errorf("git.path.control", "%s: a path in this repository holds a control character:%s", what, named).
-		WithHint(controlPathHint("git ls-files", "git mv"))
+		WithHint("a control character in a name cannot be shown as written, and left out it names another file: " + wayOut)
 }
 
-func controlPathHint(shows, renames string) string {
-	return "a control character in a name cannot be shown as written, and left out it names another file: `" +
-		shows + "` shows the path and `" + renames + "` renames it, after which this reads"
+// trackedWayOut is for a file git tracks. HEAD has the old name until the rename
+// is committed, and a status lists it until then.
+const trackedWayOut = "`git ls-files` shows the path, `git mv` renames it, and this reads once that is committed"
+
+// committedWayOut is for a path of the commit called hash: nothing renames a file
+// in a commit that is made, and the rest of it can be read.
+func committedWayOut(hash string) string {
+	return "`git show " + hash + "` shows the path, and `file` narrows this to what else the commit changed"
 }
 
 // firstControlPath is the first of names, in the order strings sort, that
@@ -607,15 +609,31 @@ func firstControlPath(names iter.Seq[string]) (string, bool) {
 }
 
 // controlPathError is a status that listed a path holding a control character,
-// and whether git tracks the file.
+// and what it lists of it.
 //
 // Not a *view.Error on its way out of worktreeStatus: one that is, is a refusal
 // of the call, and but for the one of its time (statusTimeout) it fails an overview
 // whole, where a status it could not read is a row of it. readFailed makes the
 // refusal from it.
 type controlPathError struct {
-	name      string
-	untracked bool
+	name string
+	is   *git.FileStatus
+}
+
+// wayOut is the hint that ends the refusal where it is followed. `git mv`
+// refuses to rename a file git does not track, and `git ls-files` does not show
+// it; and a name that is only in HEAD by now, after that very `git mv` or a
+// `git rm`, is listed until the commit that takes it out is made.
+func (e controlPathError) wayOut() string {
+	switch {
+	case takenOut(e.is):
+		return "`git status` shows the path, `mv` renames the file, and this reads once its deletion is committed"
+	case e.is.Worktree == git.Untracked:
+		return "`git status` shows the path and `mv` renames it, after which this reads"
+	case e.is.Staging == git.Deleted:
+		return "`git status` shows the path, and this reads once its deletion is committed"
+	}
+	return trackedWayOut
 }
 
 func (e controlPathError) Error() string {

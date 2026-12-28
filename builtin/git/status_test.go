@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -194,15 +195,8 @@ func TestStatusReportsUnmergedPathsAsGitDoes(t *testing.T) {
 // with the way out.
 func TestAPathWithAControlCharacterIsNamedAndTheWayOutSaid(t *testing.T) {
 	dir := editedControlNamedRepo(t)
-	for name, run := range map[string]func() error{
-		"status": func() error { _, err := runStatus(context.Background(), req(t, dir, nil)); return err },
-		"diff":   func() error { _, err := runDiff(context.Background(), req(t, dir, nil)); return err },
-		"commit": func() error {
-			_, err := runDiff(context.Background(), req(t, dir, map[string]any{"commit": "HEAD"}))
-			return err
-		},
-	} {
-		err := run()
+	for name, run := range map[string]plugin.Handler{"status": runStatus, "diff": runDiff} {
+		_, err := run(context.Background(), req(t, dir, nil))
 		if err == nil {
 			t.Errorf("%s: read a repository its reader refuses", name)
 			continue
@@ -228,6 +222,77 @@ func TestAnUntrackedPathWithAControlCharacterIsRenamedWithoutGit(t *testing.T) {
 			strings.Contains(verr.Hint, "git mv") || strings.Contains(verr.Hint, "ls-files") {
 			t.Errorf("%s: %+v, want a hint git's own commands are not in the way of", name, verr)
 		}
+	}
+}
+
+// A hint is a promise: what it says is done here, and the status then reads. A
+// name is in HEAD until a commit takes it out, so `git mv` alone was followed by
+// the same refusal and the same hint, for a path that was no longer there.
+func TestAPathWithAControlCharacterReadsOnceItsHintIsFollowed(t *testing.T) {
+	const bad = "bad\x1b[31mred.txt"
+	rename := func(t *testing.T, dir string) {
+		if err := os.Rename(filepath.Join(dir, bad), filepath.Join(dir, "good.txt")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		staged func(t *testing.T, dir string)
+		hint   string
+		follow func(t *testing.T, dir string)
+	}{
+		"edited": {
+			func(*testing.T, string) {}, "`git mv` renames it, and this reads once that is committed",
+			func(t *testing.T, dir string) { byGit(t, dir, "mv", bad, "good.txt") },
+		},
+		"renamed": {
+			func(t *testing.T, dir string) { byGit(t, dir, "mv", bad, "good.txt") },
+			"`git status` shows the path, and this reads once its deletion is committed",
+			func(*testing.T, string) {},
+		},
+		"taken out of the index and kept": {
+			func(t *testing.T, dir string) { byGit(t, dir, "rm", "-q", "--cached", bad) },
+			"`mv` renames the file, and this reads once its deletion is committed", rename,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := editedControlNamedRepo(t)
+			c.staged(t, dir)
+			_, err := runStatus(context.Background(), req(t, dir, nil))
+			if verr := view.AsError(err, "test"); verr == nil || verr.Code != "git.path.control" || !strings.Contains(verr.Hint, c.hint) {
+				t.Fatalf("%+v, want a hint that says %q", verr, c.hint)
+			}
+			c.follow(t, dir)
+			byGit(t, dir, "commit", "-qm", "as the hint has it")
+			table(t, runStatus, req(t, dir, nil))
+		})
+	}
+}
+
+// No rename changes a commit. The hint for one names the command that shows the
+// path, and the way to read what else the commit did.
+func TestACommitWithAControlCharacterInAPathIsNotToldToRenameIt(t *testing.T) {
+	const bad = "bad\x1b[31mred.txt"
+	dir := editedControlNamedRepo(t)
+	writeFile(t, dir, "good.txt", "beside it\n")
+	byGit(t, dir, "add", ".")
+	byGit(t, dir, "commit", "-qm", "two")
+	hash := strings.TrimSpace(byGit(t, dir, "rev-parse", "--short=7", "HEAD"))
+
+	_, err := runDiff(context.Background(), req(t, dir, map[string]any{"commit": "HEAD"}))
+	verr := view.AsError(err, "test")
+	if verr == nil || verr.Code != "git.path.control" || !strings.Contains(verr.Message, strconv.Quote(bad)) {
+		t.Fatalf("%+v, want the path refused by its name", verr)
+	}
+	if strings.Contains(verr.Hint, "mv") || !strings.Contains(verr.Hint, "`git show "+hash+"` shows the path") ||
+		!strings.Contains(verr.Hint, "`file`") {
+		t.Errorf("the hint is %q, want what can be done of a commit", verr.Hint)
+	}
+	if shown := byGit(t, dir, "show", hash); !strings.Contains(shown, `"b/bad\033[31mred.txt"`) {
+		t.Errorf("git shows the path otherwise than the hint has it:\n%s", shown)
+	}
+	body := text(t, runDiff, req(t, dir, map[string]any{"commit": "HEAD", "file": filepath.Join(dir, "good.txt")}))
+	if !strings.Contains(body, "+beside it") {
+		t.Errorf("narrowed to another file, the diff is\n%s", body)
 	}
 }
 
