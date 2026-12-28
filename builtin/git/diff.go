@@ -1158,12 +1158,23 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 			}
 			var to plumbing.Hash
 			if disk != nil && disk.IsDir() {
-				to = heads[path]
+				// One with no checkout in its directory, as a clone leaves it until
+				// it is initialised, is at the commit the index records.
+				if e := entryOf(path); files.at(path+"/.git") != nil {
+					to = heads[path]
+				} else if e != nil && e.Mode == filemode.Submodule {
+					to = e.Hash
+				}
 			}
 			if from != to {
 				bumps = append(bumps, submoduleLine(path, from, to))
 			}
-			continue
+			if e := before.entry(path); e == nil || !e.Mode.IsFile() {
+				continue
+			}
+			// The file HEAD has where the submodule is now is deleted, which git
+			// shows beside it.
+			disk = nil
 		}
 		if verr := gate(gatedAt(path, linked)); verr != nil {
 			skipped = append(skipped, withheld{path, refusedBy(verr)})
