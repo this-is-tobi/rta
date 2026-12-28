@@ -76,7 +76,8 @@ func (a attribute) is(value string) bool { return a.given == attributeValue && a
 
 // newAttributesRead reads the repository-wide file at once, since its macros
 // reach every path; gitDir is the git directory it is in, nil for a repository
-// held in memory, which has none.
+// held in memory, which has none, and tree the working tree, nil for a bare one,
+// where git reads no .gitattributes.
 func newAttributesRead(tree, gitDir billy.Filesystem, entryOf func(string) *index.Entry, store storer.EncodedObjectStorer,
 	fold bool, budget *statusBudget,
 ) *attributesRead {
@@ -177,6 +178,9 @@ func (r *attributesRead) chain(dir string) []attributeFile {
 // the index records where the working tree has none, as in a sparse checkout, or
 // where it was deleted and git still reads it.
 func (r *attributesRead) gitattributes(dir string) attributeFile {
+	if r.tree == nil {
+		return attributeFile{}
+	}
 	name := dir + ".gitattributes"
 	r.budget.files++
 	content, why, err := r.left.read(r.tree, name, false)

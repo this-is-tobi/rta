@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
@@ -47,7 +48,9 @@ func diffCapability() plugin.Capability {
 			"or itself where it is one, unless `path` names another. " +
 			"One diff reads at most 16 MiB of a file and 64 MiB in all, looks at no more than 10000 files and " +
 			"spends two seconds matching lines; the lines after the patch name each file left out, one git reads " +
-			"through a filter among them, since none is run, or diffed coarsely. An untracked file under an " +
+			"through a filter among them, since none is run, or diffed coarsely. A file whose attributes say " +
+			"`-diff` or `binary` is said to differ and its lines are not shown, as git has it; a textconv or an " +
+			"external diff is a program too, and is not run. An untracked file under an " +
 			"ignore file `git.status` did not apply is named, never shown. Over MCP a link in the working tree " +
 			"is diffed only where it names a place under the roots.",
 		Agent: "Unified diff text: every uncommitted change, staged and unstaged, against HEAD, or with " +
@@ -330,7 +333,8 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 		return nil, controlPathRefusal("diffing "+spec, name)
 	}
 	changes, large, refused, cut, unseen := boundChanges(repo, changes, gate)
-	body, coarse, err := commitPatch(ctx, repo, changes, deadline)
+	binary, unread := calledBinary(ctx, req, repo, changes)
+	body, coarse, err := commitPatch(ctx, repo, changes, binary, deadline)
 	switch {
 	case ctx.Err() != nil:
 		return nil, interrupted(shortHash(commit.Hash))
@@ -372,7 +376,7 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	}
 	// Named in the diff's own shape, as the worktree diff names what it
 	// did not read.
-	body += notDiffed(large, refused) + pastBudget(cut) + notLookedAt(unseen) + matchedCoarsely(coarse)
+	body += notDiffed(large, refused) + pastBudget(cut) + notLookedAt(unseen) + matchedCoarsely(coarse) + unread
 	if byHash != "" {
 		body += "renames matched by identical content only: matching them by similar content " + byHash + "\n"
 	}
@@ -554,6 +558,43 @@ func matchedCoarsely(paths []string) string {
 	return b.String()
 }
 
+// calledBinary is the files of changes that their attributes call binary, and
+// a line for the attributes it did not read, "" where it read them all.
+//
+// The attributes are those of the working tree, however old the commit is, and
+// the index has no say where it has none: git asks what to show of a file now,
+// and shows a commit without reading the index. They are read on a time of their own, as they
+// are for a diff of the working tree, but the diff is not refused where that
+// runs out: a .gitattributes in the way of every commit would be a way to have
+// none of them looked at, and the lines of a file are more than was asked for,
+// not less.
+func calledBinary(ctx context.Context, req plugin.Request, repo *git.Repository, changes object.Changes) (
+	map[string]bool, string,
+) {
+	configs, cerr := gitConfigs(ctx, req, repo)
+	var tree billy.Filesystem
+	if wt, err := repo.Worktree(); err == nil {
+		tree = wt.Filesystem
+	}
+	budget := &statusBudget{ctx: ctx, deadline: statusDeadline(ctx)}
+	convert := newConversions(repo, tree, indexLookup(nil), configs, cerr, budget)
+	binary := map[string]bool{}
+	for name := range changeNames(changes) {
+		if name != "" && convert.of(name).binary {
+			binary[name] = true
+		}
+	}
+	unread := ""
+	if n := convert.attributes.unapplied(); len(n) > 0 {
+		unread = n.sentence("attribute file", "a file "+format.Plural(len(n), "it calls", "they call")+
+			" binary may be shown by its lines") + "\n"
+	}
+	if budget.past() {
+		unread += "the attribute files were not all read in time, so a file they call binary may be shown by its lines\n"
+	}
+	return binary, unread
+}
+
 // commitPatch is the patch of a commit's changes, and the files in it it
 // matched coarsely.
 //
@@ -563,16 +604,16 @@ func matchedCoarsely(paths []string) string {
 // had no bound on the time it spent however few bytes it read. Otherwise it
 // is the patch go-git built, file for file (changePatch). The caller's
 // context is looked at between files, as PatchContext looked at it.
-func commitPatch(ctx context.Context, repo *git.Repository, changes object.Changes, deadline time.Time) (
-	string, []string, error,
-) {
+func commitPatch(ctx context.Context, repo *git.Repository, changes object.Changes, binary map[string]bool,
+	deadline time.Time,
+) (string, []string, error) {
 	patches := make([]diff.FilePatch, 0, len(changes))
 	var coarse []string
 	for _, ch := range changes {
 		if err := ctx.Err(); err != nil {
 			return "", nil, err
 		}
-		fp, cut, err := changePatch(repo, ch, deadline)
+		fp, cut, err := changePatch(repo, ch, binary, deadline)
 		if err != nil {
 			return "", nil, fmt.Errorf("%s: %w", changePath(ch), err)
 		}
@@ -593,15 +634,17 @@ const binarySniff = 8000
 
 // changePatch is one change of a commit, as go-git's patch showed it: nothing
 // for a side that is a submodule, which submoduleBumps names instead;
-// "Binary files differ" for a side with a NUL where git looks for one; the
-// header alone for two sides with no lines at all (an empty file added or
-// removed: filePatch.bare); the lines otherwise. cut says the lines were
-// matched coarsely.
-func changePatch(repo *git.Repository, ch *object.Change, deadline time.Time) (diff.FilePatch, bool, error) {
+// "Binary files differ" for a side with a NUL where git looks for one, or one of
+// those in binary (calledBinary); the header alone for two sides with no lines at
+// all (an empty file added or removed: filePatch.bare); the lines otherwise. cut
+// says the lines were matched coarsely.
+func changePatch(repo *git.Repository, ch *object.Change, binary map[string]bool, deadline time.Time) (
+	diff.FilePatch, bool, error,
+) {
 	var (
 		files    [2]*diffFile
 		contents [2]string
-		binary   bool
+		noLines  bool
 	)
 	for i, e := range []object.ChangeEntry{ch.From, ch.To} {
 		if e.Name == "" {
@@ -620,12 +663,15 @@ func changePatch(repo *git.Repository, ch *object.Change, deadline time.Time) (d
 		}
 		files[i] = &diffFile{path: e.Name, hash: e.TreeEntry.Hash, mode: e.TreeEntry.Mode}
 		contents[i] = content
-		binary = binary || strings.IndexByte(content[:min(len(content), binarySniff)], 0) >= 0
+		noLines = noLines || strings.IndexByte(content[:min(len(content), binarySniff)], 0) >= 0 ||
+			binary[e.Name] && files[i].regular()
 	}
 	if files[0] == nil && files[1] == nil {
 		return nil, false, nil
 	}
-	if binary {
+	// The same content is no difference to name, as for a file whose mode alone
+	// changed, whatever it holds.
+	if noLines && contents[0] != contents[1] {
 		return &filePatch{from: files[0], to: files[1], binary: true}, false, nil
 	}
 	lines := diffLines(contents[0], contents[1], deadline)
@@ -1129,9 +1175,9 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 		var coarsely bool
 		var ferr error
 		if staged != nil {
-			fp, coarsely, ferr = diffStaged(before, path, staged, deadline)
+			fp, coarsely, ferr = diffStaged(before, path, staged, how[path].binary, deadline)
 		} else {
-			fp, coarsely, ferr = diffOneFile(tree, before, path, disk, deadline, req.LinkTarget, trustMode, func(content string) string {
+			fp, coarsely, ferr = diffOneFile(tree, before, path, disk, how[path].binary, deadline, req.LinkTarget, trustMode, func(content string) string {
 				return convert.asStored(path, content, how[path])
 			})
 		}
@@ -1172,7 +1218,8 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 			" are named rather than diffed") + "\n"
 	}
 	if unread := convert.attributes.unapplied(); len(unread) > 0 {
-		body += unread.sentence("attribute file", unread.asOnDisk()) + "\n"
+		body += unread.sentence("attribute file", unread.asOnDisk()+", and one "+
+			format.Plural(len(unread), "it calls", "they call")+" binary shown by its lines") + "\n"
 	}
 	return textOrEmpty(body, only), nil
 }
@@ -1288,11 +1335,12 @@ func sideSizes(repo *git.Repository, head *headFiles, path string, disk os.FileI
 
 // diffOneFile builds the patch for a single changed path: HEAD's committed
 // content (empty for a file HEAD never had) against what's on disk right
-// now (empty for a file the worktree deleted). coarsely says the deadline
-// cut the matching of its lines short. tell is what the caller may be told a
+// now (empty for a file the worktree deleted). binary is what its attributes
+// call it (conversion). coarsely says the deadline cut the matching of its lines
+// short. tell is what the caller may be told a
 // link holds (readWorktreeEntry), and stored a file's content as git would
 // store it (conversions).
-func diffOneFile(tree boundDir, head *headFiles, path string, disk os.FileInfo, deadline time.Time,
+func diffOneFile(tree boundDir, head *headFiles, path string, disk os.FileInfo, binary bool, deadline time.Time,
 	tell func(dir, target string) string, trustMode bool, stored func(content string) string,
 ) (fp diff.FilePatch, coarsely bool, err error) {
 	from, oldContent, err := committed(head, path)
@@ -1325,13 +1373,15 @@ func diffOneFile(tree boundDir, head *headFiles, path string, disk os.FileInfo, 
 		}
 		to = &diffFile{path: path, hash: plumbing.ZeroHash, mode: mode}
 	}
-	fp, coarsely = patchOf(from, to, oldContent, newContent, deadline)
+	fp, coarsely = patchOf(from, to, oldContent, newContent, binary, deadline)
 	return fp, coarsely, nil
 }
 
 // diffStaged is diffOneFile for a file that is on disk as it was staged,
 // against what the index holds of it.
-func diffStaged(head *headFiles, path string, staged *index.Entry, deadline time.Time) (diff.FilePatch, bool, error) {
+func diffStaged(head *headFiles, path string, staged *index.Entry, binary bool, deadline time.Time) (
+	diff.FilePatch, bool, error,
+) {
 	from, oldContent, err := committed(head, path)
 	if err != nil {
 		return nil, false, err
@@ -1343,7 +1393,7 @@ func diffStaged(head *headFiles, path string, staged *index.Entry, deadline time
 	if !readable {
 		return nil, false, notDiffable("the repository does not hold what was staged")
 	}
-	fp, coarsely := patchOf(from, &diffFile{path: path, hash: staged.Hash, mode: staged.Mode}, oldContent, newContent, deadline)
+	fp, coarsely := patchOf(from, &diffFile{path: path, hash: staged.Hash, mode: staged.Mode}, oldContent, newContent, binary, deadline)
 	return fp, coarsely, nil
 }
 
@@ -1362,8 +1412,11 @@ func committed(head *headFiles, path string) (*diffFile, string, error) {
 }
 
 // patchOf is the patch between two sides of a file, nil for one with nothing
-// to show. coarsely says the deadline cut the matching of its lines short.
-func patchOf(from, to *diffFile, oldContent, newContent string, deadline time.Time) (fp diff.FilePatch, coarsely bool) {
+// to show. binary is a file whose attributes call it that, which are not asked of
+// a link. coarsely says the deadline cut the matching of its lines short.
+func patchOf(from, to *diffFile, oldContent, newContent string, binary bool, deadline time.Time) (
+	fp diff.FilePatch, coarsely bool,
+) {
 	if oldContent == newContent {
 		// **The same text is not the same change.** A file made executable,
 		// a file added with nothing in it and one emptied and removed all have
@@ -1382,7 +1435,7 @@ func patchOf(from, to *diffFile, oldContent, newContent string, deadline time.Ti
 		}
 		return &filePatch{from: from, to: to, bare: true}, false
 	}
-	if isBinary(oldContent) || isBinary(newContent) {
+	if binary && (from.regular() || to.regular()) || isBinary(oldContent) || isBinary(newContent) {
 		return &filePatch{from: from, to: to, binary: true}, false
 	}
 	lines := diffLines(oldContent, newContent, deadline)
@@ -1645,6 +1698,10 @@ type diffFile struct {
 func (f *diffFile) Hash() plumbing.Hash     { return f.hash }
 func (f *diffFile) Mode() filemode.FileMode { return f.mode }
 func (f *diffFile) Path() string            { return f.path }
+
+// regular reports whether f is a file, and neither a link nor a side that is not
+// there: the only kind git asks the attributes of.
+func (f *diffFile) regular() bool { return f != nil && kindOf(f.mode) == filemode.Regular }
 
 type textChunk struct {
 	content string

@@ -66,6 +66,10 @@ type conversion struct {
 	lines lineEndings
 	// filter is the one git runs a program for, "" for none.
 	filter string
+	// binary is a file whose lines git shows none of, whatever it holds: `-diff`,
+	// which `binary` gives too. A driver diff names has no say here: what it
+	// adds is a program, and none is run.
+	binary bool
 }
 
 // notCompared is the state of a file whose bytes are not those stored, and
@@ -135,6 +139,9 @@ func (c *conversions) of(path string) conversion {
 	var how conversion
 	if filter := given["filter"]; filter.given == attributeValue && c.runs(filter.value) {
 		how.filter = filter.value
+	}
+	if lines, ok := given["diff"]; ok {
+		how.binary = lines.given == attributeUnset
 	}
 	// crlf is what text was called, and git still reads it where text is not
 	// given.
