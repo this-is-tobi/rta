@@ -47,10 +47,10 @@ type submodules struct {
 	depth int
 }
 
-// compare has status say of each submodule the index records what git says of
-// the directory on disk: M where it is at another commit or holds a change, and nothing
-// where there is no checkout in it, which is how a clone leaves one until it is
-// initialised, or where git is told to leave it out.
+// compare has status say of each submodule the index records what git says of what is
+// on disk: T where that is no directory, M where it is at another commit or holds a
+// change, and nothing where there is no checkout in it, which is how a clone leaves one
+// until it is initialised, or where git is told to leave it out.
 //
 // **A submodule is a directory with a repository in it, whoever names it.** `git add .`
 // makes one of a checkout inside a checkout, with no .gitmodules, and older git kept a
@@ -79,11 +79,16 @@ func (s submodules) compare(idx *index.Index, status git.Status, declared map[st
 		}
 		ignore := submoduleIgnore(s.configs, declared[e.Name])
 		found := s.disk.at(e.Name)
-		if ignore != "all" && (found == nil || !found.IsDir()) {
-			continue
-		}
 		var c checkout
-		if ignore != "all" && s.disk.checkedOut(e.Name) {
+		replaced := false
+		switch {
+		case ignore == "all":
+		case found == nil:
+			// Deleted, which go-git says.
+			continue
+		case !found.IsDir():
+			replaced = true
+		case s.disk.checkedOut(e.Name):
 			var err error
 			if c, err = s.read(e, ignore); err != nil {
 				return told, err
@@ -101,6 +106,8 @@ func (s submodules) compare(idx *index.Index, status git.Status, declared map[st
 			status[e.Name] = &git.FileStatus{Staging: git.Unmodified}
 		}
 		switch {
+		case replaced:
+			status[e.Name].Worktree = typeChanged
 		case c.moved, c.changed, c.untracked:
 			status[e.Name].Worktree = git.Modified
 		case c.unread != readThrough{}:

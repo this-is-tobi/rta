@@ -1058,10 +1058,11 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	}
 
 	head := headFilesOf(repo)
+	// Where HEAD holds no file, as before the first commit, the content of one that is
+	// staged is read through this all the same (diffStaged).
+	none := &headFiles{store: repo.Storer, dirs: map[string]*object.Tree{}}
 	if head == nil {
-		// Before the first commit HEAD holds no file, and the content of one that
-		// is staged is read through this all the same (diffStaged).
-		head = &headFiles{store: repo.Storer, dirs: map[string]*object.Tree{}}
+		head = none
 	}
 	tree, err := worktreeDir(req, wt)
 	if err != nil {
@@ -1157,12 +1158,16 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 			if (from != to || dirty != "") && submoduleIgnore(configs, declared[path]) != "all" {
 				bumps = append(bumps, submoduleLine(path, from, to)+dirty)
 			}
-			if e := before.entry(path); e == nil || !e.Mode.IsFile() {
+			// git shows beside it the file HEAD has where the submodule is now, as
+			// deleted, and the one on disk where HEAD has the submodule, as new.
+			switch e := before.entry(path); {
+			case disk != nil && !disk.IsDir():
+				before = none
+			case e != nil && e.Mode.IsFile():
+				disk = nil
+			default:
 				continue
 			}
-			// The file HEAD has where the submodule is now is deleted, which git
-			// shows beside it.
-			disk = nil
 		}
 		if verr := gate(gatedAt(path, linked)); verr != nil {
 			skipped = append(skipped, withheld{path, refusedBy(verr)})

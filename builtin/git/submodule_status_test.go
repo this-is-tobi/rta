@@ -456,3 +456,48 @@ func TestARepositoryInAnotherThatCannotBeOpenedIsNotCompared(t *testing.T) {
 		t.Errorf("the diff does not say why inner is not compared:\n%s", body)
 	}
 }
+
+// Where a file or a link is on disk in place of a submodule, git shows both: the submodule
+// gone and the file new. The diff named the first alone, and of one .gitmodules names the
+// status said nothing at all.
+func TestAFileInPlaceOfASubmoduleIsShownWithItsRemoval(t *testing.T) {
+	for name, c := range map[string]struct {
+		make func(t *testing.T) (string, string)
+		// stage is what the index is given before the file is put on disk.
+		stage func(t *testing.T, parent, name string)
+	}{
+		"nested":    {make: nestedRepository},
+		"submodule": {make: checkoutWithSubmodule},
+		"nested, the file staged": {make: nestedRepository, stage: func(t *testing.T, parent, name string) {
+			byGit(t, parent, "rm", "-q", "--cached", name)
+			writeFile(t, parent, name, "a file now\n")
+			byGit(t, parent, "add", name)
+		}},
+		"nested, another file staged": {make: nestedRepository, stage: func(t *testing.T, parent, name string) {
+			byGit(t, parent, "rm", "-q", "--cached", name)
+			writeFile(t, parent, name, "another\n")
+			byGit(t, parent, "add", name)
+		}},
+		"nested, and ignored whole": {make: nestedRepository, stage: func(t *testing.T, parent, _ string) {
+			byGit(t, parent, "config", "diff.ignoreSubmodules", "all")
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			parent, inner := c.make(t)
+			if err := os.RemoveAll(inner); err != nil {
+				t.Fatal(err)
+			}
+			if c.stage != nil {
+				c.stage(t, parent, filepath.Base(inner))
+			}
+			writeFile(t, parent, filepath.Base(inner), "a file now\n")
+			if got, want := porcelain(table(t, runStatus, req(t, parent, nil))), changedByGit(t, parent); got != want {
+				t.Errorf("the status lists\n%swhere git lists\n%s", got, want)
+			}
+			got := unhashed(text(t, runDiff, req(t, parent, nil)))
+			if want := asBumps(t, unhashed(byGit(t, parent, "diff", "--no-renames", "HEAD"))); got != want {
+				t.Errorf("the diff is\n%swhere git's is\n%s", got, want)
+			}
+		})
+	}
+}
