@@ -349,12 +349,14 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	}
 	changes, large, refused, cut, unseen := boundChanges(repo, changes, gate)
 	shown, unread := shownByAttributes(ctx, req, repo, changes)
-	body, coarse, err := commitPatch(ctx, repo, changes, shown, deadline)
-	switch {
-	case ctx.Err() != nil:
+	body, coarse, failed := commitPatch(ctx, repo, changes, shown, deadline)
+	if ctx.Err() != nil {
 		return nil, interrupted(shortHash(commit.Hash))
-	case err != nil:
-		return nil, readFailed("git.diff.failed", "diffing "+spec, committedWayOut(shortHash(commit.Hash)), err)
+	}
+	missing := len(lost) > 0
+	for path, err := range failed {
+		missing = missing || errors.Is(err, plumbing.ErrObjectNotFound)
+		refused = append(refused, withheld{path, unreadable(err)})
 	}
 	// **go-git renders nothing at all for a submodule pointer change.**
 	// Measured, not assumed: for a commit that only bumps a submodule, the
@@ -395,7 +397,7 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	if byHash != "" {
 		body += "renames matched by identical content only: matching them by similar content " + byHash + "\n"
 	}
-	if len(lost) > 0 {
+	if missing {
 		body += lostWayOut + "\n"
 	}
 	// An empty patch is the answer, and the sentence is what a person is
@@ -483,10 +485,10 @@ func renameOptions() *object.DiffTreeOptions {
 
 // detectRenames pairs a commit's deletions with its additions as renames, as
 // go-git's default options do: by identical content, then by similar content.
-// Past the budget or the time renameReads holds the second to, or past
-// renameLimit, only identical content pairs them, which costs no read at
-// all, and byHash says why. The file deleted and the file added are then
-// both shown, as they are when nothing was renamed.
+// Past the budget or the time renameReads holds the second to, past
+// renameLimit, or where one of them cannot be read, only identical content pairs
+// them, which costs no read at all, and byHash says why. The file deleted and
+// the file added are then both shown, as they are when nothing was renamed.
 func detectRenames(changes object.Changes) (_ object.Changes, byHash string, _ error) {
 	found, err := object.DetectRenames(changes, renameOptions())
 	switch {
@@ -495,7 +497,7 @@ func detectRenames(changes object.Changes) (_ object.Changes, byHash string, _ e
 	case errors.Is(err, errRenameTime):
 		byHash = fmt.Sprintf("takes more than %v", matchTime/2)
 	case err != nil:
-		return nil, "", err
+		byHash = "comes to a file that cannot be read"
 	default:
 		// go-git skips the comparison past the limit without a word, and the
 		// changes it hands back are then exactly the ones it counted.
@@ -621,8 +623,8 @@ func shownByAttributes(ctx context.Context, req plugin.Request, repo *git.Reposi
 	return shown, unread
 }
 
-// commitPatch is the patch of a commit's changes, and the files in it it
-// matched coarsely.
+// commitPatch is the patch of a commit's changes, the files in it it matched
+// coarsely, and the ones that are not in it since they could not be read, and why.
 //
 // Built here, with the encoder the worktree diff uses, rather than by
 // go-git's Changes.PatchContext: that calls utils/diff.Do on every file,
@@ -632,16 +634,18 @@ func shownByAttributes(ctx context.Context, req plugin.Request, repo *git.Reposi
 // context is looked at between files, as PatchContext looked at it.
 func commitPatch(ctx context.Context, repo *git.Repository, changes object.Changes, shown map[string]shownAs,
 	deadline time.Time,
-) (string, []string, error) {
+) (string, []string, map[string]error) {
 	patches := make([]diff.FilePatch, 0, len(changes))
 	var coarse []string
+	failed := map[string]error{}
 	for _, ch := range changes {
-		if err := ctx.Err(); err != nil {
-			return "", nil, err
+		if ctx.Err() != nil {
+			return "", nil, nil
 		}
 		fp, cut, err := changePatch(repo, ch, shown, deadline)
 		if err != nil {
-			return "", nil, fmt.Errorf("%s: %w", changePath(ch), err)
+			failed[changePath(ch)] = err
+			continue
 		}
 		if fp == nil {
 			continue
@@ -651,7 +655,7 @@ func commitPatch(ctx context.Context, repo *git.Repository, changes object.Chang
 		}
 		patches = append(patches, fp)
 	}
-	return (&filePatches{patches: patches}).String(), coarse, nil
+	return (&filePatches{patches: patches}).String(), coarse, failed
 }
 
 // binarySniff is how much of a file git reads to judge it binary, and go-git
@@ -664,6 +668,9 @@ const binarySniff = 8000
 // with a NUL where git looks for one and shown says nothing of it; the header
 // alone for two sides with no lines at all (an empty file added or removed:
 // filePatch.bare); the lines otherwise. cut says the lines were matched coarsely.
+//
+// Two sides of one content are not read, as git does not: it is no difference to show,
+// and may be lost.
 func changePatch(repo *git.Repository, ch *object.Change, shown map[string]shownAs, deadline time.Time) (
 	diff.FilePatch, bool, error,
 ) {
@@ -672,6 +679,7 @@ func changePatch(repo *git.Repository, ch *object.Change, shown map[string]shown
 		contents [2]string
 		noLines  bool
 	)
+	same := ch.From.Name != "" && ch.To.Name != "" && ch.From.TreeEntry.Hash == ch.To.TreeEntry.Hash
 	for i, e := range []object.ChangeEntry{ch.From, ch.To} {
 		if e.Name == "" {
 			continue
@@ -679,23 +687,26 @@ func changePatch(repo *git.Repository, ch *object.Change, shown map[string]shown
 		if !e.TreeEntry.Mode.IsFile() {
 			return nil, false, nil
 		}
+		files[i] = &diffFile{path: e.Name, hash: e.TreeEntry.Hash, mode: e.TreeEntry.Mode}
+		if same {
+			continue
+		}
 		blob, err := repo.BlobObject(e.TreeEntry.Hash)
 		if err != nil {
-			return nil, false, err
+			return nil, false, lostAs(err, "its content "+[]string{"before", "after"}[i], e.TreeEntry.Hash)
 		}
 		content, err := blobContent(blob)
 		if err != nil {
 			return nil, false, err
 		}
-		files[i] = &diffFile{path: e.Name, hash: e.TreeEntry.Hash, mode: e.TreeEntry.Mode}
 		contents[i] = content
 		noLines = noLines || shown[e.Name].binary(files[i], content[:min(len(content), binarySniff)])
 	}
 	if files[0] == nil && files[1] == nil {
 		return nil, false, nil
 	}
-	// The same content is no difference to name, as for a file whose mode alone
-	// changed, whatever it holds.
+	// Nor is there one to name where there is no content, as for an empty file added
+	// under a name that is binary.
 	if noLines && contents[0] != contents[1] {
 		return &filePatch{from: files[0], to: files[1], binary: true}, false, nil
 	}
