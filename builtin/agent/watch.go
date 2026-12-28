@@ -409,7 +409,11 @@ func (s *watching) ask(ctx context.Context, r consent.Request) (end bool, verr *
 		case verr != nil || what == closed:
 			return true, verr
 		case what == looked:
-			s.settle(r)
+			// One the last look did not have at all may have been missed by it, and is
+			// asked about again if it comes back. One that is another call by now is not.
+			if slices.ContainsFunc(s.waiting, func(w consent.Request) bool { return w.ID == r.ID }) {
+				s.settle(r)
+			}
 			s.taken = true
 			s.note(agentcall.Named(r.Cap, r.Scopes) + " waits no longer: it ran out, somebody else answered it, or the agent gave it up")
 			return false, nil
