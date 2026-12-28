@@ -39,6 +39,21 @@ func Duration(d time.Duration) string {
 // every read is noise beside the one that does not.
 const lastMinutes = 2 * time.Minute
 
+// LeftUntil is Left of the time from now to t, and the days there are where that is more
+// than a Duration holds. A certificate that says it does not expire ends in 9999, and
+// counted down through a Duration it had 106751 days left, the most one holds.
+func LeftUntil(t, now time.Time) string {
+	if d := t.Sub(now); d < farSpan {
+		return Left(d)
+	}
+	return fmt.Sprintf("%dd", DaysBetween(now, t))
+}
+
+// DaysBetween counts the whole days of 24 hours from from to to, at any distance.
+func DaysBetween(from, to time.Time) int64 {
+	return (to.Unix() - from.Unix()) / (24 * 60 * 60)
+}
+
 // Left renders how much of a window is left: "89d", then "6d4h" inside a week,
 // "1h54m" inside a day, "39m", and "1m45s" in the last two minutes.
 //

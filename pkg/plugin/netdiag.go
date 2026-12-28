@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/this-is-tobi/rta/pkg/format"
 )
 
 // Reading why a connection failed, for the refusal a handler words about it.
@@ -375,7 +377,7 @@ func certPolicyHint(goos string, err error) string {
 	}
 	return fmt.Sprintf("%s takes a TLS server certificate issued since July 2019 only when it is valid for "+
 		"at most %d days, and this one is valid for %d: reissue it valid for %d days or fewer, or 398 when "+
-		"a public certificate authority issues it", system, appleValidityDays, int(valid.Hours()/24), appleValidityDays)
+		"a public certificate authority issues it", system, appleValidityDays, format.DaysBetween(leaf.NotBefore, leaf.NotAfter), appleValidityDays)
 }
 
 // CAHint is the hint for a refusal CertUntrusted answered: the CA that

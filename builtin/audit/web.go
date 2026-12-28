@@ -23,6 +23,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/textclean/glyph"
 	"github.com/this-is-tobi/rta/pkg/findings"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -392,7 +393,7 @@ func auditTLS(r *findings.Report, state *tls.ConnectionState, host string) {
 			leaf.NotAfter.Format("2006-01-02"), int(x509check.DefaultWarnWithin.Hours()/24)), refCertValidation)
 	default:
 		r.Add(grpTransport, "cert-expiry", findings.OK, fmt.Sprintf("valid until %s (%dd)",
-			leaf.NotAfter.Format("2006-01-02"), int(time.Until(leaf.NotAfter).Hours())/24), refCertValidation)
+			leaf.NotAfter.Format("2006-01-02"), format.DaysBetween(time.Now(), leaf.NotAfter)), refCertValidation)
 	}
 	r.Add(grpTransport, "cert-signature", sigAlgGrade(leaf.SignatureAlgorithm), leaf.SignatureAlgorithm.String(), refWeakCrypto)
 }

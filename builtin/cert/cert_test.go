@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -577,6 +578,17 @@ func TestTimeLeftIsCountedInTheUnitThatAnswers(t *testing.T) {
 		if got := untilAt(now.Add(c.at), now); got != c.want {
 			t.Errorf("%v from now = %q, want %q", c.at, got, c.want)
 		}
+	}
+	// 9999-12-31 is how a certificate says it does not expire (RFC 5280, 4.1.2.5), further off
+	// than a time.Duration holds: it read "106751d", the most one does.
+	never := time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
+	if got := untilAt(never, now); got != "2912167d" {
+		t.Errorf("the end of a certificate with none = %q, want the days there are", got)
+	}
+	seconds := expiryResult{cells: []string{"-", "-", "-", "-"}, notAfter: never}.valued()[1].Value
+	left, err := strconv.ParseFloat(seconds, 64)
+	if days := left / (24 * 60 * 60); err != nil || days < 2_800_000 {
+		t.Errorf("it is valued %s (%v), which is %.0f days", seconds, err, days)
 	}
 }
 

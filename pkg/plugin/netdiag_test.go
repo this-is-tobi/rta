@@ -325,6 +325,10 @@ func TestAPolicyHintNamesTheValidityPeriodAndNeverACAFile(t *testing.T) {
 	day := 24 * time.Hour
 	issued := time.Date(2025, time.March, 1, 0, 0, 0, 0, time.UTC)
 	tenYears := sent(issued, 3650*day, "certificate is not standards compliant")
+	// Longer than a time.Duration holds.
+	unending := &tls.CertificateVerificationError{UnverifiedCertificates: []*x509.Certificate{{NotBefore: issued,
+		NotAfter: time.Date(9999, time.December, 31, 23, 59, 59, 0, time.UTC)}},
+		Err: fmt.Errorf("x509: %s", open+"db.internal"+closing+" certificate is not standards compliant")}
 	want := "macOS takes a TLS server certificate issued since July 2019 only when it is valid for at most " +
 		"825 days, and this one is valid for 3650: reissue it valid for 825 days or fewer, or 398 when a " +
 		"public certificate authority issues it"
@@ -337,6 +341,7 @@ func TestAPolicyHintNamesTheValidityPeriodAndNeverACAFile(t *testing.T) {
 		{"darwin", fmt.Errorf("pg: %w", tenYears), want},
 		{"ios", tenYears, strings.Replace(want, "macOS", "iOS", 1)},
 		{"darwin", sent(issued, 826*day, "certificate is not standards compliant"), strings.Replace(want, "3650", "826", 1)},
+		{"darwin", unending, strings.Replace(want, "3650", "2912748", 1)},
 		{"darwin", sent(issued, 825*day, "certificate is not standards compliant"), ""},
 		{"darwin", sent(time.Date(2018, time.June, 1, 0, 0, 0, 0, time.UTC), 3650*day,
 			"certificate is not standards compliant"), ""},

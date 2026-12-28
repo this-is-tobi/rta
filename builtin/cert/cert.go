@@ -689,7 +689,7 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 	// certificate not yet valid is a long way from, which read as a sound one.
 	if now := time.Now(); now.Before(leaf.NotBefore) {
 		pairs = slices.Insert(pairs, 4, view.Pair{Key: "validity",
-			Value: "not yet valid — begins in " + format.Left(leaf.NotBefore.Sub(now))})
+			Value: "not yet valid — begins in " + format.LeftUntil(leaf.NotBefore, now)})
 	}
 	if state != nil {
 		pairs = append(pairs, view.Pair{Key: "tls", Value: protocolOf(state.Version)})
@@ -1046,12 +1046,14 @@ feed:
 
 // valued is the row's cells with their values (view.Table.Values): the time
 // left and the end of the certificate that decides the row, and the word its
-// status grades by. A host that could not be checked has no end to value.
+// status grades by. A host that could not be checked has no end to value. The
+// time left is counted in seconds and not as a Duration, which an end in 9999 is
+// too far off for (format.LeftUntil).
 func (r expiryResult) valued() []view.Cell {
 	if r.notAfter.IsZero() {
 		return []view.Cell{view.Plain(r.cells[0]), view.Plain(r.cells[1]), view.Plain(r.cells[2]), view.Plain(r.cells[3])}
 	}
-	return []view.Cell{view.Plain(r.cells[0]), view.Duration(r.cells[1], time.Until(r.notAfter)),
+	return []view.Cell{view.Plain(r.cells[0]), view.Number(r.cells[1], float64(r.notAfter.Unix()-time.Now().Unix())),
 		view.Time(r.cells[2], r.notAfter), view.Plain(r.cells[3])}
 }
 
@@ -1273,7 +1275,7 @@ func orDash(s string) string {
 
 func humanUntil(t time.Time) string { return untilAt(t, time.Now()) }
 
-// untilAt is how long t is from now, as every countdown says it (format.Left),
+// untilAt is how long t is from now, as every countdown says it (format.LeftUntil),
 // and "expired 3h ago" past it.
 //
 // Counted down to the second, where it stopped at the hour. A certificate
@@ -1284,5 +1286,5 @@ func untilAt(t, now time.Time) string {
 	if t.Before(now) {
 		return "expired " + format.RelativeAt(t, now)
 	}
-	return format.Left(t.Sub(now))
+	return format.LeftUntil(t, now)
 }

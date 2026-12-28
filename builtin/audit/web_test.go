@@ -894,6 +894,11 @@ func TestCertExpiryStaysQuietOutsideTheWindow(t *testing.T) {
 	if r := auditRows(t, srv)["cert-expiry"]; r[1] != findings.OK {
 		t.Errorf("a certificate 90 days from expiry graded %q (%s), want %s", r[1], r[2], findings.OK)
 	}
+	// One that says it does not expire ends further off than a time.Duration holds.
+	never := time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
+	if r := auditRows(t, expiringTLSServer(t, never))["cert-expiry"]; r[1] != findings.OK || strings.Contains(r[2], "106751d") {
+		t.Errorf("a certificate with no end graded %q (%s), want the days there are", r[1], r[2])
+	}
 }
 
 // A certificate that is not valid yet fails every client as surely as one that
