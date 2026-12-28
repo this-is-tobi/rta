@@ -29,12 +29,12 @@ import (
 // bound without writing a quarter gigabyte.
 var artifactCap = int64(256 << 20)
 
-// archiveCap bounds what one archive inflates to on the way to the member wanted out of it.
+// ArchiveCap bounds what one archive inflates to on the way to the member wanted out of it.
 // Whatever stands before that member is unpacked to be passed over, so the member's own cap
 // says nothing about it: a few megabytes of zeros in front are hours of work in the archive's
 // gift. Twice the largest member, for the licence, the completions and the pages that come
 // with one.
-var archiveCap = 2 * artifactCap
+var ArchiveCap = 2 * artifactCap
 
 // fetchTimeout bounds the whole transfer. Long enough for a large artifact
 // on a slow line; the context still wins when the caller's is sooner.
@@ -174,12 +174,12 @@ func ExtractMember(archive io.Reader, member string, dst io.Writer) (int64, *vie
 		return 0, view.Errorf("plugin.install.archive", "not a gzip archive: %v", err)
 	}
 	defer func() { _ = gz.Close() }()
-	inflated := &io.LimitedReader{R: gz, N: archiveCap}
+	inflated := &io.LimitedReader{R: gz, N: ArchiveCap}
 	tr := tar.NewReader(inflated)
 	want := path.Clean(member)
 	past := func() *view.Error {
 		return view.Errorf("plugin.install.archive",
-			"the archive inflates past %d MB before %q is read from it", archiveCap>>20, member)
+			"the archive inflates past %d MB before %q is read from it", ArchiveCap>>20, member)
 	}
 	for {
 		hdr, err := tr.Next()

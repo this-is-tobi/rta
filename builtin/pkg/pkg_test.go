@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -747,6 +748,18 @@ func TestMemberNamedFindsTheBinaryUnderADirectory(t *testing.T) {
 	}
 	if _, verr := memberNamed(strings.NewReader(string(archive)), "other"); verr == nil || verr.Code != "pkg.tool.archive" {
 		t.Errorf("missing member = %+v", verr)
+	}
+}
+
+// The name is looked for before the file is taken out, and this look inflated the archive as
+// far as it went: a few megabytes were gigabytes of work.
+func TestMemberNamedDoesNotInflateAnArchiveWithoutEnd(t *testing.T) {
+	was := plugindist.ArchiveCap
+	plugindist.ArchiveCap = 1 << 20
+	t.Cleanup(func() { plugindist.ArchiveCap = was })
+	archive, _ := tarGz(t, "big/zeros", strings.Repeat("0", 4<<20))
+	if _, verr := memberNamed(strings.NewReader(string(archive)), "fzf"); verr == nil || !strings.Contains(verr.Message, "inflates past") {
+		t.Errorf("an archive of four times the bound: %+v", verr)
 	}
 }
 
