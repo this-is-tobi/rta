@@ -490,7 +490,7 @@ jobs:
     if: ${{ needs.changes.outputs.code == 'true' }}
     # Not ubuntu-latest: cache.yml fills this image's cache with the builds, and
     # the other's with the tests.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
