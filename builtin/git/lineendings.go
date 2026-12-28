@@ -100,15 +100,19 @@ func (s shownAs) binary(f *diffFile, content string) bool {
 // readThrough is what git reads a file through before it compares it, and this
 // does not: a filter it runs a program for, or an encoding, by its name, which
 // this has no table of (encoding) or in which the file is unalike to each git
-// (errReadUnalike). It is the zero value for neither.
+// (errReadUnalike). Of a submodule it is instead why its repository is not read
+// (submodules). It is the zero value for none.
 type readThrough struct {
 	filter, encoding string
 	unalike          bool
+	repository       string
 }
 
 // why is why a file git reads so is not diffed.
 func (t readThrough) why() string {
 	switch {
+	case t.repository != "":
+		return t.repository
 	case t.filter != "":
 		return "git reads it through the filter " + t.filter + " first, a program this never runs"
 	case t.unalike:
@@ -728,11 +732,15 @@ func firstFive(names []string) string {
 
 // notComparedWarnings is the status's for the files it left not compared,
 // unread being what git reads each through: one for the filters, one for the
-// encodings this has no table of and one for those read in more ways than one.
+// encodings this has no table of and one for those read in more ways than one. And
+// one for the submodules whose repository is not read, each with why.
 func notComparedWarnings(unread map[string]readThrough) []view.Error {
 	filters, unknown, unalike := map[string]string{}, map[string]string{}, map[string]string{}
+	var unopened []string
 	for path, t := range unread {
 		switch {
+		case t.repository != "":
+			unopened = append(unopened, path+" ("+t.repository+")")
 		case t.filter != "":
 			filters[path] = t.filter
 		case t.unalike:
@@ -759,5 +767,13 @@ func notComparedWarnings(unread map[string]readThrough) []view.Error {
 	add("git.status.encoding", "from another encoding", "which this has no table of", encodingHint, unknown)
 	add("git.status.encoding", "from another encoding",
 		"and what "+format.Plural(len(unalike), "it holds", "they hold")+" is not read alike by every build of git", encodingHint, unalike)
+	if n := len(unopened); n > 0 {
+		sort.Strings(unopened)
+		out = append(out, view.Error{
+			Code:    "git.status.submodule",
+			Message: format.CountOf(n, "submodule") + " not compared: " + firstFive(unopened),
+			Hint:    "`git status` in " + format.Plural(n, "its directory", "the directory of each") + " tells what changed there",
+		})
+	}
 	return out
 }

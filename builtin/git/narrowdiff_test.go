@@ -235,7 +235,7 @@ func TestADiffFindsTheRepositoryOfItsFile(t *testing.T) {
 }
 
 // A submodule named from the checkout that records it is what that checkout says
-// of it, the commit it moved to, which is what the row git.status lists it by is
+// of it, the commit it moved to and that it was edited since, which is what the row git.status lists it by is
 // about. Its own changes are one step in, by its own files or by `path`.
 func TestASubmoduleIsDiffedAsTheCheckoutAroundItRecordsIt(t *testing.T) {
 	was := plumbing.NewHash("1111111111111111111111111111111111111111")
@@ -278,7 +278,7 @@ func TestASubmoduleIsDiffedAsTheCheckoutAroundItRecordsIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "submodule lib 1111111 -> " + shortHash(now) + "\n"; txt.Body != want {
+	if want := "submodule lib 1111111 -> " + shortHash(now) + "-dirty\n"; txt.Body != want {
 		t.Errorf("the submodule is %q, want %q", txt.Body, want)
 	}
 	for name, in := range map[string]map[string]any{

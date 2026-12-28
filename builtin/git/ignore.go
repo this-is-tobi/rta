@@ -88,15 +88,24 @@ var (
 //
 // The tracked files it opens are noted in opened, where that is given: the ones
 // go-git could not tell from their timestamps, and hashed (settleLineEndings).
+//
+// What is in the directory of a submodule, by the index entryOf looks up, is not
+// listed: it is the submodule's, and git lists none of it (submodules).
 type statusFiles struct {
 	billy.Filesystem
-	budget *statusBudget
-	opened *[]string
+	budget  *statusBudget
+	opened  *[]string
+	entryOf func(path string) *index.Entry
 }
 
 func (f statusFiles) ReadDir(path string) ([]os.FileInfo, error) {
 	if f.budget.past() {
 		return nil, f.budget.refuse("readdir", path)
+	}
+	if f.entryOf != nil {
+		if e := f.entryOf(path); e != nil && e.Mode == filemode.Submodule {
+			return nil, nil
+		}
 	}
 	f.budget.dirs++
 	return f.Filesystem.ReadDir(path)

@@ -174,7 +174,7 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 }
 
 // worktreeStatus is wt's status, as go-git's Worktree.Status reads it but
-// through submodulesOnDisk, so that reading it writes nothing, with no
+// through noSubmodules, so that reading it writes nothing, with no
 // ignore file of go-git's applying (statusFiles), and each untracked path it
 // lists put to git's own rules instead (ignoresRead), which read the ignore
 // files git applies at the root that go-git does not find
@@ -204,16 +204,18 @@ func worktreeStatus(ctx context.Context, deadline time.Time, repo *git.Repositor
 // statusNotes is what a status could not settle, for its reader to be told
 // beside it: the ignore files and the attribute files it did not apply, what git
 // reads each file it left not compared through (notCompared), and the directories of
-// HEAD that could not be read (takeLost).
+// HEAD that could not be read (takeLost). And checkouts is what each submodule's directory
+// holds, for a diff to name.
 type statusNotes struct {
 	ignores, attributes unapplied
 	through             map[string]readThrough
 	lost                lostDirs
+	checkouts           map[string]checkout
 }
 
 // worktreeStatusAt is worktreeStatus for a working tree depth submodules down,
 // which is how far the status that reads submodules has followed them
-// (dirtySubmodules).
+// (submodules).
 func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Repository, wt *git.Worktree,
 	req plugin.Request, depth int,
 ) (git.Status, statusNotes, error) {
@@ -221,7 +223,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	storer := repo.Storer
 	store, onDisk := repo.Storer.(*filesystem.Storage)
 	if onDisk {
-		storer = unmarkedIndex{submodulesOnDisk{store}}
+		storer = unmarkedIndex{noSubmodules{store}}
 	}
 	// Not where HEAD's own tree cannot be read: nothing staged could then be told, and
 	// go-git's error is the answer.
@@ -236,14 +238,17 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	defer files.close()
 	read := newIgnoresRead(rootExcludeSources(repo, configs, cerr, root, files),
 		cerr == nil && ignoreCase(configs), wt.Filesystem, budget)
+	idx, err := repo.Storer.Index()
+	if err != nil {
+		idx = nil
+	}
+	entryOf := indexLookup(idx)
 	disk := wt.Filesystem
 	if !trustsFileMode(configs, cerr) {
-		if idx, err := repo.Storer.Index(); err == nil {
-			disk = indexModes{Filesystem: disk, entryOf: indexLookup(idx)}
-		}
+		disk = indexModes{Filesystem: disk, entryOf: entryOf}
 	}
 	var opened []string
-	reader, err := git.Open(storer, statusFiles{Filesystem: disk, budget: budget, opened: &opened})
+	reader, err := git.Open(storer, statusFiles{Filesystem: disk, budget: budget, opened: &opened, entryOf: entryOf})
 	if err != nil {
 		return nil, notes, err
 	}
@@ -271,16 +276,13 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 			return nil, notes, err
 		}
 	}
-	idx, err := repo.Storer.Index()
-	if err != nil {
-		idx = nil
-	} else {
+	if idx != nil {
 		restoreRootIgnore(disk, idx, status, budget)
 		markUnmerged(idx, status)
 		markIntentToAdd(idx, status)
 		if onDisk {
-			submodulesAsStaged(idx, newWorkingFiles(tree), status, budget)
-			if notes, err = dirtySubmodules(ctx, deadline, req, files, wt.Filesystem, idx, status, configs, depth); err != nil {
+			in := submodules{budget: budget, req: req, files: files, configs: configs, root: root, disk: newWorkingFiles(tree), depth: depth}
+			if notes, err = in.compare(idx, status, readGitmodules(wt.Filesystem)); err != nil {
 				return nil, notes, err
 			}
 		}
@@ -288,7 +290,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	if onDisk {
 		kindChanges(repo, tree, status, budget)
 		if idx != nil {
-			how := newConversions(req, repo, disk, indexLookup(idx), configs, cerr, budget)
+			how := newConversions(req, repo, disk, entryOf, configs, cerr, budget)
 			maps.Copy(notes.through, how.settle(status, opened))
 			notes.attributes = how.attributes.unapplied()
 			leaveOutMarked(store, idx, status, notes.through, configs)
@@ -370,164 +372,28 @@ func isUnmerged(s *git.FileStatus) bool {
 	return false
 }
 
-// submodulesAsStaged has status say of each submodule with no checkout in its directory
-// what is staged of it alone, and nothing of the files in that directory, as git does.
-//
-// go-git compares such a submodule with the HEAD of the repository .git/modules still
-// keeps for it, and reads the directory of one no .gitmodules names as any other: the
-// first was listed as moved, and the second as deleted, on disk too.
-func submodulesAsStaged(idx *index.Index, files *workingFiles, status git.Status, budget *statusBudget) {
-	unfilled := map[string]bool{}
-	for _, e := range idx.Entries {
-		if e.Mode != filemode.Submodule || e.Stage != 0 {
-			continue
-		}
-		if budget.tick() {
-			return
-		}
-		if disk := files.at(e.Name); disk == nil || !disk.IsDir() || files.checkedOut(e.Name) {
-			continue
-		}
-		unfilled[e.Name] = true
-		if status[e.Name] != nil {
-			unmodified(status, e.Name)
-		}
-	}
-	for path, fs := range status {
-		switch {
-		case fs.Worktree != git.Untracked || !beneathAny(unfilled, path):
-		case takenOut(fs):
-			fs.Worktree = git.Unmodified
-		default:
-			delete(status, path)
-		}
-	}
-}
-
-// submoduleDepth is how many submodules deep a status follows one inside
-// another. Past it the inner one is read as the commit the index records, which
-// is all go-git reads of any of them.
-const submoduleDepth = 4
-
-// dirtySubmodules marks a submodule whose own working tree holds a change, as
-// git does, M in the worktree column.
-//
-// **A submodule edited in place read as unchanged.** go-git compares a
-// submodule's HEAD with the commit the index records and nothing else, so a
-// submodule moved to another commit was reported and one with a modified file,
-// a staged change or an untracked file in it was not: git.status said "nothing
-// to commit, working tree clean" about a checkout `git status` lists ` M lib`
-// for, and git.overview counted it clean. The submodule is opened where it is
-// read from (openAt, through files and the gate like the repository holding
-// it) and its own status taken, held to the same deadline; one that is not
-// there or cannot be opened — never cloned, a directory with nothing in it —
-// reads as git reads it, unchanged.
-//
-// git's own switches for it are honoured where this reads them: the
-// submodule's ignore in the working tree's .gitmodules or in a config file, and
-// diff.ignoreSubmodules, all and dirty leaving the content out and untracked
-// the untracked files.
-//
-// One whose only changes are files left not compared is not compared either, and
-// comes with what git reads one of them through. One that has lost a directory of its
-// own HEAD, on which git fails, comes with that directory, but where what is missing is
-// not lost (objectsAllHere).
-func dirtySubmodules(ctx context.Context, deadline time.Time, req plugin.Request, files *repoFiles, tree billy.Filesystem,
-	idx *index.Index, status git.Status, configs []scopedConfig, depth int,
-) (statusNotes, error) {
-	told := statusNotes{through: map[string]readThrough{}, lost: lostDirs{}}
-	if depth >= submoduleDepth {
-		return told, nil
-	}
-	root := tree.Root()
-	declared := readGitmodules(tree)
-	for _, e := range idx.Entries {
-		if e.Mode != filemode.Submodule || e.Stage != 0 {
-			continue
-		}
-		if fs := status[e.Name]; fs != nil && fs.Worktree != git.Unmodified {
-			continue
-		}
-		name, declaredIgnore := e.Name, ""
-		if m, ok := declared[e.Name]; ok {
-			name, declaredIgnore = m.name, m.ignore
-		}
-		ignore := submoduleIgnore(configs, name, declaredIgnore)
-		if ignore == "all" || ignore == "dirty" {
-			continue
-		}
-		at := filepath.Join(root, filepath.FromSlash(e.Name))
-		sub, verr := openAt(req, files, at, at, readsObjects)
-		if verr != nil {
-			continue
-		}
-		subWT, err := sub.Worktree()
-		if err != nil {
-			release(sub)
-			continue
-		}
-		inner, notes, err := worktreeStatusAt(ctx, deadline, sub, subWT, req, depth+1)
-		release(sub)
-		if err != nil {
-			var refused *view.Error
-			if errors.As(err, &refused) {
-				return told, err
-			}
-			continue
-		}
-		if len(notes.lost) > 0 && objectsAllHere(ctx, req, sub, at) == nil {
-			for dir, why := range notes.lost {
-				told.lost[e.Name+"/"+dir] = notDiffable("in the submodule " + e.Name + ", " + unreadable(why))
-			}
-		}
-		state := git.Unmodified
-		for path, fs := range inner {
-			if ignore == "untracked" && fs.Worktree == git.Untracked && fs.Staging == git.Untracked {
-				continue
-			}
-			if fs.Worktree == git.Unmodified && fs.Staging == git.Unmodified {
-				continue
-			}
-			if fs.Worktree == notCompared && fs.Staging == git.Unmodified {
-				state, told.through[e.Name] = notCompared, notes.through[path]
-				continue
-			}
-			state = git.Modified
-			delete(told.through, e.Name)
-			break
-		}
-		switch {
-		case state == git.Unmodified:
-		case status[e.Name] == nil:
-			status[e.Name] = &git.FileStatus{Staging: git.Unmodified, Worktree: state}
-		default:
-			status[e.Name].Worktree = state
-		}
-	}
-	return told, nil
-}
-
 // submoduleIgnore is what the config files git reads, and the .gitmodules the
 // working tree holds (declared), say to leave out of a submodule's status: the
 // submodule's own setting in a config file over the one .gitmodules gives it,
 // and either over diff.ignoreSubmodules, the later of two files over the
-// earlier, as git reads them.
-func submoduleIgnore(configs []scopedConfig, name, declared string) string {
+// earlier, as git reads them. One that .gitmodules does not declare has no name
+// for a setting of its own to be kept under, its path or any other.
+func submoduleIgnore(configs []scopedConfig, declared declaredSubmodule) string {
 	ignore := ""
 	for _, f := range configs {
 		if opt := f.config.Raw.Section("diff"); opt.HasOption("ignoreSubmodules") {
 			ignore = strings.ToLower(strings.TrimSpace(opt.Option("ignoreSubmodules")))
 		}
 	}
-	if declared != "" {
-		ignore = declared
+	if declared.ignore != "" {
+		ignore = declared.ignore
 	}
 	for _, f := range configs {
 		sec := f.config.Raw.Section("submodule")
-		if !sec.HasSubsection(name) {
+		if !sec.HasSubsection(declared.name) {
 			continue
 		}
-		if sub := sec.Subsection(name); sub.HasOption("ignore") {
+		if sub := sec.Subsection(declared.name); sub.HasOption("ignore") {
 			ignore = strings.ToLower(strings.TrimSpace(sub.Option("ignore")))
 		}
 	}
@@ -542,8 +408,7 @@ type declaredSubmodule struct{ name, ignore string }
 // path. Read as git reads it for a status, from the working tree, and only if
 // it is a regular file of its own: git does not follow a .gitmodules that is a
 // link, and one that pointed elsewhere would make this read what the
-// repository does not hold. Nothing declared reads as git does with no file,
-// each submodule under its path and with no setting.
+// repository does not hold.
 func readGitmodules(tree billy.Filesystem) map[string]declaredSubmodule {
 	info, err := tree.Lstat(gitmodules)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxConfigBytes {
@@ -944,8 +809,8 @@ func diskKind(mode os.FileMode) filemode.FileMode {
 	return filemode.Regular
 }
 
-// submodulesOnDisk is a repository's storage whose config names a submodule
-// only where .git/modules holds a repository for it, for the status to read.
+// noSubmodules is a repository's storage whose config names no submodule, for the status
+// to read.
 //
 // **go-git's status wrote.** For each submodule the config names it asks
 // Submodule.Repository for the submodule's HEAD, and that initialises a
@@ -954,27 +819,18 @@ func diskKind(mode os.FileMode) filemode.FileMode {
 // checkout whose submodules were initialised and never cloned, which is what
 // `git submodule init` alone leaves, or one whose submodule keeps its own
 // repository in its directory as older git did, had git.status, git.diff and
-// git.overview each write into it, from capabilities that read. The
-// repository it made was empty with an unborn HEAD, so the status read the
-// submodule at the commit the index records, which is what it reads for a
-// submodule the config does not name. Left out of the config the status
-// reads, such a submodule is read the same, and nothing is written. The
-// config is the one openAt hands git.Open, too (decidedFormat), since the
-// status opens the repository a second time through it.
-type submodulesOnDisk struct{ *filesystem.Storage }
+// git.overview each write into it, from capabilities that read. Left out of the
+// config the status reads, a submodule is read as being at the commit the index
+// records, and nothing is written; what is on disk is compared afterwards
+// (submodules). The config is the one openAt hands git.Open, too (decidedFormat),
+// since the status opens the repository a second time through it.
+type noSubmodules struct{ *filesystem.Storage }
 
-func (s submodulesOnDisk) Config() (*config.Config, error) {
+func (s noSubmodules) Config() (*config.Config, error) {
 	cfg, err := decidedFormat(s).Config()
 	if err != nil {
 		return nil, err
 	}
-	for name := range cfg.Submodules {
-		if module, err := s.Module(name); err == nil {
-			if _, err := module.Reference(plumbing.HEAD); err == nil {
-				continue
-			}
-		}
-		delete(cfg.Submodules, name)
-	}
+	clear(cfg.Submodules)
 	return cfg, nil
 }
