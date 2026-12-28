@@ -34,6 +34,29 @@ func TestExpandHomeResolvesOnlyALeadingTilde(t *testing.T) {
 	}
 }
 
+// **With no home directory, ~ is not a directory called ~.** Left as it was, `~/.config/x`
+// was a path under whatever directory the command ran in, and a repository can bring a
+// directory of that name with anything in it.
+func TestAHomeNobodyNamesIsNotTheWorkingDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(filepath.Join("~", "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, home := range []string{"", ".", "somewhere"} {
+		t.Setenv("HOME", home)
+		got := ExpandHome("~/x")
+		if _, err := os.Stat(got); err == nil || !filepath.IsAbs(got) {
+			t.Errorf("with HOME=%q, ~/x is %s, want a path nothing is at", home, got)
+		}
+		if err := os.MkdirAll(got, 0o700); err == nil {
+			t.Errorf("with HOME=%q, %s could be made", home, got)
+		}
+		if got := ExpandHome("~notes"); got != "~notes" {
+			t.Errorf("with HOME=%q, a file called ~notes is %s", home, got)
+		}
+	}
+}
+
 // ShortHome is ExpandHome's inverse, and only for a path that is the home or
 // under it. audit.agents' copy took any path that began with the home's
 // letters: /home/tobi-work beside a home of /home/tobi became ~-work, and a

@@ -430,7 +430,9 @@ func TestPolicyShowNamesOnlyTheRepositorysFilesAsTheRepositoryPolicy(t *testing.
 // refusal naming the fix rather than a plain "cannot locate".
 func TestPolicyRequireWithNoConfigDirectoryIsACodedRefusal(t *testing.T) {
 	t.Chdir(t.TempDir())
-	t.Setenv("RTA_CONFIG", "config.yaml")
+	for _, name := range []string{"RTA_CONFIG", "XDG_CONFIG_HOME", "HOME"} {
+		t.Setenv(name, "")
+	}
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
 	root := NewRoot(testRegistry(t), "test")
 	var out, errOut bytes.Buffer

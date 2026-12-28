@@ -393,13 +393,10 @@ func Load() (Ceiling, *view.Error) {
 // setup they were not, so "beside their config" was false in exactly the
 // deployments most likely to be relying on a policy — and require-repo-policy
 // set there would have been written to a file rta never reads.
-func OperatorPath() string {
-	dir := filepath.Dir(config.Path())
-	if dir == "" || dir == "." {
-		return ""
-	}
-	return filepath.Join(dir, "policy.yaml")
-}
+//
+// "" where the config is only the working directory's (config.Beside), and not
+// where RTA_CONFIG names a file there.
+func OperatorPath() string { return config.Beside("policy.yaml") }
 
 // read parses one file. A missing file is an empty ceiling unless the caller
 // asked for it by name, or a link stands where it should be.

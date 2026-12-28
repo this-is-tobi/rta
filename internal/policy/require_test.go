@@ -230,6 +230,25 @@ func TestTheOperatorPolicySitsBesideTheConfigWhereverThatIs(t *testing.T) {
 	}
 }
 
+// A bare RTA_CONFIG=rta.yaml names a file in the working directory, and the policy is
+// beside it there as anywhere: it was taken for the fallback nobody named, and the ceiling
+// was not read.
+func TestTheOperatorPolicyIsBesideAConfigNamedInTheWorkingDirectory(t *testing.T) {
+	isolate(t)
+	chdir(t, t.TempDir())
+	t.Setenv("RTA_CONFIG", "rta.yaml")
+	if err := os.WriteFile("policy.yaml", []byte("max-ttl: 5m\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, verr := Load()
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	if c.MaxTTL.String() != "5m0s" {
+		t.Errorf("max-ttl = %v — the policy beside the config was not read", c.MaxTTL)
+	}
+}
+
 // The operator's own constraints are the other half of the answer, and they
 // need no new mechanism: they intersect like any other source, so they survive
 // the repository file being deleted, emptied or never checked out.

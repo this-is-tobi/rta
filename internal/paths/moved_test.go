@@ -41,3 +41,19 @@ func TestMovedNamesTheDirectoriesThatAreNotUnderHome(t *testing.T) {
 		t.Errorf("Moved() = %q, want one whole path", got)
 	}
 }
+
+// **What only the working directory brought is not handed on as named.** RTA_CONFIG is how a
+// person says which config they trust, so a client's file that carried the fallback's path
+// had the server believe what every command here refuses.
+func TestTheWorkingDirectorysConfigIsNotHandedOn(t *testing.T) {
+	saved := passwdHome
+	passwdHome = func() string { return "/home/svc" }
+	t.Cleanup(func() { passwdHome = saved })
+	for _, v := range []string{"XDG_DATA_HOME", "XDG_CONFIG_HOME", "RTA_DATA_DIR", "RTA_CONFIG", "HOME"} {
+		t.Setenv(v, "")
+	}
+	t.Chdir(t.TempDir())
+	if got := Moved(); len(got) != 0 {
+		t.Errorf("Moved() = %q with no config directory, want nothing", got)
+	}
+}

@@ -61,6 +61,59 @@ func TestAnUnsetHomeIsAskedOfTheAccountDatabase(t *testing.T) {
 	}
 }
 
+// Nor is one that is not a whole path a home: with HOME=. the grants and the plugins
+// somebody approved were read from the directory rta ran in, which a repository fills.
+func TestAHomeThatIsNoWholePathIsAskedOfTheAccountDatabase(t *testing.T) {
+	clear(t)
+	saved := passwdHome
+	passwdHome = func() string { return "/home/svc" }
+	t.Cleanup(func() { passwdHome = saved })
+
+	want := filepath.Join("/home/svc", ".local", "share", "rta")
+	for _, home := range []string{".", "relative"} {
+		t.Setenv("HOME", home)
+		if got := Data(); got != want {
+			t.Errorf("with HOME=%q, Data() = %q, want %q", home, got, want)
+		}
+	}
+}
+
+// The variables that move rta's own files take a leading ~, and where HOME is not set it is
+// the account's home as it is for the default: the path as it was written led to a directory
+// called ~ in the working one.
+func TestATildeInAVariableIsTheAccountsHome(t *testing.T) {
+	saved := passwdHome
+	t.Cleanup(func() { passwdHome = saved })
+	read := func() map[string]string {
+		return map[string]string{"RTA_DATA_DIR": Data(), "RTA_CONFIG": ConfigFile(), "RTA_SYSTEM_DIR": System()}
+	}
+	clear(t)
+	t.Setenv("HOME", "")
+	for name := range read() {
+		t.Setenv(name, "~/of-mine")
+	}
+
+	passwdHome = func() string { return "/home/svc" }
+	for name, got := range read() {
+		if got != "/home/svc/of-mine" {
+			t.Errorf("%s=~/of-mine is %s, want it under the account's home", name, got)
+		}
+	}
+	if err := Refused(); err != nil {
+		t.Errorf("the state is refused: %v", err)
+	}
+
+	passwdHome = func() string { return "" }
+	for name, got := range read() {
+		if !strings.HasPrefix(got, os.DevNull+"/") {
+			t.Errorf("with no home at all, %s=~/of-mine is %s, want a path nothing is at", name, got)
+		}
+	}
+	if err := Refused(); err == nil || !strings.Contains(err.Error(), "RTA_DATA_DIR") {
+		t.Errorf("Refused() = %v, want the variable named", err)
+	}
+}
+
 // Said once and on the way in, ending in what to do: a record that vanishes at
 // the next reboot is a surprise for whoever was not told.
 func TestTheStrandedDirectoryIsSaidOnceAndSaysWhatToDo(t *testing.T) {

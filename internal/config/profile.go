@@ -2,7 +2,6 @@ package config
 
 import (
 	"github.com/this-is-tobi/rta/pkg/format"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -855,9 +854,4 @@ func Beside(name string) string {
 // would reach it. The answer is the file's, not the profiles block's: LoadFile
 // stamps it on the whole Config, and plugins: and dashboard: are refused from
 // the fallback by it too.
-func trustedPath() bool {
-	if os.Getenv("RTA_CONFIG") != "" {
-		return true
-	}
-	return paths.OwnConfigDir() != ""
-}
+func trustedPath() bool { return paths.ConfigIsNamed() }
