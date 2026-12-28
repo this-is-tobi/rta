@@ -14,6 +14,7 @@ package git
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -579,7 +580,8 @@ func readLimit(name string, gitDir bool) int64 {
 const gitmodules = ".gitmodules"
 
 // wholeFilesInBounds refuses a repository whose HEAD, index, config,
-// packed-refs or .gitmodules is larger than this reads of one, before go-git
+// packed-refs or .gitmodules is larger than this reads of one, or a config of
+// which has more sections and lines (maxConfigWork), before go-git
 // reads any of them: the refusal names the file, where the read it prevents
 // would have failed somewhere inside go-git as whatever capability was
 // running, or not failed at all. dot is the git directory, shared the one its
@@ -606,9 +608,23 @@ func wholeFilesInBounds(dot, shared, work billy.Filesystem) *view.Error {
 			return view.Errorf("git.repository.toolarge", "%s is %s, larger than the %s this reads of it",
 				filepath.Join(f.fs.Root(), f.name), format.Bytes(info.Size()), format.Bytes(limit)).
 				WithHint("it is read whole, and git writes none near this size")
+		} else if limit == maxConfigBytes && errors.Is(readThroughOnce(f.fs, f.name), errConfigWork) {
+			return view.Errorf("git.repository.toolarge", "%s has %s", filepath.Join(f.fs.Root(), f.name), errConfigWork).
+				WithHint("git writes a section for each branch, remote and submodule, and none near this many")
 		}
 	}
 	return nil
+}
+
+// readThroughOnce is what stops a read of the whole of name in fs, nil for nothing.
+func readThroughOnce(fs billy.Filesystem, name string) error {
+	f, err := fs.Open(name)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	_, err = io.Copy(io.Discard, f)
+	return err
 }
 
 // regularFiles is a filesystem that opens nothing for reading but a regular
@@ -670,7 +686,7 @@ func (f regularFiles) OpenFile(name string, flag int, perm os.FileMode) (billy.F
 	// And read no further than the bound, whatever the file has grown to by
 	// the time it is read: the size above is what it was when it was opened
 	// (statOf), and at a terminal what its name said just after.
-	return &boundedFile{File: file, limit: limit}, nil
+	return &boundedFile{File: file, limit: limit, config: limit == maxConfigBytes}, nil
 }
 
 // statOf is what file, just opened as name, is.
@@ -698,11 +714,39 @@ func tooLarge(limit int64) error {
 	return fmt.Errorf("larger than the %s this reads of it", format.Bytes(limit))
 }
 
-// boundedFile is a file in a git directory that fails a read past limit
-// rather than hand go-git more of it.
+// maxConfigWork bounds the sections of a file of config times its lines.
+//
+// **go-git looks for the section of a line among all of those before it.** So a file
+// costs that product to read, and one in the size a config may have can hold three
+// hundred thousand sections: such a .gitmodules, which anybody who can write a commit
+// writes, held each git.status of a clone for minutes, and a deadline is not looked at
+// while one file is parsed. This is ten thousand sections of a line each, where the
+// largest config maxConfigBytes was measured by has under half of it.
+const maxConfigWork = 200_000_000
+
+// errConfigWork is why a file of config past maxConfigWork is not read.
+var errConfigWork = errors.New("more sections and lines than this reads of one file")
+
+// configWork counts what a file of config costs to read, as it is read.
+type configWork struct{ sections, lines int64 }
+
+// add counts p, the next of the file, failing once the file is past the bound.
+func (w *configWork) add(p []byte) error {
+	w.sections += int64(bytes.Count(p, []byte{'['}))
+	w.lines += int64(bytes.Count(p, []byte{'\n'}))
+	if w.sections*w.lines > maxConfigWork {
+		return errConfigWork
+	}
+	return nil
+}
+
+// boundedFile is a file in a git directory that fails a read past limit, or past
+// maxConfigWork for one of config, rather than hand go-git more of it.
 type boundedFile struct {
 	billy.File
 	limit, read int64
+	config      bool
+	work        configWork
 }
 
 func (f *boundedFile) Read(p []byte) (int, error) {
@@ -712,6 +756,11 @@ func (f *boundedFile) Read(p []byte) (int, error) {
 	n, err := f.File.Read(p)
 	if f.read += int64(n); f.read > f.limit {
 		return 0, &iofs.PathError{Op: "read", Path: f.Name(), Err: tooLarge(f.limit)}
+	}
+	if f.config {
+		if werr := f.work.add(p[:n]); werr != nil {
+			return 0, &iofs.PathError{Op: "read", Path: f.Name(), Err: werr}
+		}
 	}
 	return n, err
 }

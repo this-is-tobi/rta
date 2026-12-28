@@ -606,7 +606,11 @@ func readConfigFrom(f *os.File, err error) ([]byte, error) {
 	case info.Size() > maxConfigBytes:
 		return nil, tooLarge(maxConfigBytes)
 	}
-	return io.ReadAll(io.LimitReader(f, info.Size()))
+	content, err := io.ReadAll(io.LimitReader(f, info.Size()))
+	if err == nil {
+		err = new(configWork).add(content)
+	}
+	return content, err
 }
 
 // isNullDevice reports whether info is the null device's, os.DevNull.
