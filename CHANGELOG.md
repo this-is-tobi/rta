@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.89.0](https://github.com/this-is-tobi/rta/compare/v0.88.0...v0.89.0) (2026-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* **plugin:** plugin.Service has no RedirectHint. Say what in your product sends a redirect in RedirectCause, as a clause with no full stop, and leave out what to point url at: the refusal says that itself, and URLForm says what url holds where the redirect does not. The last argument of RedirectRefusal.Refusal is such a clause too. It was a sentence that took the place of the address the refusal offers, and it now stands in front of it.
+* **plugin:** these names are no longer in pkg/plugin: Remote, SetCheckout, CheckoutRemotes, AuthoredOpen, AuthoredClose, Forges, StripFrames, CheckRequired, CheckRequest, GuardInputs, Connection, Group, UntilAProfile, GrantNeedLine and DurationPattern. The field Group of an input stays. A plugin that used DurationPattern uses format.DurationPattern, and one whose tests called GuardInputs, CheckRequest or CheckRequired calls plugin.Missing and plugin.CheckInputs. The others were rta's own and have no replacement.
+
+### Features
+
+* **agent:** the usage page says what first prompts and pauses cost ([3a4fca5](https://github.com/this-is-tobi/rta/commit/3a4fca5b21897a4f07acd503e8d73529ddce3722))
+* **plugin:** a client whose writes carry a credential follows a read and no write ([a7418ab](https://github.com/this-is-tobi/rta/commit/a7418abfc4a48ff2d1629858e5ac4fff9b07a3e0))
+* **plugin:** a key can take half of its record from the page ([a3a2790](https://github.com/this-is-tobi/rta/commit/a3a2790fe6f87bce767d9b946ced1d4658d8cbf3))
+* **plugin:** a server that refuses the client certificate says why ([96bbaa9](https://github.com/this-is-tobi/rta/commit/96bbaa918f73fe46096338300cb4b333f29e42f4))
+* **plugin:** a Service says what its product's ports are beside a refused dial ([9717d3d](https://github.com/this-is-tobi/rta/commit/9717d3d7fe24f406901035c6c37afd49c6a3b9df))
+* **usage:** the token totals say what conversations started with and sent again after a pause ([be83d44](https://github.com/this-is-tobi/rta/commit/be83d4478e8e4ae8c6791ce0d056451960ac044e))
+
+
+### Bug Fixes
+
+* **agent:** a refused answer names the calls that should have gone on ([40b4440](https://github.com/this-is-tobi/rta/commit/40b4440bdad99975ae9076554e50254e3743b27d))
+* **agent:** an approval waits for the grants before it holds the queue ([88ecbc9](https://github.com/this-is-tobi/rta/commit/88ecbc9e160711de3158b3f90bd12e282b317676))
+* **agent:** approve --ttl names the open servers on another build of rta ([71bedbb](https://github.com/this-is-tobi/rta/commit/71bedbb01fa8780728dbcb82bfce454ecc147f68))
+* **consent:** a call that gets no place is refused without the lock of the queue ([c58b2d8](https://github.com/this-is-tobi/rta/commit/c58b2d8c53196bc95d47d0fd6b2aa0e6a2430325))
+* **grant:** issuing a role names the open servers on another build of rta ([4136191](https://github.com/this-is-tobi/rta/commit/41361917ca3f6918ac20232687635c5fdd544916))
+* **grant:** issuing a role says of it what a typed grant is told ([c1912c1](https://github.com/this-is-tobi/rta/commit/c1912c157169542e61f6df7f53a1b8bab2029583))
+* **grant:** what grant issue has to say of its lines is a warning ([0d09ff9](https://github.com/this-is-tobi/rta/commit/0d09ff9339979455509377a286c355aeb2b12252))
+* **grant:** what is issued names the window its grants have ([cb7a4ea](https://github.com/this-is-tobi/rta/commit/cb7a4ea625a8f0e50e3d40f8422085396e486a6e))
+* **mcp:** a call is not told to use a result that may not exist ([0dd38ed](https://github.com/this-is-tobi/rta/commit/0dd38edd333d1844a670e54cfeed20811389b2aa))
+* **plugin:** a dial refused through a forward is asked of the forward, not of a setting ([fd6e377](https://github.com/this-is-tobi/rta/commit/fd6e3774456840d4bf27486048f9b97aa02b13e7))
+* **plugin:** a redirect within the address is not said to lead to another one ([d5fd3c2](https://github.com/this-is-tobi/rta/commit/d5fd3c242111744c37632c7602d0b7354e50d533))
+* **tui:** the password of an address typed into a box is not shown ([564b2d2](https://github.com/this-is-tobi/rta/commit/564b2d2dc16ac81c2a60e245515e18bbe5b9eb8f))
+
+
+### Performance Improvements
+
+* **audit:** a recursive scan asks a directory only for what it lists ([191b90f](https://github.com/this-is-tobi/rta/commit/191b90f929d8fbbeac212d2514efb806bcd41da8))
+
+
+### Code Refactoring
+
+* **plugin:** a Service says why its product redirects in one field ([1f4e60d](https://github.com/this-is-tobi/rta/commit/1f4e60d7e0743c3c55c415ec392d458d5d62ce61))
+* **plugin:** what only the host calls is no longer in pkg/plugin ([50d54d8](https://github.com/this-is-tobi/rta/commit/50d54d8793cb77f1ee18c63779fa52b555febd6c))
+
+
+### Dependencies
+
+* **deps:** update go modules ([8aae1b9](https://github.com/this-is-tobi/rta/commit/8aae1b9589fb53cbebb34eb7972f0fd432699ed6))
+
 ## [0.88.0](https://github.com/this-is-tobi/rta/compare/v0.87.2...v0.88.0) (2026-12-27)
 
 
