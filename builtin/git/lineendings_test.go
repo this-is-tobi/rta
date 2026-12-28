@@ -37,15 +37,28 @@ func porcelain(tbl view.Table) string {
 	return strings.Join(lines, "")
 }
 
-// changedByGit is `git status --porcelain` in path order, as rta lists it.
+// changedByGit is `git status --porcelain` in path order, as rta lists it: a
+// path git prints twice in the order it does, a rename under its new name.
 func changedByGit(t *testing.T, dir string) string {
 	t.Helper()
-	lines := strings.Split(strings.TrimSuffix(byGit(t, dir, "status", "--porcelain", "-z", "--untracked-files=all"), "\x00"), "\x00")
-	if lines[0] == "" {
-		return ""
+	type row struct{ path, line string }
+	var rows []row
+	fields := strings.Split(byGit(t, dir, "status", "--porcelain", "-z", "--untracked-files=all"), "\x00")
+	for i := 0; i < len(fields)-1; i++ {
+		state, path := fields[i][:3], fields[i][3:]
+		named := path
+		if state[0] == 'R' {
+			i++
+			named = fields[i] + " -> " + path
+		}
+		rows = append(rows, row{path, state + named + "\n"})
 	}
-	sort.Slice(lines, func(i, j int) bool { return lines[i][3:] < lines[j][3:] })
-	return strings.Join(lines, "\n") + "\n"
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].path < rows[j].path })
+	var out strings.Builder
+	for _, r := range rows {
+		out.WriteString(r.line)
+	}
+	return out.String()
 }
 
 // numbered is the lines a diff adds and removes in each file, as

@@ -1,6 +1,7 @@
 package git
 
 import (
+	"iter"
 	"path"
 	"sort"
 
@@ -25,6 +26,60 @@ func markIntentToAdd(idx *index.Index, status git.Status) {
 	}
 }
 
+// markTakenOut gives each untracked file its other half where HEAD has a file at
+// its path: the deletion that is staged.
+//
+// **go-git writes the untracked file over the deletion.** `git rm --cached` with
+// the file kept is two changes of one path, and git prints both, `D ` for what
+// the next commit does and `??` for what is on disk. go-git's status has one
+// place for the two and keeps the second, so a commit about to remove a file was
+// listed as nothing staged; and where an ignore file covers the path, which is
+// what most files are taken out for, as nothing at all.
+//
+// Both are kept as a D and a ?, a pair git prints for nothing, and read back as
+// the two they are (changesOf). It stops where the call's budget runs out, which
+// the status is then refused for.
+func markTakenOut(repo *git.Repository, status git.Status, budget *statusBudget) {
+	head := headFilesOf(repo)
+	for p, s := range status {
+		if budget.tick() {
+			return
+		}
+		if s.Worktree != git.Untracked {
+			continue
+		}
+		if e := head.entry(p); e != nil && e.Mode != filemode.Dir {
+			s.Staging = git.Deleted
+		}
+	}
+}
+
+// takenOut reports whether s is both a staged deletion and an untracked file
+// (markTakenOut).
+func takenOut(s *git.FileStatus) bool {
+	return s.Staging == git.Deleted && s.Worktree == git.Untracked
+}
+
+// changesOf is each change status has for paths, in their order: the one of a
+// path, or both of one taken out of the index and kept, in the order git prints
+// them.
+func changesOf(status git.Status, paths []string) iter.Seq2[string, *git.FileStatus] {
+	return func(yield func(string, *git.FileStatus) bool) {
+		for _, p := range paths {
+			s := status[p]
+			if takenOut(s) {
+				if !yield(p, &git.FileStatus{Staging: git.Deleted, Worktree: git.Unmodified}) {
+					return
+				}
+				s = &git.FileStatus{Staging: git.Untracked, Worktree: git.Untracked}
+			}
+			if !yield(p, s) {
+				return
+			}
+		}
+	}
+}
+
 // pairRenames folds a staged delete and a staged add of the same content into
 // the one row `git status` shows, "R", with the old name in Extra, as git
 // pairs a rename. go-git has no rename detection, so a `git mv` was two rows,
@@ -37,17 +92,17 @@ func markIntentToAdd(idx *index.Index, status git.Status) {
 // similarity score is a judgement this table would then have to defend. A
 // rename with edits stays a D and an A, as it was.
 //
-// A deleted path is paired only while it is still gone from the working tree
-// (nothing at the old name that `git status` would also list), and each side
-// pairs once: with several candidates of one content, the one with the same
-// file name wins, as git prefers it, and then the first in path order.
+// Each side pairs once: with several candidates of one content, the one with the
+// same file name wins, as git prefers it, and then the first in path order. A
+// file still at the old name is no part of the move, and stays listed as the
+// untracked file it is.
 func pairRenames(repo *git.Repository, status git.Status) {
 	var added, deleted []string
 	for p, s := range status {
 		switch {
 		case s.Staging == git.Added && s.Worktree != git.Untracked:
 			added = append(added, p)
-		case s.Staging == git.Deleted && s.Worktree == git.Unmodified:
+		case s.Staging == git.Deleted && s.Worktree == git.Unmodified, takenOut(s):
 			deleted = append(deleted, p)
 		}
 	}
@@ -86,6 +141,10 @@ func pairRenames(repo *git.Repository, status git.Status) {
 		old := candidates[pick]
 		gone[e.Hash.String()] = append(candidates[:pick:pick], candidates[pick+1:]...)
 		status[p] = &git.FileStatus{Staging: git.Renamed, Worktree: status[p].Worktree, Extra: old}
+		if takenOut(status[old]) {
+			status[old] = &git.FileStatus{Staging: git.Untracked, Worktree: git.Untracked}
+			continue
+		}
 		delete(status, old)
 	}
 }

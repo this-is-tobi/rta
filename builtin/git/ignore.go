@@ -428,7 +428,8 @@ func (r *ignoresRead) ignored(path string) bool {
 
 // dropIgnored takes out of status each untracked path git ignores, in path
 // order, so that the files read against the bounds are the same on every
-// call. It stops where the call's budget runs out, which the status is then
+// call. What is staged of one stays (markTakenOut): an ignore file has no say in
+// it. It stops where the call's budget runs out, which the status is then
 // refused for.
 func (r *ignoresRead) dropIgnored(status git.Status) {
 	var untracked []string
@@ -445,7 +446,10 @@ func (r *ignoresRead) dropIgnored(status git.Status) {
 			return
 		}
 		r.budget.matched++
-		if ignored {
+		switch {
+		case ignored && takenOut(status[path]):
+			status[path].Worktree = git.Unmodified
+		case ignored:
 			delete(status, path)
 		}
 	}

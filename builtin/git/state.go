@@ -640,6 +640,9 @@ func branchUpstreams(ctx context.Context, req plugin.Request, repo *git.Reposito
 // is neither staged nor merely modified, and it is the count that says the
 // next step is to resolve something rather than to commit.
 //
+// A file taken out of the index and kept on disk is counted twice, as it is
+// listed: a commit removes it, and it is then not tracked.
+//
 // A file only git can compare, after a filter this does not run (notCompared),
 // is counted last and as that: nobody knows that there is anything to do of it.
 type treeCounts struct{ unmerged, staged, modified, untracked, notCompared int }
@@ -651,14 +654,13 @@ func countTree(status git.Status) treeCounts {
 		case isUnmerged(s):
 			c.unmerged++
 			continue
-		case s.Worktree == git.Untracked && s.Staging == git.Untracked:
-			c.untracked++
-			continue
-		case s.Staging != git.Unmodified:
+		case s.Staging != git.Unmodified && s.Staging != git.Untracked:
 			c.staged++
 		}
 		switch s.Worktree {
-		case git.Unmodified, git.Untracked:
+		case git.Unmodified:
+		case git.Untracked:
+			c.untracked++
 		case notCompared:
 			c.notCompared++
 		default:

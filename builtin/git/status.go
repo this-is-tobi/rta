@@ -44,6 +44,8 @@ func statusCapability() plugin.Capability {
 			"is listed as git lists it (UU, AA, UD, DU). A staged move with the content unchanged is one row, " +
 			"`R` with `old -> new` in Path; with an edit it stays a `D` and an `A`. A submodule moved to " +
 			"another commit, or with a change inside it, is listed as modified, honouring its ignore setting. " +
+			"A file taken out of the index and kept on disk (`git rm --cached`) is the two rows git prints, " +
+			"the `D` that is staged and the untracked file. " +
 			"A file is compared with its line endings as git stores them (.gitattributes, core.autocrlf); one git " +
 			"reads through a filter first, as git-lfs has it do, is `not compared` where its bytes differ, since " +
 			"a filter is a program and none is run. " +
@@ -143,8 +145,7 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 		paths = append(paths, p)
 	}
 	sort.Strings(paths)
-	for _, p := range paths {
-		fs := status[p]
+	for p, fs := range changesOf(status, paths) {
 		t.Add(pathCell(wt.Filesystem.Root(), p, fs, req.Surface()), view.Plain(statusLetter(fs.Staging)),
 			view.Plain(statusLetter(fs.Worktree)))
 	}
@@ -175,7 +176,8 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 // lists put to git's own rules instead (ignoresRead), which read the ignore
 // files git applies at the root that go-git does not find
 // (rootExcludeSources) and hold every ignore file to what one status
-// applies; and with a change of kind told apart from a change of content
+// applies; with a file taken out of the index and kept told as both of its
+// changes (markTakenOut); and with a change of kind told apart from a change of content
 // (kindChanges). The ignore files it did not apply come with it. req is the
 // call, whose path gate a file the config names is put to. Every capability
 // that reports the working tree's state asks for it here.
@@ -241,6 +243,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	if err != nil {
 		return nil, notes, err
 	}
+	markTakenOut(repo, status, budget)
 	read.dropIgnored(status)
 	idx, err := repo.Storer.Index()
 	if err != nil {

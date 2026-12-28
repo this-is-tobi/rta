@@ -1,7 +1,10 @@
 package git
 
 import (
+	"os"
+	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/go-git/go-git/v5"
@@ -116,5 +119,136 @@ func TestStatusPairsEachMovedCopyOnce(t *testing.T) {
 		if !got[want] {
 			t.Errorf("rows = %v, want %q", tbl.Rows, want)
 		}
+	}
+}
+
+// repoWithFilesTakenOut is a repository whose files were taken out of the index
+// with `git rm --cached` and are still on disk, but for one of each other way a
+// staged deletion comes about.
+func repoWithFilesTakenOut(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	byGit(t, dir, "init", "-q", ".")
+	for name, content := range map[string]string{
+		"kept.txt": "kept\n", "edited.txt": "edited\n", "sub/deep/kept.txt": "deep\n", "out.log": "logged\n",
+		"gone.txt": "gone\n", "moved.txt": "moved, and copied first\n", "file": "now a directory\n",
+		"directory/file": "now a file\n", "stays.txt": "stays\n",
+	} {
+		writeFile(t, dir, name, content)
+	}
+	byGit(t, dir, "add", ".")
+	byGit(t, dir, "commit", "-qm", "one")
+	byGit(t, dir, "rm", "-rq", "--cached", ".")
+	byGit(t, dir, "add", "stays.txt")
+	writeFile(t, dir, "edited.txt", "edited\nsince\n")
+	writeFile(t, dir, "out.log", "logged\nfor nobody to see\n")
+	writeFile(t, dir, ".git/info/exclude", "*.log\n")
+	writeFile(t, dir, "copied.txt", "moved, and copied first\n")
+	byGit(t, dir, "add", "copied.txt")
+	for _, name := range []string{"gone.txt", "file", "directory"} {
+		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, dir, "file/inside", "new\n")
+	writeFile(t, dir, "directory", "new\n")
+	return dir
+}
+
+// `git rm --cached` with the file kept is a deletion the next commit makes and
+// a file git no longer tracks, and git prints both: "D " and "??". go-git
+// writes the second over the first, so a commit about to remove a file was
+// listed as nothing but an untracked one, and as nothing at all where an ignore
+// file covers it, which is why most files are taken out.
+func TestAFileTakenOutOfTheIndexAndKeptIsDeletedAndUntracked(t *testing.T) {
+	dir := repoWithFilesTakenOut(t)
+	listedAsGit(t, dir)
+
+	staged, untracked := 0, 0
+	for _, line := range strings.Split(strings.TrimSpace(changedByGit(t, dir)), "\n") {
+		if strings.HasPrefix(line, "??") {
+			untracked++
+		} else {
+			staged++
+		}
+	}
+	numbers := numbersOf(t, req(t, dir, nil))
+	if got := numbers["staged"]; got != float64(staged) {
+		t.Errorf("the overview counts %v staged, git lists %d", got, staged)
+	}
+	if got := numbers["untracked"]; got != float64(untracked) {
+		t.Errorf("the overview counts %v untracked, git lists %d", got, untracked)
+	}
+}
+
+// And the diff is what git's is, each file whole as it is deleted, and then the
+// untracked file on disk, as the diff shows every untracked file. One git
+// ignores is not shown for having been tracked once.
+func TestTheDiffOfAFileTakenOutOfTheIndexIsItsDeletionAndTheFile(t *testing.T) {
+	dir := repoWithFilesTakenOut(t)
+	body := text(t, runDiff, req(t, dir, nil))
+	if strings.Contains(body, "for nobody to see") {
+		t.Errorf("the diff shows a file git ignores:\n%s", body)
+	}
+	var tracked, whole []string
+	untracked := map[string]bool{"directory": true, "edited.txt": true, "file/inside": true, "kept.txt": true,
+		"moved.txt": true, "sub/deep/kept.txt": true}
+	for _, line := range strings.SplitAfter(numbered(body), "\n") {
+		if fields := strings.Split(strings.TrimSpace(line), "\t"); len(fields) == 3 && fields[1] == "0" && untracked[fields[2]] {
+			whole = append(whole, line)
+			continue
+		}
+		tracked = append(tracked, line)
+	}
+	if got, want := strings.Join(tracked, ""), byGit(t, dir, "diff", "--no-renames", "--numstat", "HEAD"); got != want {
+		t.Errorf("the diff changes\n%swhere git's changes\n%s", got, want)
+	}
+	if got, want := strings.Join(whole, ""), "1\t0\tdirectory\n2\t0\tedited.txt\n1\t0\tfile/inside\n1\t0\tkept.txt\n"+
+		"1\t0\tmoved.txt\n1\t0\tsub/deep/kept.txt\n"; got != want {
+		t.Errorf("the diff shows the untracked files as\n%swant\n%s", got, want)
+	}
+	if strings.Contains(body, "not diffed") {
+		t.Errorf("the diff leaves a file out:\n%s", body)
+	}
+}
+
+// What is refused for either change of such a file is said of the file once.
+func TestAFileTakenOutOfTheIndexIsLeftOutOfTheDiffOnce(t *testing.T) {
+	dir := repoWithFilesTakenOut(t)
+	saved := maxDiffBytes
+	maxDiffBytes = 1
+	t.Cleanup(func() { maxDiffBytes = saved })
+	if got := strings.Count(text(t, runDiff, req(t, dir, map[string]any{"file": filepath.Join(dir, "kept.txt")})), "kept.txt changed"); got != 1 {
+		t.Errorf("a file too large to diff is named %d times, want once", got)
+	}
+
+	dir = t.TempDir()
+	byGit(t, dir, "init", "-q", ".")
+	stateAt(t, filepath.Join(dir, "state"), "kv.identity")
+	byGit(t, dir, "add", ".")
+	byGit(t, dir, "commit", "-qm", "one")
+	byGit(t, dir, "rm", "-rq", "--cached", ".")
+	body := text(t, runDiff, withBounds(t, dir, dir, nil))
+	if got := strings.Count(body, "the path gate refuses it"); got != 1 || strings.Contains(body, stateSecret) {
+		t.Errorf("the diff is\n%s\nwant the file the gate refuses named once and not shown", body)
+	}
+}
+
+// A link's deletion shows the text HEAD has of it, so where the link on disk
+// leads is not asked of the gate, as it is not for the link itself.
+func TestALinkTakenOutOfTheIndexIsDeletedWhereverItLeads(t *testing.T) {
+	dir := t.TempDir()
+	away := t.TempDir()
+	byGit(t, dir, "init", "-q", ".")
+	if err := os.Symlink(away, filepath.Join(dir, "away")); err != nil {
+		t.Fatal(err)
+	}
+	byGit(t, dir, "add", ".")
+	byGit(t, dir, "commit", "-qm", "one")
+	byGit(t, dir, "rm", "-q", "--cached", "away")
+	writeFile(t, dir, ".git/info/exclude", "away\n")
+	body := text(t, runDiff, withBounds(t, dir, dir, nil))
+	if !strings.Contains(body, "deleted file mode 120000") || strings.Contains(body, "not diffed") {
+		t.Errorf("the diff is\n%s\nwant the link deleted", body)
 	}
 }
