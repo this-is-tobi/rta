@@ -59,3 +59,15 @@ jobs:
       COUNT: "1"
       CACHE: false
       RUNNERS: '[["ubuntu-latest"], ["macos-latest"], ["ubuntu-26.04-arm"]]'
+
+  # As in scan.yml: an issue is open while this fails on its schedule.
+  report:
+    name: Report a failure
+    if: ${{ !cancelled() }}
+    needs:
+    - test
+    uses: this-is-tobi/github-workflows/.github/workflows/report-failure.yml@v0
+    permissions:
+      issues: write
+    with:
+      NEEDS: ${{ toJson(needs) }}
