@@ -28,6 +28,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/storer"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -327,7 +328,7 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 		bumps = submoduleBumps(only.changes(changes))
 		// Before the diff is narrowed: a file that moved is one change of two
 		// names only while both are here to be paired.
-		changes, byHash, err = detectRenames(changes)
+		changes, byHash = detectRenames(changes)
 		changes = only.changes(changes)
 	}
 	switch {
@@ -483,14 +484,14 @@ func renameOptions() *object.DiffTreeOptions {
 	}
 }
 
-// detectRenames pairs a commit's deletions with its additions as renames, as
-// go-git's default options do: by identical content, then by similar content.
-// Past the budget or the time renameReads holds the second to, past
+// detectRenames pairs a commit's deletions with its additions as renames: by
+// identical content (sameContent), then by similar content, as go-git does. Past the budget or the time renameReads holds the second to, past
 // renameLimit, or where one of them cannot be read, only identical content pairs
 // them, which costs no read at all, and byHash says why. The file deleted and
 // the file added are then both shown, as they are when nothing was renamed.
-func detectRenames(changes object.Changes) (_ object.Changes, byHash string, _ error) {
-	found, err := object.DetectRenames(changes, renameOptions())
+func detectRenames(changes object.Changes) (_ object.Changes, byHash string) {
+	settled, rest := sameContent(changes)
+	found, err := object.DetectRenames(rest, renameOptions())
 	switch {
 	case errors.Is(err, errRenameBudget):
 		byHash = fmt.Sprintf("reads more than %d MiB", maxTotalDiffBytes>>20)
@@ -502,13 +503,73 @@ func detectRenames(changes object.Changes) (_ object.Changes, byHash string, _ e
 		// go-git skips the comparison past the limit without a word, and the
 		// changes it hands back are then exactly the ones it counted.
 		if added, deleted := unpaired(found); added > 0 && deleted > 0 && uint(max(added, deleted)) > renameLimit {
-			return found, "is not tried past " + format.CountOf(int(renameLimit), "file") + //nolint:gosec // a limit of a thousand
-				" added or deleted, as git does not try it", nil
+			byHash = "is not tried past " + format.CountOf(int(renameLimit), "file") + //nolint:gosec // a limit of a thousand
+				" added or deleted, as git does not try it"
 		}
-		return found, "", nil
 	}
-	found, err = object.DetectRenames(changes, &object.DiffTreeOptions{DetectRenames: true, OnlyExactRenames: true})
-	return found, byHash, err
+	if err != nil {
+		found = rest
+	}
+	found = append(found, settled...)
+	sort.Stable(found)
+	return found, byHash
+}
+
+// sameContent pairs the files a commit added with files it deleted of the very same
+// content, as git pairs them before it compares any: each addition, in the order of the
+// paths, with the first deletion left that has its name in another directory, or else the
+// first one left, of the first hundred. rest is what may still be paired by similar
+// content, which go-git looks for among regular files alone; settled is all else.
+//
+// **go-git's own way of it lost files.** Where two or more of the deleted files had the
+// content of an added one, and none a name like it or the mode it has, the addition was
+// in none of the changes handed back, and the diff did not name it. Given what is left
+// here, go-git has no two of one content to pair.
+func sameContent(changes object.Changes) (settled, rest object.Changes) {
+	type content struct {
+		hash plumbing.Hash
+		kind filemode.FileMode
+	}
+	inOrder := slices.Clone(changes)
+	inorder.By(inOrder, func(a, b *object.Change) int {
+		return strings.Compare(changePath(a), changePath(b))
+	})
+	deleted := map[content]object.Changes{}
+	for _, c := range inOrder {
+		if c.To.Name == "" {
+			of := content{c.From.TreeEntry.Hash, kindOf(c.From.TreeEntry.Mode)}
+			deleted[of] = append(deleted[of], c)
+		}
+	}
+	paired := map[*object.Change]bool{}
+	for _, c := range inOrder {
+		if c.From.Name != "" {
+			continue
+		}
+		of := content{c.To.TreeEntry.Hash, kindOf(c.To.TreeEntry.Mode)}
+		left := deleted[of]
+		if len(left) == 0 {
+			continue
+		}
+		at := max(0, slices.IndexFunc(left[:min(len(left), 100)], func(d *object.Change) bool {
+			return pathpkg.Base(d.From.Name) == pathpkg.Base(c.To.Name)
+		}))
+		settled = append(settled, &object.Change{From: left[at].From, To: c.To})
+		paired[c], paired[left[at]] = true, true
+		copy(left[1:at+1], left[:at])
+		deleted[of] = left[1:]
+	}
+	for _, c := range inOrder {
+		switch {
+		case paired[c]:
+		case c.From.Name == "" && c.To.TreeEntry.Mode != filemode.Regular,
+			c.To.Name == "" && c.From.TreeEntry.Mode != filemode.Regular:
+			settled = append(settled, c)
+		default:
+			rest = append(rest, c)
+		}
+	}
+	return settled, rest
 }
 
 // unpaired counts the changes that add a file and the ones that delete one.

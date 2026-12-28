@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -595,9 +596,8 @@ func (w *blameWalk) parentVersions(ctx context.Context, o *origin) ([]parentVers
 }
 
 // renamedFrom is the path, and the blob, of the file a commit renamed to
-// path, as go-git's default rename detection pairs a parent's tree with the
-// commit's, held to git's limit (renameOptions): "" where path was added
-// rather than renamed. The trees are compared and no file in them is
+// path, as a diff of the commit pairs its files (detectRenames), held to git's
+// limit (renameOptions): "" where path was added rather than renamed. The trees are compared and no file in them is
 // line-diffed; go-git's blame built the whole patch of the commit to find the
 // one rename, matching the lines of every file it changed. What rename
 // detection reads is counted by the store the trees were read through
@@ -614,7 +614,13 @@ func renamedFrom(ctx context.Context, store *boundedHistory, deadline time.Time,
 	const compared = " compared to find what it was renamed from"
 	bounded, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-	changes, err := object.DiffTreeWithOptions(bounded, parent, tree, renameOptions())
+	changes, err := object.DiffTreeWithOptions(bounded, parent, tree, nil)
+	if err == nil {
+		settled, rest := sameContent(changes)
+		if changes = settled; !slices.ContainsFunc(settled, func(c *object.Change) bool { return c.To.Name == path }) {
+			changes, err = object.DetectRenames(rest, renameOptions())
+		}
+	}
 	if err != nil {
 		if ctx.Err() == nil && bounded.Err() != nil {
 			return "", plumbing.ZeroHash, errPastDeadline
