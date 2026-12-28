@@ -7,6 +7,8 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -627,5 +629,46 @@ func TestAnApprovalWarnsOfAServerThatItsGrantIsNotFor(t *testing.T) {
 				t.Errorf("it warns %+v, want of the server that has another build", warned)
 			}
 		})
+	}
+}
+
+// And of a server on another build of rta itself, in the words of grant issue: the grant is listed
+// as good, and that server can refuse the call it is for. A dry run says it as well, before
+// anything is issued. A yes to one call depends on no grant, and one that issues none names none.
+func TestAnApprovalWarnsOfAnOlderServerBesideTheGrantItIssues(t *testing.T) {
+	want := view.Error{
+		Code: "core.grant.older.server",
+		Message: "1 server is open on another build of rta, and a server decides by the build it started with, " +
+			"so a grant listed here can still be refused",
+		Hint:     "reconnect the client: claude (pid 17188)",
+		Advisory: true,
+	}
+	for name, c := range map[string]struct {
+		ttl  string
+		want []view.Error
+	}{
+		"a grant":        {"15m", []view.Error{want}},
+		"this call only": {"", nil},
+	} {
+		for _, dry := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, dry run %v", name, dry), func(t *testing.T) {
+				isolate(t)
+				presence.SetSelf("v0.22.0")
+				t.Cleanup(func() { presence.SetSelf("") })
+				if err := presence.Start(presence.Record{ID: presence.NewID(), Agent: "claude", Since: time.Now(), PID: 17188, Version: "v0.21.1"}); err != nil {
+					t.Fatal(err)
+				}
+				approve := capability(t, "agent.approve")
+				values := map[string]any{"id": parkedAs(t, "claude", "", "kv.get", "db-password"), "ttl": c.ttl}
+				v, err := approve.Run(t.Context(), plugin.NewRequest(
+					plugin.Resolve(approve, plugin.Inputs{Caller: values}), dry, false).WithSurface(plugin.SurfaceCLI))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := view.WarningsOf(v); !slices.EqualFunc(got, c.want, func(a, b view.Error) bool { return reflect.DeepEqual(a, b) }) {
+					t.Errorf("it warns\n%+v, want\n%+v", got, c.want)
+				}
+			})
+		}
 	}
 }
