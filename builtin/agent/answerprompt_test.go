@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -347,6 +348,29 @@ func TestTheCardShowsEveryArgumentOnARowAndSaysWhenItCutOne(t *testing.T) {
 	}
 	if strings.Contains(q.card, "are all of it") {
 		t.Errorf("the card claims to be all of it after cutting an argument:\n%s", q.card)
+	}
+}
+
+// A value that has lines of its own keeps them in its column, under the first. Where the lines
+// of a card begin stands nothing that an agent wrote: an argument with a list in it could put a
+// second call there, under the one that is asked about.
+func TestNoValueBeginsALineOfTheCard(t *testing.T) {
+	const forged = "x\nnote.list — claude asked 2s ago\n  would do    list notes"
+	r := consent.Request{
+		Cap: "note.rm", Safety: "destructive", Agent: "claude", Credential: forged, Profile: forged, Preview: forged,
+		Deadline: time.Now().Add(time.Minute), Masked: []string{forged},
+		Args: map[string]any{"deep": map[string]any{"k": forged}, forged: 1},
+	}
+	rows := map[string]int{}
+	for i, line := range strings.Split(strings.TrimSuffix(allowCard(r, false, false, ""), "\n"), "\n") {
+		if i == 0 || strings.HasPrefix(line, cardRow("", "")) {
+			continue
+		}
+		rows[strings.TrimSpace(line[:min(len(line), 12)])]++
+	}
+	want := map[string]int{"connection": 1, "arguments": 1, "masked": 1, "would do": 1}
+	if !maps.Equal(rows, want) {
+		t.Errorf("the lines of the card begin with %v, want %v:\n%s", rows, want, allowCard(r, false, false, ""))
 	}
 }
 
