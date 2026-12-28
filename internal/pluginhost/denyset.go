@@ -94,9 +94,12 @@ func tier1() []string {
 // ~/.kube was denied, and unreadable under strict by the plugin granted it —
 // both backwards — so the files the need hands a plugin are the files the need
 // denies everyone else.
+//
+// The home is the account's own where HOME names none (paths.Home): a service
+// started without it has its ~/.ssh where it always is, and nothing was denied there.
 func tier2() map[plugin.Need][]string {
-	home, err := os.UserHomeDir()
-	if err != nil {
+	home := paths.Home()
+	if home == "" {
 		return nil
 	}
 	rel := map[plugin.Need]string{
@@ -189,7 +192,9 @@ func (l looked) ledInto(location, other string) bool {
 // link, which is denied by where it leads as well, and strict has a rule for a file and none
 // for a name.
 func signIns() []string {
-	files := aicli.SignIns(aicli.HostEnv())
+	env := aicli.HostEnv()
+	env.Home = paths.Home()
+	files := aicli.SignIns(env)
 	for _, f := range files {
 		if !aicli.Several(f) {
 			// One can be a directory, with a file for each account: what a link in
