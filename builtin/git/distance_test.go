@@ -1,8 +1,9 @@
 package git
 
 import (
-	"maps"
 	"math/rand/v2"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,48 +44,123 @@ func line(t *testing.T, repo *git.Repository, n int) []plumbing.Hash {
 	return commits
 }
 
+// someHistory is a repository of a few commits with branches, merges and two roots,
+// and some of them made in the same second, which is how a rebase makes its own and
+// where the order of a walk is not that of the history. parents is each one's.
+func someHistory(t *testing.T, r *rand.Rand) (repo *git.Repository, commits []plumbing.Hash, parents map[plumbing.Hash][]plumbing.Hash) {
+	t.Helper()
+	repo, parents = inMemory(t), map[plumbing.Hash][]plumbing.Hash{}
+	sameSecond := 1 + r.IntN(4)
+	for i := range 2 + r.IntN(24) {
+		var from []plumbing.Hash
+		for range min(i, r.IntN(3)) {
+			// Mostly a recent one, as a history is, and now and then any.
+			back := 1 + r.IntN(min(i, 4))
+			if r.IntN(5) == 0 {
+				back = 1 + r.IntN(i)
+			}
+			from = append(from, commits[i-back])
+		}
+		c := commitAt(t, repo, strings.Repeat("x", i+1), int64(i/sameSecond), from...)
+		commits, parents[c] = append(commits, c), from
+	}
+	return repo, commits, parents
+}
+
+// counted is the distance between two commits by counting the whole history of each,
+// which ends at the commits of last.
+func counted(parents map[plumbing.Hash][]plumbing.Hash, tip, other plumbing.Hash, last ...plumbing.Hash) (d distance) {
+	reached := func(from plumbing.Hash) map[plumbing.Hash]bool {
+		all := map[plumbing.Hash]bool{}
+		for todo := []plumbing.Hash{from}; len(todo) > 0; {
+			c := todo[0]
+			todo = todo[1:]
+			if !all[c] && !slices.Contains(last, c) {
+				todo = append(todo, parents[c]...)
+			}
+			all[c] = true
+		}
+		return all
+	}
+	ours, theirs := reached(tip), reached(other)
+	for c := range ours {
+		if !theirs[c] {
+			d.ahead++
+		}
+	}
+	for c := range theirs {
+		if !ours[c] {
+			d.behind++
+		}
+	}
+	return d
+}
+
 // The walk stops early, and what it says is what counting the two histories whole
-// says: with branches, merges, two roots, and commits made in the same second,
-// which is how a rebase makes its own and where the order of the walk is not that
-// of the history.
+// says.
 func TestADistanceIsWhatTheWholeHistoriesSay(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // the histories of a test, the same on every run
 	for range 2000 {
-		repo := inMemory(t)
-		sameSecond := 1 + r.IntN(4)
-		var commits []plumbing.Hash
-		reached := map[plumbing.Hash]map[plumbing.Hash]bool{}
-		for i := range 2 + r.IntN(24) {
-			var parents []plumbing.Hash
-			for range min(i, r.IntN(3)) {
-				// Mostly a recent one, as a history is, and now and then any.
-				back := 1 + r.IntN(min(i, 4))
-				if r.IntN(5) == 0 {
-					back = 1 + r.IntN(i)
-				}
-				parents = append(parents, commits[i-back])
-			}
-			c := commitAt(t, repo, strings.Repeat("x", i+1), int64(i/sameSecond), parents...)
-			commits = append(commits, c)
-			reached[c] = map[plumbing.Hash]bool{c: true}
-			for _, parent := range parents {
-				maps.Copy(reached[c], reached[parent])
-			}
+		repo, commits, parents := someHistory(t, r)
+		tip, other := commits[r.IntN(len(commits))], commits[r.IntN(len(commits))]
+		if got, want := distanceOf(repo, tip, other), counted(parents, tip, other); got != want {
+			t.Fatalf("%d commits: %+v, want %+v", len(commits), got, want)
+		}
+	}
+}
+
+// A fetch with a depth shortens a history whose commits stay here, and git counts to
+// where the list ends it. The walk went on past that, and gave counts git does not.
+// What it gives now is what git counts, or that nobody can tell.
+func TestADistanceEndsWhereTheShallowListSays(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4)) //nolint:gosec // the histories of a test, the same on every run
+	given, cut := 0, 0
+	for range 2000 {
+		repo, commits, parents := someHistory(t, r)
+		last := []plumbing.Hash{commits[r.IntN(len(commits))], commits[r.IntN(len(commits))]}
+		if err := repo.Storer.SetShallow(last); err != nil {
+			t.Fatal(err)
 		}
 		tip, other := commits[r.IntN(len(commits))], commits[r.IntN(len(commits))]
-		var want distance
-		for c := range reached[tip] {
-			if !reached[other][c] {
-				want.ahead++
-			}
+		got, gits := distanceOf(repo, tip, other), counted(parents, tip, other, last...)
+		switch {
+		case got == distance{cut: true}:
+			cut++
+		case got != gits:
+			t.Fatalf("%d commits: %+v, where git counts %+v", len(commits), got, gits)
+		case tip != other:
+			given++
 		}
-		for c := range reached[other] {
-			if !reached[tip][c] {
-				want.behind++
-			}
+	}
+	if given < 200 || cut < 200 {
+		t.Errorf("%d counted and %d cut, too few of one to say anything", given, cut)
+	}
+}
+
+// The same in a clone git itself shortened, whose old commits are all still here.
+func TestTheDistanceOfAShortenedCloneIsGits(t *testing.T) {
+	src, repo := testRepo(t)
+	for i := range 6 {
+		commitFile(t, repo, src, "a.txt", strings.Repeat("x", i+1), "c")
+	}
+	branch := strings.TrimSpace(byGit(t, src, "branch", "--show-current"))
+	for depth, want := range map[string]string{"3": "behind 2", "2": "differs, shallow clone"} {
+		dir := filepath.Join(t.TempDir(), "clone")
+		byGit(t, src, "clone", "-q", "file://"+src, dir)
+		byGit(t, dir, "reset", "-q", "--hard", "HEAD~2")
+		byGit(t, dir, "fetch", "-q", "--depth", depth)
+		here, err := git.PlainOpen(dir)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if got := distanceOf(repo, tip, other); got != want {
-			t.Fatalf("%d commits, %d a second: %+v, want %+v", len(commits), sameSecond, got, want)
+		tip := plumbing.NewHash(strings.TrimSpace(byGit(t, dir, "rev-parse", "HEAD")))
+		upstream := plumbing.NewHash(strings.TrimSpace(byGit(t, dir, "rev-parse", "origin/"+branch)))
+		if got := drift(here, tip, upstream); got != want {
+			t.Errorf("fetched at depth %s: %q, want %q", depth, got, want)
+		}
+		counts := strings.Join(strings.Fields(byGit(t, dir, "rev-list", "--left-right", "--count", "HEAD...origin/"+branch)), " ")
+		if met := counts == "0 2"; met != (want == "behind 2") {
+			t.Errorf("fetched at depth %s, git counts %q, and the list says %q", depth, counts, want)
 		}
 	}
 }
@@ -158,7 +234,7 @@ func TestAHistoryCutBeforeTheTwoMeetIsNotCounted(t *testing.T) {
 	mine := commitAt(t, repo, "mine", 60, cloned)
 	later := commitAt(t, repo, "fetched later", 120, neither)
 	sibling := commitAt(t, repo, "a sibling", 180, never)
-	for name, c := range map[string]struct {
+	cases := map[string]struct {
 		tip, other plumbing.Hash
 		want       distance
 	}{
@@ -169,9 +245,16 @@ func TestAHistoryCutBeforeTheTwoMeetIsNotCounted(t *testing.T) {
 		"the clone and what came after": {cloned, later, distance{cut: true}},
 		"a tip that is not here":        {never, later, distance{cut: true}},
 		"the same commit":               {later, later, distance{}},
-	} {
-		if got := distanceOf(repo, c.tip, c.other); got != c.want {
-			t.Errorf("%s: %+v, want %+v", name, got, c.want)
+	}
+	// As the parents are missing, and then as the list a clone has says so too.
+	for _, listed := range [][]plumbing.Hash{nil, {cloned, later, sibling}} {
+		if err := repo.Storer.SetShallow(listed); err != nil {
+			t.Fatal(err)
+		}
+		for name, c := range cases {
+			if got := distanceOf(repo, c.tip, c.other); got != c.want {
+				t.Errorf("%s, %d listed: %+v, want %+v", name, len(listed), got, c.want)
+			}
 		}
 	}
 
