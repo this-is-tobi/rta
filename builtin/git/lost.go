@@ -8,6 +8,9 @@ import (
 	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/filemode"
+	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/storage"
 )
 
 // lostObject is an object this repository names and does not hold, where it is no
@@ -36,6 +39,58 @@ func lostAs(err error, what string, h plumbing.Hash) error {
 // lostWayOut is what can be done about one. A plain fetch does not bring it back:
 // it asks for what is newer than the branches here, which name what is lost.
 const lostWayOut = "`git fsck` lists what this repository has lost, and `git fetch --refetch` may bring it back"
+
+// lostMark is the one entry a tree that cannot be read is given (lostTrees), under a
+// name git gives none.
+const lostMark = "/"
+
+// lostTrees is a repository's objects, with each tree that cannot be read given as one
+// that holds lostMark and nothing else.
+//
+// **go-git reads a directory it has no tree for as the end of the one it is in.** That
+// directory and all that is sorted after it went unread, and no error said so: a commit's
+// diff left them out, or showed them as added where its parent had lost the tree. With a
+// tree in its place the walk goes on, and comes back with a change of lostMark in each
+// directory that is lost and that differs, git reading no other.
+type lostTrees struct {
+	storage.Storer
+	// why is why each could not be read, by which the entry it was given is told from
+	// one of the same name in a tree written by hand.
+	why map[plumbing.Hash]error
+}
+
+func (s lostTrees) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbing.EncodedObject, error) {
+	o, err := s.Storer.EncodedObject(t, h)
+	if err == nil || t != plumbing.TreeObject {
+		return o, err
+	}
+	s.why[h] = err
+	marked := &object.Tree{Entries: []object.TreeEntry{{Name: lostMark, Mode: filemode.Regular, Hash: h}}}
+	o = &plumbing.MemoryObject{}
+	return o, marked.Encode(o)
+}
+
+// between takes out of changes, those from one commit to another read through s, what is
+// in a directory that either has lost, and gives each such directory. from is nil where
+// to has no parent.
+func (s lostTrees) between(from, to *object.Commit, changes object.Changes) (object.Changes, lostDirs) {
+	lost := lostDirs{}
+	for _, c := range changes {
+		for _, side := range []struct {
+			object.ChangeEntry
+			of *object.Commit
+		}{{c.From, from}, {c.To, to}} {
+			dir, marked := strings.CutSuffix(side.Name, "/"+lostMark)
+			if err := s.why[side.TreeEntry.Hash]; marked && err != nil {
+				lost[dir] = lostAs(err, "what "+shortHash(side.of.Hash)+" has in it", side.TreeEntry.Hash)
+			}
+		}
+	}
+	if len(lost) == 0 {
+		return changes, lost
+	}
+	return slices.DeleteFunc(changes, func(c *object.Change) bool { return lost.hold(changePath(c)) }), lost
+}
 
 // lostDirs is each directory of a tree that could not be read, by its path, and why.
 type lostDirs map[string]error

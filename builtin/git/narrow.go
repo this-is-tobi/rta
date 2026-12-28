@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -51,6 +52,13 @@ func (n narrowed) changes(changes object.Changes) object.Changes {
 		}
 	}
 	return out
+}
+
+// lost are the ones of dirs a diff of n says nothing of: a directory in n, and one n
+// is in.
+func (n narrowed) lost(dirs lostDirs) lostDirs {
+	maps.DeleteFunc(dirs, func(dir string, _ error) bool { return !within(n.to)(dir) && !within(dir)(n.to) })
+	return dirs
 }
 
 // unknown is the refusal of a file neither the working tree nor any of trees
