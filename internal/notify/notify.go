@@ -159,6 +159,25 @@ func Withdraw(ctx context.Context, group string) {
 	_ = run(ctx, path, []string{"-remove", `\` + clean(group)})
 }
 
+// Ring shows n for as long as ctx lasts, for a note about something that is over once ctx
+// is, and returns when nothing is left to take away, or with why it was not shown.
+//
+// The end of ctx ends a notifier that has not answered yet, and takes away a note that stays
+// on the screen until somebody closes it, by n's Group.
+func Ring(ctx context.Context, n Note) error {
+	by, err := Send(ctx, n)
+	// One that was ended at its work may have shown it already.
+	cutShort := err != nil && ctx.Err() != nil
+	if err != nil && !cutShort {
+		return err
+	}
+	if by == TerminalNotifier || cutShort {
+		<-ctx.Done()
+		Withdraw(context.WithoutCancel(ctx), n.Group)
+	}
+	return nil
+}
+
 // Permission is what macOS says of terminal-notifier, in the words the program
 // reports it in, and "" where it is not installed or does not say.
 type Permission string

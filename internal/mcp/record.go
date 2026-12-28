@@ -743,21 +743,14 @@ func propose(ctx context.Context, c plugin.Capability, opts Options,
 // for which nobody would have been rung.
 func ringDoorbell(ctx context.Context, capID string, r consent.Request) {
 	ringing.Go(func() {
-		group := "rta-" + r.ID
-		by, err := notify.Send(ctx, notify.Note{
+		err := notify.Ring(ctx, notify.Note{
 			Title: "rta — an agent is waiting",
 			Body:  capID + " needs your answer · rta agent approve",
 			TTL:   time.Until(r.Deadline),
-			Group: group,
+			Group: "rta-" + r.ID,
 		})
-		// One that was ended at its work may have shown it already.
-		cutShort := err != nil && ctx.Err() != nil
-		if err != nil && !cutShort {
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "rta: no desktop notification for request %s: %v\n", r.ID, err)
-		}
-		if by == notify.TerminalNotifier || cutShort {
-			<-ctx.Done()
-			notify.Withdraw(context.WithoutCancel(ctx), group)
 		}
 	})
 }
