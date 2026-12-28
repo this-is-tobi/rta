@@ -1027,7 +1027,11 @@ func stopped(client *goplugin.Client) {
 func (c *Client) describe(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, describeTimeout)
 	defer cancel()
-	resp, err := c.stub.Describe(ctx, &rtav1.DescribeRequest{})
+	resp, err := c.stub.Describe(ctx, &rtav1.DescribeRequest{}, unasked())
+	if size, over := receivedOver(err); over {
+		return fmt.Errorf("plugin %s declares %s, over the %s rta reads of a declaration",
+			c.Identity.Path, format.Bytes(size), format.Bytes(mostUnasked))
+	}
 	if err != nil {
 		return fmt.Errorf("describing plugin %s: %w", c.Identity.Path, err)
 	}
