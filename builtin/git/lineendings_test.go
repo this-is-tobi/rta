@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-git/go-billy/v5/osfs"
 
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -468,7 +469,8 @@ func TestAnAttributeFileThatIsNotAppliedIsNamed(t *testing.T) {
 // a link out of the roots is not.
 func TestTheAttributesAreReadInsideTheRootsOverMCP(t *testing.T) {
 	dir := lineEndingCase{stored: "one\n", info: "* text\n", onDisk: "one\r\n"}.repository(t)
-	if tbl := table(t, runStatus, guarded(t, dir, dir)); len(tbl.Rows) != 0 || len(tbl.Warnings) != 0 {
+	mcp := func() plugin.Request { return guarded(t, dir, dir).WithSurface(plugin.SurfaceMCP) }
+	if tbl := table(t, runStatus, mcp()); len(tbl.Rows) != 0 || len(tbl.Warnings) != 0 {
 		t.Errorf("rows %q, warnings %+v, want neither", tbl.Rows, tbl.Warnings)
 	}
 	outside := filepath.Join(t.TempDir(), "attributes")
@@ -479,7 +481,7 @@ func TestTheAttributesAreReadInsideTheRootsOverMCP(t *testing.T) {
 	if err := os.Symlink(outside, info); err != nil {
 		t.Fatal(err)
 	}
-	tbl := table(t, runStatus, guarded(t, dir, dir))
+	tbl := table(t, runStatus, mcp())
 	rowFor(t, tbl, "Path", "a.txt")
 	if len(tbl.Warnings) != 1 || !strings.Contains(tbl.Warnings[0].Message, ".git/info/attributes (") {
 		t.Errorf("warnings %+v, want the file named as not applied", tbl.Warnings)
@@ -505,7 +507,7 @@ func TestTheAttributeMatchingStopsAtTheTime(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, ".gitattributes", strings.Repeat(pattern+" text\n", 1000))
 		budget := &statusBudget{ctx: context.Background(), deadline: time.Now().Add(time.Hour)}
-		read := newAttributesRead(osfs.New(dir), nil, indexLookup(nil), nil, false, budget)
+		read := newAttributesRead(nil, osfs.New(dir), nil, indexLookup(nil), nil, false, budget)
 		if read.of("a"); budget.over != nil {
 			t.Fatalf("%q: %v with an hour left", pattern, budget.over)
 		}

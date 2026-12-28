@@ -577,7 +577,7 @@ func calledBinary(ctx context.Context, req plugin.Request, repo *git.Repository,
 		tree = wt.Filesystem
 	}
 	budget := &statusBudget{ctx: ctx, deadline: statusDeadline(ctx)}
-	convert := newConversions(repo, tree, indexLookup(nil), configs, cerr, budget)
+	convert := newConversions(req, repo, tree, indexLookup(nil), configs, cerr, budget)
 	binary := map[string]bool{}
 	for name := range changeNames(changes) {
 		if name != "" && convert.of(name).binary {
@@ -1103,7 +1103,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	// matching of the lines may use up the call's, and is then coarser, which a
 	// file's attributes cannot be.
 	attributeTime := &statusBudget{ctx: ctx, deadline: statusDeadline(ctx)}
-	convert := newConversions(repo, wt.Filesystem, entryOf, configs, cerr, attributeTime)
+	convert := newConversions(req, repo, wt.Filesystem, entryOf, configs, cerr, attributeTime)
 	how := make(map[string]conversion, len(paths))
 	for _, path := range paths {
 		how[path] = convert.of(path)

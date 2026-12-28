@@ -21,6 +21,7 @@ import (
 	"github.com/go-git/go-git/v5/storage/filesystem"
 
 	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -83,16 +84,24 @@ type conversion struct {
 // edit nobody made. So it is neither called clean nor called modified.
 const notCompared git.StatusCode = 'F'
 
-// newConversions reads repo's as git reads them for the working tree at tree.
-func newConversions(repo *git.Repository, tree billy.Filesystem, entryOf func(string) *index.Entry,
+// newConversions reads repo's as git reads them for the working tree at tree, nil
+// for a bare one, for req, whose path gate a file the config names is put to.
+func newConversions(req plugin.Request, repo *git.Repository, tree billy.Filesystem, entryOf func(string) *index.Entry,
 	configs []scopedConfig, cerr error, budget *statusBudget,
 ) *conversions {
+	files := &repoFiles{req: req}
+	defer files.close()
 	var gitDir billy.Filesystem
+	root := ""
 	if store, ok := repo.Storer.(*filesystem.Storage); ok {
 		gitDir = store.Filesystem()
+		root = gitDir.Root()
+	}
+	if tree != nil {
+		root = tree.Root()
 	}
 	return &conversions{
-		attributes: newAttributesRead(tree, gitDir, entryOf, repo.Storer, cerr == nil && ignoreCase(configs), budget),
+		attributes: newAttributesRead(rootAttributeSources(configs, cerr, root, files), tree, gitDir, entryOf, repo.Storer, cerr == nil && ignoreCase(configs), budget),
 		tree:       tree, entryOf: entryOf, auto: cerr == nil && autoCRLF(configs), configs: configs, cerr: cerr, budget: budget,
 	}
 }

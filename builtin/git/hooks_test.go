@@ -268,7 +268,7 @@ func machineConfig(t *testing.T, gitconfig string) (home string) {
 	t.Setenv("XDG_CONFIG_HOME", "")
 	for _, name := range []string{
 		"GIT_CONFIG_SYSTEM", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "DEVELOPER_DIR",
-		"GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS",
+		"GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_ATTR_NOSYSTEM",
 	} {
 		unsetenv(t, name)
 	}

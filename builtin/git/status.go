@@ -46,9 +46,9 @@ func statusCapability() plugin.Capability {
 			"another commit, or with a change inside it, is listed as modified, honouring its ignore setting. " +
 			"A file taken out of the index and kept on disk (`git rm --cached`) is the two rows git prints, " +
 			"the `D` that is staged and the untracked file. " +
-			"A file is compared with its line endings as git stores them (.gitattributes, core.autocrlf); one git " +
-			"reads through a filter first, as git-lfs has it do, is `not compared` where its bytes differ, since " +
-			"a filter is a program and none is run. " +
+			"A file is compared with its line endings as git stores them (.gitattributes, core.attributesFile, " +
+			"core.autocrlf); one git reads through a filter first, as git-lfs has it do, is `not compared` where its " +
+			"bytes differ, since a filter is a program and none is run. " +
 			"It ignores what git ignores (.gitignore, info/exclude, core.excludesFile) up to 1 MiB and 10000 " +
 			"patterns; a pattern file past that, or a .gitignore that is a symbolic link, is skipped with a " +
 			"warning. Past two seconds it " +
@@ -274,7 +274,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 		}
 		kindChanges(repo, tree, status, budget)
 		if idx != nil {
-			how := newConversions(repo, disk, indexLookup(idx), configs, cerr, budget)
+			how := newConversions(req, repo, disk, indexLookup(idx), configs, cerr, budget)
 			maps.Copy(notes.filters, how.settle(status, opened))
 			notes.attributes = how.attributes.unapplied()
 			leaveOutMarked(store, idx, status, notes.filters, configs)

@@ -188,14 +188,14 @@ func (keepEverything) Match([]string, bool) gitignore.MatchResult { return gitig
 // ignoresRead is what one status has read of its ignore files, and how it
 // matches a path against them: what it may still read (patternsLeft), each
 // file it has decided on, by its path in the working tree or as the answer
-// names it, the files it reads ahead of any .gitignore (excludeSource),
+// names it, the files it reads ahead of any .gitignore (rootSource),
 // whether it matches without regard to case (ignoreCase), the working tree
 // it reads each .gitignore from, each directory it has decided on, and the
 // call's budget, which the reading and the matching are held to.
 type ignoresRead struct {
 	left   patternsLeft
 	files  map[string]ignoreFile
-	root   []excludeSource
+	root   []rootSource
 	fold   bool
 	tree   billy.Filesystem
 	dirs   map[string]*ignoreDir
@@ -233,19 +233,20 @@ type ignoreDir struct {
 	chain    []ignoreFile
 }
 
-func newIgnoresRead(root []excludeSource, fold bool, tree billy.Filesystem, budget *statusBudget) *ignoresRead {
+func newIgnoresRead(root []rootSource, fold bool, tree billy.Filesystem, budget *statusBudget) *ignoresRead {
 	return &ignoresRead{
 		left: allPatterns("ignore file"), files: map[string]ignoreFile{}, root: root,
 		fold: fold, tree: tree, dirs: map[string]*ignoreDir{}, budget: budget,
 	}
 }
 
-// excludeSource is a file of patterns git applies to the whole working tree
-// before any .gitignore: the one core.excludesFile names, and the
-// repository's own info/exclude. shown is how the answer names it, and why,
-// where it is set, is why it is not read at all.
+// rootSource is a file of patterns git applies to the whole working tree
+// before any it finds there: the one core.excludesFile names, and the
+// repository's own info/exclude, and for attributes the one core.attributesFile
+// names and the machine's own (rootAttributeSources). shown is how the answer
+// names it, and why, where it is set, is why it is not read at all.
 //
-// **go-git's status applied neither.** It reads no core.excludesFile at all,
+// **go-git's status applied neither of the first two.** It reads no core.excludesFile at all,
 // not even git's default ~/.config/git/ignore, so a file ignored there, a .env
 // or a .DS_Store on every machine its owner uses, was listed as untracked and
 // git.diff showed the .env whole. And the .git/info/exclude it looks for is
@@ -253,7 +254,7 @@ func newIgnoresRead(root []excludeSource, fold bool, tree billy.Filesystem, budg
 // .git, so a repository's info/exclude was never applied either. Both are
 // read here, the excludes file first, and consulted after every .gitignore,
 // the excludes file last, as git consults them.
-type excludeSource struct {
+type rootSource struct {
 	shown string
 	fs    billy.Filesystem
 	name  string
@@ -785,67 +786,81 @@ func mayIgnore(reach map[string]bool, path string) bool {
 
 // rootExcludeSources is the files git applies to the whole of repo's working
 // tree, at root, before any .gitignore, in the order it reads them
-// (excludeSource). configs is the config git reads for repo (gitConfigs), or
-// cerr why it could not be read, and confine the host's path gate.
-//
-// **A core.excludesFile the repository's own config names is put to the gate
-// first.** The config is a file a caller can write inside the root, and it
-// can name any file on the machine: its lines would be read as patterns, and
-// which files the status then lists would say whether one of them matched.
-// So it is judged as a path a caller sent, and read where the gate judged
-// it, over MCP from the directory of the roots it lies under (files): read by
-// name, the directory holding it swapped for a link out of the roots after
-// the judgement had the status apply the patterns of the file of the same
-// name at the link's far end. So is one a file the repository's config
-// includes names, which is read in the repository's scope. One the
-// operator's own config names, or git's default, is the operator's choice
-// and read wherever it is, as git.hooks reads their core.hooksPath; nothing
-// of it is shown but its name.
+// (rootSource, namedSource).
 func rootExcludeSources(repo *git.Repository, configs []scopedConfig, cerr error, root string,
 	files *repoFiles,
-) []excludeSource {
-	var out []excludeSource
-	noValue := valuelessIn(configs, "core", "excludesFile")
-	switch p, writes, why := excludesFile(configs, root); {
+) []rootSource {
+	out := namedSource(configs, cerr, root, "excludesFile", "ignore", files)
+	if store, ok := repo.Storer.(*filesystem.Storage); ok {
+		out = append(out, rootSource{shown: ".git/info/exclude", fs: store.Filesystem(), name: filepath.Join("info", "exclude")})
+	}
+	return out
+}
+
+// namedSource is the file of patterns core's key names for the working tree at
+// root, or git's default for it, the file called byDefault in git's own config
+// directory (namedFile), and none where there is none to read. configs is the
+// config git reads for the repository (gitConfigs), or cerr why it could not
+// be read, and files the call's, which hold the host's path gate.
+//
+// **A core.excludesFile the repository's own config names is put to the gate
+// first**, and a core.attributesFile as it is. The config is a file a caller can
+// write inside the root, and it can name any file on the machine: its lines
+// would be read as patterns, and which files the status then lists would say
+// whether one of them matched. So it is judged as a path a caller sent, and
+// read where the gate judged it, over MCP from the directory of the roots it
+// lies under (files): read by name, the directory holding it swapped for a link
+// out of the roots after the judgement had the status apply the patterns of the
+// file of the same name at the link's far end. So is one a file the
+// repository's config includes names, which is read in the repository's scope.
+// One the operator's own config names, or git's default, is the operator's
+// choice and read wherever it is, as git.hooks reads their core.hooksPath;
+// nothing of it is shown but its name.
+func namedSource(configs []scopedConfig, cerr error, root, key, byDefault string, files *repoFiles) []rootSource {
+	notRead := func(why string) []rootSource { return []rootSource{{shown: "core." + key, why: why}} }
+	noValue := valuelessIn(configs, "core", key)
+	switch p, writes, why := namedFile(configs, root, key, byDefault); {
 	case cerr != nil:
-		out = append(out, excludeSource{shown: "core.excludesFile", why: "reading the config that sets it: " + cerr.Error()})
+		return notRead("reading the config that sets it: " + cerr.Error())
 	case noValue != "":
-		// git reads each setting of core.excludesFile as it comes, and one
-		// with no value at all stops it before it runs ("missing value"),
-		// whatever a later file sets. go-git reads it as set to nothing, no
-		// file, which ignored nothing it named: what it ignores is listed,
-		// and named, as a file past the bounds is.
-		out = append(out, excludeSource{shown: "core.excludesFile", why: noValue +
-			" sets it with no value, which git refuses to run with"})
+		// git reads each setting of the key as it comes, and one with no value at
+		// all stops it before it runs ("missing value"), whatever a later file
+		// sets. go-git reads it as set to nothing, no file, which ignored nothing
+		// it named: what it ignores is listed, and named, as a file past the
+		// bounds is.
+		return notRead(noValue + " sets it with no value, which git refuses to run with")
 	case why != "":
-		out = append(out, excludeSource{shown: "core.excludesFile",
-			why: "the file it names is not one this can tell, since " + why})
-	case filepath.Clean(p) == os.DevNull:
+		return notRead("the file it names is not one this can tell, since " + why)
+	case p == "", filepath.Clean(p) == os.DevNull:
 		// `excludesFile = /dev/null` is how git is told to read no excludes
 		// file, and git reads the null device as a file with nothing in it.
 		// Told apart by its name, before the gate judges it: nothing is
 		// looked at for a path the gate has not judged, and this one holds no
 		// pattern to read.
-	case p != "":
-		s := excludeSource{shown: p}
-		read, where, refusal := placeOf(files.req, p)
-		switch {
-		case where == refused, where == notRead, refusal != nil && writes:
-			s.why = refusedBy(refusal)
-		case where == readByName:
-			fs, name := byName(p)
-			s.fs, s.name = regularFiles{Filesystem: fs}, name
-		default:
-			s.fs, s.name, s.why = excludesBeneath(files, read)
-		}
-		if s.why != "" || s.fs != nil {
-			out = append(out, s)
+		return nil
+	default:
+		return sourceAt(p, writes, files)
+	}
+}
+
+// sourceAt is the pattern file p as git reads it, and none where the roots it
+// lies under have no such file. writes says that a caller over MCP can write
+// the config naming it, whose word opens nothing outside the roots.
+func sourceAt(p string, writes bool, files *repoFiles) []rootSource {
+	s := rootSource{shown: p}
+	read, where, refusal := placeOf(files.req, p)
+	switch {
+	case where == refused, where == notRead, refusal != nil && writes:
+		s.why = refusedBy(refusal)
+	case where == readByName:
+		fs, name := byName(p)
+		s.fs, s.name = regularFiles{Filesystem: fs}, name
+	default:
+		if s.fs, s.name, s.why = sourceBeneath(files, read); s.fs == nil && s.why == "" {
+			return nil
 		}
 	}
-	if store, ok := repo.Storer.(*filesystem.Storage); ok {
-		out = append(out, excludeSource{shown: ".git/info/exclude", fs: store.Filesystem(), name: filepath.Join("info", "exclude")})
-	}
-	return out
+	return []rootSource{s}
 }
 
 // byName is the file p as git reads it, by name wherever its links lead: a
@@ -863,13 +878,13 @@ func byName(p string) (billy.Filesystem, string) {
 	return osfs.New("/"), strings.TrimPrefix(p, "/")
 }
 
-// excludesBeneath is judged, an excludes file inside the roots, as a status
+// sourceBeneath is judged, a pattern file inside the roots, as a status
 // reads it: from the directory of the roots it lies under (files), or why it
 // is not; and nothing at all where it is not there, which git passes over
 // (decide). A name that leads out of the roots is refused as one outside
 // them is, whether or not its far end is there (openBeneath), and opened here
 // to tell, since the status reads it later only to count and apply it.
-func excludesBeneath(files *repoFiles, judged string) (_ billy.Filesystem, name, why string) {
+func sourceBeneath(files *repoFiles, judged string) (_ billy.Filesystem, name, why string) {
 	f, ledOut, err := openBeneath(files.req, judged)
 	if f != nil {
 		_ = f.Close()
@@ -894,19 +909,20 @@ func excludesBeneath(files *repoFiles, judged string) (_ billy.Filesystem, name,
 	return regularFiles{Filesystem: dir}, filepath.Base(judged), ""
 }
 
-// excludesFile is the file core.excludesFile names, as git resolves it, and
-// whether a caller over MCP can write the file of config that sets it
-// (scopedConfig.callerWrites): the value in the last of the files git reads that
-// sets it (gitConfigs), ~ and ~user expanded and a relative one taken from
-// the working tree's root; where none does, git's default,
-// $XDG_CONFIG_HOME/git/ignore, or ~/.config/git/ignore with that unset. ""
-// where it is set to nothing, which git reads as no file. why is what keeps
-// this from telling which file the value names (configPathname).
-func excludesFile(configs []scopedConfig, root string) (path string, writes bool, why string) {
+// namedFile is the file core's key names, core.excludesFile or
+// core.attributesFile, as git resolves it, and whether a caller over MCP can
+// write the file of config that sets it (scopedConfig.callerWrites): the value
+// in the last of the files git reads that sets it (gitConfigs), ~ and ~user
+// expanded and a relative one taken from the working tree's root; where none
+// does, git's default, byDefault in $XDG_CONFIG_HOME/git, or in ~/.config/git
+// with that unset. "" where it is set to nothing, which git reads as no file.
+// why is what keeps this from telling which file the value names
+// (configPathname).
+func namedFile(configs []scopedConfig, root, key, byDefault string) (path string, writes bool, why string) {
 	set := false
 	for _, f := range configs {
-		if core := f.config.Raw.Section("core"); core.HasOption("excludesFile") {
-			path, writes, set = core.Option("excludesFile"), f.callerWrites(), true
+		if core := f.config.Raw.Section("core"); core.HasOption(key) {
+			path, writes, set = core.Option(key), f.callerWrites(), true
 		}
 	}
 	switch {
@@ -919,13 +935,13 @@ func excludesFile(configs []scopedConfig, root string) (path string, writes bool
 		}
 		return against(root, expanded), writes, ""
 	case os.Getenv("XDG_CONFIG_HOME") != "":
-		return filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "git", "ignore"), false, ""
+		return filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "git", byDefault), false, ""
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", false, ""
 	}
-	return filepath.Join(home, ".config", "git", "ignore"), false, ""
+	return filepath.Join(home, ".config", "git", byDefault), false, ""
 }
 
 // ignoreCase reports whether git matches ignore patterns without regard to

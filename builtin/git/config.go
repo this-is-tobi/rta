@@ -376,11 +376,8 @@ func machineConfigSources() []scopedConfig {
 		out = append(out, scopedConfig{scope: scope, path: path})
 	}
 	if !envBool("GIT_CONFIG_NOSYSTEM") {
-		for _, p := range vendorGitConfigs {
+		for _, p := range vendorConfigs() {
 			add("system", p)
-		}
-		if dev := os.Getenv("DEVELOPER_DIR"); dev != "" {
-			add("system", filepath.Join(dev, "usr", "share", "git-core", "gitconfig"))
 		}
 		if p, set := os.LookupEnv("GIT_CONFIG_SYSTEM"); set {
 			add("system", p)
@@ -401,6 +398,15 @@ func machineConfigSources() []scopedConfig {
 		add("global", filepath.Join(home, ".gitconfig"))
 	}
 	return out
+}
+
+// vendorConfigs is vendorGitConfigs and the one of the developer tools
+// DEVELOPER_DIR chooses.
+func vendorConfigs() []string {
+	if dev := os.Getenv("DEVELOPER_DIR"); dev != "" {
+		return append(slices.Clone(vendorGitConfigs), filepath.Join(dev, "usr", "share", "git-core", "gitconfig"))
+	}
+	return vendorGitConfigs
 }
 
 // envBool is an environment variable read as git reads a boolean one

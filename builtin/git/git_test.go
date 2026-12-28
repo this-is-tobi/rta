@@ -38,7 +38,7 @@ func TestMain(m *testing.M) {
 	}
 	for _, name := range []string{
 		"GIT_CONFIG_SYSTEM", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "DEVELOPER_DIR",
-		"GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "XDG_CONFIG_HOME",
+		"GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "XDG_CONFIG_HOME", "GIT_ATTR_NOSYSTEM",
 	} {
 		_ = os.Unsetenv(name)
 	}
