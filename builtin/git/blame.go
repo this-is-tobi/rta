@@ -211,10 +211,6 @@ type boundedHistory struct {
 	storer.EncodedObjectStorer
 	read     int64
 	deadline time.Time
-	// lostTree is the last tree asked for that is not here. Said so to whoever
-	// asked, and kept too, since go-git's comparison of two trees takes a
-	// directory it cannot read for an empty one (renamedFrom).
-	lostTree plumbing.Hash
 }
 
 // errPastDeadline is a blame reading its history past the call's deadline.
@@ -243,11 +239,7 @@ func (s *boundedHistory) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (
 			}
 		}
 	}
-	o, err := s.EncodedObjectStorer.EncodedObject(t, h)
-	if t == plumbing.TreeObject && errors.Is(err, plumbing.ErrObjectNotFound) {
-		s.lostTree = h
-	}
-	return o, err
+	return s.EncodedObjectStorer.EncodedObject(t, h)
 }
 
 // historyTooLarge is a blob past the bound boundedHistory holds each one to,
@@ -511,7 +503,9 @@ func takeShared(runs []lineRun, suspects []suspect, taken *[]suspect) []suspect 
 //
 // A directory at a time, each read only where the entry above it is one: go-git's
 // FindEntry asks for the tree of whatever has the name, and answers of a file that
-// was there before the directory as it does of a tree the repository has lost.
+// was there before the directory as it does of a tree the repository has lost. It also
+// finds nothing under a name that is not safe to write to disk, which nothing here does
+// (headFiles).
 func entryAt(store storer.EncodedObjectStorer, commit *object.Commit, path string) (*object.TreeEntry, error) {
 	tree, err := commit.Tree()
 	if err != nil {
@@ -519,11 +513,11 @@ func entryAt(store storer.EncodedObjectStorer, commit *object.Commit, path strin
 	}
 	for from := 0; ; {
 		name, _, deeper := strings.Cut(path[from:], "/")
-		// Of one name it reads no other tree, and fails where the name is not there.
-		entry, _ := tree.FindEntry(name)
-		if entry == nil || deeper && entry.Mode != filemode.Dir {
+		at := slices.IndexFunc(tree.Entries, func(e object.TreeEntry) bool { return e.Name == name })
+		if at < 0 || deeper && tree.Entries[at].Mode != filemode.Dir {
 			return nil, nil
 		}
+		entry := &tree.Entries[at]
 		if !deeper {
 			return entry, nil
 		}
@@ -597,24 +591,23 @@ func (w *blameWalk) parentVersions(ctx context.Context, o *origin) ([]parentVers
 
 // renamedFrom is the path, and the blob, of the file a commit renamed to
 // path, as a diff of the commit pairs its files (detectRenames), held to git's
-// limit (renameOptions): "" where path was added rather than renamed. The trees are compared and no file in them is
-// line-diffed; go-git's blame built the whole patch of the commit to find the
-// one rename, matching the lines of every file it changed. What rename
-// detection reads is counted by the store the trees were read through
-// (boundedHistory), and the comparison of the trees stops at the walk's
-// deadline, as those reads do: an octopus merge that added the file compares
-// its tree with each parent's, and each comparison of a tree of a million
-// files costs a second.
+// limit (renameOptions): "" where path was added rather than renamed. The trees
+// are compared and no file in them is line-diffed; go-git's blame built the
+// whole patch of the commit to find the one rename, matching the lines of every
+// file it changed. What rename detection reads is counted by the store the trees
+// were read through (boundedHistory), and the comparison of the trees stops at
+// the walk's deadline, as those reads do: an octopus merge that added the file
+// compares its tree with each parent's, and each comparison of a tree of a
+// million files costs a second.
 //
 // A directory the repository has lost is one the file may have come from, or one
 // whose files all look removed, and what is lost is said rather than either.
 func renamedFrom(ctx context.Context, store *boundedHistory, deadline time.Time, parent, tree *object.Tree, path string) (
 	string, plumbing.Hash, error,
 ) {
-	const compared = " compared to find what it was renamed from"
 	bounded, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-	changes, err := object.DiffTreeWithOptions(bounded, parent, tree, nil)
+	changes, err := changedFiles(bounded, store, parent, tree)
 	if err == nil {
 		settled, rest := sameContent(changes)
 		if changes = settled; !slices.ContainsFunc(settled, func(c *object.Change) bool { return c.To.Name == path }) {
@@ -625,13 +618,10 @@ func renamedFrom(ctx context.Context, store *boundedHistory, deadline time.Time,
 		if ctx.Err() == nil && bounded.Err() != nil {
 			return "", plumbing.ZeroHash, errPastDeadline
 		}
-		if errors.Is(err, plumbing.ErrObjectNotFound) {
-			err = &lostObject{"a file" + compared}
+		if lost := (*lostObject)(nil); errors.Is(err, plumbing.ErrObjectNotFound) && !errors.As(err, &lost) {
+			err = &lostObject{"a file" + renameCompared}
 		}
 		return "", plumbing.ZeroHash, err
-	}
-	if !store.lostTree.IsZero() {
-		return "", plumbing.ZeroHash, lostAs(plumbing.ErrObjectNotFound, "a directory"+compared, store.lostTree)
 	}
 	for _, ch := range changes {
 		if ch.To.Name == path && ch.From.Name != "" && ch.From.TreeEntry.Mode.IsFile() {
@@ -639,6 +629,89 @@ func renamedFrom(ctx context.Context, store *boundedHistory, deadline time.Time,
 		}
 	}
 	return "", plumbing.ZeroHash, nil
+}
+
+// renameCompared is what a file or a directory that is lost was read for.
+const renameCompared = " compared to find what it was renamed from"
+
+// changedFiles is each file that is not the same in two trees, either of which may be
+// nil, read through store.
+//
+// **Not go-git's comparison, which goes into no directory whose name is not safe to write
+// to disk.** One with a control character in its name, changed by a commit that renamed
+// the file, failed the blame whole, though it had nothing to do with it; and a directory
+// that is lost is taken there for the end of the one it is in. Nothing here writes a name
+// anywhere, nor shows one.
+func changedFiles(ctx context.Context, store storer.EncodedObjectStorer, from, to *object.Tree) (object.Changes, error) {
+	type directory struct {
+		path  string
+		trees [2]*plumbing.Hash
+	}
+	var root directory
+	for i, t := range []*object.Tree{from, to} {
+		if t != nil {
+			root.trees[i] = &t.Hash
+		}
+	}
+	var changes object.Changes
+	// The last one found is the next read, so that no more wait than are beside the ones on
+	// the way down to it: a tree may hold one directory many times over, at every level.
+	for left := []directory{root}; len(left) > 0; {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		dir := left[len(left)-1]
+		left = left[:len(left)-1]
+		var sides [2]*object.Tree
+		for i, h := range dir.trees {
+			if h == nil {
+				continue
+			}
+			t, err := object.GetTree(store, *h)
+			if err != nil {
+				return nil, lostAs(err, "a directory"+renameCompared, *h)
+			}
+			sides[i] = t
+		}
+		entries := map[string][2]object.TreeEntry{}
+		for i, t := range sides {
+			if t == nil {
+				continue
+			}
+			for _, e := range t.Entries {
+				both := entries[e.Name]
+				both[i] = e
+				entries[e.Name] = both
+			}
+		}
+		for name, both := range entries {
+			if both[0] == both[1] {
+				continue
+			}
+			path := dir.path + name
+			var in [2]*plumbing.Hash
+			var files [2]object.ChangeEntry
+			for i, e := range both {
+				switch e.Mode {
+				case filemode.Empty:
+				case filemode.Dir:
+					in[i] = &e.Hash
+				default:
+					// go-git opens it by the name of the entry, and holds that one to
+					// what is safe to write too; what it was called is the path.
+					e.Name = "file"
+					files[i] = object.ChangeEntry{Name: path, Tree: sides[i], TreeEntry: e}
+				}
+			}
+			if in != [2]*plumbing.Hash{} {
+				left = append(left, directory{path + "/", in})
+			}
+			if files != [2]object.ChangeEntry{} {
+				changes = append(changes, &object.Change{From: files[0], To: files[1]})
+			}
+		}
+	}
+	return changes, nil
 }
 
 // mergeSuspects is the lines of two lists waiting at one version, in the
