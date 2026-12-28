@@ -177,14 +177,18 @@ func TestAFileIsComparedWithItsLineEndingsAsGitStoresThem(t *testing.T) {
 	// The rules git has for a file nobody said is text.
 	const loneCR, nul, noText = "one\r\ntwo\rthree\r\n", "one\r\n\x00\r\n", "one\r\n\x01\x02\r\n"
 	for name, c := range map[string]lineEndingCase{
-		"no rule at all":                   {stored: lf, onDisk: crlf},
-		"text eol=crlf":                    {stored: lf, attributes: "*.txt text eol=crlf\n", onDisk: crlf},
-		"text eol=crlf and a line more":    {stored: lf, attributes: "*.txt text eol=crlf\n", onDisk: crlf + "three\r\n"},
-		"text eol=crlf and LF on disk":     {stored: lf, attributes: "*.txt text eol=crlf\n", onDisk: lf},
-		"eol=crlf alone":                   {stored: lf, attributes: "*.txt eol=crlf\n", onDisk: crlf},
-		"eol=lf alone":                     {stored: lf, attributes: "*.txt eol=lf\n", onDisk: crlf},
-		"text":                             {stored: lf, attributes: "*.txt text\n", onDisk: crlf},
-		"text of what is not":              {stored: "one\n\x00\n", attributes: "*.txt text\n", onDisk: nul},
+		"no rule at all":                {stored: lf, onDisk: crlf},
+		"text eol=crlf":                 {stored: lf, attributes: "*.txt text eol=crlf\n", onDisk: crlf},
+		"text eol=crlf and a line more": {stored: lf, attributes: "*.txt text eol=crlf\n", onDisk: crlf + "three\r\n"},
+		"text eol=crlf and LF on disk":  {stored: lf, attributes: "*.txt text eol=crlf\n", onDisk: lf},
+		"eol=crlf alone":                {stored: lf, attributes: "*.txt eol=crlf\n", onDisk: crlf},
+		"eol=lf alone":                  {stored: lf, attributes: "*.txt eol=lf\n", onDisk: crlf},
+		"text":                          {stored: lf, attributes: "*.txt text\n", onDisk: crlf},
+		"text of what is not":           {stored: "one\n\x00\n", attributes: "*.txt text\n", onDisk: nul},
+		// Text on disk by the length of its ident, and not as it is stored: git finds no
+		// CRLF to keep in that, and turns the one on disk.
+		"text=auto, by its ident alone":    {stored: "$Id$\x01\r\n", attributes: "* text=auto ident\n", onDisk: "$Id: " + strings.Repeat("a", 200) + "$\x01\r\n"},
+		"text=auto, of what was empty":     {stored: "", attributes: "* text=auto\n", onDisk: "one\n"},
 		"text=auto":                        {stored: lf, attributes: "* text=auto\n", onDisk: crlf + "three\r\n"},
 		"text=auto eol=crlf":               {stored: lf, attributes: "* text=auto eol=crlf\n", onDisk: crlf},
 		"text=auto, a CR alone":            {stored: "one\ntwo\rthree\n", attributes: "* text=auto\n", onDisk: loneCR},

@@ -14,7 +14,7 @@ import (
 // leaveOutMarked takes out of status what the working tree holds of each path
 // git was told not to look at there, with `git update-index --assume-unchanged`
 // or --skip-worktree, which a sparse checkout does for every file it leaves
-// out. What is staged of one is still listed. filters are the files the status
+// out. What is staged of one is still listed. unread are the files the status
 // left not compared, and lose the same paths.
 //
 // **go-git keeps the second mark and drops the first.** A file marked
@@ -24,7 +24,7 @@ import (
 //
 // A file in place that a sparse checkout should have left out is compared after
 // all, as git takes the mark off one it finds.
-func leaveOutMarked(store *filesystem.Storage, idx *index.Index, status git.Status, filters map[string]string,
+func leaveOutMarked(store *filesystem.Storage, idx *index.Index, status git.Status, unread map[string]readThrough,
 	configs []scopedConfig,
 ) {
 	changed := false
@@ -44,7 +44,7 @@ func leaveOutMarked(store *filesystem.Storage, idx *index.Index, status git.Stat
 			continue
 		}
 		unmodified(status, e.Name)
-		delete(filters, e.Name)
+		delete(unread, e.Name)
 	}
 }
 

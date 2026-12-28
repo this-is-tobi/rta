@@ -2,6 +2,7 @@ package git
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -25,9 +26,9 @@ import (
 )
 
 // conversions is what git does to each file of a working tree before it
-// compares it with what it has stored, its line endings and its `$Id$`, read
-// from the attributes the file is given, core.autocrlf and the filters the
-// config defines.
+// compares it with what it has stored, its encoding, its line endings and its
+// `$Id$`, read from the attributes the file is given, core.autocrlf and the
+// filters the config defines.
 //
 // **go-git compares the bytes on disk with the bytes stored, and git does
 // not.** A file checked out with CRLF, which `*.bat text eol=crlf` asks of it
@@ -64,25 +65,55 @@ const (
 )
 
 type conversion struct {
+	// through is what git reads the file through first, which this does not.
+	through readThrough
+	// from is the encoding git reads the file from, nil where it is the UTF-8 it
+	// stores.
+	from  *encoding
 	lines lineEndings
 	// ident is a file git stores each `$Id: ... $` of as `$Id$` (identWriter).
 	ident bool
-	// filter is the one git runs a program for, "" for none.
-	filter string
 	// binary is a file whose lines git shows none of, whatever it holds: `-diff`,
 	// which `binary` gives too. A driver diff names has no say here: what it
 	// adds is a program, and none is run.
 	binary bool
 }
 
+// readThrough is what git reads a file through before it compares it, and this
+// does not: a filter it runs a program for, or an encoding, by its name, which
+// this has no table of (encoding) or in which the file is unalike to each git
+// (errReadUnalike). It is the zero value for neither.
+type readThrough struct {
+	filter, encoding string
+	unalike          bool
+}
+
+// why is why a file git reads so is not diffed.
+func (t readThrough) why() string {
+	switch {
+	case t.filter != "":
+		return "git reads it through the filter " + t.filter + " first, a program this never runs"
+	case t.unalike:
+		return "git reads it from the encoding " + t.encoding + " first, and what it holds is not read alike by every build of git"
+	}
+	return "git reads it from the encoding " + t.encoding + " first, which this has no table of"
+}
+
+// unalike is what git reads a file through that every build of it does not read
+// alike (errReadUnalike).
+func (how conversion) unalike() readThrough {
+	return readThrough{encoding: how.from.name, unalike: true}
+}
+
 // none reports whether git compares the file as it is.
 func (how conversion) none() bool {
-	return how.filter == "" && how.lines == asTheyAre && !how.ident
+	return how.through == readThrough{} && how.from == nil && how.lines == asTheyAre && !how.ident
 }
 
 // into is a writer to which a file is written as it is, and from which `to`
-// gets it as git stores it, once closed: its line endings, those of a file that
-// may be text as those of one that is, and then its `$Id$`, in git's order.
+// gets it as git stores it, once closed: its encoding, its line endings, those
+// of a file that may be text as those of one that is, and then its `$Id$`, in
+// git's order.
 func (how conversion) into(to io.Writer) io.WriteCloser {
 	var w io.WriteCloser = stored{to}
 	if how.ident {
@@ -90,6 +121,9 @@ func (how conversion) into(to io.Writer) io.WriteCloser {
 	}
 	if how.lines == toLF || how.lines == toLFWhereText {
 		w = &lfWriter{to: w}
+	}
+	if how.from != nil {
+		w = &utf8Writer{to: w, from: *how.from}
 	}
 	return w
 }
@@ -100,14 +134,15 @@ type stored struct{ io.Writer }
 func (stored) Close() error { return nil }
 
 // notCompared is the state of a file whose bytes are not those stored, and
-// which git compares only after a filter has read it.
+// which git compares only after reading it through what this has not (readThrough).
 //
 // **The filter is a program, and it is never run.** Its name comes from a
 // .gitattributes any commit can carry, and running what a repository names is
 // what a read of it must never do. Without it the difference says nothing: a
 // file git-lfs keeps is a pointer of three lines in the repository and the
 // whole file on disk, and as `M` every one whose timestamp moved read as an
-// edit nobody made. So it is neither called clean nor called modified.
+// edit nobody made. So it is neither called clean nor called modified, and no
+// more is one in an encoding this cannot read.
 const notCompared git.StatusCode = 'F'
 
 // newConversions reads repo's as git reads them for the working tree at tree, nil
@@ -173,7 +208,20 @@ func (c *conversions) of(path string) conversion {
 	given := c.attributes.of(path)
 	var how conversion
 	if filter := given["filter"]; filter.given == attributeValue && c.runs(filter.value) {
-		how.filter = filter.value
+		how.through.filter = filter.value
+	}
+	// Set with no value, it is one git refuses to run with.
+	if named := given["working-tree-encoding"]; named.given == attributeValue && named.value != "" {
+		name := utfName(named.value)
+		from, known := encodings[name]
+		switch {
+		case known:
+			from.name = named.value
+			how.from = &from
+		case name != "8":
+			// The repository's word, of any length: cut to what a name takes.
+			how.through.encoding = format.Clip(named.value, 40)
+		}
 	}
 	if lines, ok := given["diff"]; ok {
 		how.binary = lines.given == attributeUnset
@@ -216,7 +264,7 @@ func linesOf(given map[string]attribute, name string) lineEndings {
 }
 
 // settle puts right what status says of the files go-git compared by their
-// bytes, and gives the filter of each it leaves not compared. opened is the
+// bytes, and gives what git reads each it leaves not compared through. opened is the
 // tracked files go-git read to compare: any other it knew by its timestamp, as
 // git does, and looked no further at.
 //
@@ -228,8 +276,8 @@ func linesOf(given map[string]attribute, name string) lineEndings {
 //
 // And a file that is not the size the index knows is modified whatever it holds
 // (resized), one behind a filter too, which that says without the filter.
-func (c *conversions) settle(status git.Status, opened []string) map[string]string {
-	filters := map[string]string{}
+func (c *conversions) settle(status git.Status, opened []string) map[string]readThrough {
+	unread := map[string]readThrough{}
 	modified := modifiedPaths(status)
 	for _, path := range opened {
 		fs, listed := status[path]
@@ -237,7 +285,7 @@ func (c *conversions) settle(status git.Status, opened []string) map[string]stri
 			continue
 		}
 		if c.budget.past() {
-			return filters
+			return unread
 		}
 		entry := c.entryOf(path)
 		if entry == nil || kindOf(entry.Mode) != filemode.Regular {
@@ -248,19 +296,27 @@ func (c *conversions) settle(status git.Status, opened []string) map[string]stri
 			continue
 		}
 		info, err := c.tree.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() ||
-			!resized(info, entry) && (how.filter != "" || !c.converts(path, info, how)) {
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		state, through := git.Modified, readThrough{}
+		if !resized(info, entry) {
+			state, through = c.state(path, info, entry, how, true)
+		}
+		if state == git.Unmodified {
 			continue
 		}
 		if !listed {
 			fs = &git.FileStatus{Staging: git.Unmodified}
 			status[path] = fs
 		}
-		fs.Worktree = git.Modified
+		if fs.Worktree = state; state == notCompared {
+			unread[path] = through
+		}
 	}
 	for _, path := range modified {
 		if c.budget.past() {
-			return filters
+			return unread
 		}
 		entry := c.entryOf(path)
 		if entry == nil || kindOf(entry.Mode) != filemode.Regular {
@@ -274,15 +330,48 @@ func (c *conversions) settle(status git.Status, opened []string) map[string]stri
 		if err != nil || !info.Mode().IsRegular() || resized(info, entry) || !sameMode(info, entry) {
 			continue
 		}
-		switch {
-		case how.filter != "":
+		switch state, through := c.state(path, info, entry, how, false); state {
+		case notCompared:
 			status[path].Worktree = notCompared
-			filters[path] = how.filter
-		case c.sameAsStored(path, info, entry, how):
+			unread[path] = through
+		case git.Unmodified:
 			unmodified(status, path)
 		}
 	}
-	return filters
+	return unread
+}
+
+// state is that of the file at path, which is the size git last saw, beside what
+// entry records of it, and what git reads it through where that is not told.
+// sameBytes says that it holds what entry records, before git converts it.
+//
+// **Of a file behind a filter those bytes are the answer.** What is stored came out
+// of the filter, and git asks of one that it leaves alone what it made itself: a
+// pointer git-lfs has not fetched the file of is what is stored. No encoding is
+// asked that: UTF-8 read from another one is other text.
+func (c *conversions) state(path string, info os.FileInfo, entry *index.Entry, how conversion, sameBytes bool) (
+	git.StatusCode, readThrough,
+) {
+	if sameBytes {
+		how.through.filter = ""
+	}
+	if how.through != (readThrough{}) {
+		return notCompared, how.through
+	}
+	var same bool
+	var err error
+	if sameBytes && how.from == nil {
+		same = !c.converts(path, info, how)
+	} else {
+		same, err = c.sameAsStored(path, info, entry, how, sameBytes)
+	}
+	switch {
+	case errors.Is(err, errReadUnalike):
+		return notCompared, how.unalike()
+	case same:
+		return git.Unmodified, readThrough{}
+	}
+	return git.Modified, readThrough{}
 }
 
 // resized reports whether a file is not the size it had when git last compared
@@ -325,34 +414,69 @@ func unmodified(status git.Status, path string) {
 }
 
 // sameAsStored reports whether the file at path, converted as how says, is the
-// content entry records.
+// content entry records, failing where that is for the build of git to say
+// (errReadUnalike). sameBytes says that it is before git converts it.
 //
 // **A size tells most changed files apart without a read.** Each CRLF read as
 // an LF is a byte less, and each `$Id$` is shorter than what git wrote for it,
 // so a file no longer than what is stored has nothing that would make it that.
-func (c *conversions) sameAsStored(path string, info os.FileInfo, entry *index.Entry, how conversion) bool {
+// One in another encoding may be shorter, by a third at most: three bytes of UTF-8
+// for two.
+//
+// **What is stored is never read, which may be any size.** The line endings of a
+// file that may be text are git's to turn or to leave by what is stored of it
+// (storedWithCRLF). But a file is what is stored as it is left only where that has
+// its CRLFs, and as it is turned only where that has none, so both are hashed in the
+// one read of it, and the hash says which.
+func (c *conversions) sameAsStored(path string, info os.FileInfo, entry *index.Entry, how conversion, sameBytes bool) (bool, error) {
 	size, err := c.attributes.store.EncodedObjectSize(entry.Hash)
-	if err != nil || info.Size() <= size {
-		return false
+	switch {
+	case err != nil:
+		return false, err
+	case size > info.Size()+info.Size()/2, how.from == nil && info.Size() <= size && !sameBytes:
+		return false, nil
 	}
-	// A file with nothing to convert but line endings git leaves is not what is
-	// stored, since its bytes are not, and one read tells both. With something
-	// else to convert, git may leave them and it still be the same.
-	if how.ident {
-		how = c.decided(path, how, func(w io.Writer) error { return c.read(path, info, w) })
+	text := conversion{from: how.from}
+	how.from = nil
+	turned, left := how, how
+	if how.lines == toLFWhereText {
+		turned.lines, left.lines = toLF, asTheyAre
 	}
-	var seen textStats
-	h := plumbing.NewHasher(plumbing.BlobObject, size)
-	w := how.into(h)
-	if c.read(path, info, io.MultiWriter(&seen, w)) != nil || w.Close() != nil {
-		return false
+	var seen, kept textStats
+	asTurned, asLeft := plumbing.NewHasher(plumbing.BlobObject, size), plumbing.NewHasher(plumbing.BlobObject, size)
+	to := []io.WriteCloser{turned.into(asTurned)}
+	all := []io.Writer{&seen, to[0]}
+	// With nothing else to convert, a file left as it is is its own bytes.
+	if how.lines == toLFWhereText && (how.ident || text.from != nil || sameBytes) {
+		to = append(to, left.into(io.MultiWriter(&kept, asLeft)))
+		all = append(all, to[1])
 	}
-	return h.Sum() == entry.Hash && (how.lines != toLFWhereText || !seen.binary())
+	w := text.into(io.MultiWriter(all...))
+	err = c.read(path, info, w)
+	for _, part := range append([]io.WriteCloser{w}, to...) {
+		if err == nil {
+			err = part.Close()
+		}
+	}
+	switch {
+	case errors.Is(err, errTakenAsItIs):
+		return c.sameAsStored(path, info, entry, how, sameBytes)
+	case err != nil:
+		return false, err
+	case how.lines != toLFWhereText:
+		return asTurned.Sum() == entry.Hash, nil
+	}
+	turns := seen.crlf > 0 && !seen.binary()
+	if turns && asTurned.Sum() == entry.Hash {
+		return true, nil
+	}
+	return len(to) > 1 && asLeft.Sum() == entry.Hash && (!turns || kept.crlf > 0 && !kept.binary()), nil
 }
 
 // converts reports whether git makes anything else of the file at path, whose
-// bytes are the ones stored, than what it holds. Each conversion that changes a
-// file makes it shorter, so the length tells.
+// bytes are the ones stored, and which it reads from no other encoding, than what
+// it holds. Each conversion that changes a file makes it shorter, so the length
+// tells.
 func (c *conversions) converts(path string, info os.FileInfo, how conversion) bool {
 	// A CRLF in a file that may be text is one stored with it, which git leaves.
 	if how.lines == toLFWhereText {
@@ -374,22 +498,6 @@ func (n *byteCount) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// decided is how with nothing left to tell of the file at path, which read
-// writes: whether git reads its line endings, where that is for what it holds
-// (toLFWhereText).
-func (c *conversions) decided(path string, how conversion, read func(io.Writer) error) conversion {
-	if how.lines != toLFWhereText {
-		return how
-	}
-	var seen textStats
-	if read(&seen) == nil && seen.crlf > 0 && !seen.binary() && !c.storedWithCRLF(path) {
-		how.lines = toLF
-	} else {
-		how.lines = asTheyAre
-	}
-	return how
-}
-
 // read copies the file at path to w, no further than the size info gives it and
 // for as long as the budget lasts.
 func (c *conversions) read(path string, info os.FileInfo, w io.Writer) error {
@@ -403,42 +511,78 @@ func (c *conversions) read(path string, info os.FileInfo, w io.Writer) error {
 	return err
 }
 
-// asStored is content, what the file at path holds, as git would store it.
-func (c *conversions) asStored(path, content string, how conversion) string {
-	read := func(w io.Writer) error {
-		_, err := io.WriteString(w, content)
-		return err
+// asStored is content, what the file at path holds, as git would store it, and
+// fails where that is not told.
+func (c *conversions) asStored(path, content string, how conversion) (string, error) {
+	if how.from != nil {
+		decoded, err := converted(content, conversion{from: how.from})
+		switch {
+		case err == nil:
+			content = decoded
+		case !errors.Is(err, errTakenAsItIs):
+			return "", notDiffable(how.unalike().why())
+		}
+		how.from = nil
 	}
-	how = c.decided(path, how, read)
+	if how.lines == toLFWhereText {
+		var seen textStats
+		if _, err := io.WriteString(&seen, content); err != nil {
+			return "", err
+		}
+		how.lines = asTheyAre
+		if seen.crlf > 0 && !seen.binary() {
+			left, err := c.storedWithCRLF(path)
+			if err != nil {
+				return "", err
+			}
+			if !left {
+				how.lines = toLF
+			}
+		}
+	}
 	if how.none() {
-		return content
+		return content, nil
 	}
-	var out strings.Builder
-	w := how.into(&out)
-	if read(w) != nil || w.Close() != nil {
-		return content
-	}
-	return out.String()
+	return converted(content, how)
 }
 
-// storedWithCRLF reports whether the index holds path as text with a CRLF in it.
-func (c *conversions) storedWithCRLF(path string) bool {
+// converted is content as how converts it, in pieces: a file a diff shows is up to
+// maxDiffBytes long, and each writer copies what it is given whole.
+func converted(content string, how conversion) (string, error) {
+	var out strings.Builder
+	w := how.into(&out)
+	if _, err := io.Copy(w, struct{ io.Reader }{strings.NewReader(content)}); err != nil {
+		return "", err
+	}
+	if err := w.Close(); err != nil {
+		return "", err
+	}
+	return out.String(), nil
+}
+
+// storedWithCRLF reports whether the index holds path as text with a CRLF in it,
+// failing where that is more than a side of a diff may be.
+func (c *conversions) storedWithCRLF(path string) (bool, error) {
 	entry := c.entryOf(path)
 	if entry == nil {
-		return false
+		return false, nil
+	}
+	if size, err := c.attributes.store.EncodedObjectSize(entry.Hash); err == nil && size > maxDiffBytes {
+		return false, notDiffable(fmt.Sprintf("what is staged of it, by which git reads its line endings, is larger than %d MiB",
+			maxDiffBytes>>20))
 	}
 	blob, err := object.GetBlob(c.attributes.store, entry.Hash)
 	if err != nil {
-		return false
+		return false, nil
 	}
 	r, err := blob.Reader()
 	if err != nil {
-		return false
+		return false, nil
 	}
 	defer func() { _ = r.Close() }()
 	var seen textStats
 	_, err = io.Copy(&seen, r)
-	return err == nil && seen.crlf > 0 && !seen.binary()
+	return err == nil && seen.crlf > 0 && !seen.binary(), nil
 }
 
 var crlf = []byte("\r\n")
@@ -512,35 +656,56 @@ func (s *textStats) binary() bool {
 	return s.loneCR > 0 || s.last == '\r' || s.nul > 0 || s.printable>>7 < odd
 }
 
-// behindFilter is why a file git reads through a filter is not diffed.
-func behindFilter(name string) string {
-	return "git reads it through the filter " + name + " first, a program this never runs"
-}
-
-// filteredFiles is the tail of a diff naming the files it left not compared,
-// none of which it can say changed.
-func filteredFiles(paths []string, filters map[string]string) string {
+// filesNotCompared is the tail of a diff naming the files it left not compared,
+// none of which it can say changed, unread being what git reads each through.
+func filesNotCompared(paths []string, unread map[string]readThrough) string {
 	var b strings.Builder
 	for _, p := range paths {
-		fmt.Fprintf(&b, "%s not compared: %s\n", p, behindFilter(filters[p]))
+		fmt.Fprintf(&b, "%s not compared: %s\n", p, unread[p].why())
 	}
 	return b.String()
 }
 
-// filteredWarning is the status's for the files it left not compared, filters
-// being the filter of each.
-func filteredWarning(filters map[string]string) view.Error {
-	paths := slices.Sorted(maps.Keys(filters))
-	names := slices.Compact(slices.Sorted(maps.Values(filters)))
-	more := ""
-	if n := len(paths); n > 5 {
-		paths, more = paths[:5], fmt.Sprintf(" and %d more", n-5)
+// firstFive is names in a sentence, as many as one holds.
+func firstFive(names []string) string {
+	if n := len(names); n > 5 {
+		return fmt.Sprintf("%s and %d more", strings.Join(names[:5], ", "), n-5)
 	}
-	return view.Error{
-		Code: "git.status.filter",
-		Message: fmt.Sprintf("%s not compared: git reads %s through a filter first (%s), a program this never runs: %s%s",
-			format.CountOf(len(filters), "file"), format.Plural(len(filters), "it", "them"), strings.Join(names, ", "),
-			strings.Join(paths, ", "), more),
-		Hint: "`git status` runs the filter and tells whether " + format.Plural(len(filters), "it", "each") + " changed",
+	return strings.Join(names, ", ")
+}
+
+// notComparedWarnings is the status's for the files it left not compared,
+// unread being what git reads each through: one for the filters, one for the
+// encodings this has no table of and one for those read in more ways than one.
+func notComparedWarnings(unread map[string]readThrough) []view.Error {
+	filters, unknown, unalike := map[string]string{}, map[string]string{}, map[string]string{}
+	for path, t := range unread {
+		switch {
+		case t.filter != "":
+			filters[path] = t.filter
+		case t.unalike:
+			unalike[path] = t.encoding
+		default:
+			unknown[path] = t.encoding
+		}
 	}
+	var out []view.Error
+	add := func(code, how, why, hint string, files map[string]string) {
+		if len(files) == 0 {
+			return
+		}
+		out = append(out, view.Error{
+			Code: code,
+			Message: fmt.Sprintf("%s not compared: git reads %s %s first (%s), %s: %s",
+				format.CountOf(len(files), "file"), format.Plural(len(files), "it", "them"), how,
+				firstFive(slices.Compact(slices.Sorted(maps.Values(files)))), why, firstFive(slices.Sorted(maps.Keys(files)))),
+			Hint: hint + format.Plural(len(files), "it", "each") + " changed",
+		})
+	}
+	const encodingHint = "`git status` reads the encoding and tells whether "
+	add("git.status.filter", "through a filter", "a program this never runs", "`git status` runs the filter and tells whether ", filters)
+	add("git.status.encoding", "from another encoding", "which this has no table of", encodingHint, unknown)
+	add("git.status.encoding", "from another encoding",
+		"and what "+format.Plural(len(unalike), "it holds", "they hold")+" is not read alike by every build of git", encodingHint, unalike)
+	return out
 }

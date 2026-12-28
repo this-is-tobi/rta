@@ -300,7 +300,7 @@ func (r *attributesRead) unapplied() unapplied {
 
 // asOnDisk is what an answer carries for the attribute files it did not apply.
 func (u unapplied) asOnDisk() string {
-	return "a file " + format.Plural(len(u), "it gives", "they give") + " its line endings may be listed as modified for them alone"
+	return "a file " + format.Plural(len(u), "it gives", "they give") + " its line endings or its encoding may be listed as modified for them alone"
 }
 
 // maxAttributeLine is the length of a line git passes over in an attribute

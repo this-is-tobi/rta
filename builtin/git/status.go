@@ -46,19 +46,20 @@ func statusCapability() plugin.Capability {
 			"another commit, or with a change inside it, is listed as modified, honouring its ignore setting. " +
 			"A file taken out of the index and kept on disk (`git rm --cached`) is the two rows git prints, " +
 			"the `D` that is staged and the untracked file. " +
-			"A file is compared as git stores it: its line endings, and its `$Id$` under `ident` (.gitattributes, " +
-			"core.attributesFile, core.autocrlf); one git reads through a filter first, as git-lfs has it do, is " +
-			"`not compared` where its bytes differ, since a filter is a program and none is run. " +
+			"A file is compared as git stores it: its line endings, its `$Id$` under `ident`, and UTF-16 or UTF-32 " +
+			"as UTF-8 under `working-tree-encoding` (.gitattributes, core.attributesFile, core.autocrlf); one git " +
+			"reads through a filter first, as git-lfs has it do, is `not compared` where its bytes differ, since a filter " +
+			"is a program and none is run, and so is one in any other encoding, or whose text is broken in its own. " +
 			"It ignores what git ignores (.gitignore, info/exclude, core.excludesFile) up to 1 MiB and 10000 " +
 			"patterns; a pattern file past that, or a .gitignore that is a symbolic link, is skipped with a " +
 			"warning. Past two seconds it " +
 			"is refused as git.status.timeout, never answered with a cleaner tree.",
 		Agent: "One row per staged, unstaged or untracked path. A path a merge stopped on is listed as git lists " +
 			"it (UU, AA, UD, DU); a staged move with unchanged content is one `R` row, `old -> new` in Path. " +
-			"A submodule at another commit or changed inside is modified. `not compared` is a file git reads " +
-			"through a filter, which is never run here. Ignore files apply, up to 1 MiB and 10000 patterns; a " +
-			"larger one, or a symlinked .gitignore, is skipped with a warning. Past two seconds it is refused " +
-			"as git.status.timeout, never answered with a cleaner tree.",
+			"A submodule moved or changed inside is modified. `not compared` is a file git reads through a filter, " +
+			"never run, or an encoding but UTF-8, 16 or 32. Ignore files apply, up to 1 MiB and 10000 patterns; a " +
+			"larger one, or a symlinked .gitignore, is skipped with a warning. Past two seconds it is refused as " +
+			"git.status.timeout, not answered in part.",
 		Inputs: []plugin.Field{
 			pathField("repository path, or a subdirectory of one"),
 		},
@@ -164,9 +165,7 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 			Hint:    "`git status` compares each file as git stores it",
 		})
 	}
-	if len(notes.filters) > 0 {
-		t.Warnings = append(t.Warnings, filteredWarning(notes.filters))
-	}
+	t.Warnings = append(t.Warnings, notComparedWarnings(notes.through)...)
 	return t, nil
 }
 
@@ -199,11 +198,11 @@ func worktreeStatus(ctx context.Context, deadline time.Time, repo *git.Repositor
 }
 
 // statusNotes is what a status could not settle, for its reader to be told
-// beside it: the ignore files and the attribute files it did not apply, and the
-// filter of each file it left not compared (notCompared).
+// beside it: the ignore files and the attribute files it did not apply, and what
+// git reads each file it left not compared through (notCompared).
 type statusNotes struct {
 	ignores, attributes unapplied
-	filters             map[string]string
+	through             map[string]readThrough
 }
 
 // worktreeStatusAt is worktreeStatus for a working tree depth submodules down,
@@ -262,7 +261,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 		markUnmerged(idx, status)
 		markIntentToAdd(idx, status)
 		if onDisk {
-			if notes.filters, err = dirtySubmodules(ctx, deadline, req, files, wt.Filesystem, idx, status, configs, depth); err != nil {
+			if notes.through, err = dirtySubmodules(ctx, deadline, req, files, wt.Filesystem, idx, status, configs, depth); err != nil {
 				return nil, notes, err
 			}
 		}
@@ -275,9 +274,9 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 		kindChanges(repo, tree, status, budget)
 		if idx != nil {
 			how := newConversions(req, repo, disk, indexLookup(idx), configs, cerr, budget)
-			maps.Copy(notes.filters, how.settle(status, opened))
+			maps.Copy(notes.through, how.settle(status, opened))
 			notes.attributes = how.attributes.unapplied()
-			leaveOutMarked(store, idx, status, notes.filters, configs)
+			leaveOutMarked(store, idx, status, notes.through, configs)
 		}
 	}
 	if verr := budget.refusal(root); verr != nil {
@@ -379,14 +378,14 @@ const submoduleDepth = 4
 // diff.ignoreSubmodules, all and dirty leaving the content out and untracked
 // the untracked files.
 //
-// One whose only changes are files a filter leaves not compared is not compared
-// either, and comes with that filter.
+// One whose only changes are files left not compared is not compared either, and
+// comes with what git reads one of them through.
 func dirtySubmodules(ctx context.Context, deadline time.Time, req plugin.Request, files *repoFiles, tree billy.Filesystem,
 	idx *index.Index, status git.Status, configs []scopedConfig, depth int,
-) (map[string]string, error) {
-	filters := map[string]string{}
+) (map[string]readThrough, error) {
+	unread := map[string]readThrough{}
 	if depth >= submoduleDepth {
-		return filters, nil
+		return unread, nil
 	}
 	root := tree.Root()
 	declared := readGitmodules(tree)
@@ -433,11 +432,11 @@ func dirtySubmodules(ctx context.Context, deadline time.Time, req plugin.Request
 				continue
 			}
 			if fs.Worktree == notCompared && fs.Staging == git.Unmodified {
-				state, filters[e.Name] = notCompared, notes.filters[path]
+				state, unread[e.Name] = notCompared, notes.through[path]
 				continue
 			}
 			state = git.Modified
-			delete(filters, e.Name)
+			delete(unread, e.Name)
 			break
 		}
 		switch {
@@ -448,7 +447,7 @@ func dirtySubmodules(ctx context.Context, deadline time.Time, req plugin.Request
 			status[e.Name].Worktree = state
 		}
 	}
-	return filters, nil
+	return unread, nil
 }
 
 // submoduleIgnore is what the config files git reads, and the .gitmodules the

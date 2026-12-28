@@ -643,8 +643,8 @@ func branchUpstreams(ctx context.Context, req plugin.Request, repo *git.Reposito
 // A file taken out of the index and kept on disk is counted twice, as it is
 // listed: a commit removes it, and it is then not tracked.
 //
-// A file only git can compare, after a filter this does not run (notCompared),
-// is counted last and as that: nobody knows that there is anything to do of it.
+// A file only git can compare, after what this does not read it through
+// (notCompared), is counted last and as that: nobody knows that there is anything to do of it.
 type treeCounts struct{ unmerged, staged, modified, untracked, notCompared int }
 
 func countTree(status git.Status) treeCounts {
