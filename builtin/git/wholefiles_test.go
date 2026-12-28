@@ -87,6 +87,47 @@ func TestAGitmodulesPastTheConfigsBoundIsRefused(t *testing.T) {
 	}
 }
 
+// Each line of a config is looked up among the sections before it, so a file well
+// within its size, of forty thousand sections, cost seconds and one of the size
+// minutes, .gitmodules among them, which any commit can carry. Past the bound it is
+// refused by name, wherever it is read; a config of ten thousand branches is read.
+func TestAConfigOfMoreSectionsThanThisReadsIsRefused(t *testing.T) {
+	machineConfig(t, "")
+	sections := func(n int) string { return strings.Repeat("[a \"b\"]\nx\n", n) }
+	const many = 20_000
+	for name, c := range map[string]struct {
+		run          plugin.Handler
+		before, code string
+	}{
+		".git/config": {runConfig, "[core]\n\tbare = false\n", "git.repository.toolarge"},
+		".gitmodules": {runStatus, "", "git.repository.toolarge"},
+		".git/more":   {runConfig, "", "git.config.failed"},
+	} {
+		dir, repo := testRepo(t)
+		commitFile(t, repo, dir, "a.txt", "v1\n", "initial")
+		if name == ".git/more" {
+			writeFile(t, dir, ".git/config", "[core]\n\tbare = false\n[include]\n\tpath = more\n")
+		}
+		writeFile(t, dir, name, c.before+sections(many))
+		_, err := c.run(context.Background(), req(t, dir, nil))
+		if code := errCode(err); code != c.code || !strings.Contains(err.Error(), filepath.Base(name)) ||
+			!strings.Contains(err.Error(), "more sections and lines than this reads of one file") {
+			t.Errorf("%s of %d sections: %v, want %s naming it", name, many, err, c.code)
+		}
+	}
+
+	dir, repo := testRepo(t)
+	commitFile(t, repo, dir, "a.txt", "v1\n", "initial")
+	config, err := os.ReadFile(filepath.Join(dir, ".git", "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, ".git/config", string(config)+strings.Repeat("[branch \"b\"]\n\tremote = origin\n", 9_000))
+	if _, err := runStatus(context.Background(), req(t, dir, nil)); err != nil {
+		t.Errorf("a config of nine thousand branches: %v", err)
+	}
+}
+
 // The open refuses the same files again and reads no further than the
 // bound, whatever the file has become by the time it is read: the check
 // before the open looks at a name, and a name can be swapped. A working
