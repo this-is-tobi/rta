@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 jobs:
-  # Each `uses:` below has to grant `pull-requests: write`, and none of them
+  # Each scan below has to grant `pull-requests: write`, and none of them
   # spends it. GitHub validates a called workflow's jobs against the calling
   # job's grant when it sets the run up — before any `if:` is evaluated —
   # and all three of these catalogue workflows end in a `scan-notif` job
@@ -149,3 +149,20 @@ jobs:
       FAIL_ON_ERROR: true
       CATEGORY: trivy-rta-full
       TIMEOUT: 20m
+
+  # A scheduled run is on no pull request, so one that fails is told to nobody. An
+  # issue is open while this workflow fails, and the run that passes closes it.
+  report:
+    name: Report a failure
+    if: ${{ !cancelled() }}
+    needs:
+    - scan-deps
+    - scan-secrets
+    - fuzz
+    - scan-image
+    - scan-image-full
+    uses: this-is-tobi/github-workflows/.github/workflows/report-failure.yml@v0
+    permissions:
+      issues: write
+    with:
+      NEEDS: ${{ toJson(needs) }}

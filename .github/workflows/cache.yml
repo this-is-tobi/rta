@@ -68,3 +68,16 @@ jobs:
       contents: read
     with:
       TEST_COMMAND: make cache-builds
+
+  # As in scan.yml: an issue is open while this fails on its schedule.
+  report:
+    name: Report a failure
+    if: ${{ !cancelled() }}
+    needs:
+    - tests
+    - builds
+    uses: this-is-tobi/github-workflows/.github/workflows/report-failure.yml@v0
+    permissions:
+      issues: write
+    with:
+      NEEDS: ${{ toJson(needs) }}
