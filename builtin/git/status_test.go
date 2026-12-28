@@ -215,6 +215,22 @@ func TestAPathWithAControlCharacterIsNamedAndTheWayOutSaid(t *testing.T) {
 	}
 }
 
+// `git mv` renames what git tracks and refuses the rest, and `git ls-files`
+// does not list it: for an untracked file the way out is a plain mv.
+func TestAnUntrackedPathWithAControlCharacterIsRenamedWithoutGit(t *testing.T) {
+	dir, repo := testRepo(t)
+	commitFile(t, repo, dir, "a.txt", "v1\n", "initial")
+	writeFile(t, dir, "new"+string(rune(0x1b))+"[31m.txt", "x\n")
+	for name, run := range map[string]plugin.Handler{"status": runStatus, "diff": runDiff} {
+		_, err := run(context.Background(), req(t, dir, nil))
+		verr := view.AsError(err, "test")
+		if verr == nil || verr.Code != "git.path.control" || !strings.Contains(verr.Hint, "`mv` renames it") ||
+			strings.Contains(verr.Hint, "git mv") || strings.Contains(verr.Hint, "ls-files") {
+			t.Errorf("%s: %+v, want a hint git's own commands are not in the way of", name, verr)
+		}
+	}
+}
+
 // lowerStatusTime holds one status to d.
 func lowerStatusTime(t *testing.T, d time.Duration) {
 	t.Helper()

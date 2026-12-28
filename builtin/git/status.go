@@ -272,7 +272,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 		return nil, notes, verr
 	}
 	if name, found := firstControlPath(maps.Keys(status)); found {
-		return nil, notes, controlPathError{name}
+		return nil, notes, controlPathError{name, status[name].Worktree == git.Untracked}
 	}
 	notes.ignores = read.unapplied()
 	return status, notes, nil
@@ -532,7 +532,11 @@ func statusFailed(code string, err error) *view.Error {
 func readFailed(code, what string, err error) *view.Error {
 	var listed controlPathError
 	if errors.As(err, &listed) {
-		return controlPathRefusal(what, listed.name)
+		refusal := controlPathRefusal(what, listed.name)
+		if listed.untracked {
+			return refusal.WithHint(controlPathHint("git status", "mv"))
+		}
+		return refusal
 	}
 	const phrase = "contains control character"
 	if msg := err.Error(); strings.Contains(msg, phrase) {
@@ -558,14 +562,22 @@ func readFailed(code, what string, err error) *view.Error {
 // called `bad<ESC>[31mred.txt` was listed as `badred.txt`, a name no file has.
 // Refused when the path is one that would be shown, then, and not for one left
 // in HEAD that nothing lists.
+//
+// The way out is git's own for a file git tracks. One it does not, `git mv`
+// refuses to rename and `git ls-files` does not show, so it is told of the two
+// commands that do (readFailed).
 func controlPathRefusal(what, name string) *view.Error {
 	named := ""
 	if name != "" {
 		named = " " + strconv.Quote(name)
 	}
 	return view.Errorf("git.path.control", "%s: a path in this repository holds a control character:%s", what, named).
-		WithHint("a control character in a name cannot be shown as written, and left out it names another file: " +
-			"`git ls-files` shows the path and `git mv` renames it, after which this reads")
+		WithHint(controlPathHint("git ls-files", "git mv"))
+}
+
+func controlPathHint(shows, renames string) string {
+	return "a control character in a name cannot be shown as written, and left out it names another file: `" +
+		shows + "` shows the path and `" + renames + "` renames it, after which this reads"
 }
 
 // firstControlPath is the first of names, in the order strings sort, that
@@ -582,13 +594,17 @@ func firstControlPath(names iter.Seq[string]) (string, bool) {
 	return first, found
 }
 
-// controlPathError is a status that listed a path holding a control character.
+// controlPathError is a status that listed a path holding a control character,
+// and whether git tracks the file.
 //
 // Not a *view.Error on its way out of worktreeStatus: one that is, is a refusal
 // of the call, and but for the one of its time (statusTimeout) it fails an overview
 // whole, where a status it could not read is a row of it. readFailed makes the
 // refusal from it.
-type controlPathError struct{ name string }
+type controlPathError struct {
+	name      string
+	untracked bool
+}
 
 func (e controlPathError) Error() string {
 	return "path " + strconv.Quote(e.name) + " holds a control character"
