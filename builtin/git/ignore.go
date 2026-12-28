@@ -9,6 +9,7 @@ import (
 	"os"
 	pathpkg "path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -91,11 +92,18 @@ var (
 //
 // What is in the directory of a submodule, by the index entryOf looks up, is not
 // listed: it is the submodule's, and git lists none of it (submodules).
+//
+// Nor is an untracked directory go-git would refuse to list for the control character in
+// its name, and fail the status for (controlPathRefusal). It is noted in whole, with a
+// slash after its name, as one thing that is untracked. tracks says that the index has
+// something in a directory.
 type statusFiles struct {
 	billy.Filesystem
 	budget  *statusBudget
 	opened  *[]string
 	entryOf func(path string) *index.Entry
+	tracks  func(dir string) bool
+	whole   *[]string
 }
 
 func (f statusFiles) ReadDir(path string) ([]os.FileInfo, error) {
@@ -108,7 +116,18 @@ func (f statusFiles) ReadDir(path string) ([]os.FileInfo, error) {
 		}
 	}
 	f.budget.dirs++
-	return f.Filesystem.ReadDir(path)
+	listed, err := f.Filesystem.ReadDir(path)
+	if f.whole == nil {
+		return listed, err
+	}
+	return slices.DeleteFunc(listed, func(info os.FileInfo) bool {
+		dir := pathpkg.Join(path, info.Name())
+		if !info.IsDir() || !hasControlByte(info.Name()) || f.tracks(dir) {
+			return false
+		}
+		*f.whole = append(*f.whole, dir+"/")
+		return true
+	}), err
 }
 
 func (f statusFiles) Lstat(name string) (os.FileInfo, error) {
@@ -430,11 +449,13 @@ func (r *ignoresRead) dir(dir string) *ignoreDir {
 
 // ignored reports whether git ignores path, an untracked file of the working
 // tree with forward slashes: one under a directory git excludes, or one the
-// last pattern to match it in the files that reach it excludes.
+// last pattern to match it in the files that reach it excludes. A slash after it
+// says that it is a directory listed whole (statusFiles).
 func (r *ignoresRead) ignored(path string) bool {
+	path, isDir := strings.CutSuffix(path, "/")
 	dir, name := pathpkg.Split(path)
 	d := r.dir(dir)
-	return d.excluded || excludes(lastMatch(d.chain, path, name, false, r.fold, r.budget))
+	return d.excluded || excludes(lastMatch(d.chain, path, name, isDir, r.fold, r.budget))
 }
 
 // dropIgnored takes out of status each untracked path git ignores, in path
