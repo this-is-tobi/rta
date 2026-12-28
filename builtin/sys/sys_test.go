@@ -261,7 +261,7 @@ func TestDiskFiltersNoiseAndHasStatus(t *testing.T) {
 	}
 	for _, row := range tbl.Rows {
 		status := row[len(row)-1]
-		if status != "ok" && !strings.HasPrefix(status, "WARN") && !strings.HasPrefix(status, "ERROR") {
+		if status != "ok" && status != "read-only" && !strings.HasPrefix(status, "WARN") && !strings.HasPrefix(status, "ERROR") {
 			t.Errorf("unexpected status %q", status)
 		}
 	}
@@ -584,7 +584,7 @@ func aMac() ([]disk.PartitionStat, map[string]*disk.UsageStat) {
 	// One APFS container: every volume in it reads its size and its free space.
 	const container, free = 971350180, 14709920
 	return []disk.PartitionStat{
-		{Device: "/dev/disk3s1s1", Mountpoint: "/", Fstype: "apfs"},
+		{Device: "/dev/disk3s1s1", Mountpoint: "/", Fstype: "apfs", Opts: []string{"ro"}},
 		{Device: "devfs", Mountpoint: "/dev", Fstype: "devfs"},
 		{Device: "/dev/disk3s6", Mountpoint: "/System/Volumes/VM", Fstype: "apfs"},
 		{Device: "/dev/disk3s2", Mountpoint: "/System/Volumes/Preboot", Fstype: "apfs"},
@@ -676,19 +676,25 @@ func TestOnAMacTheDiskIsTheDataVolumeNotTheSealedSystem(t *testing.T) {
 }
 
 // --all is the raw table, as df prints it: the sealed root beside the Data
-// volume, each with the figures statfs gives it.
+// volume, each with the figures statfs gives it. The root's have no share, since
+// nothing is written to it and Data's row is the one that fills up.
 func TestOnAMacAllStillListsTheSealedRootWithItsOwnFigures(t *testing.T) {
 	readingDisks(t, aMac)
 	v, err := runDisk(context.Background(), plugin.NewRequest(map[string]any{"all": true}, false, false))
 	if err != nil {
 		t.Fatal(err)
 	}
-	use := map[string]string{}
+	rows := map[string][]string{}
 	for _, row := range v.(view.Table).Rows {
-		use[row[0]] = row[5]
+		rows[row[0]] = row[2:]
 	}
-	if use["/"] != "45%" || use["/System/Volumes/Data"] != "98%" {
-		t.Errorf("--all reads / at %q and Data at %q, want 45%% and 98%%", use["/"], use["/System/Volumes/Data"])
+	for mount, want := range map[string][]string{
+		"/":                    {"926.4 GiB", "11.7 GiB", "14.0 GiB", "—", "read-only"},
+		"/System/Volumes/Data": {"926.4 GiB", "865.5 GiB", "14.0 GiB", "98%", "ERROR >90%"},
+	} {
+		if !slices.Equal(rows[mount], want) {
+			t.Errorf("--all reads %s as %v, want %v", mount, rows[mount], want)
+		}
 	}
 }
 

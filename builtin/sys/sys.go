@@ -105,7 +105,9 @@ func Plugin() plugin.Plugin {
 				Refresh:      localRead,
 				Description: "One row per filesystem, its Status graded by the share of it that is used. A filesystem " +
 					"also takes no more files once it has no inodes left, however many bytes are free, so when " +
-					"one is short of them the table has an `Inodes%` column and the Status is the worse of the two.",
+					"one is short of them the table has an `Inodes%` column and the Status is the worse of the two. " +
+					"One that nothing can be written to never fills up: its Use% is `—` and its Status `read-only`, " +
+					"which is no grade.",
 				Agent: "Status is the worse of bytes and inodes used.",
 				Inputs: []plugin.Field{
 					{Name: "all", Type: plugin.Bool, Config: "disk.all", Help: "include pseudo, duplicate and zero-size filesystems"},
@@ -605,10 +607,13 @@ func runDisk(ctx context.Context, req plugin.Request) (view.View, error) {
 // diskRows is the table of the filesystems that gave their figures. The inodes are
 // a column only on a host where one of them is short of inodes: anywhere else it is
 // a second share beside each disk's own, small and never about to matter.
+//
+// A filesystem that never fills up has its sizes and no share: every renderer
+// grades a share by its number, and this one is no news (neverFills).
 func diskRows(sized []mountAnswer) view.Table {
 	short := slices.ContainsFunc(sized, func(a mountAnswer) bool {
 		share, counted := inodeShare(a.part.Fstype, a.stat)
-		return counted && usageGrade(share) > gradeOK
+		return counted && usageGrade(share) > gradeOK && neverFills(a.part) == ""
 	})
 	t := view.Table{Columns: []view.Column{
 		{Name: "Mount"},
@@ -624,17 +629,24 @@ func diskRows(sized []mountAnswer) view.Table {
 	t.Columns = append(t.Columns, view.Column{Name: "Status", Kind: view.KindStatus})
 	for _, a := range sized {
 		p, u := a.part, a.stat
-		cell, _ := diskUsage(u.UsedPercent)
-		row := []view.Cell{view.Plain(p.Mountpoint), view.Plain(p.Fstype),
-			view.Bytes(u.Total), view.Bytes(u.Used), view.Bytes(u.Free), view.Number(cell, u.UsedPercent)}
-		share, counted := inodeShare(p.Fstype, u)
-		switch cell, _ := diskUsage(share); {
-		case short && counted:
-			row = append(row, view.Number(cell, share))
-		case short:
-			row = append(row, view.Plain("—"))
+		why := neverFills(p)
+		use, inodes, status := view.Plain("—"), view.Plain("—"), view.Status(why, view.GradePlain)
+		if why == "" {
+			share, counted := inodeShare(p.Fstype, u)
+			cell, _ := diskUsage(u.UsedPercent)
+			use = view.Number(cell, u.UsedPercent)
+			if counted {
+				cell, _ = diskUsage(share)
+				inodes = view.Number(cell, share)
+			}
+			status = view.Plain(fullerStatus(u.UsedPercent, share))
 		}
-		t.Add(append(row, view.Plain(fullerStatus(u.UsedPercent, share)))...)
+		row := []view.Cell{view.Plain(p.Mountpoint), view.Plain(p.Fstype),
+			view.Bytes(u.Total), view.Bytes(u.Used), view.Bytes(u.Free), use}
+		if short {
+			row = append(row, inodes)
+		}
+		t.Add(append(row, status)...)
 	}
 	t.Total = len(t.Rows)
 	return t
