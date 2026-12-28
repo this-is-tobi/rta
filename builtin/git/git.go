@@ -143,16 +143,25 @@ func open(ctx context.Context, req plugin.Request, what reads) (*git.Repository,
 		files.close()
 	}
 	if what == readsObjects {
-		verr := objectsAllReadable(repo, root)
-		if verr == nil {
-			verr = partialClone(ctx, req, repo, root)
-		}
-		if verr != nil {
+		if verr := objectsAllHere(ctx, req, repo, root); verr != nil {
 			done()
 			return nil, nil, verr
 		}
 	}
 	return repo, done, nil
+}
+
+// objectsAllHere refuses a repository, which root holds, to a capability that reads its
+// objects, where this reader would find some of them missing and none of them lost: in a
+// packfile it does not open, in another repository, or with the remote of a partial clone.
+func objectsAllHere(ctx context.Context, req plugin.Request, repo *git.Repository, root string) *view.Error {
+	if verr := objectsAllReadable(repo, root); verr != nil {
+		return verr
+	}
+	if verr := borrowsNone(repo, root); verr != nil {
+		return verr
+	}
+	return partialClone(ctx, req, repo, root)
 }
 
 // keptPacks is how many packfiles reading one repository keeps open between
@@ -478,10 +487,10 @@ func commonDir(fs billy.Filesystem) string {
 // pointer, read the way git reads it: one path per line, a blank line or a
 // `#` comment skipped, a relative path taken from the objects directory.
 // go-git reads either kind inside the git directory instead and finds nothing
-// there, so today such a repository fails as a missing object rather than
-// answering from outside; judging the entry keeps it a refusal that says why,
-// and keeps it a refusal if the library comes to read the entry the way git
-// does.
+// there, and what reads objects is refused a repository with an entry, whatever
+// it names (borrowsNone); judging the entry first keeps one that leads out of the
+// roots a refusal that says so, and keeps it a refusal if the library comes to
+// read the entry the way git does.
 //
 // Line by line rather than read whole, as go-git scans it, since nothing but
 // the caller who wrote it bounds how long it is, and the first entry out of
@@ -490,6 +499,37 @@ func commonDir(fs billy.Filesystem) string {
 // takes stopped the reading there, and every entry after it went unjudged.
 func alternatesInBounds(req plugin.Request, fs billy.Filesystem) *view.Error {
 	objects := filepath.Join(fs.Root(), "objects")
+	return eachAlternate(fs, func(entry string) *view.Error {
+		_, verr := req.Confine("path", against(objects, entry))
+		return verr
+	})
+}
+
+// borrowsNone refuses a repository that keeps part of its objects in another one, as
+// `git clone --shared` and --reference leave it, to a capability that reads them.
+//
+// **What it borrows is said to be elsewhere, and is not read.** An entry of
+// objects/info/alternates names any directory of the machine, and over MCP a caller may
+// write that file. Unread, the objects were "not found", and a tree among them would be
+// one the repository has lost, with advice that brings nothing back. So it is refused by
+// what the file says and not by what is missing, as a partial clone is (notPartial), and
+// without the directory it names, which a caller was not given.
+func borrowsNone(repo *git.Repository, root string) *view.Error {
+	store, ok := repo.Storer.(*filesystem.Storage)
+	if !ok {
+		return nil
+	}
+	return eachAlternate(store.Filesystem(), func(string) *view.Error {
+		return view.Errorf("git.objects.borrowed", "%s keeps part of its objects in another repository, which its "+
+			"objects/info/alternates names and this reader does not read", root).
+			WithHint("`git repack -a -d` copies them into this one, and removing objects/info/alternates from its git " +
+				"directory after that makes it whole; git.config, git.hooks and git.remotes answer here either way")
+	})
+}
+
+// eachAlternate is what refuse says of the entries of the objects/info/alternates in fs,
+// up to the first it refuses.
+func eachAlternate(fs billy.Filesystem, refuse func(entry string) *view.Error) *view.Error {
 	f, err := fs.Open(filepath.Join("objects", "info", "alternates"))
 	if errors.Is(err, iofs.ErrNotExist) {
 		return nil
@@ -507,7 +547,7 @@ func alternatesInBounds(req plugin.Request, fs billy.Filesystem) *view.Error {
 		if entry == "" || strings.HasPrefix(entry, "#") {
 			continue
 		}
-		if _, verr := req.Confine("path", against(objects, entry)); verr != nil {
+		if verr := refuse(entry); verr != nil {
 			return verr
 		}
 	}

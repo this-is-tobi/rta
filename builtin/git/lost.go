@@ -20,7 +20,8 @@ import (
 // lostObject is an object this repository names and does not hold, where it is no
 // part of what a clone leaves out on purpose: a shallow clone's history ends before
 // what it lacks (commitStore), and a partial clone, of which git fetches the rest as
-// it needs it, is refused before anything of it is read (notPartial).
+// it needs it, is refused before anything of it is read (notPartial), as is one that
+// borrows what it lacks from another repository (borrowsNone).
 //
 // **What is lost is not what was never there.** A missing object was read as a path
 // HEAD has nothing at, and a repository that had lost the content of one file showed

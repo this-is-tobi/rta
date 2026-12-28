@@ -387,3 +387,74 @@ func TestAPartialCloneGitMadeIsRefusedAsOne(t *testing.T) {
 	}
 	rowFor(t, table(t, runRemotes, req(t, clone, nil)), "Remote", "origin")
 }
+
+// A repository that borrows objects from another one, as `git clone --shared` and
+// --reference make it, is said to be that. It answered "object not found", and once it
+// had a commit of its own, called what it borrows lost. git makes it whole, and it then
+// reads.
+func TestARepositoryThatBorrowsObjectsIsRefusedAsOne(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "src")
+	byGit(t, root, "init", "-q", src)
+	for _, f := range []string{"a.txt", "sub/b.txt"} {
+		writeFile(t, src, f, "one\n")
+	}
+	byGit(t, src, "add", ".")
+	byGit(t, src, "commit", "-qm", "one")
+
+	for name, clone := range map[string][]string{
+		"shared":    {"--shared", src},
+		"reference": {"--reference", src, "file://" + src},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(root, name)
+			byGit(t, root, append(append([]string{"clone", "-q"}, clone...), dir)...)
+			writeFile(t, dir, "a.txt", "two\n")
+			byGit(t, dir, "commit", "-qam", "two")
+			for capability, h := range map[string]plugin.Handler{"status": runStatus, "log": runLog, "diff": runDiff, "overview": runOverview} {
+				for surface, r := range map[string]plugin.Request{"cli": req(t, dir, nil), "mcp": guarded(t, root, dir)} {
+					_, err := h(context.Background(), r)
+					verr, ok := err.(*view.Error)
+					if !ok || verr.Code != "git.objects.borrowed" || strings.Contains(verr.Message+verr.Hint, src) ||
+						!strings.Contains(verr.Hint, "`git repack -a -d`") || !strings.Contains(verr.Hint, "objects/info/alternates") {
+						t.Errorf("git.%s, %s: %v, want git.objects.borrowed with the way out and not where it borrows from", capability, surface, err)
+					}
+				}
+			}
+			for capability, h := range map[string]plugin.Handler{"config": runConfig, "hooks": runHooks, "remotes": runRemotes} {
+				if _, err := h(context.Background(), req(t, dir, nil)); err != nil {
+					t.Errorf("git.%s reads no object, and is refused: %v", capability, err)
+				}
+			}
+
+			byGit(t, dir, "repack", "-q", "-a", "-d")
+			if err := os.Remove(filepath.Join(dir, ".git", "objects", "info", "alternates")); err != nil {
+				t.Fatal(err)
+			}
+			byGit(t, dir, "fsck", "--strict")
+			if got := porcelain(table(t, runStatus, req(t, dir, nil))); got != "" {
+				t.Errorf("made whole, the status lists\n%s", got)
+			}
+			if tbl := table(t, runLog, req(t, dir, map[string]any{"limit": defaultLogLimit})); len(tbl.Rows) != 2 {
+				t.Errorf("made whole, the log has %d commits, want 2", len(tbl.Rows))
+			}
+		})
+	}
+}
+
+// A file of alternates that names none borrows nothing, and one whose repository holds
+// every object borrows all the same, as a partial clone that lacks none is one.
+func TestARepositoryBorrowsWhereItsAlternatesNameADirectory(t *testing.T) {
+	for alternates, want := range map[string]string{
+		"":                              "",
+		"\n# none\n\n":                  "",
+		"# one\n\n../../more/objects\n": "git.objects.borrowed",
+	} {
+		dir, repo := testRepo(t)
+		commitFile(t, repo, dir, "a.txt", "one\n", "one")
+		writeFile(t, dir, ".git/objects/info/alternates", alternates)
+		if _, err := runStatus(context.Background(), req(t, dir, nil)); errCode(err) != want {
+			t.Errorf("with %q: %v, want %q", alternates, err, want)
+		}
+	}
+}
