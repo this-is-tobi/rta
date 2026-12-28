@@ -3,6 +3,7 @@ package grant
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
@@ -72,11 +73,27 @@ func TestAServerSaysWhichWaitingCallsTheGrantLetsOn(t *testing.T) {
 // Under the sentence, as the receipt of a grant issued here has them, and a call that is stuck
 // is a warning of the answer there too. The footer of the interface holds a line: what became
 // of the calls follows the sentence on it, and a page has the whole.
+//
+// At any time of day: an end that falls on the next one is written with its weekday, which is as
+// much less room in the footer.
 func TestTheReceiptOfAServerSaysItWhereTheLocalOneDoes(t *testing.T) {
-	const head, call = "1 of 2 calls that this covers no longer waits", "\n  lab-agent's kv.get db-password (request 1)"
+	for _, at := range []struct{ hour, minute int }{{12, 0}, {23, 59}, {0, 1}} {
+		t.Run(fmt.Sprintf("%02d:%02d", at.hour, at.minute), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				y, m, d := time.Now().Date()
+				time.Sleep(time.Until(time.Date(y, m, d+1, at.hour, at.minute, 0, 0, time.Local)))
+				receiptOfAServerSaysItWhereTheLocalOneDoes(t)
+			})
+		})
+	}
+}
+
+func receiptOfAServerSaysItWhereTheLocalOneDoes(t *testing.T) {
+	t.Helper()
+	const head, call = "1 of 2 calls that this covers no longer waits", "\n  lab-agent's kv.get token (request 1)"
 	stays := []view.Error{{Code: "grant.still.waiting", Message: "1 call should have gone on", Hint: "start it again", Advisory: true}}
 	now := time.Now()
-	g := core.Grant{Target: "kv.get", Scope: "db-password", Agent: "lab-agent", Issued: now, Expires: now.Add(15 * time.Minute)}
+	g := core.Grant{Target: "kv.get", Scope: "token", Agent: "lab-agent", Issued: now, Expires: now.Add(15 * time.Minute)}
 	for name, c := range map[string]struct {
 		on     plugin.Surface
 		said   string
@@ -92,7 +109,7 @@ func TestTheReceiptOfAServerSaysItWhereTheLocalOneDoes(t *testing.T) {
 		"on the page of a warning": {plugin.SurfaceTUI, head + ":" + call, stays, nil, ")\n" + head + ":" + call},
 	} {
 		got := issuedText(c.on, "lab", operatorid.IssueOutcome{Grant: g, GoesOn: c.said, Warnings: c.warned}, c.notes)
-		if !strings.HasPrefix(got.Body, "lab-agent on lab may call kv.get on db-password for 15m (until ") || !strings.HasSuffix(got.Body, c.ends) {
+		if !strings.HasPrefix(got.Body, "lab-agent on lab may call kv.get on token for 15m (until ") || !strings.HasSuffix(got.Body, c.ends) {
 			t.Errorf("%s it says\n%s\nwant it to end with\n%s", name, got.Body, c.ends)
 		}
 		if !reflect.DeepEqual(got.Warnings, c.warned) {
