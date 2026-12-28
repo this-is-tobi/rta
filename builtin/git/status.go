@@ -166,6 +166,10 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 		})
 	}
 	t.Warnings = append(t.Warnings, notComparedWarnings(notes.through)...)
+	if len(notes.lost) > 0 {
+		t.Warnings = append(t.Warnings, notes.lost.warning())
+		t.Empty = "nothing to list, and not all of HEAD could be compared"
+	}
 	return t, nil
 }
 
@@ -198,11 +202,13 @@ func worktreeStatus(ctx context.Context, deadline time.Time, repo *git.Repositor
 }
 
 // statusNotes is what a status could not settle, for its reader to be told
-// beside it: the ignore files and the attribute files it did not apply, and what
-// git reads each file it left not compared through (notCompared).
+// beside it: the ignore files and the attribute files it did not apply, what git
+// reads each file it left not compared through (notCompared), and the directories of
+// HEAD that could not be read (takeLost).
 type statusNotes struct {
 	ignores, attributes unapplied
 	through             map[string]readThrough
+	lost                lostDirs
 }
 
 // worktreeStatusAt is worktreeStatus for a working tree depth submodules down,
@@ -211,11 +217,17 @@ type statusNotes struct {
 func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Repository, wt *git.Worktree,
 	req plugin.Request, depth int,
 ) (git.Status, statusNotes, error) {
-	var notes statusNotes
+	notes := statusNotes{lost: lostDirs{}}
 	storer := repo.Storer
 	store, onDisk := repo.Storer.(*filesystem.Storage)
 	if onDisk {
 		storer = unmarkedIndex{submodulesOnDisk{store}}
+	}
+	// Not where HEAD's own tree cannot be read: nothing staged could then be told, and
+	// go-git's error is the answer.
+	head := headFilesOf(repo)
+	if head != nil {
+		storer = lostTrees{storer, map[plumbing.Hash]error{}}
 	}
 	root := wt.Filesystem.Root()
 	budget := &statusBudget{ctx: ctx, deadline: deadline}
@@ -261,7 +273,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 		markUnmerged(idx, status)
 		markIntentToAdd(idx, status)
 		if onDisk {
-			if notes.through, err = dirtySubmodules(ctx, deadline, req, files, wt.Filesystem, idx, status, configs, depth); err != nil {
+			if notes, err = dirtySubmodules(ctx, deadline, req, files, wt.Filesystem, idx, status, configs, depth); err != nil {
 				return nil, notes, err
 			}
 		}
@@ -282,6 +294,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	if verr := budget.refusal(root); verr != nil {
 		return nil, notes, verr
 	}
+	head.takeLost(status, notes.lost)
 	if name, found := firstControlPath(maps.Keys(status)); found {
 		return nil, notes, controlPathError{name, status[name]}
 	}
@@ -379,13 +392,15 @@ const submoduleDepth = 4
 // the untracked files.
 //
 // One whose only changes are files left not compared is not compared either, and
-// comes with what git reads one of them through.
+// comes with what git reads one of them through. One that has lost a directory of its own HEAD, on
+// which git fails, comes with that directory, but for a partial clone, of which git
+// fetches what is missing.
 func dirtySubmodules(ctx context.Context, deadline time.Time, req plugin.Request, files *repoFiles, tree billy.Filesystem,
 	idx *index.Index, status git.Status, configs []scopedConfig, depth int,
-) (map[string]readThrough, error) {
-	unread := map[string]readThrough{}
+) (statusNotes, error) {
+	told := statusNotes{through: map[string]readThrough{}, lost: lostDirs{}}
 	if depth >= submoduleDepth {
-		return unread, nil
+		return told, nil
 	}
 	root := tree.Root()
 	declared := readGitmodules(tree)
@@ -419,9 +434,14 @@ func dirtySubmodules(ctx context.Context, deadline time.Time, req plugin.Request
 		if err != nil {
 			var refused *view.Error
 			if errors.As(err, &refused) {
-				return nil, err
+				return told, err
 			}
 			continue
+		}
+		if len(notes.lost) > 0 && partialClone(ctx, req, sub, at) == nil {
+			for dir, why := range notes.lost {
+				told.lost[e.Name+"/"+dir] = notDiffable("in the submodule " + e.Name + ", " + unreadable(why))
+			}
 		}
 		state := git.Unmodified
 		for path, fs := range inner {
@@ -432,11 +452,11 @@ func dirtySubmodules(ctx context.Context, deadline time.Time, req plugin.Request
 				continue
 			}
 			if fs.Worktree == notCompared && fs.Staging == git.Unmodified {
-				state, unread[e.Name] = notCompared, notes.through[path]
+				state, told.through[e.Name] = notCompared, notes.through[path]
 				continue
 			}
 			state = git.Modified
-			delete(unread, e.Name)
+			delete(told.through, e.Name)
 			break
 		}
 		switch {
@@ -447,7 +467,7 @@ func dirtySubmodules(ctx context.Context, deadline time.Time, req plugin.Request
 			status[e.Name].Worktree = state
 		}
 	}
-	return unread, nil
+	return told, nil
 }
 
 // submoduleIgnore is what the config files git reads, and the .gitmodules the
