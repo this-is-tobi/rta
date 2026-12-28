@@ -127,7 +127,7 @@ repo/services/api/.rta-policy.yaml   max-ttl: 24h   never: [vault.snapshot]
 
 A subdirectory may tighten and must not loosen. The inner file's `24h` is ignored because it is looser; its extra prohibition is honoured because it is tighter. Strictest wins on every axis, which needs no separate mechanism — it is the subtract-only property again.
 
-`RTA_POLICY` is the one exception to "all optional": naming a file that is not there is a mistake somebody made, not a machine without a policy, so it fails rather than running with no ceiling.
+`RTA_POLICY` is the one exception to "all optional": naming a file that is not there is a mistake somebody made, not a machine without a policy, so it fails rather than running with no ceiling. A policy file that is a link to one that was moved or removed fails the same way, wherever it stands.
 
 ## Why walking up from the working directory is safe
 
