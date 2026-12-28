@@ -246,8 +246,9 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	if !trustsFileMode(configs, cerr) {
 		disk = indexModes{Filesystem: disk, entryOf: entryOf}
 	}
-	var opened []string
-	reader, err := git.Open(storer, statusFiles{Filesystem: disk, budget: budget, opened: &opened, entryOf: entryOf})
+	var opened, whole []string
+	reader, err := git.Open(storer, statusFiles{Filesystem: disk, budget: budget, opened: &opened, entryOf: entryOf,
+		tracks: indexHolds(idx), whole: &whole})
 	if err != nil {
 		return nil, notes, err
 	}
@@ -268,6 +269,9 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 		return nil, notes, err
 	}
 	markTakenOut(repo, status, budget)
+	for _, dir := range whole {
+		status[dir] = &git.FileStatus{Staging: git.Untracked, Worktree: git.Untracked}
+	}
 	read.dropIgnored(status)
 	var tree boundDir
 	if onDisk {

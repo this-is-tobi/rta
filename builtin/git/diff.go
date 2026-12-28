@@ -1099,6 +1099,24 @@ func indexLookup(idx *index.Index) func(path string) *index.Entry {
 	}
 }
 
+// indexHolds reports whether idx has a path in the directory it is asked of, found as
+// indexLookup finds one.
+func indexHolds(idx *index.Index) func(dir string) bool {
+	if idx == nil {
+		return func(string) bool { return false }
+	}
+	entries := idx.Entries
+	inOrder := slices.IsSortedFunc(entries, func(a, b *index.Entry) int { return strings.Compare(a.Name, b.Name) })
+	return func(dir string) bool {
+		below := dir + "/"
+		if !inOrder {
+			return slices.ContainsFunc(entries, func(e *index.Entry) bool { return strings.HasPrefix(e.Name, below) })
+		}
+		i := sort.Search(len(entries), func(i int) bool { return entries[i].Name >= below })
+		return i < len(entries) && strings.HasPrefix(entries[i].Name, below)
+	}
+}
+
 // maxDiffBytes bounds one file a diff reads whole. Both sides of
 // a changed file are held in memory to line-diff them — the committed blob
 // and the file on disk — and nothing bounded either, so a generated asset

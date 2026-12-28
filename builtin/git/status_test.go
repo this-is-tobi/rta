@@ -346,6 +346,34 @@ func TestADirectoryNamedWithAControlCharacterReadsOnceItsHintIsFollowed(t *testi
 	table(t, runStatus, req(t, dir, nil))
 }
 
+// `git mv` renames nothing git does not track, and an untracked directory of such a name was
+// refused with that for a way out. It is in nobody's way where git ignores it.
+func TestAnUntrackedDirectoryNamedWithAControlCharacterIsRenamedWithoutGit(t *testing.T) {
+	const bad = "bad\x1b[31mred"
+	dir, repo := testRepo(t)
+	commitFile(t, repo, dir, "sub/a.txt", "one\n", "initial")
+	writeFile(t, dir, "sub/"+bad+"/new.txt", "one\n")
+	for name, run := range map[string]plugin.Handler{"status": runStatus, "diff": runDiff} {
+		v, err := run(context.Background(), req(t, dir, nil))
+		verr := view.AsError(err, "test")
+		if verr == nil || verr.Code != "git.path.control" || !strings.Contains(verr.Message, strconv.Quote("sub/"+bad+"/")) ||
+			!strings.Contains(verr.Hint, "`git status` shows the path and `mv` renames it, after which this reads") {
+			t.Errorf("%s: %v and %+v, want the directory refused by its name, and what renames it", name, v, verr)
+		}
+	}
+	writeFile(t, dir, ".git/info/exclude", "bad*/\n")
+	if got := porcelain(table(t, runStatus, req(t, dir, nil))); got != "" {
+		t.Errorf("ignored, it is listed:\n%s", got)
+	}
+	writeFile(t, dir, ".git/info/exclude", "")
+	if err := os.Rename(filepath.Join(dir, "sub", bad), filepath.Join(dir, "sub", "good")); err != nil {
+		t.Fatal(err)
+	}
+	if got := porcelain(table(t, runStatus, req(t, dir, nil))); got != "?? sub/good/new.txt\n" {
+		t.Errorf("once the hint is followed, the status lists\n%s", got)
+	}
+}
+
 // A commit is refused for one it changed something in, whether or not it still has it, and
 // for no other; and is read narrowed to what else it changed, but not to a file in it.
 func TestACommitIsRefusedForADirectoryNamedWithAControlCharacter(t *testing.T) {
