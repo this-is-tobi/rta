@@ -1020,30 +1020,6 @@ func indexLookup(idx *index.Index) func(path string) *index.Entry {
 	}
 }
 
-// submoduleHeads is the commit each submodule's checkout is at, by its path:
-// the HEAD of the repository git keeps for it under .git/modules, which is
-// where go-git's status reads it too. Read from that store directly rather
-// than through go-git's Submodule.Repository, which initialises a repository
-// there when it finds none — a write, from a capability that makes none.
-func submoduleHeads(repo *git.Repository, wt *git.Worktree) map[string]plumbing.Hash {
-	heads := map[string]plumbing.Hash{}
-	subs, err := wt.Submodules()
-	if err != nil {
-		return heads
-	}
-	for _, s := range subs {
-		c := s.Config()
-		module, err := repo.Storer.Module(c.Name)
-		if err != nil {
-			continue
-		}
-		if ref, err := storer.ResolveReference(module, plumbing.HEAD); err == nil {
-			heads[c.Path] = ref.Hash()
-		}
-	}
-	return heads
-}
-
 // maxDiffBytes bounds one file a diff reads whole. Both sides of
 // a changed file are held in memory to line-diff them — the committed blob
 // and the file on disk — and nothing bounded either, so a generated asset
@@ -1107,7 +1083,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	idx, _ := repo.Storer.Index()
 	entryOf := indexLookup(idx)
 	var bumps []string
-	var heads map[string]plumbing.Hash
+	declared := readGitmodules(wt.Filesystem)
 	if len(paths) > maxDiffFiles {
 		paths, unseen = paths[:maxDiffFiles], len(paths)-maxDiffFiles
 	}
@@ -1165,19 +1141,21 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 		// disk, is neither side of this diff: the file HEAD has there is, and
 		// the one on disk.
 		if from, link := gitlinkAt(before, entryOf, path); link && (!from.IsZero() || disk != nil && disk.IsDir()) {
-			if heads == nil {
-				heads = submoduleHeads(repo, wt)
-			}
 			var to plumbing.Hash
-			if disk != nil && disk.IsDir() {
-				if e := entryOf(path); files.checkedOut(path) {
-					to = heads[path]
-				} else if e != nil && e.Mode == filemode.Submodule {
-					to = e.Hash
+			dirty := ""
+			if e := entryOf(path); disk != nil && disk.IsDir() && e != nil && e.Mode == filemode.Submodule {
+				to = e.Hash
+				if c := notes.checkouts[path]; fs.Worktree != git.Unmodified {
+					if !c.at.IsZero() {
+						to = c.at
+					}
+					if c.dirty {
+						dirty = "-dirty"
+					}
 				}
 			}
-			if from != to {
-				bumps = append(bumps, submoduleLine(path, from, to))
+			if (from != to || dirty != "") && submoduleIgnore(configs, declared[path]) != "all" {
+				bumps = append(bumps, submoduleLine(path, from, to)+dirty)
 			}
 			if e := before.entry(path); e == nil || !e.Mode.IsFile() {
 				continue

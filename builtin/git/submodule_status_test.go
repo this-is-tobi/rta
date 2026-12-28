@@ -1,12 +1,21 @@
 package git
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/format/index"
+
+	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 // checkoutWithSubmodule is a repository whose one submodule is cloned and
@@ -209,5 +218,241 @@ func TestStatusOfASubmoduleWithNoCheckoutIsWhatIsStaged(t *testing.T) {
 				t.Errorf("the diff is\n%swhere git's is\n%s", got, want)
 			}
 		})
+	}
+}
+
+// nestedRepository is a repository that holds another one with no .gitmodules to name it,
+// which is what `git add .` makes of a checkout inside a checkout.
+func nestedRepository(t *testing.T) (parent, inner string) {
+	t.Helper()
+	parent = t.TempDir()
+	byGit(t, parent, "init", "-q", ".")
+	writeFile(t, parent, "o.txt", "one\n")
+	inner = filepath.Join(parent, "inner")
+	writeFile(t, inner, "i.txt", "one\n")
+	byGit(t, inner, "init", "-q", ".")
+	for _, dir := range []string{inner, parent} {
+		byGit(t, dir, "add", ".")
+		byGit(t, dir, "commit", "-qm", "one")
+	}
+	return parent, inner
+}
+
+// A repository inside another was read as any directory is where no .gitmodules names it:
+// deleted, each of its files untracked, and the diff showed them. One whose repository is
+// in its own directory, as older git kept a submodule's, was read as being at the commit
+// the index records, wherever it was. git reads the commit checked out in each, and what
+// has changed since, and so does this.
+func TestARepositoryInAnotherIsComparedAsGitDoes(t *testing.T) {
+	kinds := map[string]func(t *testing.T) (string, string){
+		"nested": nestedRepository,
+		"in its own directory": func(t *testing.T) (string, string) {
+			parent, inner := nestedRepository(t)
+			writeFile(t, parent, ".gitmodules", "[submodule \"inner\"]\n\tpath = inner\n\turl = https://inner.invalid\n")
+			byGit(t, parent, "add", ".gitmodules")
+			byGit(t, parent, "commit", "-qm", "two")
+			byGit(t, parent, "submodule", "--quiet", "init")
+			return parent, inner
+		},
+		"submodule": checkoutWithSubmodule,
+	}
+	edit := func(t *testing.T, _, inner string) {
+		for _, f := range []string{"i.txt", "lib.txt"} {
+			if _, err := os.Stat(filepath.Join(inner, f)); err == nil {
+				writeFile(t, inner, f, "two\n")
+			}
+		}
+	}
+	add := func(t *testing.T, _, inner string) { writeFile(t, inner, "new.txt", "one\n") }
+	move := func(t *testing.T, _, inner string) { byGit(t, inner, "commit", "-q", "--allow-empty", "-m", "two") }
+	stage := func(t *testing.T, parent, inner string) { byGit(t, parent, "add", filepath.Base(inner)) }
+	remove := func(t *testing.T, _, inner string) {
+		if err := os.RemoveAll(inner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set := func(key, value string) func(t *testing.T, parent, inner string) {
+		return func(t *testing.T, parent, inner string) {
+			byGit(t, parent, "config", strings.ReplaceAll(key, "NAME", filepath.Base(inner)), value)
+		}
+	}
+	type step = func(t *testing.T, parent, inner string)
+	for name, steps := range map[string][]step{
+		"unchanged":                {},
+		"edited":                   {edit},
+		"with an untracked file":   {add},
+		"moved":                    {move},
+		"moved and edited":         {move, edit},
+		"moved and staged":         {move, stage},
+		"moved, staged and edited": {move, stage, edit},
+		"with nothing committed": {func(t *testing.T, _, inner string) {
+			byGit(t, inner, "symbolic-ref", "HEAD", "refs/heads/unborn")
+		}},
+		"gone": {remove},
+		"taken out of the index and gone": {func(t *testing.T, parent, inner string) {
+			byGit(t, parent, "rm", "-q", "--cached", filepath.Base(inner))
+		}, remove},
+		"marked unchanged, and moved": {func(t *testing.T, parent, inner string) {
+			byGit(t, parent, "update-index", "--assume-unchanged", filepath.Base(inner))
+		}, move},
+		"holding one with an untracked file":                {deeper},
+		"holding one with an untracked file, those ignored": {deeper, set("diff.ignoreSubmodules", "untracked")},
+		"holding one moved with an untracked file, those ignored": {deeper, func(t *testing.T, _, inner string) {
+			byGit(t, filepath.Join(inner, "deep"), "commit", "-q", "--allow-empty", "-m", "two")
+		}, set("diff.ignoreSubmodules", "untracked")},
+		// Which git applies to a submodule .gitmodules names, and to no other.
+		"ignored whole by name, and edited":             {set("submodule.NAME.ignore", "all"), edit},
+		"ignored whole by name, and moved":              {set("submodule.NAME.ignore", "all"), move},
+		"ignored whole, and moved":                      {set("diff.ignoreSubmodules", "all"), move},
+		"ignored whole, moved and staged":               {set("diff.ignoreSubmodules", "all"), move, stage},
+		"ignored whole, and gone":                       {set("diff.ignoreSubmodules", "all"), remove},
+		"ignored where dirty, and edited":               {set("diff.ignoreSubmodules", "dirty"), edit},
+		"ignored where dirty, and moved":                {set("diff.ignoreSubmodules", "dirty"), move},
+		"ignored where untracked, and with a file":      {set("diff.ignoreSubmodules", "untracked"), add},
+		"ignored where untracked, with one, and edited": {set("diff.ignoreSubmodules", "untracked"), add, edit},
+		"never ignored, with an untracked file":         {set("diff.ignoreSubmodules", "none"), add},
+	} {
+		for kind, make := range kinds {
+			t.Run(name+"/"+kind, func(t *testing.T) {
+				t.Parallel()
+				parent, inner := make(t)
+				for _, step := range steps {
+					step(t, parent, inner)
+				}
+				want := changedByGit(t, parent)
+				if got := porcelain(table(t, runStatus, req(t, parent, nil))); got != want {
+					t.Errorf("the status lists\n%swhere git lists\n%s", got, want)
+				}
+				wantDiff := asBumps(t, unhashed(byGit(t, parent, "diff", "--no-renames", "HEAD")))
+				if got := unhashed(text(t, runDiff, req(t, parent, nil))); got != wantDiff {
+					t.Errorf("the diff is\n%swhere git's is\n%s", got, wantDiff)
+				}
+				kv, err := runOverview(context.Background(), req(t, parent, nil))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := pairValue(t, kv, "working tree"); (got == "clean") != (want == "") || strings.Contains(got, "untracked") {
+					t.Errorf("the overview says %q, where git lists\n%s", got, want)
+				}
+			})
+		}
+	}
+}
+
+// One a merge left undecided is listed as that, and diffed at the commit checked out.
+func TestAnUnmergedRepositoryInAnotherIsDiffedAsItIsCheckedOut(t *testing.T) {
+	parent, inner := nestedRepository(t)
+	repo, err := git.PlainOpen(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx, err := repo.Storer.Index()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range slices.Clone(idx.Entries) {
+		if e.Name == "inner" {
+			e.Stage = index.OurMode
+			theirs := *e
+			theirs.Stage, theirs.Hash = index.TheirMode, plumbing.NewHash(strings.Repeat("3", 40))
+			idx.Entries = append(idx.Entries, &theirs)
+		}
+	}
+	if err := repo.Storer.SetIndex(idx); err != nil {
+		t.Fatal(err)
+	}
+	byGit(t, inner, "commit", "-q", "--allow-empty", "-m", "two")
+	if got, want := porcelain(table(t, runStatus, req(t, parent, nil))), changedByGit(t, parent); got != want {
+		t.Errorf("the status lists\n%swhere git lists\n%s", got, want)
+	}
+	if got, want := text(t, runDiff, req(t, parent, nil)), asBumps(t, byGit(t, parent, "diff", "HEAD")); got != want || got == "" {
+		t.Errorf("the diff is\n%swhere git's is\n%s", got, want)
+	}
+}
+
+// deeper commits a third repository in the one inside, and leaves a file that is not
+// tracked in it.
+func deeper(t *testing.T, parent, inner string) {
+	t.Helper()
+	deep := filepath.Join(inner, "deep")
+	writeFile(t, deep, "d.txt", "one\n")
+	byGit(t, deep, "init", "-q", ".")
+	for _, dir := range []string{deep, inner, parent} {
+		byGit(t, dir, "add", ".")
+		byGit(t, dir, "commit", "-qm", "deep")
+	}
+	writeFile(t, deep, "new.txt", "one\n")
+}
+
+// Over MCP a repository inside another is opened where the gate allows it: a .git file
+// that names one outside the roots, which a caller may write, is not followed, whatever
+// is there, and the repository is said not to be compared.
+func TestARepositoryInAnotherIsNotFollowedOutOfTheRoots(t *testing.T) {
+	outside := secretRepo(t)
+	parent, inner := nestedRepository(t)
+	if err := os.RemoveAll(filepath.Join(inner, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, inner, ".git", "gitdir: "+filepath.Join(outside, ".git")+"\n")
+	for name, h := range map[string]plugin.Handler{"status": runStatus, "diff": runDiff, "overview": runOverview} {
+		v, err := h(context.Background(), guarded(t, parent, parent))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		answered := fmt.Sprintf("%+v", v)
+		if !strings.Contains(answered, "not compared") || strings.Contains(answered, outside) ||
+			strings.Contains(answered, strings.TrimSpace(byGit(t, outside, "rev-parse", "--short=7", "HEAD"))) {
+			t.Errorf("%s does not say that the repository is not compared, or says where it leads: %s", name, answered)
+		}
+	}
+	tbl := table(t, runStatus, guarded(t, parent, parent))
+	want := "1 submodule not compared: inner (the path gate refuses it (core.mcp.path.outside))"
+	if len(tbl.Warnings) != 1 || tbl.Warnings[0].Code != "git.status.submodule" || tbl.Warnings[0].Message != want {
+		t.Errorf("the warnings are %+v, want\n%s", tbl.Warnings, want)
+	}
+}
+
+// Each submodule in another is a status of its own, so they are followed only so far down.
+func TestSubmodulesAreFollowedFourDeep(t *testing.T) {
+	parent, _ := nestedRepository(t)
+	at := []string{parent}
+	for range 5 {
+		at = append(at, filepath.Join(at[len(at)-1], "inner"))
+	}
+	for _, dir := range at[2:] {
+		writeFile(t, dir, "i.txt", "one\n")
+		byGit(t, dir, "init", "-q", ".")
+	}
+	for i := len(at) - 1; i >= 0; i-- {
+		byGit(t, at[i], "add", ".")
+		byGit(t, at[i], "commit", "-q", "--allow-empty", "-m", "two")
+	}
+	for i, want := range map[int]string{5: "", 4: " M inner\n"} {
+		writeFile(t, at[i], "i.txt", "two\n")
+		if got := porcelain(table(t, runStatus, req(t, parent, nil))); got != want {
+			t.Errorf("with a change %d deep, the status lists %q, want %q", i, got, want)
+		}
+		byGit(t, at[i], "checkout", "-q", ".")
+	}
+}
+
+// A .git file that names nothing is one git fails on. The rest of the status is told, and
+// this is not called clean, with the reason and not the path of it on this machine.
+func TestARepositoryInAnotherThatCannotBeOpenedIsNotCompared(t *testing.T) {
+	parent, inner := nestedRepository(t)
+	if err := os.RemoveAll(filepath.Join(inner, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, inner, ".git", "gitdir: ../nowhere\n")
+	writeFile(t, parent, "o.txt", "two\n")
+	tbl := table(t, runStatus, req(t, parent, nil))
+	if row := rowFor(t, tbl, "Path", "inner"); row[2] != "not compared" || len(tbl.Rows) != 2 {
+		t.Errorf("the status lists %v, want inner not compared and o.txt", tbl.Rows)
+	}
+	if len(tbl.Warnings) != 1 || !strings.HasPrefix(tbl.Warnings[0].Message, "1 submodule not compared: inner (it is not a git repository: ") {
+		t.Errorf("the warnings are %+v", tbl.Warnings)
+	}
+	if body := text(t, runDiff, req(t, parent, nil)); !strings.Contains(body, "\ninner not compared: it is not a git repository: ") {
+		t.Errorf("the diff does not say why inner is not compared:\n%s", body)
 	}
 }

@@ -676,7 +676,7 @@ func readThroughOnce(fs billy.Filesystem, name string) error {
 // **And it writes nothing.** Every capability here reads, and go-git wrote
 // through this filesystem all the same: its status initialised a repository
 // under .git/modules for a submodule the config named and nothing had
-// cloned. The status no longer asks for one (submodulesOnDisk), and a write
+// cloned. The status no longer asks for one (noSubmodules), and a write
 // anything else in go-git would make is refused here, failing the call that
 // made it rather than changing somebody's repository from a Read.
 type regularFiles struct {

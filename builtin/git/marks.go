@@ -152,10 +152,10 @@ func entryName(r *bufio.Reader, decoded, before string, size int, version uint32
 // it whole, and one sorted after a file staged for deletion was listed as
 // deleted too. Compared as any other, it is left out afterwards
 // (leaveOutMarked).
-type unmarkedIndex struct{ submodulesOnDisk }
+type unmarkedIndex struct{ noSubmodules }
 
 func (s unmarkedIndex) Index() (*index.Index, error) {
-	idx, err := s.submodulesOnDisk.Index()
+	idx, err := s.noSubmodules.Index()
 	if err != nil {
 		return nil, err
 	}

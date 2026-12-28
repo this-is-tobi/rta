@@ -654,7 +654,11 @@ func asBumps(t *testing.T, patch string) string {
 				side[i] = plumbing.NewHash(after[:40])
 			}
 		}
-		bumps.WriteString(submoduleLine(name, side[0], side[1]) + "\n")
+		dirty := ""
+		if strings.HasSuffix(strings.TrimSpace(part), "-dirty") {
+			dirty = "-dirty"
+		}
+		bumps.WriteString(submoduleLine(name, side[0], side[1]) + dirty + "\n")
 	}
 	if files.Len() > 0 && bumps.Len() > 0 {
 		files.WriteString("\n")
