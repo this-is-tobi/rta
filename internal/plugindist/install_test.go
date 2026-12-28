@@ -792,9 +792,9 @@ func TestExtractMemberIsExact(t *testing.T) {
 // What stands before the member is unpacked to be passed over, and the member's own cap
 // said nothing about it: a few megabytes of zeros in front of it were read to their end.
 func TestAnArchiveIsNotInflatedWithoutEndToReachItsMember(t *testing.T) {
-	was := archiveCap
-	archiveCap = 1 << 20
-	t.Cleanup(func() { archiveCap = was })
+	was := ArchiveCap
+	ArchiveCap = 1 << 20
+	t.Cleanup(func() { ArchiveCap = was })
 	pack := func(before int) *bytes.Buffer {
 		var out bytes.Buffer
 		gz := gzip.NewWriter(&out)

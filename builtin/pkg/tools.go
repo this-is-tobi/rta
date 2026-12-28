@@ -806,9 +806,14 @@ func memberNamed(archive io.Reader, bin string) (string, *view.Error) {
 		return "", view.Errorf("pkg.tool.archive", "not a gzip archive: %v", err)
 	}
 	defer func() { _ = gz.Close() }()
-	tr := tar.NewReader(gz)
+	inflated := &io.LimitedReader{R: gz, N: plugindist.ArchiveCap}
+	tr := tar.NewReader(inflated)
 	for {
 		hdr, err := tr.Next()
+		if err != nil && inflated.N <= 0 {
+			return "", view.Errorf("pkg.tool.archive", "the archive inflates past %d MB before %q is found in it",
+				plugindist.ArchiveCap>>20, bin)
+		}
 		if errors.Is(err, io.EOF) {
 			return "", view.Errorf("pkg.tool.archive", "the archive holds no file named %s", bin).
 				WithHint("the binary's name in the archive differs from its name on $PATH; this v1 matches by name only")
