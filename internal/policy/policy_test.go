@@ -361,6 +361,45 @@ func TestAnExplicitPathThatIsMissingIsRefused(t *testing.T) {
 	}
 }
 
+// **A link to a policy that is not there is a policy that went missing.** A ceiling kept in
+// a dotfiles folder, or shared between repositories, is a link here, and when what it names
+// was moved the machine ran with no ceiling and nothing said so.
+func TestALinkToAPolicyThatIsNotThereIsRefused(t *testing.T) {
+	for name, link := range map[string]func(dir string) string{
+		"the repository's":   func(dir string) string { return filepath.Join(dir, RepoFile) },
+		"one further up":     func(dir string) string { return filepath.Join(filepath.Dir(dir), RepoFile) },
+		"the operator's own": func(string) string { return OperatorPath() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolate(t)
+			dir := filepath.Join(t.TempDir(), "project")
+			at := link(dir)
+			for _, d := range []string{dir, filepath.Dir(at)} {
+				if err := os.MkdirAll(d, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			chdir(t, dir)
+			policy := filepath.Join(t.TempDir(), "policy.yaml")
+			if err := os.WriteFile(policy, []byte("never:\n  - kv.get\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(policy, at); err != nil {
+				t.Fatal(err)
+			}
+			if c, verr := Load(); verr != nil || c.Empty() {
+				t.Fatalf("a link to a policy that is there gives %+v, %v", c, verr)
+			}
+			if err := os.Remove(policy); err != nil {
+				t.Fatal(err)
+			}
+			if c, verr := Load(); verr == nil || verr.Code != "policy.link.broken" {
+				t.Errorf("a link that leads nowhere gives %+v, %v", c, verr)
+			}
+		})
+	}
+}
+
 // The ceiling is written with the same units as everywhere else, a day included.
 func TestMaxTTLTakesADay(t *testing.T) {
 	isolate(t)

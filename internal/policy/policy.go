@@ -315,7 +315,9 @@ func Load() (Ceiling, *view.Error) {
 		dir := start
 		for range maxWalk {
 			candidate := filepath.Join(dir, RepoFile)
-			if _, err := os.Stat(candidate); err == nil {
+			// The name and not what it leads to: a link to a policy that was moved
+			// is one that went missing, which read refuses.
+			if _, err := os.Lstat(candidate); err == nil {
 				c, verr := read(candidate, false)
 				if verr != nil {
 					return Ceiling{}, verr
@@ -400,7 +402,7 @@ func OperatorPath() string {
 }
 
 // read parses one file. A missing file is an empty ceiling unless the caller
-// asked for it by name.
+// asked for it by name, or a link stands where it should be.
 func read(path string, mustExist bool) (Ceiling, *view.Error) {
 	// Capped because the anchor guard below bounds what the bytes *expand*
 	// into and nothing bounded the bytes themselves: this file is found by
@@ -414,6 +416,12 @@ func read(path string, mustExist bool) (Ceiling, *view.Error) {
 				"RTA_POLICY names %s, which does not exist", path).
 				WithHint("unset RTA_POLICY, or create the file — running with no ceiling " +
 					"because a path was wrong is the one outcome this must not have")
+		}
+		if _, err := os.Lstat(path); err == nil {
+			return Ceiling{}, view.Errorf("policy.link.broken",
+				"%s is a link, and the policy it leads to is not there", path).
+				WithHint("put the policy back where the link leads, or remove the link if this " +
+					"machine is to have none: a ceiling that was moved is not one that was lifted")
 		}
 		return Ceiling{}, nil
 	}
