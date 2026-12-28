@@ -27,6 +27,7 @@ func FuzzTerminal(f *testing.F) {
 		"c1 csi\x9b2J", "c1 osc\x9d0;title\x9c", "del\x7f", "bad\xff\xe2\x80\xaeutf8 beside an override",
 		"bidi\u202e", "\xff\xfe bad utf8", "",
 		"never closed\x1b]0;title\nnext", "apc\x1b_a\x1b\\b", "dcs\x1bPq\ab\x18c", "color\x1b[31\nnext",
+		"control inside\x1b\x1e]0;title\nnext",
 	} {
 		f.Add(seed)
 	}
