@@ -71,15 +71,20 @@ func TestAFileItsAttributesCallBinaryIsDiffedAsGitDiffsIt(t *testing.T) {
 		attributes string
 		config     []string
 	}{
-		"nothing":            {},
-		"-diff":              {attributes: "*.txt -diff\n"},
-		"-diff for all":      {attributes: "* -diff\n"},
-		"binary":             {attributes: "*.txt binary\n"},
-		"-diff put back":     {attributes: "*.txt -diff\nedited.txt !diff\n"},
-		"diff over -diff":    {attributes: "*.txt -diff\nsub/*.txt diff\n"},
-		"diff":               {attributes: "*.txt diff\n"},
-		"a driver of git's":  {attributes: "*.txt diff=java\n"},
-		"a driver that runs": {attributes: "*.txt diff=x\n", config: []string{"diff.x.command=touch " + ran, "diff.x.textconv=touch " + ran}},
+		"nothing":                          {},
+		"-diff":                            {attributes: "*.txt -diff\n"},
+		"-diff for all":                    {attributes: "* -diff\n"},
+		"binary":                           {attributes: "*.txt binary\n"},
+		"-diff put back":                   {attributes: "*.txt -diff\nedited.txt !diff\n"},
+		"diff over -diff":                  {attributes: "*.txt -diff\nsub/*.txt diff\n"},
+		"diff":                             {attributes: "*.txt diff\n"},
+		"a driver of git's":                {attributes: "*.txt diff=java\n"},
+		"a driver the config calls binary": {attributes: "*.txt diff=x\n", config: []string{"diff.x.binary=true"}},
+		"a driver of git's the config calls binary": {attributes: "*.txt diff=java\n", config: []string{"diff.java.binary=1"}},
+		"a driver the config calls text":            {attributes: "*.txt diff=x\n", config: []string{"diff.x.binary=false"}},
+		"a driver the config lets git tell":         {attributes: "*.txt diff=x\n", config: []string{"diff.x.binary=AUTO"}},
+		"a driver of another case":                  {attributes: "*.txt diff=X\n", config: []string{"diff.x.binary=true"}},
+		"a driver that runs":                        {attributes: "*.txt diff=x\n", config: []string{"diff.x.command=touch " + ran, "diff.x.textconv=touch " + ran}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := binaryByAttributes(t, c.attributes, c.config...)
@@ -160,5 +165,54 @@ func TestADiffSaysWhichAttributesItDidNotRead(t *testing.T) {
 	lowerStatusTime(t, -time.Second)
 	if body := text(t, runDiff, req(t, dir, commit)); !strings.Contains(body, "+2\n") || !strings.Contains(body, "the attribute files were not all read in time") {
 		t.Errorf("attributes past their time are not said:\n%s", body)
+	}
+}
+
+// A file git would take for binary by what it holds is shown by its lines where
+// its attributes say it is text, `diff` alone or a driver the config calls that:
+// each is what git says of the same change, in the working tree and in a commit.
+func TestAFileItsAttributesCallTextIsDiffedByItsLines(t *testing.T) {
+	for name, c := range map[string]struct {
+		attributes, global, config string
+		lines                      bool
+	}{
+		"nothing":                       {},
+		"diff":                          {attributes: "a.bin diff\n", lines: true},
+		"-diff":                         {attributes: "a.bin -diff\n"},
+		"!diff":                         {attributes: "a.bin diff\na.bin !diff\n"},
+		"a driver nobody defined":       {attributes: "a.bin diff=x\n"},
+		"a driver called text":          {attributes: "a.bin diff=x\n", config: "binary = no", lines: true},
+		"a driver called neither":       {attributes: "a.bin diff=x\n", global: "binary = no", config: "binary = auto"},
+		"called text last":              {attributes: "a.bin diff=x\n", global: "binary = yes", config: "binary = 0", lines: true},
+		"called binary last":            {attributes: "a.bin diff=x\n", global: "binary = no", config: "binary"},
+		"called text, with no value":    {attributes: "a.bin diff=x\n", config: "binary =", lines: true},
+		"a driver with nothing said":    {attributes: "a.bin diff=x\n", global: "binary = no", config: "wordRegex = x", lines: true},
+		"a driver of one name, in case": {attributes: "a.bin diff=X\n", config: "binary = no"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			machineConfig(t, "[diff \"x\"]\n\t"+c.global+"\n")
+			dir := t.TempDir()
+			byGit(t, dir, "init", "-q", ".")
+			writeFile(t, dir, "a.bin", "one\n\x00two\nthree\n")
+			byGit(t, dir, "add", ".")
+			byGit(t, dir, "commit", "-qm", "one")
+			f, err := os.OpenFile(filepath.Join(dir, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = f.WriteString("[diff \"x\"]\n\t" + c.config + "\n")
+			_ = f.Close()
+			writeFile(t, dir, ".git/info/attributes", c.attributes)
+			writeFile(t, dir, "a.bin", "one\n\x002\nthree\n")
+			compare := func(got, want string) {
+				t.Helper()
+				if got, want = patchLines(got), patchLines(want); got != want || strings.Contains(got, "\n+\x002\n") != c.lines {
+					t.Errorf("the diff is\n%q\nwhere git's is\n%q", got, want)
+				}
+			}
+			compare(text(t, runDiff, req(t, dir, nil)), byGit(t, dir, "diff", "--no-color", "HEAD"))
+			byGit(t, dir, "commit", "-qam", "two")
+			compare(text(t, runDiff, req(t, dir, map[string]any{"commit": "HEAD"})), byGit(t, dir, "show", "--no-color", "--format="))
+		})
 	}
 }
