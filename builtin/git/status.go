@@ -265,6 +265,12 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	}
 	markTakenOut(repo, status, budget)
 	read.dropIgnored(status)
+	var tree boundDir
+	if onDisk {
+		if tree, err = worktreeDir(req, wt); err != nil {
+			return nil, notes, err
+		}
+	}
 	idx, err := repo.Storer.Index()
 	if err != nil {
 		idx = nil
@@ -273,16 +279,13 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 		markUnmerged(idx, status)
 		markIntentToAdd(idx, status)
 		if onDisk {
+			submodulesAsStaged(idx, newWorkingFiles(tree), status, budget)
 			if notes, err = dirtySubmodules(ctx, deadline, req, files, wt.Filesystem, idx, status, configs, depth); err != nil {
 				return nil, notes, err
 			}
 		}
 	}
 	if onDisk {
-		tree, err := worktreeDir(req, wt)
-		if err != nil {
-			return nil, notes, err
-		}
 		kindChanges(repo, tree, status, budget)
 		if idx != nil {
 			how := newConversions(req, repo, disk, indexLookup(idx), configs, cerr, budget)
@@ -365,6 +368,40 @@ func isUnmerged(s *git.FileStatus) bool {
 		}
 	}
 	return false
+}
+
+// submodulesAsStaged has status say of each submodule with no checkout in its directory
+// what is staged of it alone, and nothing of the files in that directory, as git does.
+//
+// go-git compares such a submodule with the HEAD of the repository .git/modules still
+// keeps for it, and reads the directory of one no .gitmodules names as any other: the
+// first was listed as moved, and the second as deleted, on disk too.
+func submodulesAsStaged(idx *index.Index, files *workingFiles, status git.Status, budget *statusBudget) {
+	unfilled := map[string]bool{}
+	for _, e := range idx.Entries {
+		if e.Mode != filemode.Submodule || e.Stage != 0 {
+			continue
+		}
+		if budget.tick() {
+			return
+		}
+		if disk := files.at(e.Name); disk == nil || !disk.IsDir() || files.checkedOut(e.Name) {
+			continue
+		}
+		unfilled[e.Name] = true
+		if status[e.Name] != nil {
+			unmodified(status, e.Name)
+		}
+	}
+	for path, fs := range status {
+		switch {
+		case fs.Worktree != git.Untracked || !beneathAny(unfilled, path):
+		case takenOut(fs):
+			fs.Worktree = git.Unmodified
+		default:
+			delete(status, path)
+		}
+	}
 }
 
 // submoduleDepth is how many submodules deep a status follows one inside

@@ -1170,9 +1170,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 			}
 			var to plumbing.Hash
 			if disk != nil && disk.IsDir() {
-				// One with no checkout in its directory, as a clone leaves it until
-				// it is initialised, is at the commit the index records.
-				if e := entryOf(path); files.at(path+"/.git") != nil {
+				if e := entryOf(path); files.checkedOut(path) {
 					to = heads[path]
 				} else if e != nil && e.Mode == filemode.Submodule {
 					to = e.Hash
@@ -1372,6 +1370,12 @@ func (w *workingFiles) at(path string) os.FileInfo {
 	}
 	return info
 }
+
+// checkedOut reports whether the directory at path, where the index has a submodule,
+// holds a checkout of it. One that does not, as a clone leaves it until it is
+// initialised, says nothing of the commit the submodule is at, and git takes the one the
+// index records.
+func (w *workingFiles) checkedOut(path string) bool { return w.at(path+"/.git") != nil }
 
 // sideSizes is the size of each side of a changed path, 0 for a side that is
 // not there: the blob's recorded size and a stat of the entry on disk, so

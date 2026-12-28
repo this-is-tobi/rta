@@ -1,6 +1,7 @@
 package git
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -146,5 +147,67 @@ func TestStatusReadsTheIgnoreTheGitmodulesDeclares(t *testing.T) {
 		if got := len(table(t, runStatus, req(t, parent, nil)).Rows); got != want {
 			t.Errorf("%s: %d rows, where git lists %d", name, got, want)
 		}
+	}
+}
+
+// A directory with no checkout in it, which is what a clone leaves of a submodule until
+// it is initialised, says nothing of the commit the submodule is at: git takes it as the
+// index has it, and lists nothing in it. Each was listed as moved, or as deleted, on disk
+// as well as for what is staged of it, and the files in it as untracked.
+func TestStatusOfASubmoduleWithNoCheckoutIsWhatIsStaged(t *testing.T) {
+	for name, c := range map[string]struct {
+		undeclared bool
+		leave      func(dir string) error
+	}{
+		"an empty directory": {leave: func(dir string) error { return os.Mkdir(dir, 0o755) }},
+		"files in it": {leave: func(dir string) error {
+			return errors.Join(os.MkdirAll(filepath.Join(dir, "deep"), 0o755),
+				os.WriteFile(filepath.Join(dir, "deep", "in.txt"), []byte("one\n"), 0o600))
+		}},
+		"no .gitmodules": {undeclared: true, leave: func(dir string) error { return os.Mkdir(dir, 0o755) }},
+		"no directory":   {leave: func(string) error { return nil }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			parent, lib := checkoutWithSubmodule(t)
+			gitlink := func(at string, paths ...string) {
+				for _, p := range paths {
+					byGit(t, parent, "update-index", "--add", "--cacheinfo", "160000,"+at+","+p)
+				}
+			}
+			for _, f := range []string{"replaced.txt", "dir/a.txt", "dir/b.txt"} {
+				writeFile(t, parent, f, f+"\n")
+			}
+			byGit(t, parent, "add", ".")
+			gitlink(strings.TrimSpace(byGit(t, lib, "rev-parse", "HEAD")), "same", "tofile")
+			if c.undeclared {
+				byGit(t, parent, "rm", "-qf", "--cached", ".gitmodules")
+				if err := os.Remove(filepath.Join(parent, ".gitmodules")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			byGit(t, parent, "commit", "-qm", "two")
+			byGit(t, parent, "rm", "-rq", "--cached", "dir")
+			gitlink(strings.TrimSpace(byGit(t, parent, "rev-parse", "HEAD")), "lib", "added", "replaced.txt", "dir")
+			byGit(t, parent, "update-index", "--cacheinfo",
+				"100644,"+strings.TrimSpace(byGit(t, parent, "rev-parse", "HEAD:replaced.txt"))+",tofile")
+			for _, p := range []string{"lib", "added", "replaced.txt", "dir", "same", "tofile"} {
+				if err := errors.Join(os.RemoveAll(filepath.Join(parent, p)), c.leave(filepath.Join(parent, p))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// One file where HEAD has one, whose deletion is staged.
+			if name == "files in it" {
+				writeFile(t, parent, "dir/a.txt", "one\n")
+			}
+
+			if got, want := porcelain(table(t, runStatus, req(t, parent, nil))), changedByGit(t, parent); got != want {
+				t.Errorf("the status lists\n%swhere git lists\n%s", got, want)
+			}
+			// But for the file that is not tracked, which git leaves out of its diff.
+			got := unhashed(text(t, runDiff, req(t, parent, nil)))
+			if want := asBumps(t, unhashed(byGit(t, parent, "diff", "--no-renames", "HEAD"))); name != "files in it" && got != want {
+				t.Errorf("the diff is\n%swhere git's is\n%s", got, want)
+			}
+		})
 	}
 }

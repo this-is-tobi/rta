@@ -127,13 +127,16 @@ func (h *headFiles) takeLost(status git.Status, lost lostDirs) {
 type lostDirs map[string]error
 
 // hold reports whether path is in one of them.
+func (l lostDirs) hold(path string) bool { return beneathAny(l, path) }
+
+// beneathAny reports whether path is in one of dirs.
 //
 // Cut at each slash rather than walked up with path.Dir, which never comes to an
 // end from a path that begins with one. No file git tracks has such a path, and a
 // tree written by hand may: git.diff of a repository holding one never answered.
-func (l lostDirs) hold(path string) bool {
+func beneathAny[V any](dirs map[string]V, path string) bool {
 	for i := strings.LastIndexByte(path, '/'); i >= 0; i = strings.LastIndexByte(path[:i], '/') {
-		if l[path[:i]] != nil {
+		if _, found := dirs[path[:i]]; found {
 			return true
 		}
 	}
