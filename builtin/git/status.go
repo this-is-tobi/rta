@@ -186,6 +186,9 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 // (statusBudget): the error is then the refusal, a *view.Error, which the
 // caller hands on as it is (statusFailed).
 //
+// The execute bit is a change where git trusts the one on disk, and nowhere
+// else (indexModes).
+//
 // And each file go-git compared by its bytes is compared as git compares it,
 // its line endings as git stores them (conversions), and one git was told not
 // to look at is left out (leaveOutMarked).
@@ -222,8 +225,14 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	defer files.close()
 	read := newIgnoresRead(rootExcludeSources(repo, configs, cerr, root, files),
 		cerr == nil && ignoreCase(configs), wt.Filesystem, budget)
+	disk := wt.Filesystem
+	if !trustsFileMode(configs, cerr) {
+		if idx, err := repo.Storer.Index(); err == nil {
+			disk = indexModes{Filesystem: disk, entryOf: indexLookup(idx)}
+		}
+	}
 	var opened []string
-	reader, err := git.Open(storer, statusFiles{Filesystem: wt.Filesystem, budget: budget, opened: &opened})
+	reader, err := git.Open(storer, statusFiles{Filesystem: disk, budget: budget, opened: &opened})
 	if err != nil {
 		return nil, notes, err
 	}
@@ -249,7 +258,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	if err != nil {
 		idx = nil
 	} else {
-		restoreRootIgnore(wt.Filesystem, idx, status, budget)
+		restoreRootIgnore(disk, idx, status, budget)
 		markUnmerged(idx, status)
 		markIntentToAdd(idx, status)
 		if onDisk {
@@ -265,7 +274,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 		}
 		kindChanges(repo, tree, status, budget)
 		if idx != nil {
-			how := newConversions(repo, wt.Filesystem, indexLookup(idx), configs, cerr, budget)
+			how := newConversions(repo, disk, indexLookup(idx), configs, cerr, budget)
 			maps.Copy(notes.filters, how.settle(status, opened))
 			notes.attributes = how.attributes.unapplied()
 			leaveOutMarked(store, idx, status, notes.filters, configs)
