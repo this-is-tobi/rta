@@ -2,6 +2,7 @@ package git
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -15,8 +16,8 @@ import (
 )
 
 // submoduleDepth is how many submodules deep a status follows one inside
-// another. Past it the inner one is compared by the commit it is at, and what has
-// changed in it is not looked at.
+// another. Past it the inner one is compared by the commit it is at, and is said not
+// to be compared beyond that.
 const submoduleDepth = 4
 
 // checkout is what a submodule's directory holds, beside the commit the index records.
@@ -134,7 +135,12 @@ func (s submodules) read(e *index.Entry, ignore string) (checkout, error) {
 	if head, err := sub.Head(); err == nil {
 		c.at, c.moved = head.Hash(), head.Hash() != e.Hash
 	}
-	if ignore == "dirty" || s.depth >= submoduleDepth {
+	switch {
+	case ignore == "dirty":
+		return c, nil
+	case s.depth >= submoduleDepth:
+		// In words that hold for each submodule on the way up to the one that is listed.
+		c.unread.repository = fmt.Sprintf("submodules are followed %d deep, and one is deeper than that", submoduleDepth)
 		return c, nil
 	}
 	wt, err := sub.Worktree()
