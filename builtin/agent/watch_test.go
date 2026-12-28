@@ -467,6 +467,34 @@ func TestTheCardAfterOneThatWentStandsLonger(t *testing.T) {
 	}
 }
 
+// A look can miss a call that waits, since the server reads its queue as others write it. The
+// question is taken away then, and it was for good: the call ran out with the watch open.
+func TestACallThatOneLookMissedIsAskedAboutAgain(t *testing.T) {
+	var mu sync.Mutex
+	missed := false
+	client := labFake(t, func(verb string, _ []byte) (int, any) {
+		mu.Lock()
+		defer mu.Unlock()
+		if verb == operatorid.VerbConsentAnswer {
+			return http.StatusOK, operatorid.AnswerOutcome{Cap: "note.add"}
+		}
+		if missed {
+			missed = false
+			return http.StatusOK, operatorid.ConsentList{}
+		}
+		return http.StatusOK, operatorid.ConsentList{Waiting: []consent.Request{waitingCall("0a1b2c3d", "note.add")}}
+	})
+	w := watch(t, client)
+	w.awaits(t, question, 1)
+	mu.Lock()
+	missed = true
+	mu.Unlock()
+	w.awaits(t, "note.add waits no longer", 1)
+	w.awaits(t, question, 2)
+	w.types("y")
+	w.awaits(t, "approved note.add once, on lab", 1)
+}
+
 // An id that stands for another call by the next look is another question, and a yes that was
 // on its way to the first one reaches neither.
 func TestACallThatChangedUnderItsIDIsNoLongerAskedAbout(t *testing.T) {
