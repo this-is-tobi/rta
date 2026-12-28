@@ -2,6 +2,7 @@ package plugindist
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -785,6 +786,45 @@ func TestExtractMemberIsExact(t *testing.T) {
 	if _, verr := ExtractMember(f, "dist/tool", &sink); verr == nil ||
 		!strings.Contains(verr.Message, "regular file") {
 		t.Fatalf("a symlink member: %v", verr)
+	}
+}
+
+// What stands before the member is unpacked to be passed over, and the member's own cap
+// said nothing about it: a few megabytes of zeros in front of it were read to their end.
+func TestAnArchiveIsNotInflatedWithoutEndToReachItsMember(t *testing.T) {
+	was := archiveCap
+	archiveCap = 1 << 20
+	t.Cleanup(func() { archiveCap = was })
+	pack := func(before int) *bytes.Buffer {
+		var out bytes.Buffer
+		gz := gzip.NewWriter(&out)
+		tw := tar.NewWriter(gz)
+		for _, m := range []struct {
+			name string
+			data []byte
+		}{{"LICENSE", make([]byte, before)}, {"tool", []byte("bytes")}} {
+			if err := tw.WriteHeader(&tar.Header{Name: m.name, Typeflag: tar.TypeReg, Size: int64(len(m.data)), Mode: 0o644}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tw.Write(m.data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, c := range []io.Closer{tw, gz} {
+			if err := c.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return &out
+	}
+	var got strings.Builder
+	if _, verr := ExtractMember(pack(512<<10), "tool", &got); verr != nil || got.String() != "bytes" {
+		t.Errorf("a member behind half the bound: %q, %v", got.String(), verr)
+	}
+	for _, member := range []string{"tool", "absent"} {
+		if _, verr := ExtractMember(pack(4<<20), member, io.Discard); verr == nil || !strings.Contains(verr.Message, "inflates past") {
+			t.Errorf("%s behind four times the bound: %v", member, verr)
+		}
 	}
 }
 

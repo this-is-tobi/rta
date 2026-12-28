@@ -29,6 +29,13 @@ import (
 // bound without writing a quarter gigabyte.
 var artifactCap = int64(256 << 20)
 
+// archiveCap bounds what one archive inflates to on the way to the member wanted out of it.
+// Whatever stands before that member is unpacked to be passed over, so the member's own cap
+// says nothing about it: a few megabytes of zeros in front are hours of work in the archive's
+// gift. Twice the largest member, for the licence, the completions and the pages that come
+// with one.
+var archiveCap = 2 * artifactCap
+
 // fetchTimeout bounds the whole transfer. Long enough for a large artifact
 // on a slow line; the context still wins when the caller's is sooner.
 const fetchTimeout = 5 * time.Minute
@@ -167,10 +174,18 @@ func ExtractMember(archive io.Reader, member string, dst io.Writer) (int64, *vie
 		return 0, view.Errorf("plugin.install.archive", "not a gzip archive: %v", err)
 	}
 	defer func() { _ = gz.Close() }()
-	tr := tar.NewReader(gz)
+	inflated := &io.LimitedReader{R: gz, N: archiveCap}
+	tr := tar.NewReader(inflated)
 	want := path.Clean(member)
+	past := func() *view.Error {
+		return view.Errorf("plugin.install.archive",
+			"the archive inflates past %d MB before %q is read from it", archiveCap>>20, member)
+	}
 	for {
 		hdr, err := tr.Next()
+		if err != nil && inflated.N <= 0 {
+			return 0, past()
+		}
 		if errors.Is(err, io.EOF) {
 			return 0, view.Errorf("plugin.install.archive",
 				"the archive holds no %q — the index's bin: claim does not match its own artifact", member)
@@ -186,6 +201,9 @@ func ExtractMember(archive io.Reader, member string, dst io.Writer) (int64, *vie
 				"%q is not a regular file in the archive", member)
 		}
 		n, err := io.Copy(dst, io.LimitReader(tr, artifactCap+1))
+		if err != nil && inflated.N <= 0 {
+			return 0, past()
+		}
 		if err != nil {
 			return 0, view.Errorf("plugin.install.archive", "extracting %q: %v", member, err)
 		}
