@@ -347,7 +347,7 @@ func (m *Missed) leaveOutStanding(sf plugin.Surface, c plugin.Capability, e agen
 		return nil
 	}
 	refusal := view.Errorf("grant.from.standing", "nothing to issue for call %d: %s", m.Seq, strings.Join(covered, "; "))
-	if off := cmp.Or(lockedNote(m.Agent), inactiveProfileNote(covering[0])); off != "" {
+	if off := cmp.Or(lockedNote(m.Agent, 1), inactiveProfileNote(covering[0])); off != "" {
 		// Issued and doing nothing, which another one would do too.
 		return refusal.WithHint(strings.TrimPrefix(off, "note: "))
 	}

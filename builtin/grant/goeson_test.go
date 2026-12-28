@@ -563,6 +563,8 @@ func TestEveryIssuanceSaysWhatItLetsOn(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		configDir, _ := roleSetup(t)
 		ownRole(t, configDir, "  dev:\n    grants:\n      - kv.get\n      - kv.env\n")
+		connect(t, "claude")
+		connect(t, "ci")
 		get := served(t, waitingFor("claude", "kv.get", "db-password"))
 		env := served(t, waitingFor("claude", "kv.env"))
 		both := func(got string) bool { return strings.Contains(got, get) && strings.Contains(got, env) }

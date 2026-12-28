@@ -1433,15 +1433,16 @@ func (r registryView) notesOn(seen []string, grants ...core.Grant) []string {
 	for _, g := range grants {
 		add(reachNotes(r.catalog, g)...)
 		add(credentialNote(r.catalog, g), inactiveProfileNote(g), unusableProfileNote(r.catalog, r.artifact, r.refused, g),
-			profilelessNote(r.catalog, g), unknownAgentNote(seen, g.Agent), lockedNote(g.Agent))
+			profilelessNote(r.catalog, g), unknownAgentNote(seen, g.Agent), lockedNote(g.Agent, 1))
 	}
 	add(olderServerNote())
 	return notes
 }
 
 // lockedNote warns when a lock refuses every call of the agent a grant is for: the receipt
-// says the agent may, and nothing it says is let through until the lock is lifted.
-func lockedNote(agent string) string {
+// says the agent may, and nothing it says is let through until the lock is lifted. n is how
+// many grants it is said of at once.
+func lockedNote(agent string, n int) string {
 	locks, _ := lockdown.NewPin().Covering(agent, "")
 	if len(locks) == 0 {
 		return ""
@@ -1454,7 +1455,8 @@ func lockedNote(agent string) string {
 	for i, l := range locks {
 		who[i], lift[i] = l.Said(), "`"+l.LiftCall(plugin.SurfaceCLI)+"`"
 	}
-	return fmt.Sprintf("note: %s %s locked, so this grant does nothing until %s", format.And(who), format.Plural(len(locks), "is", "are"), format.And(lift))
+	return fmt.Sprintf("note: %s %s locked, so %s nothing until %s", format.And(who), format.Plural(len(locks), "is", "are"),
+		format.Plural(n, "this grant does", "these grants do"), format.And(lift))
 }
 
 func (r registryView) Origin(namespace string) (registry.Origin, bool) {
