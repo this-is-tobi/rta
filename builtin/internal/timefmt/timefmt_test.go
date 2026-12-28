@@ -55,11 +55,30 @@ func TestTheLargestNegativeTimestampIsNotReadAsSeconds(t *testing.T) {
 	}
 }
 
-// An epoch is a base-10 integer. Anything else is somebody's version string,
+// What `date +%s.%N` and Python's time.time() print is an instant like any other.
+func TestAnEpochIsReadWithItsFraction(t *testing.T) {
+	for _, tc := range []struct {
+		raw, want string
+		unit      Unit
+	}{
+		{"1798483157.75", "2026-12-28T18:39:17.75Z", Seconds},
+		{"1798483157.123456789", "2026-12-28T18:39:17.123456789Z", Seconds},
+		{"1798483157000.5", "2026-12-28T18:39:17.0005Z", Millis},
+		{"-1798483157.75", "1913-01-04T05:20:42.25Z", Seconds},
+	} {
+		got, unit, ok := ParseEpoch(tc.raw)
+		if !ok || unit != tc.unit || got.Format(time.RFC3339Nano) != tc.want {
+			t.Errorf("ParseEpoch(%q) = %s as %s (%v), want %s as %s", tc.raw, got.Format(time.RFC3339Nano), unit, ok, tc.want, tc.unit)
+		}
+	}
+}
+
+// An epoch is a base-10 number, and with a point in it one of nine digits or more: fewer are
+// a version or a date somebody wrote with points. Anything else is somebody's version string,
 // hash prefix or phone number, and coercing one into a date produces an answer
 // that looks exactly like a real one.
-func TestOnlyAnIntegerIsAnEpoch(t *testing.T) {
-	for _, raw := range []string{"", "  ", "1.5", "0x5A", "1e9", "1516242622abc", "yesterday", "--1"} {
+func TestOnlyANumberOfItsSizeIsAnEpoch(t *testing.T) {
+	for _, raw := range []string{"", "  ", "1.5", "2026.12", "1.29.4", "1798483157.", "1798483157.7e1", "1798483157.-5", "0x5A", "1e9", "1516242622abc", "yesterday", "--1"} {
 		if _, _, ok := ParseEpoch(raw); ok {
 			t.Errorf("ParseEpoch(%q) accepted something that is not an epoch", raw)
 		}

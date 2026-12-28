@@ -390,29 +390,49 @@ func Examples(t time.Time) []string {
 // it right", it is "we say what we assumed", and every caller is expected to
 // show the Unit beside the answer.
 //
-// Anything that is not a base-10 integer is not an epoch: a float, a hex
-// string and a phone number all come back false rather than being coerced into
-// a date somebody would then believe.
+// A fraction is one of the unit read, as `date +%s.%N` and Python's time.time() write it,
+// and only after nine digits: 2026.12 and 1.29 are a date and a version with a point.
+//
+// Anything else that is not a base-10 integer is not an epoch: a hex string and a
+// phone number come back false rather than being coerced into a date somebody
+// would then believe.
 func ParseEpoch(raw string) (time.Time, Unit, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return time.Time{}, "", false
 	}
-	n, err := strconv.ParseInt(raw, 10, 64)
+	whole, after, pointed := strings.Cut(raw, ".")
+	n, err := strconv.ParseInt(whole, 10, 64)
 	if err != nil {
 		return time.Time{}, "", false
 	}
+	var part float64
+	if pointed {
+		if after == "" || strings.Trim(after, "0123456789") != "" || magnitude(n) < fractionFloor {
+			return time.Time{}, "", false
+		}
+		part, _ = strconv.ParseFloat("0."+after, 64)
+		if n < 0 {
+			part = -part
+		}
+	}
+	with := func(t time.Time, unit time.Duration) time.Time {
+		return t.Add(time.Duration(math.Round(part * float64(unit)))).UTC()
+	}
 	switch mag := magnitude(n); {
 	case mag < secondsCeil:
-		return time.Unix(n, 0).UTC(), Seconds, true
+		return with(time.Unix(n, 0), time.Second), Seconds, true
 	case mag < millisCeil:
-		return time.UnixMilli(n).UTC(), Millis, true
+		return with(time.UnixMilli(n), time.Millisecond), Millis, true
 	case mag < microsCeil:
-		return time.UnixMicro(n).UTC(), Micros, true
+		return with(time.UnixMicro(n), time.Microsecond), Micros, true
 	default:
-		return time.Unix(0, n).UTC(), Nanos, true
+		return with(time.Unix(0, n), time.Nanosecond), Nanos, true
 	}
 }
+
+// fractionFloor is the least number read as an epoch with a fraction after it.
+const fractionFloor = uint64(1e8)
 
 // magnitude is |n| as a uint64, which negating an int64 cannot give you:
 // -math.MinInt64 is still math.MinInt64, so a plain negation would hand the
