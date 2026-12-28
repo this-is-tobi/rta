@@ -103,11 +103,14 @@ type loadFact struct {
 // diskFact is the fullest of the filesystems that gave their figures, beside the
 // one that has used the most of its inodes, which need not be the same, and the
 // mounts nothing can be read from, one of which may be fuller. free is what may
-// still be written, which is not always the rest of total.
+// still be written, which is not always the rest of total. readOnly is a host with
+// no filesystem it can write to, of which this is the fullest and says nothing of
+// running out of space (neverFills).
 type diskFact struct {
 	mount             string
 	used, total, free uint64
 	percent           float64
+	readOnly          bool
 	inodes            inodeFact
 	lostMounts
 	err error
@@ -199,6 +202,12 @@ func readHostFact(ctx context.Context) hostFact {
 // fullestDisk is the most-used real filesystem — the one that pages you first.
 // "Soonest full" would need history; the fullest by share is the answer a
 // single reading can give.
+//
+// Looked for among those that can be written to, by bytes and by inodes alike: an
+// image of a disc is fuller than any disk, for good, and hid the one that was
+// filling up. A container run with a read-only root has none of them, and is a
+// host whose disks were read all the same, so the fullest of the others is its
+// answer.
 func fullestDisk(ctx context.Context) diskFact {
 	parts, err := realPartitions(ctx)
 	if err != nil {
@@ -208,17 +217,21 @@ func fullestDisk(ctx context.Context) diskFact {
 	if err := ctx.Err(); err != nil {
 		return diskFact{err: err}
 	}
-	best := diskFact{percent: -1}
+	best := diskFact{percent: -1, readOnly: true}
 	var lost lostMounts
 	var inodes inodeFact
 	for _, a := range answers {
 		if lost.add(a) || a.err != nil || a.stat.Total == 0 {
 			continue
 		}
-		if u := a.stat; u.UsedPercent > best.percent {
-			best = diskFact{mount: a.part.Mountpoint, used: u.Used, total: u.Total, free: u.Free, percent: u.UsedPercent}
+		u, readOnly := a.stat, neverFills(a.part) != ""
+		if readOnly && !best.readOnly {
+			continue
 		}
-		if share, counted := inodeShare(a.part.Fstype, a.stat); counted && (inodes.mount == "" || share > inodes.percent) {
+		if u.UsedPercent > best.percent || best.readOnly && !readOnly {
+			best = diskFact{mount: a.part.Mountpoint, used: u.Used, total: u.Total, free: u.Free, percent: u.UsedPercent, readOnly: readOnly}
+		}
+		if share, counted := inodeShare(a.part.Fstype, u); counted && !readOnly && (inodes.mount == "" || share > inodes.percent) {
 			inodes = inodeFact{mount: a.part.Mountpoint, percent: share}
 		}
 	}
@@ -363,7 +376,17 @@ type fullness struct {
 //
 // The data volume of a Mac is not named on a tile: /System/Volumes/Data is twenty
 // cells of a value that has twenty-nine, and it is the one disk most Macs have.
+//
+// A read-only one has its size, no grade and no share: under a container's read-only
+// root the figures are those of a disk of the host, which is not the container's to
+// make room on.
 func (d diskFact) space(tile bool) fullness {
+	switch {
+	case d.readOnly && tile:
+		return fullness{detail: format.Bytes(d.total) + " read-only"}
+	case d.readOnly:
+		return fullness{detail: d.mount + " is read-only (" + sizes(d.used, d.total) + ")"}
+	}
 	s := fullness{grade: usageGrade(d.percent)}
 	free := format.Bytes(d.free) + " free"
 	if !tile {
@@ -452,7 +475,10 @@ func (f overviewFacts) diskRow(tile bool) row {
 			said = append(said, lost)
 		}
 	}
-	r.value = led(string(r.grade.word()), strings.Join(said, " · "))
+	r.value = strings.Join(said, " · ")
+	if r.grade != ungraded {
+		r.value = led(string(r.grade.word()), r.value)
+	}
 	return r
 }
 
@@ -592,16 +618,22 @@ func (f overviewFacts) hostRow(tile bool) row {
 // numbers are the figures the rows were made from, for a program (see
 // view.KeyValue.Numbers). A reading the page does not show has no number: a
 // consumer must not mistake an absent figure for a zero.
+//
+// A read-only disk has its sizes and neither a share nor what is free. Both are read
+// as how long a disk has left, by a trend and by whoever compares them with a limit,
+// and it has none to run out of.
 func (f overviewFacts) numbers() map[string]float64 {
 	n := map[string]float64{}
 	if f.cores > 0 {
 		n["cores"] = float64(f.cores)
 	}
 	if f.disk.err == nil {
-		n["disk_percent"] = f.disk.percent
 		n["disk_used_bytes"] = float64(f.disk.used)
 		n["disk_total_bytes"] = float64(f.disk.total)
-		n["disk_free_bytes"] = float64(f.disk.free)
+		if !f.disk.readOnly {
+			n["disk_percent"] = f.disk.percent
+			n["disk_free_bytes"] = float64(f.disk.free)
+		}
 		if f.disk.inodes.mount != "" {
 			n["disk_inodes_percent"] = f.disk.inodes.percent
 		}
