@@ -867,6 +867,9 @@ type headFiles struct {
 	root   *object.Tree
 	dirs   map[string]*object.Tree
 	byName map[*object.Tree]map[string]*object.TreeEntry
+	// lost is each directory met that HEAD has and whose tree could not be read,
+	// and why. entry finds nothing in one, as where HEAD has no such directory.
+	lost lostDirs
 }
 
 // headTree is the tree of the commit HEAD names, nil where there is none.
@@ -898,6 +901,7 @@ func headFilesOf(repo *git.Repository) *headFiles {
 		root:   tree,
 		dirs:   map[string]*object.Tree{},
 		byName: map[*object.Tree]map[string]*object.TreeEntry{},
+		lost:   lostDirs{},
 	}
 }
 
@@ -929,7 +933,10 @@ func (h *headFiles) tree(dir string) *object.Tree {
 	parent, base := pathpkg.Split(dir)
 	if p := h.tree(strings.TrimSuffix(parent, "/")); p != nil {
 		if e := h.find(p, base); e != nil && e.Mode == filemode.Dir {
-			t, _ = object.GetTree(h.store, e.Hash)
+			var err error
+			if t, err = object.GetTree(h.store, e.Hash); err != nil {
+				h.lost[dir] = lostAs(err, "what HEAD has in it", e.Hash)
+			}
 		}
 	}
 	h.dirs[dir] = t
@@ -950,20 +957,27 @@ func (h *headFiles) entry(path string) *object.TreeEntry {
 	return h.find(t, name)
 }
 
-// contents is what the blob e names holds, and whether it could be read: a
-// submodule's entry names a commit in another repository, which is not.
-func (h *headFiles) contents(e *object.TreeEntry) (string, bool, error) {
+// unread reports whether path is in a directory of HEAD that could not be read, so
+// that entry finding nothing there does not say that HEAD has nothing.
+func (h *headFiles) unread(path string) bool {
+	h.entry(path)
+	return h.lost.hold(path)
+}
+
+// contents is what the blob e names holds; what is how it is named where the
+// repository has lost it.
+func (h *headFiles) contents(what string, e *object.TreeEntry) (string, error) {
 	blob, err := object.GetBlob(h.store, e.Hash)
 	if err != nil {
-		return "", false, nil
+		return "", lostAs(err, what, e.Hash)
 	}
 	r, err := blob.Reader()
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	defer r.Close()
 	body, err := io.ReadAll(r)
-	return string(body), err == nil, err
+	return string(body), err
 }
 
 // indexLookup finds a path's entry in idx, nil where it has none, by halving
@@ -1072,6 +1086,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	var large []string
 	var skipped []withheld
 	var coarse []string
+	lost := false
 	budget, cut := maxTotalDiffBytes, 0
 	// A submodule is named by the commits it moved between, as a commit's
 	// diff names one (submoduleBumps) and as git does. Its checkout is a
@@ -1117,6 +1132,9 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 		}
 		if fs.Worktree == notCompared {
 			filtered = append(filtered, path)
+			continue
+		}
+		if head.unread(path) {
 			continue
 		}
 		disk, before := files.at(path), head
@@ -1201,6 +1219,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 			continue
 		}
 		if ferr != nil {
+			lost = lost || errors.Is(ferr, plumbing.ErrObjectNotFound)
 			skipped = append(skipped, withheld{path, unreadable(ferr)})
 			continue
 		}
@@ -1222,8 +1241,8 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	// caller asked what changed, and a file too large to show, or one it may
 	// not read, is part of the answer rather than a row quietly missing from
 	// it. git.status names the same paths to the same caller.
-	body += notDiffed(large, skipped) + filteredFiles(filtered, notes.filters) + pastBudget(cut) + notLookedAt(unseen) +
-		matchedCoarsely(coarse)
+	body += notDiffed(large, skipped) + head.lost.String() + filteredFiles(filtered, notes.filters) + pastBudget(cut) +
+		notLookedAt(unseen) + matchedCoarsely(coarse)
 	if n := len(notes.ignores); n > 0 {
 		body += notes.ignores.sentence("ignore file", "the untracked files "+format.Plural(n, "it reaches", "they reach")+
 			" are named rather than diffed") + "\n"
@@ -1231,6 +1250,9 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	if unread := convert.attributes.unapplied(); len(unread) > 0 {
 		body += unread.sentence("attribute file", unread.asOnDisk()+", and one "+
 			format.Plural(len(unread), "it calls", "they call")+" binary shown by its lines") + "\n"
+	}
+	if lost || len(head.lost) > 0 {
+		body += lostWayOut + "\n"
 	}
 	return textOrEmpty(body, only), nil
 }
@@ -1400,26 +1422,24 @@ func diffStaged(head *headFiles, path string, staged *index.Entry, binary bool, 
 	if err != nil {
 		return nil, false, err
 	}
-	newContent, readable, err := head.contents(&object.TreeEntry{Hash: staged.Hash, Mode: staged.Mode})
+	newContent, err := head.contents("what was staged of it", &object.TreeEntry{Hash: staged.Hash, Mode: staged.Mode})
 	if err != nil {
 		return nil, false, err
-	}
-	if !readable {
-		return nil, false, notDiffable("the repository does not hold what was staged")
 	}
 	fp, coarsely := patchOf(from, &diffFile{path: path, hash: staged.Hash, mode: staged.Mode}, oldContent, newContent, binary, deadline)
 	return fp, coarsely, nil
 }
 
 // committed is the side of a patch HEAD has of path and its content, nil and
-// empty for a file it never had.
+// empty for a file it never had: a directory's entry is of its tree, and a
+// submodule's of a commit in another repository, and neither is one.
 func committed(head *headFiles, path string) (*diffFile, string, error) {
 	e := head.entry(path)
-	if e == nil {
+	if e == nil || e.Mode == filemode.Dir || e.Mode == filemode.Submodule {
 		return nil, "", nil
 	}
-	body, readable, err := head.contents(e)
-	if err != nil || !readable {
+	body, err := head.contents("what HEAD has of it", e)
+	if err != nil {
 		return nil, "", err
 	}
 	return &diffFile{path: path, hash: e.Hash, mode: e.Mode}, body, nil
@@ -1549,6 +1569,10 @@ func unreadable(err error) string {
 	var reason notDiffable
 	if errors.As(err, &reason) {
 		return string(reason)
+	}
+	var lost *lostObject
+	if errors.As(err, &lost) {
+		return lost.Error()
 	}
 	var pe *iofs.PathError
 	if errors.As(err, &pe) {
