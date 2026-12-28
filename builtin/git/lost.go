@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/go-git/go-git/v5"
@@ -63,22 +64,67 @@ type lostTrees struct {
 	// why is why each could not be read, by which the entry it was given is told from
 	// one of the same name in a tree written by hand.
 	why map[plumbing.Hash]error
+	// shut is the tree of each directory given as a file (shutIn).
+	shut map[plumbing.Hash]bool
+}
+
+func treesOf(s storage.Storer) lostTrees {
+	return lostTrees{Storer: s, why: map[plumbing.Hash]error{}, shut: map[plumbing.Hash]bool{}}
 }
 
 func (s lostTrees) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbing.EncodedObject, error) {
 	o, err := s.Storer.EncodedObject(t, h)
-	if err == nil || t != plumbing.TreeObject {
+	if t != plumbing.TreeObject {
 		return o, err
 	}
-	s.why[h] = err
-	marked := &object.Tree{Entries: []object.TreeEntry{{Name: lostMark, Mode: filemode.Regular, Hash: h}}}
+	var given object.Tree
+	switch {
+	case err != nil:
+		s.why[h] = err
+		given.Entries = []object.TreeEntry{{Name: lostMark, Mode: filemode.Regular, Hash: h}}
+	// What is no tree is left for go-git to say.
+	case given.Decode(o) != nil || !s.shutIn(&given):
+		return o, err
+	}
 	o = &plumbing.MemoryObject{}
-	return o, marked.Encode(o)
+	return o, given.Encode(o)
 }
 
+// shutIn gives as a file each directory in t whose name holds a control character, and
+// reports whether there is one.
+//
+// **One such directory stopped the whole walk, which did not say which.** go-git takes
+// the name for a file, and to go into a directory looks it up by its name, which it then
+// holds to what is safe to write to disk: a status and a commit's diff failed with
+// "directory not found". As a file it is one change where it differs, whose name the call
+// is refused by (firstControlPath), and in nobody's way where the diff is narrowed to
+// another file.
+func (s lostTrees) shutIn(t *object.Tree) bool {
+	found := false
+	for i := range t.Entries {
+		if e := &t.Entries[i]; e.Mode == filemode.Dir && hasControlByte(e.Name) {
+			e.Mode, s.shut[e.Hash], found = filemode.Regular, true, true
+		}
+	}
+	if found {
+		sort.Sort(object.TreeEntrySorter(t.Entries))
+	}
+	return found
+}
+
+// gaveAsFile reports whether e is a directory shutIn gave as a file. By its name as well
+// as by its tree: in a tree written by hand that may be the hash of nothing, which is
+// what the side of a change that is not there has.
+func (s lostTrees) gaveAsFile(e object.TreeEntry) bool {
+	return s.shut[e.Hash] && hasControlByte(e.Name)
+}
+
+// errShut is why a directory shutIn gives as a file is not compared.
+var errShut = errors.New("its name holds a control character")
+
 // between takes out of changes, those from one commit to another read through s, what is
-// in a directory that either has lost, and gives each such directory. from is nil where
-// to has no parent.
+// in a directory that either has lost, and gives each such directory, and each one given
+// as a file (shutIn). from is nil where to has no parent.
 func (s lostTrees) between(from, to *object.Commit, changes object.Changes) (object.Changes, lostDirs) {
 	lost := lostDirs{}
 	for _, c := range changes {
@@ -86,6 +132,10 @@ func (s lostTrees) between(from, to *object.Commit, changes object.Changes) (obj
 			object.ChangeEntry
 			of *object.Commit
 		}{{c.From, from}, {c.To, to}} {
+			if s.gaveAsFile(side.TreeEntry) {
+				lost[side.Name] = errShut
+				continue
+			}
 			dir, marked := strings.CutSuffix(side.Name, "/"+lostMark)
 			if err := s.why[side.TreeEntry.Hash]; marked && err != nil {
 				lost[dir] = lostAs(err, "what "+shortHash(side.of.Hash)+" has in it", side.TreeEntry.Hash)
@@ -95,7 +145,9 @@ func (s lostTrees) between(from, to *object.Commit, changes object.Changes) (obj
 	if len(lost) == 0 {
 		return changes, lost
 	}
-	return slices.DeleteFunc(changes, func(c *object.Change) bool { return lost.hold(changePath(c)) }), lost
+	return slices.DeleteFunc(changes, func(c *object.Change) bool {
+		return s.gaveAsFile(c.From.TreeEntry) || s.gaveAsFile(c.To.TreeEntry) || lost.hold(changePath(c))
+	}), lost
 }
 
 // takeLost takes out of status, read through lostTrees, what it says is staged of a

@@ -8,6 +8,7 @@ import (
 	"io"
 	iofs "io/fs"
 	"iter"
+	"maps"
 	"os"
 	pathpkg "path"
 	"path/filepath"
@@ -305,8 +306,12 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	}
 	// From here on, and not for the two trees above: without one of them there is
 	// nothing to compare, and without a directory in one there is the rest.
-	trees := lostTrees{repo.Storer, map[plumbing.Hash]error{}}
+	trees := treesOf(repo.Storer)
 	commits.EncodedObjectStorer = trees
+	trees.shutIn(toTree)
+	if fromTree != nil {
+		trees.shutIn(fromTree)
+	}
 	// The options Commit.Patch uses, rename detection included, so a commit
 	// with a parent is diffed exactly as it was before the root one was. The
 	// request's context, though, where Commit.Patch uses a background one: a
@@ -337,8 +342,10 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 		}
 		return view.Text{Syntax: "diff", Empty: shortHash(commit.Hash) + " changed nothing in " + only.to}, nil
 	}
-	if name, found := firstControlPath(changeNames(changes)); found {
-		return nil, controlPathRefusal("diffing "+spec, name, committedWayOut(shortHash(commit.Hash)))
+	for _, names := range []iter.Seq[string]{maps.Keys(lost), changeNames(changes)} {
+		if name, found := firstControlPath(names); found {
+			return nil, controlPathRefusal("diffing "+spec, name, committedWayOut(shortHash(commit.Hash)))
+		}
 	}
 	changes, large, refused, cut, unseen := boundChanges(repo, changes, gate)
 	shown, unread := shownByAttributes(ctx, req, repo, changes)
