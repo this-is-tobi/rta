@@ -25,23 +25,32 @@ import (
 // precisely not the person at the machine, so every remote answer costs
 // the operator key's passphrase, one-shot included.
 
+// openRemote is one server to call as the operator, the key unlocked with the
+// passphrase req carries or the person is asked for.
+func openRemote(req plugin.Request, server string) (operatorid.Client, *view.Error) {
+	base, verr := operatorid.ServerURL(server)
+	if verr != nil {
+		return operatorid.Client{}, verr
+	}
+	pass, verr := operatorid.PromptSecret(req, false)
+	if verr != nil {
+		return operatorid.Client{}, verr
+	}
+	signer, verr := operatorid.Unlock(pass)
+	if verr != nil {
+		return operatorid.Client{}, verr
+	}
+	return operatorid.Client{URL: base, Signer: signer}, nil
+}
+
 // remoteQueue dials one server for its parked queue, unlocking the
 // operator key first. The unlocked client comes back with it so an answer
 // can ride the same unlock — one passphrase, however many envelopes.
 func remoteQueue(ctx context.Context, req plugin.Request, server string) (operatorid.ConsentList, operatorid.Client, *view.Error) {
-	base, verr := operatorid.ServerURL(server)
+	client, verr := openRemote(req, server)
 	if verr != nil {
 		return operatorid.ConsentList{}, operatorid.Client{}, verr
 	}
-	pass, verr := operatorid.PromptSecret(req, false)
-	if verr != nil {
-		return operatorid.ConsentList{}, operatorid.Client{}, verr
-	}
-	signer, verr := operatorid.Unlock(pass)
-	if verr != nil {
-		return operatorid.ConsentList{}, operatorid.Client{}, verr
-	}
-	client := operatorid.Client{URL: base, Signer: signer}
 	var cl operatorid.ConsentList
 	if verr := client.Call(ctx, operatorid.VerbConsentList, nil, &cl); verr != nil {
 		return operatorid.ConsentList{}, operatorid.Client{}, verr
@@ -61,6 +70,11 @@ func remotePending(ctx context.Context, req plugin.Request, server string) (view
 	if verr != nil {
 		return nil, verr
 	}
+	return queueOf(req, cl, server), nil
+}
+
+// queueOf is a server's queue as the caller of req reads it.
+func queueOf(req plugin.Request, cl operatorid.ConsentList, server string) view.View {
 	sf := req.Surface()
 	table := pendingTable(sf, cl.Waiting, nil, compact.Screen(req))
 	// The empty queue's sentence names the server twice, where the local
@@ -71,15 +85,18 @@ func remotePending(ctx context.Context, req plugin.Request, server string) (view
 		table.Empty = fmt.Sprintf("nothing is waiting on %s — a parked call appears here, and "+
 			"`%s` releases it", server, sf.Call("agent.approve", plugin.Arg{Name: "id", Value: plugin.Placeholder("id"), Positional: true},
 			plugin.Arg{Name: "server", Value: server}))
+		if sf == plugin.SurfaceCLI {
+			table.Empty += "; `rta agent watch --server " + plugin.ShellWord(server) + "` stays open and asks you about each as it comes"
+		}
 	}
 	if len(cl.Tampered) == 0 {
-		return table, nil
+		return table
 	}
 	return view.Sections{Items: []view.Section{
 		{ID: "waiting", Title: "Waiting on " + server, View: table},
 		{ID: "tampered", Title: "Kept off the queue", View: view.Text{
 			Body: tamperedNote(cl.Tampered, server, sf.CapabilityName("audit.doctor"))}},
-	}}, nil
+	}}
 }
 
 // tamperedNote says which of a server's parked requests were kept off its
@@ -159,17 +176,9 @@ func remoteAnswer(ctx context.Context, req plugin.Request, server, id string, al
 	if verr != nil {
 		return nil, verr
 	}
-	// Derived from the fields this machine received and will act on, never
-	// copied from the server's own digest column. The server's Scan already
-	// keeps self-disagreeing files off the queue, so a mismatch here means
-	// the *server* sent a display that does not describe the call it binds
-	// — the one party the local honesty check cannot vouch for.
-	digest := r.Call().Digest()
-	if digest != r.Digest {
-		return nil, view.Errorf("agent.answer.dishonest",
-			"the entry %s returned for %q does not describe the call it is bound to — refusing to answer it",
-			server, id).
-			WithHint("the server's queue said one thing and bound another; treat that machine as suspect, unless it runs another release of rta than this one: then run the same one on both and answer again")
+	digest, verr := boundDigest(r, server)
+	if verr != nil {
+		return nil, verr
 	}
 	// **The call is shown before a signed release leaves, as it is for a local
 	// one** (confirmApprove). The digest above proves the card describes the call
@@ -203,6 +212,24 @@ func remoteAnswer(ctx context.Context, req plugin.Request, server, id string, al
 		{Key: "denied", Value: what},
 		{Key: "the agent", Value: "gets your answer rather than a timeout"},
 	}}, nil
+}
+
+// boundDigest is what an answer to r is signed over.
+//
+// Derived from the fields this machine received and will act on, never
+// copied from the server's own digest column. The server's Scan already
+// keeps self-disagreeing files off the queue, so a mismatch here means
+// the *server* sent a display that does not describe the call it binds
+// — the one party the local honesty check cannot vouch for.
+func boundDigest(r consent.Request, server string) (string, *view.Error) {
+	digest := r.Call().Digest()
+	if digest != r.Digest {
+		return "", view.Errorf("agent.answer.dishonest",
+			"the entry %s returned for %q does not describe the call it is bound to — refusing to answer it",
+			server, r.ID).
+			WithHint("the server's queue said one thing and bound another; treat that machine as suspect, unless it runs another release of rta than this one: then run the same one on both and answer again")
+	}
+	return digest, nil
 }
 
 // findRemote is unknownRequest's remote cousin: the same three-way answer

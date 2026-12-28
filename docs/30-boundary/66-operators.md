@@ -74,13 +74,38 @@ Ask for the dry run first where a call may be waiting: the question before your 
 
 [Live consent](./35-roles-consent-and-the-guard.md#live-consent-when-you-would-rather-be-asked) travels the same way, and it is what makes `--consent` legal beside `--http` at all: start the server with both plus `--operators`, and a call that parks waits for an enrolled operator rather than for nobody. `rta agent pending --server work` lists the queue, `rta agent show <id> --server work` reads one call in full, and `rta agent approve`/`deny` answer it — every answer signed under your passphrase, the one-shot included. An approval of a call that a [lock](./45-stop-an-agent-now.md) on that server holds names the lock and the command that lifts it, as one given at that machine does: with `--server work` where its operators may lift that one, and for that machine's own terminal where they may not. That last part is a deliberate asymmetry with the local flow, where a bare `agent approve` is passphrase-free because it releases a call an agent with a shell could have run directly: that shell-equivalence argument does not travel a network, so remotely there is no passphrase-free answer. The binding is the digest the local flow already rests on, made to cross the wire: your machine derives it from the fields it *displayed* — never copies it from what the server sent — and the server compares it against the parked file at the moment the sealed decision is minted, so a queue entry that changed after you read it, or a server that showed you one call while parking another, produces a refusal instead of an approval. Both sides have to derive it the same way, so run the same release of rta on each: a call that another release parked can be refused as one that was rewritten. (`--ttl` and `--role` stay out of a remote answer, and are refused beside `--server`: a standing grant is the prepare-and-sign flow above, with its own review step.)
 
+### Stay open and answer
+
+A server rings its own desktop and not yours, a call waits a minute and a half unless the server was told otherwise, and each of the commands above asks for your passphrase. While you expect calls, leave one command open instead:
+
+```bash
+rta agent watch --server work
+```
+
+```
+Operator passphrase:
+Watching work until 15:20. ctrl+c closes it, and nothing stays unlocked.
+
+note.rm 3 — claude asked 2s ago
+  arguments   id=[3]
+  reveals     work does not say — what it hands over may be a stored value, which becomes part of the agent's context
+  would do    would remove note 3: buy milk — restorable until Jan 27 2027
+  runs out    in 1m28s
+  y approve once · n deny · s show the whole call · Enter leave it waiting: y
+14:21  approved note.rm 3 once, on work
+```
+
+It asks for the passphrase once, looks at the queue every three seconds, and shows each waiting call by itself, the one that runs out first ahead. The terminal beeps when a call comes in, and `--notify` sends a desktop notification as well, which names the server and nothing of the call. An answer is the same signed envelope over the same digest as above, one for each call: there is no yes for several, and `--yes` is refused. What you typed before a card was up answers nothing. A call that ran out, or that another operator answered, takes its question off the screen, and the next card stands for two seconds before it can be answered, in case you were about to press a key. A server that cannot be reached is said once and looked for again, while a refusal, such as your key taken off the roster, ends it. So does a server that lists far more calls than one keeps.
+
+**The key is unlocked for as long as the command is open.** It is in the memory of that one process and goes with it: nothing is written down, and no other command can use it. It closes when you press ctrl+c, and by itself after an hour, or what `--for` says, eight hours at most; the time a laptop sleeps counts. An answer that is still under way then is not signed, and the screen says that it was not sent. ctrl+z does nothing there, since a command that is put aside would hold the key past its end. What the passphrase kept out until now is kept out by less in the meantime: anything that can type into that terminal, a tmux session an agent's shell can reach among them, can answer as you. So run it in a terminal of its own, and close it when you leave.
+
 ## Why an agent cannot ride it
 
 What makes this channel one an agent cannot ride: every call is an ed25519 signature over the server's canonical URL, a single-use nonce the server just issued, the verb and its payload — and the signing key exists on your machine only inside a passphrase, the [guard](./30-grants.md)'s own mechanics pointed outward. The passphrase arrives through a prompt or the TUI's masked field, never from the environment, and is refused on the command line; so an agent that reads every file you own still cannot sign, a captured request replays nowhere and verifies on no other server, and an agent's bearer token opens nothing here — the two mechanisms never meet. The server, for its part, holds only public keys: compromising it forges no operator's hand. The challenge route answers anyone, so a challenge is minted rather than stored — its expiry rides inside it, sealed with a key only that server process holds, and the server writes a nonce down only once a call carrying it has verified — which leaves a stranger asking for challenges by the thousand nothing to fill and no operator's challenge to push out.
 
 ## What lands in the record
 
-Everything the channel *changes* is written into [the record](./40-audit-trail.md) beside the agent's own calls: a revocation, an issued grant, an answered consent, a lock placed or lifted — one line each, `operator.` in front of the verb, attributed `operator:<label>` in the credential column, refusals included. The record that shows a parked call `approved` therefore also shows who approved it, from which enrolled key. Reads stay off the record: a watching dashboard polls `status` every few seconds, and recording polls would churn real history out of the record's retention.
+Everything the channel *changes* is written into [the record](./40-audit-trail.md) beside the agent's own calls: a revocation, an issued grant, an answered consent, a lock placed or lifted — one line each, `operator.` in front of the verb, attributed `operator:<label>` in the credential column, refusals included. The record that shows a parked call `approved` therefore also shows who approved it, from which enrolled key. Reads stay off the record: a watching dashboard polls `status` every few seconds, as `rta agent watch` does the queue, and recording polls would churn real history out of the record's retention. The server's own log says that a key began to read, and not each time it reads on; a read it refuses is there every time.
 
 ## The roster
 

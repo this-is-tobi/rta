@@ -62,45 +62,65 @@ type remotesFile struct {
 // the signature binding then refuses the relay, but the misdirection alone
 // is worth refusing at the source.
 func ServerURL(name string) (string, *view.Error) {
-	f, err := atomicfile.Open(RemotesPath())
-	if err != nil {
-		return "", view.Errorf("core.operator.remotes",
-			"no server list at %s", RemotesPath()).
-			WithHint("create it with your servers:\n  servers:\n    prod:\n      url: https://rta.example.com")
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return "", view.Errorf("core.operator.remotes", "reading %s: %v", RemotesPath(), err)
-	}
-	if _, err := paths.CheckTrustAnchor(RemotesPath(), info, "it decides where your signed operator calls go"); err != nil {
-		return "", view.Errorf("core.operator.remotes", "%v", err)
-	}
-	data, err := io.ReadAll(f)
-	if err != nil {
-		return "", view.Errorf("core.operator.remotes", "reading %s: %v", RemotesPath(), err)
-	}
-	var rf remotesFile
-	if err := yamlguard.Unmarshal(data, &rf); err != nil {
-		return "", view.Errorf("core.operator.remotes", "parsing %s: %v", RemotesPath(), err)
+	rf, verr := remotes()
+	if verr != nil {
+		return "", verr
 	}
 	s, ok := rf.Servers[name]
 	if !ok || s.URL == "" {
-		known := make([]string, 0, len(rf.Servers))
-		for n, srv := range rf.Servers {
-			if srv.URL != "" {
-				known = append(known, n)
-			}
-		}
-		sort.Strings(known)
 		hint := "add it to " + RemotesPath()
-		if len(known) > 0 {
+		if known := rf.names(); len(known) > 0 {
 			hint = "configured servers: " + strings.Join(known, ", ")
 		}
 		return "", view.Errorf("core.operator.server", "%s names no server in %s", name, RemotesPath()).
 			WithHint(hint).WithInput("server")
 	}
 	return CanonicalServerURL(name, s.URL)
+}
+
+// ServerNames is the servers of remotes.yaml, for completing one: none where the file cannot
+// be read, which the command itself says.
+func ServerNames() []string {
+	rf, _ := remotes()
+	return rf.names()
+}
+
+func remotes() (remotesFile, *view.Error) {
+	var rf remotesFile
+	f, err := atomicfile.Open(RemotesPath())
+	if err != nil {
+		return rf, view.Errorf("core.operator.remotes",
+			"no server list at %s", RemotesPath()).
+			WithHint("create it with your servers:\n  servers:\n    prod:\n      url: https://rta.example.com")
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return rf, view.Errorf("core.operator.remotes", "reading %s: %v", RemotesPath(), err)
+	}
+	if _, err := paths.CheckTrustAnchor(RemotesPath(), info, "it decides where your signed operator calls go"); err != nil {
+		return rf, view.Errorf("core.operator.remotes", "%v", err)
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return rf, view.Errorf("core.operator.remotes", "reading %s: %v", RemotesPath(), err)
+	}
+	if err := yamlguard.Unmarshal(data, &rf); err != nil {
+		return remotesFile{}, view.Errorf("core.operator.remotes", "parsing %s: %v", RemotesPath(), err)
+	}
+	return rf, nil
+}
+
+// names are the servers that have an address, in order.
+func (rf remotesFile) names() []string {
+	known := make([]string, 0, len(rf.Servers))
+	for name, server := range rf.Servers {
+		if server.URL != "" {
+			known = append(known, name)
+		}
+	}
+	sort.Strings(known)
+	return known
 }
 
 // CanonicalServerURL validates a server URL and returns the one spelling of
@@ -149,6 +169,10 @@ type Client struct {
 	Signer Signer
 	// HTTP overrides the default client (30s overall timeout); tests use it.
 	HTTP *http.Client
+	// Still is asked once the server's challenge is here and before anything is signed, and
+	// what it returns ends the call there. For a caller that may sign for a while only: the
+	// challenge is as long in coming as the server likes.
+	Still func() *view.Error
 }
 
 // post is one JSON POST under ctx, through the client's own transport rules.
@@ -204,6 +228,11 @@ func (c Client) Call(ctx context.Context, verb string, payload, out any) *view.E
 		return view.Errorf("core.operator.protocol",
 			"%s did not answer a challenge (HTTP %d) — is it an rta mcp server started with --operators?",
 			c.URL, res.StatusCode)
+	}
+	if c.Still != nil {
+		if verr := c.Still(); verr != nil {
+			return verr
+		}
 	}
 	body, err := json.Marshal(c.Signer.Sign(c.URL, challenge.Nonce, verb, raw))
 	if err != nil {

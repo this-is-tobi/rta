@@ -196,6 +196,15 @@ func TestAnEmptyRemoteQueueNamesItsServer(t *testing.T) {
 			t.Errorf("empty = %q, want it to say %q", table.Empty, want)
 		}
 	}
+	// A command alone, so the interface, which has none to type, does not name it.
+	const stays = "`rta agent watch --server lab`"
+	if strings.Contains(table.Empty, stays) {
+		t.Errorf("the interface names a command: %q", table.Empty)
+	}
+	typed := plugin.NewRequest(nil, false, false).WithSurface(plugin.SurfaceCLI)
+	if table, ok = queueOf(typed, operatorid.ConsentList{}, "lab").(view.Table); !ok || !strings.Contains(table.Empty, stays) {
+		t.Errorf("on the command line an empty queue says %q, want it to name %s", table.Empty, stays)
+	}
 }
 
 // A request rewritten under the server is the same alarm remotely as
