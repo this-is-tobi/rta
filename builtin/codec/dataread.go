@@ -554,6 +554,8 @@ func (y *yamlReader) key(node ast.MapKeyNode, depth int) (string, error) {
 		return t, nil
 	case json.Number:
 		return string(t), nil
+	case notFinite:
+		return string(t), nil
 	case bool:
 		return strconv.FormatBool(t), nil
 	case nil:
@@ -563,6 +565,11 @@ func (y *yamlReader) key(node ast.MapKeyNode, depth int) (string, error) {
 		node.GetToken().Position.Line, kindOf(k.value)).
 		WithHint("give that entry a plain key").WithInput("value")
 }
+
+// notFinite is one of the numbers YAML has beside the decimals, .inf, -.inf and .nan, in its
+// spelling. Not a json.Number, whose text every format writes as it stands: JSON has no such
+// number, and Go's own spelling of one is a word in all of them.
+type notFinite string
 
 // yamlScalar is a single value the library read, as the readers of the other
 // formats give one.
@@ -577,8 +584,13 @@ func yamlScalar(v any) any {
 	case uint64:
 		return json.Number(strconv.FormatUint(t, 10))
 	case float64:
-		if math.IsNaN(t) || math.IsInf(t, 0) {
-			return strconv.FormatFloat(t, 'g', -1, 64)
+		switch {
+		case math.IsNaN(t):
+			return notFinite(".nan")
+		case math.IsInf(t, 1):
+			return notFinite(".inf")
+		case math.IsInf(t, -1):
+			return notFinite("-.inf")
 		}
 		return json.Number(strconv.FormatFloat(t, 'g', -1, 64))
 	case []byte:

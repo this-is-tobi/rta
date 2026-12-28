@@ -297,6 +297,9 @@ func (w *jsonWriter) value(v any, depth int) {
 		w.string(t)
 	case json.Number:
 		w.text(string(t))
+	case notFinite:
+		w.err = view.Errorf("codec.data.number", "%s is a number JSON does not have", string(t)).
+			WithHint("write it as yaml, or give that entry a number JSON holds").WithInput("value")
 	case bool:
 		w.text(strconv.FormatBool(t))
 	case nil:
@@ -403,6 +406,8 @@ func (s *yamlWriter) value(v any, indent int) {
 		}
 	case json.Number:
 		s.text(yamlNumber(string(t)))
+	case notFinite:
+		s.text(string(t))
 	case string:
 		s.string(t, true, max(indent, 2))
 	case bool:
@@ -665,6 +670,8 @@ func (w *csvWriter) cell(v any, held int) string {
 		return "'" + t
 	case json.Number:
 		return string(t)
+	case notFinite:
+		return string(t)
 	case bool:
 		return strconv.FormatBool(t)
 	}
@@ -685,7 +692,7 @@ func kindOf(v any) string {
 	switch v.(type) {
 	case string:
 		return "string"
-	case json.Number:
+	case json.Number, notFinite:
 		return "number"
 	case bool:
 		return "boolean"
