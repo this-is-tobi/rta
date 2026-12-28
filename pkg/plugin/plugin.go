@@ -688,9 +688,10 @@ type Field struct {
 	// **A heading and nothing else.** It decides nothing about who may supply the
 	// input, what a profile fences or what an agent is offered, so a credential
 	// may be grouped like any other box. Optional: a connection input that leaves
-	// it out is placed by its name and its type (Group), which is how a plugin
-	// released before this field existed reads as grouped; a call's own input is
-	// in no block unless it says so.
+	// it out is placed by its name and its type, a Secret or a `username` under
+	// credentials, a `port` under network, a `ca-file` under tls and the rest under
+	// target, which is how a plugin released before this field existed reads as
+	// grouped; a call's own input is in no block unless it says so.
 	//
 	// One to 24 printable ASCII characters, lowercase, with no space at either
 	// end — refused at registration otherwise.

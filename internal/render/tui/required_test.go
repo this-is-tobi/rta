@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -25,7 +26,7 @@ func TestARunWithoutARequiredInputIsRefusedBeforeTheHandler(t *testing.T) {
 			return view.Text{Body: "ran"}, nil
 		},
 	}
-	c.Run = plugin.GuardInputs(c)
+	c.Run = registry.GuardInputs(c)
 
 	for _, values := range []map[string]any{nil, {"kinds": []string{}}} {
 		rm := runCmd(context.Background(), 1, c, values, false, statedConfig{}, "", nil, config.Connection{}, false)().(resultMsg)
@@ -64,7 +65,7 @@ func TestARunWithoutAPipedInputIsRefusedInTheTUI(t *testing.T) {
 			return view.Text{Body: "ran"}, nil
 		},
 	}
-	c.Run = plugin.GuardInputs(c)
+	c.Run = registry.GuardInputs(c)
 	rm := runCmd(context.Background(), 1, c, nil, false, statedConfig{}, "", nil, config.Connection{}, false)().(resultMsg)
 	if rm.err == nil || rm.err.Code != "core.input.missing" || ran {
 		t.Errorf("a run leaving the token out: %+v (ran %v)", rm.err, ran)

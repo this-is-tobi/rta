@@ -118,12 +118,12 @@ const FromPage = "^"
 // not say so: without this the key looked for it wherever a call that names no
 // namespace looks. So name an input alike on a list and on what its rows open, and
 // give the row a column for it where one page holds several. The connection goes by a
-// rule of its own (Connection), its Local inputs included. Any other Local input the
-// page was given is one only a person hands over, so the key opens the target's form
-// with it in its box, Bare or not. What the configuration, a profile or a default gave
-// the page is not handed on: the target reads its own. An action with no Source is not
-// handed what the page takes by its place either, which is the record it is about: the
-// action for that record is ActionSelf.
+// rule of its own, its Local inputs included. Any other Local input the page was given
+// is one only a person hands over, so the key opens the target's form with it in its
+// box, Bare or not. What the configuration, a profile or a default gave the page is not
+// handed on: the target reads its own. An action with no Source is not handed what the
+// page takes by its place either, which is the record it is about: the action for that
+// record is ActionSelf.
 type Action struct {
 	// Key is what the person presses: one printable character, or "enter"
 	// for a row's or a node's own page. Validate refuses the keys every screen

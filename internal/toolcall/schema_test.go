@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/checkout/remotes"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -41,12 +42,12 @@ func TestACheckoutInputSaysSoOnlyWhereThereIsOne(t *testing.T) {
 	describe := func(c plugin.Capability) string {
 		return InputSchema(c, nil, nil)["properties"].(map[string]any)["repo"].(map[string]any)["description"].(string)
 	}
-	previous := plugin.SetCheckout(nil)
-	t.Cleanup(func() { plugin.SetCheckout(previous) })
+	previous := remotes.Set(nil)
+	t.Cleanup(func() { remotes.Set(previous) })
 	if got := describe(read); got != "the repository" {
 		t.Errorf("with no checkout: %q", got)
 	}
-	plugin.SetCheckout(func() []plugin.Remote { return []plugin.Remote{{Host: "github.com", Path: "acme/api"}} })
+	remotes.Set(func() []remotes.Remote { return []remotes.Remote{{Host: "github.com", Path: "acme/api"}} })
 	got := describe(read)
 	if !strings.HasPrefix(got, "the repository; left out, ") || len(got)-len("the repository") > 50 {
 		t.Errorf("with a checkout: %q", got)

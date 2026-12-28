@@ -3,6 +3,8 @@ package plugin
 import (
 	"maps"
 	"testing"
+
+	"github.com/this-is-tobi/rta/internal/checkout/remotes"
 )
 
 // Where a value shown before the call came from, one input a layer: a screen that
@@ -57,7 +59,7 @@ func TestSourcesNamesTheLayerThatWon(t *testing.T) {
 
 // The checkout is a layer of its own, over the config it beats.
 func TestSourcesNamesTheCheckout(t *testing.T) {
-	withCheckout(t, Remote{Host: "github.com", Path: "acme/api"})
+	withCheckout(t, remotes.Remote{Host: "github.com", Path: "acme/api"})
 	got := Sources(forge(), Inputs{Config: map[string]any{"repo": "acme/other"}})
 	if want := (Source{Layer: LayerCheckout}); got["repo"] != want {
 		t.Errorf("repo came from %v, want the checkout", got["repo"])

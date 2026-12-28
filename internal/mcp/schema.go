@@ -9,6 +9,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/internal/textclean/frame"
 	"github.com/this-is-tobi/rta/internal/toolcall"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -203,7 +204,7 @@ func handshakeInstructions(offered []plugin.Capability, opts Options) string {
 func agentText(c plugin.Capability, tools map[string]bool, authored bool) string {
 	var b strings.Builder
 	if authored {
-		b.WriteString(plugin.AuthoredOpen + "\n")
+		b.WriteString(frame.Open + "\n")
 	}
 	b.WriteString(nameTools(c.Summary, tools))
 	if text := c.AgentText(); text != "" {
@@ -221,7 +222,7 @@ func agentText(c plugin.Capability, tools map[string]bool, authored bool) string
 		b.WriteString("\n\nAlso called: " + strings.Join(c.Keywords, ", ") + ".")
 	}
 	if authored {
-		b.WriteString("\n" + plugin.AuthoredClose)
+		b.WriteString("\n" + frame.Close)
 	}
 
 	fmt.Fprintf(&b, "\n\nSafety: %s.", c.Safety)

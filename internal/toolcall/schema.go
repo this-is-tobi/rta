@@ -3,6 +3,8 @@ package toolcall
 import (
 	"strings"
 
+	"github.com/this-is-tobi/rta/internal/checkout/remotes"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -47,7 +49,7 @@ func InputSchema(c plugin.Capability, profiles []string, config map[string]any) 
 			// missing unit, and a client enforcing the pattern catches that
 			// before the round trip. The pattern stays whatever the prose
 			// costs: it is the one half of this a client can enforce.
-			prop["pattern"] = plugin.DurationPattern
+			prop["pattern"] = format.DurationPattern
 			prop["description"] = strings.TrimSpace(f.Help + " (" + durationText(f) + ")")
 		case plugin.Int:
 			prop["type"] = "integer"
@@ -64,10 +66,10 @@ func InputSchema(c plugin.Capability, profiles []string, config map[string]any) 
 		// An agent asked to look at "the issues" from inside a project should
 		// know it need not work out which repository that is. Said only where
 		// this server has a checkout with remotes in it — never over HTTP, where
-		// it has none (plugin.SetCheckout) — so the sentence is not a promise
+		// it has none (remotes.Set) — so the sentence is not a promise
 		// the call then breaks. Which remote, and whether it is on the server
 		// this tool reads, is the call's to find out, as Resolve does.
-		if plugin.CheckoutFills(c, f) && len(plugin.CheckoutRemotes()) > 0 {
+		if plugin.CheckoutFills(c, f) && len(remotes.Known()) > 0 {
 			prop["description"] = strings.TrimSpace(f.Help + "; left out, the checkout this server runs in")
 		}
 		// Not an empty one: it is what a call leaving the input out gets, and

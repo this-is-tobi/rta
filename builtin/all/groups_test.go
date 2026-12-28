@@ -3,11 +3,11 @@ package all
 import (
 	"testing"
 
-	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/internal/inputgroup"
 )
 
 // A form draws an input under the group the author declared and, for a connection
-// input that declares none, the one its name and type fall back to (plugin.Group).
+// input that declares none, the one its name and type fall back to (inputgroup.Of).
 // The fallback is right for nearly every input in the catalogue, so a built-in
 // declares a group only where it would be wrong or silent: a declaration that says
 // what the fallback already says is one more line to keep true.
@@ -18,12 +18,12 @@ func TestABuiltinDeclaresAGroupOnlyWhereTheFallbackIsWrongOrSilent(t *testing.T)
 	}
 	for _, c := range reg.Capabilities() {
 		for _, f := range c.Inputs {
-			if f.Group == "" || !plugin.Connection(c, f) {
+			if f.Group == "" || !inputgroup.Connection(c, f) {
 				continue
 			}
 			bare := f
 			bare.Group = ""
-			if fallback := plugin.Group(c, bare); fallback == f.Group {
+			if fallback := inputgroup.Of(c, bare); fallback == f.Group {
 				t.Errorf("%s declares %s into %q, which is where the fallback puts it: drop the declaration",
 					c.ID, f.Name, f.Group)
 			}
@@ -43,7 +43,7 @@ func TestTheBuiltinsGroupWhatTheFallbackWouldMissOrGetWrong(t *testing.T) {
 	groups := map[string]map[string]string{}
 	for _, c := range reg.Capabilities() {
 		for _, f := range c.Inputs {
-			if g := plugin.Group(c, f); g != "" {
+			if g := inputgroup.Of(c, f); g != "" {
 				if groups[c.ID] == nil {
 					groups[c.ID] = map[string]string{}
 				}

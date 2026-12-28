@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/internal/checkout/remotes"
 )
 
 // Every spelling git takes for a remote names one server and one path, and
 // a local path or a path no forge allows names nothing.
 func TestParseReadsEverySpellingOfARemote(t *testing.T) {
-	for raw, want := range map[string]plugin.Remote{
+	for raw, want := range map[string]remotes.Remote{
 		"https://github.com/acme/api.git":              {Host: "github.com", Path: "acme/api"},
 		"https://github.com/acme/api":                  {Host: "github.com", Path: "acme/api"},
 		"https://github.com/acme/api/":                 {Host: "github.com", Path: "acme/api"},
@@ -70,7 +70,7 @@ func write(t *testing.T, path, body string) {
 	}
 }
 
-const remotes = `[core]
+const cloned = `[core]
 	repositoryformatversion = 0
 [remote "origin"]
 	url = git@github.com:me/api.git
@@ -90,9 +90,9 @@ const remotes = `[core]
 // rest by name: the repository being worked on is the one its branch pulls
 // from, and in a fork that is upstream, not the fork.
 func TestTheTrackedRemoteComesFirst(t *testing.T) {
-	dir, allowed := repo(t, "ref: refs/heads/main\n", remotes)
+	dir, allowed := repo(t, "ref: refs/heads/main\n", cloned)
 	got := read(dir, allowed)
-	want := []plugin.Remote{
+	want := []remotes.Remote{
 		{Host: "github.com", Path: "acme/api"},
 		{Host: "github.com", Path: "me/api"},
 		{Host: "gitlab.com", Path: "acme/api"},
@@ -106,7 +106,7 @@ func TestTheTrackedRemoteComesFirst(t *testing.T) {
 		}
 	}
 	// A branch tracking nothing, or a detached HEAD, starts at origin.
-	dir, allowed = repo(t, "3f2a9c1d0000000000000000000000000000beef\n", remotes)
+	dir, allowed = repo(t, "3f2a9c1d0000000000000000000000000000beef\n", cloned)
 	if got := read(dir, allowed); len(got) == 0 || got[0].Path != "me/api" {
 		t.Errorf("detached: remotes = %+v, want origin first", got)
 	}
@@ -115,7 +115,7 @@ func TestTheTrackedRemoteComesFirst(t *testing.T) {
 // The walk goes up from where rta was started, as git's does, and stops where
 // allow stops it: a checkout above what may be read is none.
 func TestTheWalkGoesUpAndStopsWhereAllowStops(t *testing.T) {
-	dir, allowed := repo(t, "ref: refs/heads/main\n", remotes)
+	dir, allowed := repo(t, "ref: refs/heads/main\n", cloned)
 	deep := filepath.Join(dir, "cmd", "api")
 	if err := os.MkdirAll(deep, 0o755); err != nil {
 		t.Fatal(err)
@@ -134,7 +134,7 @@ func TestTheWalkGoesUpAndStopsWhereAllowStops(t *testing.T) {
 func TestALinkedWorktreeReadsTheCommonConfig(t *testing.T) {
 	top := t.TempDir()
 	main := filepath.Join(top, "main")
-	write(t, filepath.Join(main, ".git", "config"), remotes)
+	write(t, filepath.Join(main, ".git", "config"), cloned)
 	write(t, filepath.Join(main, ".git", "worktrees", "feat", "HEAD"), "ref: refs/heads/feat\n")
 	write(t, filepath.Join(main, ".git", "worktrees", "feat", "commondir"), "../..\n")
 	wt := filepath.Join(top, "feat")
@@ -159,7 +159,7 @@ func TestAPipeForAConfigIsNoneAndDoesNotHang(t *testing.T) {
 	if err := syscall.Mkfifo(config, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan []plugin.Remote, 1)
+	done := make(chan []remotes.Remote, 1)
 	go func() { done <- read(dir, allowed) }()
 	select {
 	case got := <-done:
@@ -176,7 +176,7 @@ func TestAPipeForAConfigIsNoneAndDoesNotHang(t *testing.T) {
 func TestALinkedConfigIsNotFollowed(t *testing.T) {
 	dir, allowed := repo(t, "ref: refs/heads/main\n", "")
 	elsewhere := filepath.Join(filepath.Dir(dir), "elsewhere")
-	write(t, elsewhere, remotes)
+	write(t, elsewhere, cloned)
 	config := filepath.Join(dir, ".git", "config")
 	if err := os.Remove(config); err != nil {
 		t.Fatal(err)
@@ -191,7 +191,7 @@ func TestALinkedConfigIsNotFollowed(t *testing.T) {
 
 // A config past the bound is not read; one that does not parse is none.
 func TestAConfigTooLargeOrUnreadableIsNone(t *testing.T) {
-	dir, allowed := repo(t, "ref: refs/heads/main\n", remotes+strings.Repeat("#", maxFileBytes))
+	dir, allowed := repo(t, "ref: refs/heads/main\n", cloned+strings.Repeat("#", maxFileBytes))
 	if got := read(dir, allowed); got != nil {
 		t.Errorf("remotes = %+v from an oversized config", got)
 	}
@@ -204,7 +204,7 @@ func TestAConfigTooLargeOrUnreadableIsNone(t *testing.T) {
 // Remotes reads once: rta's working directory does not move under it, and it
 // is asked on every keystroke of a form.
 func TestRemotesReadsOnce(t *testing.T) {
-	dir, allowed := repo(t, "ref: refs/heads/main\n", remotes)
+	dir, allowed := repo(t, "ref: refs/heads/main\n", cloned)
 	asked := 0
 	counting := func(p string) bool { asked++; return allowed(p) }
 	r := Remotes(dir, counting)

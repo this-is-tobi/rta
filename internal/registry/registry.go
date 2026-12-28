@@ -199,7 +199,7 @@ func (r *Registry) add(p plugin.Plugin, origin Origin, refused ...Refused) error
 	// whose view is an Error, a plugin's among them, has failed on each.
 	caps := make([]plugin.Capability, len(p.Capabilities))
 	for i, c := range p.Capabilities {
-		c.Run = settled(c.ID, plugin.GuardInputs(c))
+		c.Run = settled(c.ID, GuardInputs(c))
 		c.Prefill = settledPrefill(c.ID, c.Prefill)
 		caps[i] = c
 		r.caps[c.ID] = c

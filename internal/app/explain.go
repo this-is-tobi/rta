@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/internal/inputgroup"
 	"github.com/this-is-tobi/rta/internal/match"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/cli"
@@ -274,9 +275,9 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 			detail += ", required everywhere else"
 		}
 		// The block a form shows the input in, from the one function every
-		// surface asks (plugin.Group), so a connection input a plugin never
+		// surface asks (inputgroup.Of), so a connection input a plugin never
 		// grouped reads here as it is drawn there.
-		if group := plugin.Group(c, f); group != "" {
+		if group := inputgroup.Of(c, f); group != "" {
 			detail += ", group " + group
 		}
 		// An empty string is no default: the card said "string, default ,

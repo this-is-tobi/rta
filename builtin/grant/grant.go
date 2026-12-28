@@ -1426,7 +1426,7 @@ func runList(ctx context.Context, req plugin.Request, catalog func() []plugin.Ca
 		if tier.endsAtAProfile && slices.ContainsFunc(caps, func(c plugin.Capability) bool {
 			return tier.holds(c) && plugin.Profilable(c)
 		}) {
-			title += ", " + plugin.UntilAProfile
+			title += ", " + core.UntilAProfile
 		}
 		p.PutAs(tier.id, title, reachTable(caps, tier.holds))
 	}

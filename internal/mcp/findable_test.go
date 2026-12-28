@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/textclean/frame"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -23,7 +24,7 @@ func TestAToolShowsTheWordsItIsAlsoCalled(t *testing.T) {
 	if at < 0 {
 		t.Fatalf("the keywords never reach the tool:\n%s", desc)
 	}
-	if end := strings.Index(desc, plugin.AuthoredClose); at > end {
+	if end := strings.Index(desc, frame.Close); at > end {
 		t.Errorf("the keywords stand outside the plugin's block, where they would read as rta's own words:\n%s", desc)
 	}
 	if !strings.HasSuffix(desc, "Safety: read.") {

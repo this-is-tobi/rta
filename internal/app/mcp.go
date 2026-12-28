@@ -26,6 +26,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/checkout"
+	"github.com/this-is-tobi/rta/internal/checkout/remotes"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/grant"
@@ -429,7 +430,7 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 			// directory a hosted server runs in is nothing the agent at the far
 			// end works in, and its repository filled in would answer about
 			// another project.
-			var served func() []plugin.Remote
+			var served func() []remotes.Remote
 			if wd, err := os.Getwd(); err == nil && httpAddr == "" {
 				served = checkout.Remotes(wd, func(p string) bool {
 					_, verr := guard.Derived("checkout", p)
@@ -438,8 +439,8 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 			}
 			// The process's own put back when the server returns, which only a
 			// server run in-process, by a test, ever outlives.
-			previous := plugin.SetCheckout(served)
-			defer func() { plugin.SetCheckout(previous) }()
+			previous := remotes.Set(served)
+			defer func() { remotes.Set(previous) }()
 			if verr := emptyAreaFlag(cmd, areas); verr != nil {
 				return verr
 			}

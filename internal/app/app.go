@@ -2537,11 +2537,11 @@ func preparedRun(c plugin.Capability, values, piped map[string]any, bound boundP
 	// any required input given empty — `--host ""`, a bare "" argument —
 	// which cobra counts as given. One left off the command line cobra has
 	// already refused, at parse time, with the usage beside it. The host's
-	// own check (plugin.CheckRequired), asked here rather than left to the
+	// own check (registry.CheckRequired), asked here rather than left to the
 	// guard inside c.Run: a refusal from there is a failure, and a failure
 	// gets ConfigNotApplied's "so this ran without it" beside it, about a call
 	// that did not run.
-	return inputs, req, plugin.CheckRequired(c, req)
+	return inputs, req, registry.CheckRequired(c, req)
 }
 
 // ranAs makes what a run returned, v and runErr, what the command shows: the

@@ -69,9 +69,5 @@ func (r Request) Duration(name string) time.Duration {
 	return d
 }
 
-// DurationPattern is the grammar ParseDuration reads, as the regular expression a
-// JSON Schema carries for a string (format.DurationPattern).
-const DurationPattern = format.DurationPattern
-
 // durationHint is how a refusal says to write one.
 const durationHint = "write it with a unit: 30s, 5m, 2h or 1d"

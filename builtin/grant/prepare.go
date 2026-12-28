@@ -947,7 +947,7 @@ func grantNeeded(sf plugin.Surface, catalog func() []plugin.Capability, target, 
 	// the profile, when the target takes one, and otherwise the target itself.
 	until, fix := "", "target"
 	if takesProfile {
-		until, fix = " "+plugin.UntilAProfile, "profile"
+		until, fix = " "+core.UntilAProfile, "profile"
 		hint += "; a call that names a connection needs one: `" + sf.Call("grant.allow",
 			plugin.Arg{Name: "target", Value: target, Positional: true}, plugin.Arg{Name: "profile", Value: plugin.Placeholder("name")}) + "`"
 	}

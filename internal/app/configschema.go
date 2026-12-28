@@ -12,6 +12,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -159,7 +160,7 @@ func keySchema(reg *registry.Registry, ns, key string, readers []plugin.Field) m
 		out["items"] = map[string]any{"type": "string"}
 	case plugin.Duration:
 		out["type"] = "string"
-		out["pattern"] = plugin.DurationPattern
+		out["pattern"] = format.DurationPattern
 	default:
 		out["type"] = "string"
 	}

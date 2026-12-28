@@ -38,7 +38,7 @@ import (
 	gitconfig "github.com/go-git/go-git/v5/plumbing/format/config"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 
-	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/internal/checkout/remotes"
 )
 
 // maxFileBytes bounds what is read of HEAD, a `.git` file, `commondir` and
@@ -46,18 +46,18 @@ import (
 const maxFileBytes = 1 << 20
 
 // Remotes is a reader of the remotes of the checkout dir is in, for
-// plugin.SetCheckout: read on its first call and remembered for the life of
+// remotes.Set: read on its first call and remembered for the life of
 // the process, since rta's working directory does not move under it and the
 // reader is asked on every resolve of an input that declares the field —
 // a TUI form asks on every keystroke.
 //
 // allow says whether a path may be read; nil allows every one, which is the
 // CLI and the TUI, where the person running rta can read their own clone.
-func Remotes(dir string, allow func(path string) bool) func() []plugin.Remote {
+func Remotes(dir string, allow func(path string) bool) func() []remotes.Remote {
 	if allow == nil {
 		allow = func(string) bool { return true }
 	}
-	return sync.OnceValue(func() []plugin.Remote { return read(dir, allow) })
+	return sync.OnceValue(func() []remotes.Remote { return read(dir, allow) })
 }
 
 // read is Remotes' answer, uncached: the tracked remote first, then origin,
@@ -65,7 +65,7 @@ func Remotes(dir string, allow func(path string) bool) func() []plugin.Remote {
 // repository on a server. Nothing at all when dir is in no checkout or the
 // checkout cannot be read; a checkout is a convenience, and a broken one is
 // a call that names its repository as it would anywhere else.
-func read(dir string, allow func(string) bool) []plugin.Remote {
+func read(dir string, allow func(string) bool) []remotes.Remote {
 	gitDir, ok := find(dir, allow)
 	if !ok {
 		return nil
@@ -102,7 +102,7 @@ func read(dir string, allow func(string) bool) []plugin.Remote {
 	}
 	order = append(order, "origin")
 	order = append(order, names...)
-	var out []plugin.Remote
+	var out []remotes.Remote
 	seen := map[string]bool{}
 	for _, name := range order {
 		u, ok := urls[name]
@@ -185,22 +185,22 @@ var segment = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 // spelling git takes: https://host/owner/name.git, ssh://git@host:2222/…, and
 // the scp-like git@host:owner/name. A local path names no server, and a user
 // or a password in the URL is never kept.
-func parse(raw string) (plugin.Remote, bool) {
+func parse(raw string) (remotes.Remote, bool) {
 	ep, err := transport.NewEndpoint(strings.TrimSpace(raw))
 	if err != nil || ep.Protocol == "file" || ep.Host == "" {
-		return plugin.Remote{}, false
+		return remotes.Remote{}, false
 	}
 	path := strings.Trim(ep.Path, "/")
 	path = strings.TrimSuffix(path, ".git")
 	if path == "" {
-		return plugin.Remote{}, false
+		return remotes.Remote{}, false
 	}
 	for _, s := range strings.Split(path, "/") {
 		if s == "." || s == ".." || !segment.MatchString(s) {
-			return plugin.Remote{}, false
+			return remotes.Remote{}, false
 		}
 	}
-	return plugin.Remote{Host: strings.ToLower(ep.Host), Path: path}, true
+	return remotes.Remote{Host: strings.ToLower(ep.Host), Path: path}, true
 }
 
 // against is p as a path, resolved against dir when it is relative, as git

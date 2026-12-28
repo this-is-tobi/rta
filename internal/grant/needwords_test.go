@@ -1,10 +1,10 @@
-package plugin
+package grant
 
 import "testing"
 
 // One sentence for how many capabilities need a grant, wherever one is counted:
 // the install prompt, a search result, the detail page.
-func TestGrantNeedLineIsTrueOfAPluginThatTakesAProfile(t *testing.T) {
+func TestNeedLineIsTrueOfAPluginThatTakesAProfile(t *testing.T) {
 	for _, c := range []struct {
 		n            int
 		takesProfile bool
@@ -16,8 +16,8 @@ func TestGrantNeedLineIsTrueOfAPluginThatTakesAProfile(t *testing.T) {
 		{1, true, "1 needs a grant"},
 		{3, true, "3 need a grant"},
 	} {
-		if got := GrantNeedLine(c.n, c.takesProfile); got != c.want {
-			t.Errorf("GrantNeedLine(%d, %v) = %q, want %q", c.n, c.takesProfile, got, c.want)
+		if got := NeedLine(c.n, c.takesProfile); got != c.want {
+			t.Errorf("NeedLine(%d, %v) = %q, want %q", c.n, c.takesProfile, got, c.want)
 		}
 	}
 }

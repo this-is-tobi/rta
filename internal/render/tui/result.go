@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/internal/inputgroup"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/picture"
@@ -1103,7 +1104,7 @@ func connectionGiven(c plugin.Capability, onScreen, base map[string]any) (map[st
 	credential := false
 	for _, f := range c.Inputs {
 		v, ok := onScreen[f.Name]
-		if !ok || !plugin.Connection(c, f) {
+		if !ok || !inputgroup.Connection(c, f) {
 			continue
 		}
 		if _, held := base[f.Name]; held {

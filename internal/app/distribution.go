@@ -223,7 +223,7 @@ func declaresLine(p plugin.Plugin) string {
 			}
 		}
 	}
-	classes = append(classes, plugin.GrantNeedLine(grants, takesProfile))
+	classes = append(classes, grant.NeedLine(grants, takesProfile))
 	if personOnly > 0 {
 		classes = append(classes, format.Count(personOnly, "is", "are")+" for a person at a terminal")
 	}

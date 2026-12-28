@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/this-is-tobi/rta/internal/inputgroup"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -54,7 +55,7 @@ func (m Model) goesAlong(a capAction, target, c plugin.Capability, onScreen, bas
 		}
 		on := slices.IndexFunc(c.Inputs, func(o plugin.Field) bool { return o.Name == f.Name && o.Type == f.Type })
 		switch {
-		case on < 0, f.Type.Sensitive(), plugin.Connection(target, f),
+		case on < 0, f.Type.Sensitive(), inputgroup.Connection(target, f),
 			a.src == srcNone && (f.Positional || c.Inputs[on].Positional),
 			slices.Contains(windowInputs, f.Name), slices.Contains(cursors, f.Name),
 			f.Type == plugin.Bool && (target.Safety != plugin.Read || f.Widens != "" || c.Inputs[on].Widens != ""):

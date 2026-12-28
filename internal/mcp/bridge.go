@@ -32,6 +32,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/internal/textclean/frame"
 	"github.com/this-is-tobi/rta/internal/tlstrust"
 	"github.com/this-is-tobi/rta/internal/toolcall"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -979,7 +980,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 		// run ahead of the gate it would read the operator's config back to
 		// an agent no grant covers, one refused call at a time.
 		stated := statedFor(c, run)
-		if verr := plugin.CheckRequest(c, run); verr != nil {
+		if verr := registry.CheckRequest(c, run); verr != nil {
 			release()
 			refusedBy(rec, verr)
 			return errResultAs(forAgent(rec, c, verr), stated), nil
@@ -1601,7 +1602,7 @@ func cleanedView(v view.View) view.View {
 // nothing a reader can see, so a cursor holding what the cleaning removes from
 // every other string for what it says rather than how it looks — the
 // operator's own places (operatorPaths), and a line reading as the one that
-// closes a plugin's words (plugin.StripFrames) — would hand that over intact,
+// closes a plugin's words (frame.Strip) — would hand that over intact,
 // and changed it is not the cursor.
 //
 // Those are withheld, and the table says that the list goes on: a cursor is
@@ -1619,7 +1620,7 @@ func handedOn(v view.View, names func(string) string) view.View {
 			why = "it holds bytes that are not text, which no argument can carry"
 		case names(next) != next:
 			why = "it names a place of the operator's on this machine"
-		case plugin.StripFrames(next) != next:
+		case frame.Strip(next) != next:
 			why = "it holds the line rta closes a plugin's words with"
 		default:
 			return t

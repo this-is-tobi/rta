@@ -7,6 +7,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/this-is-tobi/rta/internal/textclean/frame"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -83,7 +84,7 @@ func TestTheFrameRtaWritesSurvives(t *testing.T) {
 		Run: func(context.Context, plugin.Request) (view.View, error) { return nil, nil },
 	}
 	desc := toolDef(c, Options{}).Description
-	if !strings.Contains(desc, plugin.AuthoredOpen) || !strings.Contains(desc, plugin.AuthoredClose) {
+	if !strings.Contains(desc, frame.Open) || !strings.Contains(desc, frame.Close) {
 		t.Fatalf("the description is unframed:\n%s", desc)
 	}
 }

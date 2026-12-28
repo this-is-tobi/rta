@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strconv"
 
+	"github.com/this-is-tobi/rta/internal/checkout/remotes"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -65,7 +66,7 @@ func (o Options) runsWith(cfg config.Config, inst profile.Installed, c plugin.Ca
 // the question, and the run found the repository and was refused for it (movedFrom).
 func ofCheckout(c plugin.Capability, values map[string]any, named func(input string) bool) {
 	server, unread := values[plugin.CheckoutServerInput(c)].(kept)
-	if !unread || len(plugin.CheckoutRemotes()) == 0 {
+	if !unread || len(remotes.Known()) == 0 {
 		return
 	}
 	for _, f := range c.Inputs {

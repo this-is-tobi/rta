@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/internal/checkout/remotes"
 )
 
 // The closed set of what the checkout fills, held to its list the way the file
@@ -56,10 +58,10 @@ func forge() Capability {
 
 // withCheckout makes remotes the checkout rta works in for the length of the
 // test. Not parallel: the checkout is the process's.
-func withCheckout(t *testing.T, remotes ...Remote) {
+func withCheckout(t *testing.T, named ...remotes.Remote) {
 	t.Helper()
-	previous := SetCheckout(func() []Remote { return remotes })
-	t.Cleanup(func() { SetCheckout(previous) })
+	previous := remotes.Set(func() []remotes.Remote { return named })
+	t.Cleanup(func() { remotes.Set(previous) })
 }
 
 // The checkout's repository fills what nobody named, held to the server the
@@ -67,31 +69,31 @@ func withCheckout(t *testing.T, remotes ...Remote) {
 // connection.
 func TestTheCheckoutFillsTheRepositoryOnTheServerTheCallReaches(t *testing.T) {
 	c := forge()
-	gh := Remote{Host: "github.com", Path: "acme/api"}
+	gh := remotes.Remote{Host: "github.com", Path: "acme/api"}
 	for _, tc := range []struct {
 		name    string
-		remotes []Remote
+		remotes []remotes.Remote
 		in      Inputs
 		want    string
 	}{
-		{"github.com's API is its api. subdomain", []Remote{gh}, Inputs{}, "acme/api"},
-		{"over the config's default", []Remote{gh}, Inputs{Config: map[string]any{"repo": "acme/other"}}, "acme/api"},
-		{"under the caller", []Remote{gh}, Inputs{Caller: map[string]any{"repo": "acme/named"}}, "acme/named"},
-		{"under a profile", []Remote{gh},
+		{"github.com's API is its api. subdomain", []remotes.Remote{gh}, Inputs{}, "acme/api"},
+		{"over the config's default", []remotes.Remote{gh}, Inputs{Config: map[string]any{"repo": "acme/other"}}, "acme/api"},
+		{"under the caller", []remotes.Remote{gh}, Inputs{Caller: map[string]any{"repo": "acme/named"}}, "acme/named"},
+		{"under a profile", []remotes.Remote{gh},
 			Inputs{ProfileName: "work", Profile: map[string]any{"repo": "acme/profiled"}}, "acme/profiled"},
 		{"a remote on another forge names nothing here",
-			[]Remote{{Host: "gitlab.com", Path: "acme/api"}}, Inputs{Config: map[string]any{"repo": "acme/other"}}, "acme/other"},
+			[]remotes.Remote{{Host: "gitlab.com", Path: "acme/api"}}, Inputs{Config: map[string]any{"repo": "acme/other"}}, "acme/other"},
 		{"the first remote on the server, not the first remote",
-			[]Remote{{Host: "gitlab.com", Path: "mirror/api"}, gh}, Inputs{}, "acme/api"},
+			[]remotes.Remote{{Host: "gitlab.com", Path: "mirror/api"}, gh}, Inputs{}, "acme/api"},
 		{"an Enterprise Server serves its API from its own host",
-			[]Remote{{Host: "ghe.corp", Path: "team/svc"}},
+			[]remotes.Remote{{Host: "ghe.corp", Path: "team/svc"}},
 			Inputs{Config: map[string]any{"url": "https://ghe.corp/api/v3"}}, "team/svc"},
 		// The server is the url's final value: a profile aiming the call at an
 		// Enterprise Server is not filled from a clone of github.com, whose
 		// path would name some other repository there.
-		{"a profile that moved the server is not filled from the old one", []Remote{gh},
+		{"a profile that moved the server is not filled from the old one", []remotes.Remote{gh},
 			Inputs{ProfileName: "ghe", Profile: map[string]any{"url": "https://ghe.corp/api/v3"}}, ""},
-		{"a caller that moved the server is not filled from the old one", []Remote{gh},
+		{"a caller that moved the server is not filled from the old one", []remotes.Remote{gh},
 			Inputs{Caller: map[string]any{"url": "https://ghe.corp/api/v3"}}, ""},
 		{"no checkout", nil, Inputs{}, ""},
 	} {
@@ -107,7 +109,7 @@ func TestTheCheckoutFillsTheRepositoryOnTheServerTheCallReaches(t *testing.T) {
 // Until a host says where rta works there is no checkout, so a plugin process
 // and every sdktest test resolve as their author declared.
 func TestNoCheckoutUntilAHostSetsOne(t *testing.T) {
-	t.Cleanup(func() { SetCheckout(SetCheckout(nil)) })
+	t.Cleanup(func() { remotes.Set(remotes.Set(nil)) })
 	if got := Resolve(forge(), Inputs{})["repo"]; got != "" {
 		t.Errorf("repo = %q with no checkout set", got)
 	}
@@ -117,13 +119,13 @@ func TestNoCheckoutUntilAHostSetsOne(t *testing.T) {
 // HTTPS remote names that path; the API names the project without it.
 func TestAGitLabUnderAPathNamesTheProjectWithoutIt(t *testing.T) {
 	c := forge()
-	withCheckout(t, Remote{Host: "git.corp", Path: "gitlab/platform/infra/deploy"})
+	withCheckout(t, remotes.Remote{Host: "git.corp", Path: "gitlab/platform/infra/deploy"})
 	got := Resolve(c, Inputs{Config: map[string]any{"url": "https://git.corp/gitlab/api/v4"}})["repo"]
 	if got != "platform/infra/deploy" {
 		t.Errorf("repo = %q, want platform/infra/deploy", got)
 	}
 	// An SSH remote never carries the path, and is taken as it is.
-	withCheckout(t, Remote{Host: "git.corp", Path: "platform/infra/deploy"})
+	withCheckout(t, remotes.Remote{Host: "git.corp", Path: "platform/infra/deploy"})
 	got = Resolve(c, Inputs{Config: map[string]any{"url": "https://git.corp/gitlab/api/v4"}})["repo"]
 	if got != "platform/infra/deploy" {
 		t.Errorf("over SSH: repo = %q, want platform/infra/deploy", got)
@@ -136,7 +138,7 @@ func TestAGitLabUnderAPathNamesTheProjectWithoutIt(t *testing.T) {
 func TestTheCheckoutNeverFillsTheScope(t *testing.T) {
 	c := forge()
 	c.ID, c.Safety, c.Scope = "forge.run.retry", Write, "repo"
-	withCheckout(t, Remote{Host: "github.com", Path: "acme/api"})
+	withCheckout(t, remotes.Remote{Host: "github.com", Path: "acme/api"})
 	if got := Resolve(c, Inputs{})["repo"]; got != "" {
 		t.Errorf("the scope was filled with %q", got)
 	}
@@ -149,7 +151,7 @@ func TestTheCheckoutNeverFillsTheScope(t *testing.T) {
 // a value outside it would turn a call that ran into one the fence refuses.
 func TestUnderAFenceTheCheckoutFillsOnlyWhatItAllows(t *testing.T) {
 	c := forge()
-	withCheckout(t, Remote{Host: "github.com", Path: "acme/api"})
+	withCheckout(t, remotes.Remote{Host: "github.com", Path: "acme/api"})
 	in := Inputs{ProfileName: "work", Fence: Fence{"repo": {"acme/api", "acme/web"}}}
 	if got := Resolve(c, in)["repo"]; got != "acme/api" {
 		t.Errorf("allowed: repo = %q, want acme/api", got)
@@ -165,7 +167,7 @@ func TestUnderAFenceTheCheckoutFillsOnlyWhatItAllows(t *testing.T) {
 func TestARefusalOfTheCheckoutsValueSaysWhereItCameFrom(t *testing.T) {
 	c := forge()
 	c.Inputs[0].Options = []string{"acme/web"}
-	withCheckout(t, Remote{Host: "github.com", Path: "acme/api"})
+	withCheckout(t, remotes.Remote{Host: "github.com", Path: "acme/api"})
 	verr := CheckInputs(c, ResolveRequest(c, Inputs{}, false, false).WithSurface(SurfaceCLI))
 	if verr == nil || !strings.Contains(verr.Message, "a remote of the git checkout rta works in") {
 		t.Fatalf("refusal = %v", verr)
