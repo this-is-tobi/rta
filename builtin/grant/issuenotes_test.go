@@ -2,6 +2,7 @@ package grant
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -154,5 +155,26 @@ func TestARoleSaysOfItsLinesWhatATypedGrantSays(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The window that is named is the one the grants have. Under a ceiling the receipt said "each for
+// 12h" of grants that last an hour, above the warning that they were cut.
+func TestTheWindowThatIsNamedIsTheOneTheGrantsHave(t *testing.T) {
+	configDir, repo := roleSetup(t)
+	writeFile(t, filepath.Join(configDir, "config.yaml"), envConfig+"roles:\n  dev:\n    grants:\n      - kv.env\n")
+	teamPolicy(t, repo, "max-ttl: 1h\n")
+	both := func() []plugin.Capability { return append(envCatalog(), kvCatalog()...) }
+	for _, values := range []map[string]any{{"profile": "staging", "agent": "test"}, {"role": "dev", "agent": "test"}} {
+		for _, dry := range []bool{true, false} {
+			v, err := runIssue(context.Background(), issueReq(values, dry, false), both, builtIn, noneRefused)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := fmt.Sprint(v.(view.Sections).Items[0].View)
+			if strings.Contains(text, "12h") || (dry || values["profile"] != nil) && !strings.Contains(text, "for 1h") {
+				t.Errorf("%v, dry run %v: %s", values, dry, text)
+			}
+		}
 	}
 }
