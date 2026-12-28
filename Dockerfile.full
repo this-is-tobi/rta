@@ -65,7 +65,10 @@ FROM ghcr.io/this-is-tobi/rta:${VERSION} AS release
 # same reason `rta plugin trust` binds to a digest rather than a name.
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS tools
 
-RUN apk add --no-cache \
+# The packages of the base are upgraded first. A fix is in Alpine's repository weeks before a
+# base image holds it, and the packages added below are the newest of that day already: a
+# vulnerability in busybox stayed in this image for as long as nobody published another base.
+RUN apk upgrade --no-cache && apk add --no-cache \
       ca-certificates \
       docker-cli \
       git \
