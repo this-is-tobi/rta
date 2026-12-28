@@ -40,7 +40,8 @@ import (
 // A leading ~ in the variable is the home directory, as in RTA_CONFIG,
 // RTA_SYSTEM_DIR and KVIdentityEnv, for the reason OwnFiles gives: nothing
 // expands it in a client's JSON env, and the path gate, which does, then
-// guarded another directory than the one the state was in.
+// guarded another directory than the one the state was in. It is Home, as the
+// default's is (fromHome).
 func Data() string {
 	dir, _ := resolveData()
 	return dir
@@ -59,7 +60,12 @@ func Refused() error {
 // resolveData is Data and, for the stranded directory, why it cannot be used.
 func resolveData() (dir string, problem error) {
 	if d := os.Getenv("RTA_DATA_DIR"); d != "" {
-		return filepath.Clean(plugin.ExpandHome(d)), nil
+		dir, known := fromHome(d)
+		if !known {
+			return dir, fmt.Errorf("RTA_DATA_DIR is %s and this account has no home directory — set HOME, "+
+				"or have RTA_DATA_DIR name the directory from the root", d)
+		}
+		return filepath.Clean(dir), nil
 	}
 	// A relative XDG_DATA_HOME is not one, as the base directory specification
 	// says and OwnConfigDir already holds: honoured, it put the state in
@@ -68,19 +74,39 @@ func resolveData() (dir string, problem error) {
 	if x := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(x) {
 		return filepath.Join(x, "rta"), nil
 	}
-	if home := homeDir(); home != "" {
+	if home := Home(); home != "" {
 		return filepath.Join(home, ".local", "share", "rta"), nil
 	}
 	return stranded()
 }
 
-// homeDir is the account's home: $HOME, then the account database, and ""
+// Home is the account's home: $HOME, then the account database, and ""
 // when neither names one.
-func homeDir() string {
-	if home, err := os.UserHomeDir(); err == nil {
+//
+// A HOME that is no path from the root is none, as for OwnConfigDir and the
+// base directories: with HOME=. the grants, and the plugins somebody had
+// approved, were read from the directory rta ran in, and a repository can
+// bring those.
+func Home() string {
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
 		return home
 	}
 	return passwdHome()
+}
+
+// fromHome is p, which one of rta's own variables names, with a leading ~ for
+// Home: plugin.ExpandHome, and the account database besides, since a service is
+// started with these and without HOME. known is false for a ~ there is no home
+// for, and the path is then one that nothing is at.
+func fromHome(p string) (path string, known bool) {
+	rest, tilde := strings.CutPrefix(p, "~")
+	if !tilde || (rest != "" && rest[0] != '/') {
+		return p, true
+	}
+	if home := Home(); home != "" {
+		return filepath.Join(home, rest), true
+	}
+	return filepath.Join(os.DevNull, p), false
 }
 
 // passwdHome is the home the account database gives this uid, overridable so a
@@ -189,7 +215,8 @@ func System() string {
 		if d == "" {
 			return ""
 		}
-		return filepath.Clean(plugin.ExpandHome(d))
+		dir, _ := fromHome(d)
+		return filepath.Clean(dir)
 	}
 	if runtime.GOOS == "linux" {
 		return "/usr/local/lib/rta"
@@ -257,13 +284,20 @@ func Indexes() string { return filepath.Join(Data(), "indexes") }
 // learns a new environment variable.
 func ConfigFile() string {
 	if p := os.Getenv("RTA_CONFIG"); p != "" {
-		return plugin.ExpandHome(p)
+		file, _ := fromHome(p)
+		return file
 	}
 	if dir := OwnConfigDir(); dir != "" {
 		return filepath.Join(dir, "config.yaml")
 	}
 	return filepath.Join(".", ".rta.yaml")
 }
+
+// ConfigIsNamed reports whether ConfigFile is a place somebody chose for rta's
+// configuration, and not the working directory's file, which is all there is
+// where nothing names one: a repository brings that one, so it is believed in
+// nothing that widens what rta does, and neither is what stands beside it.
+func ConfigIsNamed() bool { return os.Getenv("RTA_CONFIG") != "" || OwnConfigDir() != "" }
 
 // KVIdentityFile is the name of the key `kv init --generate` makes, kept beside
 // the config file and away from the store it opens.
@@ -341,7 +375,7 @@ func BesideConfig() []string {
 // working-directory file nobody has honoured. $HOME is read alone, with no
 // account-database fallback as Data has: no config directory is what makes
 // ConfigFile fall back to ./.rta.yaml, and what that fallback is trusted with
-// is decided from this same answer (internal/config's trustedPath), so a
+// is decided from this same answer (ConfigIsNamed), so a
 // machine that cannot say where its home is must keep failing closed here.
 func OwnConfigDir() string {
 	if x := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(x) {
@@ -521,7 +555,7 @@ func OwnFiles() []string {
 // fills that one, and its link would keep any file it liked from every plugin.
 func linkedOut() []string {
 	var out []string
-	if os.Getenv("RTA_CONFIG") != "" || OwnConfigDir() != "" {
+	if ConfigIsNamed() {
 		dropIns := ConfigDropIns()
 		beside := BesideConfig()
 		for _, name := range append(beside, ConfigFile()) {
@@ -599,7 +633,7 @@ func LeadsToMore(at string) bool {
 	if err != nil {
 		return false
 	}
-	return holds(info, homeDir()) || holds(info, filepath.Dir(ConfigFile()))
+	return holds(info, Home()) || holds(info, filepath.Dir(ConfigFile()))
 }
 
 // holds is whether outer is where dir leads, or above it.

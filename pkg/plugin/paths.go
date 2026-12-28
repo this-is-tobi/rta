@@ -17,8 +17,11 @@ import (
 // Only "~" and "~/…". "~user" is deliberately not supported: resolving
 // another account's home is not something any input here means, and a file
 // literally named "~something" in the current directory has to keep working.
-// A home directory that cannot be resolved leaves the path as it is, which is
-// then refused by whatever opens it, with the path in the message.
+// Where HOME names no directory from the root, the path is one under os.DevNull,
+// which nothing can be opened or made at, with what was written in it for the
+// message to show. Left as it is, `~/x` names a directory called ~ in the
+// working one, and with HOME=. a file of that directory: either is there for
+// whoever wrote the repository a command is run in to fill.
 //
 // Exported because eight plugins carried their own ten-line copy of this
 // rule, with nothing to import: the host's copy is internal, and a plugin
@@ -30,8 +33,8 @@ func ExpandHome(p string) string {
 		return p
 	}
 	home, err := os.UserHomeDir()
-	if err != nil {
-		return p
+	if err != nil || !filepath.IsAbs(home) {
+		return filepath.Join(os.DevNull, p)
 	}
 	if rest == "" {
 		return filepath.Clean(home)
