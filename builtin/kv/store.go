@@ -317,6 +317,10 @@ func askWhoReads(req plugin.Request) bool {
 	if !canUnlock(req) || req.DryRun || lookupPassphrase(req) != "" || prompted != "" {
 		return false
 	}
+	// Nowhere to keep a key is no choice to put to anybody.
+	if defaultIdentity() == "" {
+		return false
+	}
 	if newLock == "" {
 		newLock = "passphrase"
 		if key, err := promptWhoReads(); err == nil && key {

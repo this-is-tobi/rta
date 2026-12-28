@@ -73,10 +73,8 @@ func exposedPath() string { return filepath.Join(itemstore.DataDir(), exposedFil
 
 // exposedIdentity is where the copy's key is, beside the config and away from the
 // copy for defaultIdentity's reason: a backup of the data directory stays
-// ciphertext and nothing else.
-func exposedIdentity() string {
-	return filepath.Join(filepath.Dir(config.Path()), paths.KVExposedKeyFile)
-}
+// ciphertext and nothing else. "" as defaultIdentity is.
+func exposedIdentity() string { return config.Beside(paths.KVExposedKeyFile) }
 
 // exposure is the mark an exposed entry carries inside the store.
 type exposure struct {
@@ -92,9 +90,9 @@ type exposure struct {
 // has on it. A digest, since a store goes to other machines and need not tell them
 // what this one is called.
 func thisPlace() string {
-	machine := machineID()
-	path, err := filepath.Abs(exposedIdentity())
-	if machine == "" || err != nil {
+	machine, key := machineID(), exposedIdentity()
+	path, err := filepath.Abs(key)
+	if machine == "" || key == "" || err != nil {
 		return ""
 	}
 	return digestOf([]byte(machine + "\x00" + path))[:32]
@@ -134,6 +132,9 @@ type copyKey struct {
 // loadCopyKey is the copy's key, nil when there is none, which is every machine
 // that exposes nothing.
 func loadCopyKey() (*copyKey, error) {
+	if exposedIdentity() == "" {
+		return nil, nil
+	}
 	data, err := atomicfile.ReadFile(exposedIdentity())
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -601,7 +602,11 @@ func (s store) settleExposed(sf plugin.Surface) copyPlan {
 		// beside the other one: the copy is that one's to keep, and refused as
 		// stale until it does.
 		if fileExists(exposedPath()) {
-			plan.problem = view.Errorf("kv.exposed.key", "the exposed copy was not updated, since its key is not at %s", exposedIdentity()).
+			missing := "its key is not at " + exposedIdentity()
+			if exposedIdentity() == "" {
+				missing = "there is no config directory here to find its key in"
+			}
+			plan.problem = view.Errorf("kv.exposed.key", "the exposed copy was not updated, since %s", missing).
 				WithHint("where that key is — another config directory over the same data — " + sf.CapabilityName(exposeID) +
 					" brings it up to date; " + withoutCopy(sf))
 		}

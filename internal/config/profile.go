@@ -3,6 +3,7 @@ package config
 import (
 	"github.com/this-is-tobi/rta/pkg/format"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -827,6 +828,21 @@ func (c Config) ProfilesFor(namespace string) []string {
 // and it cannot ask the profile — the answer is stamped onto a profile by the
 // loader, which has not run yet on something being created.
 func TrustedPath() bool { return trustedPath() }
+
+// Beside is where name is kept next to the config file, or "" where the config is only the
+// working directory's (trustedPath): what stands beside that one came with whatever
+// repository rta was run in.
+//
+// For the files that decide whom rta trusts and are not in the config: the key a store is
+// locked to, the servers a signed call goes to. The config said it was not to be believed
+// there, and its neighbours were: a clone could bring the key of the store its reader was
+// about to make.
+func Beside(name string) string {
+	if !trustedPath() {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(Path()), name)
+}
 
 // trustedPath reports whether the config file rta just read is one somebody
 // named, rather than the working-directory fallback.

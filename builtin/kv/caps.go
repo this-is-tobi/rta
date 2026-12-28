@@ -1136,6 +1136,9 @@ func runInit(ctx context.Context, req plugin.Request) (view.View, error) {
 				WithHint("pick one")
 		}
 		generated = defaultIdentity()
+		if generated == "" {
+			return nil, noKeyPlace()
+		}
 		if req.DryRun {
 			return view.Text{Body: "would generate a key at " + generated + " and lock the store to it"}, nil
 		}
@@ -1274,6 +1277,9 @@ func runRekey(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, view.Errorf("kv.rekey.lockout", "nothing you hold could open the store afterwards").
 			WithHint("give " + sf.InputName("generate") + ", or name the private half of a key you have in " +
 				identityName(sf) + ", e.g. ~/.ssh/id_ed25519")
+	}
+	if generate && defaultIdentity() == "" {
+		return nil, noKeyPlace()
 	}
 	if req.DryRun {
 		return view.Text{Body: rekeyPreview(generate, only, want, stored)}, nil
