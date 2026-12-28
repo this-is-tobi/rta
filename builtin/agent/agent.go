@@ -2076,11 +2076,16 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		if shown := textclean.CallRecords(r.Scopes); shown != "" {
 			what += " (" + shown + ")"
 		}
-		would := fmt.Sprintf("would approve %s for the agent waiting on request %s", what, id)
+		would := view.Text{Body: fmt.Sprintf("would approve %s for the agent waiting on request %s", what, id)}
 		if goesOn := letsOn(req, r, catalog, artifact, refused).Said(); goesOn != "" {
-			would += ", and keep allowing it for " + ttl + "\n" + goesOn
+			would.Body += ", and keep allowing it for " + ttl + "\n" + goesOn
 		}
-		return view.Text{Body: would}, nil
+		if ttl != "" {
+			if grants, _, verr := grantsFor(req, r, catalog, artifact, refused); verr == nil {
+				would.Warnings = rtagrant.IssuedTogether(grants...)
+			}
+		}
+		return would, nil
 	}
 	// The guard, before the decision and not after: answering consumes the
 	// parked request, so a passphrase refused past that point would release
@@ -2182,7 +2187,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	here := func(l lockdown.Lock) string { return "`" + l.LiftCall(req.Surface()) + "`" }
 	warnings := append(lockedWarnings(req.Surface(), locks, here), stuck...)
 	if len(standing) > 0 {
-		warnings = append(warnings, rtagrant.IssuedOn(standing...)...)
+		warnings = append(warnings, rtagrant.IssuedTogether(standing...)...)
 	}
 	if issued != nil {
 		warnings = append(warnings, view.WarningsOf(issued)...)

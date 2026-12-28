@@ -1069,7 +1069,8 @@ func olderServersNamed() (string, int) {
 // the operator's profiles), and that is exactly why the person reading the
 // roster has to be able to find it here.
 //
-// And on what issues a role or an environment (issuedTogether), whose grants the answer lists.
+// And on what issues a role, an environment or a grant beside an answer (IssuedTogether), whose
+// grants the answer lists.
 func olderServerWarning() *view.Error {
 	named, n := olderServersNamed()
 	if n == 0 {
@@ -1344,11 +1345,11 @@ func otherGuardWarning(grants []core.Grant) *view.Error {
 	}
 }
 
-// issuedTogether is IssuedOn for the grants of a role or an environment, with what notesOn says
-// last beside one that is typed: that a server which is open runs another build of rta. Once, since
-// it is said of the server and not of a line. A warning on every surface, since the footer of the
-// TUI holds a line and opens an answer that has one as a page.
-func issuedTogether(grants ...core.Grant) []view.Error {
+// IssuedTogether is IssuedOn for the grants of a role, of an environment or of an answer to a waiting
+// call, with what notesOn says last beside one that is typed: that a server which is open runs
+// another build of rta. Once, since it is said of the server and not of a line. A warning on every
+// surface, since the footer of the TUI holds a line and opens an answer that has one as a page.
+func IssuedTogether(grants ...core.Grant) []view.Error {
 	said := IssuedOn(grants...)
 	if w := olderServerWarning(); w != nil {
 		said = append(said, *w)
