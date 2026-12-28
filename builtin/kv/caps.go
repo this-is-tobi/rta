@@ -116,8 +116,11 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	if withUsers {
 		cols = append(cols, view.Column{Name: "Used By"})
 	}
+	// Given up for width before anything the short list has: the TUI's list is this
+	// page, and a key cut in the middle is not one anybody can type.
 	if detail {
-		cols = append(cols, view.Column{Name: "Source"}, view.Column{Name: "Created", Kind: view.KindTimestamp})
+		cols = append(cols, view.Column{Name: "Source", Priority: 1},
+			view.Column{Name: "Created", Kind: view.KindTimestamp, Priority: 2})
 	}
 	t := view.Table{Columns: cols}
 	for _, k := range names {

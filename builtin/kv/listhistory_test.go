@@ -2,6 +2,7 @@ package kv
 
 import (
 	"context"
+	"slices"
 	"testing"
 )
 
@@ -42,5 +43,26 @@ func TestListHasNoHistoryColumnUntilSomethingWasReplaced(t *testing.T) {
 		if c.Name == "History" {
 			t.Fatal("a History column with nothing in it")
 		}
+	}
+}
+
+// **A narrow list keeps its keys whole before what only the full page adds.** The TUI's list
+// is that page, and at eighty columns it cut a key in the middle, and what the entry is for
+// to two words, beside where each value came from and when it was first set.
+func TestTheFullListGivesUpWhatOnlyItHasForWidth(t *testing.T) {
+	setup(t)
+	for _, key := range []string{"database/production/password", "registry/robot-token"} {
+		values := map[string]any{"key": key, "value": "x", "description": "rotated by the platform team each quarter"}
+		if _, err := runSet(context.Background(), req(values, false)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tbl := listTable(t, req(map[string]any{"detail": true}, false))
+	var dropped []string
+	for _, i := range tbl.DropOrder() {
+		dropped = append(dropped, tbl.Columns[i].Name)
+	}
+	if want := []string{"Created", "Source"}; !slices.Equal(dropped, want) {
+		t.Errorf("the full list gives up %v for width, want %v", dropped, want)
 	}
 }

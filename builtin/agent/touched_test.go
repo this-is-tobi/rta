@@ -291,12 +291,18 @@ func TestSessionPageSaysWhatItTouchedAndInWhatOrder(t *testing.T) {
 	if got := strings.Join(touched, ","); got != "untrusted,secret,outbound,untrusted,outbound" {
 		t.Errorf("timeline Touched %q, want each call's leg", got)
 	}
-	var dropped []string
-	for _, i := range timeline.DropOrder() {
-		dropped = append(dropped, timeline.Columns[i].Name)
+	dropped := func(tbl view.Table) (names []string) {
+		for _, i := range tbl.DropOrder() {
+			names = append(names, tbl.Columns[i].Name)
+		}
+		return names
 	}
-	if !slices.Equal(dropped, []string{"Took", "Touched", "Call"}) {
-		t.Errorf("the timeline gives up %v for width, want how long each took first, then what the rule of two section cites, then the number it cites it by", dropped)
+	if got := dropped(timeline); !slices.Equal(got, []string{"Took", "Touched", "Call"}) {
+		t.Errorf("the timeline gives up %v for width, want how long each took first, then what the rule of two section cites, then the number it cites it by", got)
+	}
+	whole := showSections(t, map[string]any{"session": "p4ge-in-order", "detail": true})["timeline"].(view.Table)
+	if got := dropped(whole); !slices.Equal(got, []string{"Tool", "Took", "Touched", "Call"}) {
+		t.Errorf("the whole timeline gives up %v for width, want the tool before anything the short one shows", got)
 	}
 }
 
