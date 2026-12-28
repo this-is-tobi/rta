@@ -389,9 +389,6 @@ func (b environmentBundle) describe(sf plugin.Surface, run bundleRun, dry bool) 
 		{Key: "reveals", Value: b.revealing()},
 		{Key: "destructive", Value: b.destroying()},
 	}
-	if lines := b.skippedLines(); len(lines) > 0 {
-		pairs = append(pairs, view.Pair{Key: "skipped by policy", Value: strings.Join(lines, "\n")})
-	}
 	if lines := b.leftOut(); len(lines) > 0 {
 		pairs = append(pairs, view.Pair{Key: "left out", Value: strings.Join(lines, "\n")})
 	}

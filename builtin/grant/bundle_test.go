@@ -246,30 +246,29 @@ func TestACapabilityTheCeilingForbidsIsSkippedAndNamed(t *testing.T) {
 	teamPolicy(t, repo, "never: [db.query]\nnever-profile: [staging/analytics]\nrequire-scope: [vault.get]\n")
 
 	s := bundleIssue(t, map[string]any{"profile": "staging", "safety": "write"})
-	r := receipt(s)
 	want := []string{"db.status@staging", "db.vacuum@staging", "vault.list@staging"}
 	if got := held(t); !slices.Equal(got, want) {
 		t.Fatalf("issued %q, want %q: the rest of the bundle", got, want)
 	}
-	skipped := pair(r, "skipped by policy")
+	skipped := strings.Join(noted(t, s), "\n")
 	for _, line := range []string{
 		`"db.query" is not grantable here`,
 		`no grant may name the "staging/analytics" connection`,
 		`a grant on "vault.get" must name a record`,
 	} {
 		if !strings.Contains(skipped, line) {
-			t.Errorf("skipped by policy lacks %q:\n%s", line, skipped)
+			t.Errorf("what it warns of lacks %q:\n%s", line, skipped)
 		}
 	}
 	// Each by capability, and by connection where it was left out of some of
 	// the ones the environment holds and not all.
 	for _, name := range []string{"db.query", "db.status via staging/analytics", "db.vacuum via staging/analytics", "vault.get"} {
 		if !strings.Contains(skipped, name) {
-			t.Errorf("skipped by policy does not name %q:\n%s", name, skipped)
+			t.Errorf("what it warns of does not name %q:\n%s", name, skipped)
 		}
 	}
 	if !strings.Contains(skipped, policy.RepoFile) {
-		t.Errorf("skipped by policy names no file to edit:\n%s", skipped)
+		t.Errorf("what it warns of names no file to edit:\n%s", skipped)
 	}
 }
 
@@ -493,8 +492,9 @@ func TestAGrantOnAnUnusableProfileSaysWhyEveryCallIsRefused(t *testing.T) {
 		t.Errorf("the draft for an operator carries %q (%v), want %q", prepared.Notes, verr, cannot)
 	}
 
-	if got := pair(receipt(bundleIssue(t, map[string]any{"profile": "stale", "agent": "test"})), "note"); !strings.HasPrefix(got, strings.TrimPrefix(cannot, "note: ")) {
-		t.Errorf("the receipt of a bundle on an unusable profile carries %q, want %q", got, strings.TrimPrefix(cannot, "note: "))
+	got := noted(t, bundleIssue(t, map[string]any{"profile": "stale", "agent": "test"}))
+	if len(got) != 1 || !strings.HasPrefix(got[0], strings.TrimPrefix(cannot, "note: ")) {
+		t.Errorf("a bundle on an unusable profile warns %q, want %q", got, strings.TrimPrefix(cannot, "note: "))
 	}
 }
 
@@ -527,9 +527,8 @@ func TestWithNoBoundTheReceiptStillSaysWhatTheyWouldBind(t *testing.T) {
 func TestACappedWindowIsSaidOnceNotOncePerRow(t *testing.T) {
 	_, repo := envSetup(t)
 	teamPolicy(t, repo, "max-ttl: 1h\n")
-	r := receipt(bundleIssue(t, map[string]any{"profile": "staging"}))
-	if got := pair(r, "note"); strings.Count(got, "capped at 1h by your team's policy") != 1 {
-		t.Errorf("note = %q, want the clamp said once", got)
+	if got := noted(t, bundleIssue(t, map[string]any{"profile": "staging"})); len(got) != 1 || !strings.HasPrefix(got[0], "capped at 1h by your team's policy") {
+		t.Errorf("it warns %q, want the clamp said once", got)
 	}
 	for _, g := range standing(t) {
 		if g.Expires.Sub(g.Issued).Round(time.Minute) != time.Hour {

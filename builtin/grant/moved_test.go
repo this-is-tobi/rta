@@ -2,6 +2,7 @@ package grant
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -260,7 +261,8 @@ func TestAPluginReplacedUnderThePassphraseIsSaid(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if warned := v.(view.Sections).Warnings; len(warned) != 1 || !strings.HasPrefix(warned[0].Message, "vault was replaced since") {
+		warned := slices.DeleteFunc(v.(view.Sections).Warnings, func(w view.Error) bool { return w.Code == "grant.note" })
+		if len(warned) != 1 || !strings.HasPrefix(warned[0].Message, "vault was replaced since") {
 			t.Errorf("%s warns %+v, want of the plugin that was replaced", name, warned)
 		}
 	}
