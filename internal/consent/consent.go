@@ -1314,6 +1314,13 @@ func scan(sweep func(litter ...string)) (Queue, error) {
 				continue
 			}
 		}
+		// Nor is one whose question went since it was read. The asker takes the
+		// question away and then the answer, so to find neither here is a call
+		// that is over, and listed on what was read first it came back: a person
+		// was asked again about what they had just approved.
+		if orphaned(id) {
+			continue
+		}
 		q.Waiting = append(q.Waiting, r)
 	}
 	sort.Slice(q.Waiting, func(i, j int) bool { return q.Waiting[i].AskedAt.Before(q.Waiting[j].AskedAt) })
@@ -1321,7 +1328,7 @@ func scan(sweep func(litter ...string)) (Queue, error) {
 	return q, nil
 }
 
-// orphaned reports whether an answer has no question, asked of the question itself:
+// orphaned reports whether id has no question any more, asked of the question itself:
 // one that is being written over as the directory is read (Parked.count) can be
 // missing from what the read returns, and an answer swept on that word was the
 // person's, to a call that is waiting for it.

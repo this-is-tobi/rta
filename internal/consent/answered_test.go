@@ -39,3 +39,37 @@ func TestAnAnsweredRequestLeavesTheQueueBeforeTheAskerCollectsIt(t *testing.T) {
 		t.Fatalf("the caller got %+v, want the first answer", a)
 	}
 }
+
+// **An answered request does not come back as the asker takes it away.** Its question and its
+// answer are two files and are removed one after the other: a look that had read the first
+// and came for the second too late found a question with no answer, and `rta agent watch`
+// rang and asked a second time for a call the person had just approved.
+func TestAnAnsweredRequestDoesNotComeBackAsItIsCollected(t *testing.T) {
+	isolate(t)
+	next := distinct()
+	for range 100 {
+		parked, err := Ask(next(), time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Decide(parked.Request.ID, true, "test"); err != nil {
+			t.Fatal(err)
+		}
+		collected := make(chan struct{})
+		go func() {
+			defer close(collected)
+			parked.Close()
+		}()
+		for looking := true; looking; {
+			select {
+			case <-collected:
+				looking = false
+			default:
+			}
+			if r, waits := Find(parked.Request.ID); waits {
+				<-collected
+				t.Fatalf("%s was answered and is listed as waiting again", r.ID)
+			}
+		}
+	}
+}
