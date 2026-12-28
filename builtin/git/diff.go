@@ -1056,6 +1056,11 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	}
 
 	head := headFilesOf(repo)
+	if head == nil {
+		// Before the first commit HEAD holds no file, and the content of one that
+		// is staged is read through this all the same (diffStaged).
+		head = &headFiles{store: repo.Storer, dirs: map[string]*object.Tree{}}
+	}
 	tree, err := worktreeDir(req, wt)
 	if err != nil {
 		return nil, view.Errorf("git.diff.failed", "%v", err)
