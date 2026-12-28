@@ -1058,7 +1058,7 @@
   },
   {
     "name": "git_status",
-    "description": "What has changed in the working tree, staged and unstaged\n\nOne row per staged, unstaged or untracked path. A path a merge stopped on is listed as git lists it (UU, AA, UD, DU); a staged move with unchanged content is one `R` row, `old -\u003e new` in Path. A submodule at another commit or changed inside is modified. `not compared` is a file git reads through a filter, which is never run here. Ignore files apply, up to 1 MiB and 10000 patterns; a larger one, or a symlinked .gitignore, is skipped with a warning. Past two seconds it is refused as git.status.timeout, never answered with a cleaner tree.\n\nSafety: read.",
+    "description": "What has changed in the working tree, staged and unstaged\n\nOne row per staged, unstaged or untracked path. A path a merge stopped on is listed as git lists it (UU, AA, UD, DU); a staged move with unchanged content is one `R` row, `old -\u003e new` in Path. A submodule moved or changed inside is modified. `not compared` is a file git reads through a filter, never run, or an encoding but UTF-8, 16 or 32. Ignore files apply, up to 1 MiB and 10000 patterns; a larger one, or a symlinked .gitignore, is skipped with a warning. Past two seconds it is refused as git.status.timeout, not answered in part.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {

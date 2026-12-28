@@ -48,7 +48,8 @@ func diffCapability() plugin.Capability {
 			"or itself where it is one, unless `path` names another. " +
 			"One diff reads at most 16 MiB of a file and 64 MiB in all, looks at no more than 10000 files and " +
 			"spends two seconds matching lines; the lines after the patch name each file left out, one git reads " +
-			"through a filter among them, since none is run, or diffed coarsely. A file whose attributes say " +
+			"through a filter among them, since none is run, or from an encoding this has no table of, or diffed " +
+			"coarsely. A file whose attributes say " +
 			"`-diff` or `binary` is said to differ and its lines are not shown, as git has it; a textconv or an " +
 			"external diff is a program too, and is not run. An untracked file under an " +
 			"ignore file `git.status` did not apply is named, never shown. Over MCP a link in the working tree " +
@@ -1114,7 +1115,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	case verr != nil:
 		return nil, verr
 	}
-	var filtered []string
+	var unread []string
 	// **An untracked file an ignore file that was not applied reaches is
 	// named, never shown.** It is one the repository may keep out of git on
 	// purpose, a .env beside the .gitignore that lists it, and git never
@@ -1131,7 +1132,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 			continue
 		}
 		if fs.Worktree == notCompared {
-			filtered = append(filtered, path)
+			unread = append(unread, path)
 			continue
 		}
 		if head.unread(path) {
@@ -1180,8 +1181,8 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 			skipped = append(skipped, withheld{path, refusedBy(verr)})
 			continue
 		}
-		if how[path].filter != "" && fs.Worktree == git.Modified {
-			skipped = append(skipped, withheld{path, behindFilter(how[path].filter)})
+		if unread := how[path].through; unread != (readThrough{}) && fs.Worktree == git.Modified {
+			skipped = append(skipped, withheld{path, unread.why()})
 			continue
 		}
 		// **A file the status calls unmodified since it was staged is diffed as
@@ -1217,7 +1218,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 		if staged != nil {
 			fp, coarsely, ferr = diffStaged(before, path, staged, how[path].binary, deadline)
 		} else {
-			fp, coarsely, ferr = diffOneFile(tree, before, path, disk, how[path].binary, deadline, req.LinkTarget, trustMode, indexed, func(content string) string {
+			fp, coarsely, ferr = diffOneFile(tree, before, path, disk, how[path].binary, deadline, req.LinkTarget, trustMode, indexed, func(content string) (string, error) {
 				return convert.asStored(path, content, how[path])
 			})
 		}
@@ -1252,7 +1253,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	// caller asked what changed, and a file too large to show, or one it may
 	// not read, is part of the answer rather than a row quietly missing from
 	// it. git.status names the same paths to the same caller.
-	body += notDiffed(large, skipped) + head.lost.String() + filteredFiles(filtered, notes.filters) + pastBudget(cut) +
+	body += notDiffed(large, skipped) + head.lost.String() + filesNotCompared(unread, notes.through) + pastBudget(cut) +
 		notLookedAt(unseen) + matchedCoarsely(coarse)
 	if n := len(notes.ignores); n > 0 {
 		body += notes.ignores.sentence("ignore file", "the untracked files "+format.Plural(n, "it reaches", "they reach")+
@@ -1386,7 +1387,7 @@ func sideSizes(repo *git.Repository, head *headFiles, path string, disk os.FileI
 // where it holds none, and stored a file's content as git would store it
 // (conversions).
 func diffOneFile(tree boundDir, head *headFiles, path string, disk os.FileInfo, binary bool, deadline time.Time,
-	tell func(dir, target string) string, trustMode bool, indexed *index.Entry, stored func(content string) string,
+	tell func(dir, target string) string, trustMode bool, indexed *index.Entry, stored func(content string) (string, error),
 ) (fp diff.FilePatch, coarsely bool, err error) {
 	from, oldContent, err := committed(head, path)
 	if err != nil {
@@ -1409,7 +1410,9 @@ func diffOneFile(tree boundDir, head *headFiles, path string, disk os.FileInfo, 
 		// beside a status that listed it, and so was one staged by hand while
 		// the mode HEAD has stood here.
 		if mode == filemode.Regular {
-			newContent = stored(content)
+			if newContent, err = stored(content); err != nil {
+				return nil, false, err
+			}
 			switch {
 			case trustMode && disk.Mode().Perm()&0o111 != 0:
 				mode = filemode.Executable
