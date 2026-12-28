@@ -294,6 +294,16 @@ func TestACommitWithAControlCharacterInAPathIsNotToldToRenameIt(t *testing.T) {
 	if !strings.Contains(body, "+beside it") {
 		t.Errorf("narrowed to another file, the diff is\n%s", body)
 	}
+	// Nor where the commit moved it, which go-git reads both names to tell: neither may
+	// be read by such a name, and the call was refused narrowed too.
+	byGit(t, dir, "mv", bad, "worse"+bad)
+	writeFile(t, dir, "worse"+bad, "another\n")
+	writeFile(t, dir, "good.txt", "beside that\n")
+	byGit(t, dir, "commit", "-qam", "three")
+	body = text(t, runDiff, req(t, dir, map[string]any{"commit": "HEAD", "file": filepath.Join(dir, "good.txt")}))
+	if !strings.Contains(body, "+beside that") {
+		t.Errorf("narrowed to another file, the diff is\n%s", body)
+	}
 }
 
 // controlNamedDirectory is a repository whose one commit has a file beside a directory

@@ -233,9 +233,9 @@ func TestACommitPatchIsGoGitsPatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, coarse, err := commitPatch(t.Context(), repo, changes, nil, time.Now().Add(time.Hour))
-	if err != nil {
-		t.Fatal(err)
+	got, coarse, failed := commitPatch(t.Context(), repo, changes, nil, time.Now().Add(time.Hour))
+	if len(failed) != 0 {
+		t.Fatal(failed)
 	}
 	// go-git writes `Binary files /dev/null and b/empty.txt differ` for the
 	// empty file, which is false of it and which git leaves out: an empty file

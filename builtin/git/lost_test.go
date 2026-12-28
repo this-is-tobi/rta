@@ -274,6 +274,92 @@ func TestACommitsDiffDoesNotTakeAnAddedFileForADirectoryOfNoHash(t *testing.T) {
 	}
 }
 
+// One file whose content is lost refused the diff of the whole commit. It is named, and the
+// rest is the diff it was before.
+func TestACommitsDiffNamesAFileTheRepositoryHasLost(t *testing.T) {
+	dir := t.TempDir()
+	byGit(t, dir, "init", "-q", ".")
+	lines := strings.Repeat("a line\n", 20)
+	writeFile(t, dir, "edited.txt", "one\n")
+	writeFile(t, dir, "removed.txt", "removed\n")
+	writeFile(t, dir, "moved.txt", "moved\n")
+	writeFile(t, dir, "run.sh", "run\n")
+	writeFile(t, dir, "changed.txt", lines+"one\n")
+	byGit(t, dir, "add", ".")
+	byGit(t, dir, "commit", "-qm", "one")
+	writeFile(t, dir, "edited.txt", "two\n")
+	byGit(t, dir, "rm", "-q", "removed.txt")
+	byGit(t, dir, "mv", "moved.txt", "sub.txt")
+	byGit(t, dir, "update-index", "--chmod=+x", "run.sh")
+	byGit(t, dir, "mv", "changed.txt", "with.txt")
+	writeFile(t, dir, "with.txt", lines+"two\n")
+	writeFile(t, dir, "added.txt", "added\n")
+	byGit(t, dir, "add", "edited.txt", "with.txt", "added.txt")
+	byGit(t, dir, "commit", "-qm", "two")
+	whole := text(t, runDiff, req(t, dir, map[string]any{"commit": "HEAD"}))
+	section := func(names string) string {
+		_, from, found := strings.Cut(whole, "diff --git "+names+"\n")
+		if !found {
+			t.Fatalf("no section for %s in\n%s", names, whole)
+		}
+		in, _, _ := strings.Cut(from, "diff --git ")
+		return "diff --git " + names + "\n" + in
+	}
+	const byContent = "renames matched by identical content only: matching them by similar content comes to a file that cannot be read\n"
+	for rev, c := range map[string]struct {
+		names, said, note string
+	}{
+		"HEAD~1:edited.txt":  {"a/edited.txt b/edited.txt", "edited.txt changed, not diffed: its content before, object %s, is missing", ""},
+		"HEAD:edited.txt":    {"a/edited.txt b/edited.txt", "edited.txt changed, not diffed: its content after, object %s, is missing", ""},
+		"HEAD~1:removed.txt": {"a/removed.txt b/removed.txt", "removed.txt changed, not diffed: its content before, object %s, is missing", byContent},
+		"HEAD:added.txt":     {"a/added.txt b/added.txt", "added.txt changed, not diffed: its content after, object %s, is missing", byContent},
+		// Of which nothing is read, by git either.
+		"HEAD:sub.txt": {},
+		"HEAD:run.sh":  {},
+	} {
+		t.Run(rev, func(t *testing.T) {
+			was := dir
+			dir := filepath.Join(t.TempDir(), "copy")
+			if err := os.CopyFS(dir, os.DirFS(was)); err != nil {
+				t.Fatal(err)
+			}
+			object := loses(t, dir, rev)
+			want := whole
+			if c.names != "" {
+				want = strings.Replace(whole, section(c.names), "", 1)
+			}
+			if c.note != "" {
+				// The one pair that is not of identical content.
+				want = strings.Replace(want, section("a/changed.txt b/with.txt"), "", 1)
+			}
+			tail := ""
+			if c.said != "" {
+				tail = strings.Replace(c.said, "%s", object, 1) + " from this repository\n" + c.note + lostWayOut + "\n"
+			}
+			body := text(t, runDiff, req(t, dir, map[string]any{"commit": "HEAD"}))
+			got, said := strings.CutSuffix(body, tail)
+			if !said {
+				t.Fatalf("the diff does not end with\n%sin\n%s", tail, body)
+			}
+			if c.note != "" {
+				for _, part := range []string{"+++ b/with.txt\n@@ -0,0 +1,21 @@\n", "--- a/changed.txt\n+++ /dev/null\n"} {
+					if !strings.Contains(got, part) {
+						t.Errorf("the pair that is not of identical content is not shown whole:\n%s", got)
+					}
+				}
+				for _, name := range []string{"a/changed.txt b/changed.txt", "a/with.txt b/with.txt"} {
+					_, from, _ := strings.Cut(got, "diff --git "+name+"\n")
+					in, _, _ := strings.Cut(from, "diff --git ")
+					got = strings.Replace(got, "diff --git "+name+"\n"+in, "", 1)
+				}
+			}
+			if got != want {
+				t.Errorf("the rest of the diff is\n%swhere it was\n%s", got, want)
+			}
+		})
+	}
+}
+
 // Of a commit whose own tree is lost there is nothing to tell, nor of one whose
 // parent's is: every file would be one it added.
 func TestACommitWhoseTreeIsLostIsNotDiffed(t *testing.T) {
