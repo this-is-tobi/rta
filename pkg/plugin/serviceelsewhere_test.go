@@ -232,6 +232,8 @@ func TestAFailureOfAnotherHostsIsSaidOfThatHost(t *testing.T) {
 			"archive.internal:9000 presented a certificate that does not verify: ", "its dates and the use", ""},
 		{"a client certificate that is wanted", "", errors.New("remote error: tls: certificate required"), ".tls.client.required",
 			"archive.internal:9000 wants a client certificate, and was given none", "says who you are to Weather, and is given to no other host", ""},
+		{"one that an older server wants", "", errors.New("remote error: tls: bad certificate"), ".tls.client.required",
+			"archive.internal:9000 wants a client certificate, and was given none", "says who you are to Weather, and is given to no other host", ""},
 		{"anything else", "", io.ErrUnexpectedEOF, ".conn.failed", "the call to archive.internal:9000 failed: unexpected EOF", "", ""},
 		{"a header that does not parse", "", textproto.ProtocolError("malformed MIME header line: Location: https://far.internal/?sig=hunter2"), ".response.malformed",
 			"archive.internal:9000 answered with a header that does not parse", "theirs to fix", ""},
