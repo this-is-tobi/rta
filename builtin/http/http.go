@@ -668,6 +668,23 @@ func giveHost(r *stdhttp.Request, sf plugin.Surface, host string) *view.Error {
 	return nil
 }
 
+// encodedQuery is raw with each space and each byte past ASCII percent-encoded, as a
+// browser sends them. net/http does it to a path and leaves a query as it was typed, and a
+// space there ends the address in the first line of the request, so `?q=one two` was
+// answered 400 by the server. Anything else is the caller's, a % that encodes nothing
+// included.
+func encodedQuery(raw string) string {
+	var b strings.Builder
+	for i := range len(raw) {
+		if c := raw[i]; c == ' ' || c >= utf8.RuneSelf {
+			fmt.Fprintf(&b, "%%%02X", c)
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
 func doRequest(ctx context.Context, method string, req plugin.Request) (view.View, error) {
 	// And never over MCP, whatever arrived: the input is Local and the bridge
 	// refuses it there, so this is the second lock on the same door.
@@ -708,6 +725,7 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 		return nil, view.Errorf("http.request.invalid", "%s names no host", textclean.Address(url)).
 			WithHint("write the URL with the host in it, as https://api.example.com/items").WithInput("url")
 	}
+	httpReq.URL.RawQuery = encodedQuery(httpReq.URL.RawQuery)
 	if verr := giveHeaders(httpReq, req); verr != nil {
 		return nil, verr.WithInput("header")
 	}

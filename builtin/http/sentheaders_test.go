@@ -142,3 +142,24 @@ func TestAHostIsNotGivenToAProxyInPlaceOfTheURLs(t *testing.T) {
 		t.Errorf("the proxy was asked for %q", got.Host)
 	}
 }
+
+// net/http encodes a space in the path of a URL and sends one in its query as it is,
+// which ends the address in the first line of the request: a server answers 400.
+func TestAQueryIsSentWithWhatNoAddressHoldsEncoded(t *testing.T) {
+	var asked string
+	srv := httptest.NewServer(stdhttp.HandlerFunc(func(_ stdhttp.ResponseWriter, r *stdhttp.Request) { asked = r.RequestURI }))
+	t.Cleanup(srv.Close)
+	for given, want := range map[string]string{
+		"/a b?q=one two&r=caf\u00e9": "/a%20b?q=one%20two&r=caf%C3%A9",
+		"/?q=one+two%20three&r=%zz":  "/?q=one+two%20three&r=%zz",
+		"/?":                         "/?",
+	} {
+		v, err := doRequest(context.Background(), "GET", withHeaders(srv.URL+given))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if asked != want {
+			t.Errorf("%s was sent as %s, want %s: %+v", given, asked, want, v)
+		}
+	}
+}
