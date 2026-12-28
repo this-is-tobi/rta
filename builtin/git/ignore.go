@@ -49,7 +49,8 @@ import (
 // reached. An ignore file that would take it past either is not applied at
 // all rather than in part, as git applies none of a pattern file past 100 MB
 // and warns, and the answer says so (unapplied): what the file ignores is
-// then listed as untracked, which git would not list. Variables so a test
+// then listed as untracked, which git would not list. The attribute files are
+// held to the same two, counted apart (attributesRead). Variables so a test
 // can lower them.
 var (
 	maxIgnoreBytes    int64 = 1 << 20
@@ -83,9 +84,13 @@ var (
 // **And nothing is read of it once the call's time has run out** (budget):
 // each listing, open, stat and link read go-git asks for fails from then on,
 // which ends its walk of the tree where it is, and the status is refused.
+//
+// The tracked files it opens are noted in opened, where that is given: the ones
+// go-git could not tell from their timestamps, and hashed (settleLineEndings).
 type statusFiles struct {
 	billy.Filesystem
 	budget *statusBudget
+	opened *[]string
 }
 
 func (f statusFiles) ReadDir(path string) ([]os.FileInfo, error) {
@@ -141,6 +146,10 @@ func (f statusFiles) OpenFile(name string, flag int, perm os.FileMode) (billy.Fi
 		}
 	}
 	f.budget.files++
+	// .gitmodules is opened to be read, whatever its timestamp.
+	if f.opened != nil && name != gitmodules {
+		*f.opened = append(*f.opened, name)
+	}
 	file, err := f.Filesystem.OpenFile(name, flag, perm)
 	if err != nil || f.budget == nil {
 		return file, err
@@ -177,21 +186,33 @@ type keepEverything struct{}
 func (keepEverything) Match([]string, bool) gitignore.MatchResult { return gitignore.Include }
 
 // ignoresRead is what one status has read of its ignore files, and how it
-// matches a path against them: the bytes and the patterns it has left, each
+// matches a path against them: what it may still read (patternsLeft), each
 // file it has decided on, by its path in the working tree or as the answer
 // names it, the files it reads ahead of any .gitignore (excludeSource),
 // whether it matches without regard to case (ignoreCase), the working tree
 // it reads each .gitignore from, each directory it has decided on, and the
 // call's budget, which the reading and the matching are held to.
 type ignoresRead struct {
+	left   patternsLeft
+	files  map[string]ignoreFile
+	root   []excludeSource
+	fold   bool
+	tree   billy.Filesystem
+	dirs   map[string]*ignoreDir
+	budget *statusBudget
+}
+
+// patternsLeft is what one status may still read of one kind of pattern file,
+// and the patterns it may still apply from them, within maxIgnoreBytes and
+// maxIgnorePatterns.
+type patternsLeft struct {
+	kind     string
 	bytes    int64
 	patterns int
-	files    map[string]ignoreFile
-	root     []excludeSource
-	fold     bool
-	tree     billy.Filesystem
-	dirs     map[string]*ignoreDir
-	budget   *statusBudget
+}
+
+func allPatterns(kind string) patternsLeft {
+	return patternsLeft{kind: kind, bytes: maxIgnoreBytes, patterns: maxIgnorePatterns}
 }
 
 // ignoreFile is one ignore file as a status decided on it: the patterns it
@@ -214,7 +235,7 @@ type ignoreDir struct {
 
 func newIgnoresRead(root []excludeSource, fold bool, tree billy.Filesystem, budget *statusBudget) *ignoresRead {
 	return &ignoresRead{
-		bytes: maxIgnoreBytes, patterns: maxIgnorePatterns, files: map[string]ignoreFile{}, root: root,
+		left: allPatterns("ignore file"), files: map[string]ignoreFile{}, root: root,
 		fold: fold, tree: tree, dirs: map[string]*ignoreDir{}, budget: budget,
 	}
 }
@@ -289,12 +310,26 @@ func (r *ignoresRead) gitignore(dir string) (file ignoreFile, ok bool) {
 // whether a symbolic link is read through, as git reads the root sources and
 // never a .gitignore. An error is for a file that is not there, which git
 // passes over.
+func (r *ignoresRead) decide(fs billy.Filesystem, name, base string, follow bool) (ignoreFile, error) {
+	content, why, err := r.left.read(fs, name, follow)
+	if err != nil || why != "" {
+		return ignoreFile{why: why}, err
+	}
+	patterns := parseIgnore(content)
+	if why := r.left.spend(len(content), len(patterns)); why != "" {
+		return ignoreFile{why: why}, nil
+	}
+	return ignoreFile{patterns: patterns, reach: base}, nil
+}
+
+// read is what the pattern file at name holds, or why it is not applied; an
+// error is for a file that is not there.
 //
 // One that is there and cannot be read is not applied, and named, as git
 // names one it cannot read: a .gitignore that is a directory, one the user
 // may not read, and one that is a symbolic link, which git does not follow
 // and warns of.
-func (r *ignoresRead) decide(fs billy.Filesystem, name, base string, follow bool) (ignoreFile, error) {
+func (l *patternsLeft) read(fs billy.Filesystem, name string, follow bool) (content []byte, why string, _ error) {
 	var info os.FileInfo
 	var err error
 	if follow {
@@ -304,41 +339,44 @@ func (r *ignoresRead) decide(fs billy.Filesystem, name, base string, follow bool
 	}
 	switch {
 	case errors.Is(err, iofs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
-		return ignoreFile{}, err
+		return nil, "", err
 	case err != nil:
-		return ignoreFile{why: unreadable(err)}, nil
+		return nil, unreadable(err), nil
 	case info.Mode()&os.ModeSymlink != 0:
-		return ignoreFile{why: "a symbolic link, which git does not follow"}, nil
+		return nil, "a symbolic link, which git does not follow", nil
 	case !info.Mode().IsRegular():
-		return ignoreFile{why: "not a regular file"}, nil
-	case info.Size() > r.bytes:
-		return ignoreFile{why: r.pastBytes(info.Size())}, nil
+		return nil, "not a regular file", nil
+	case info.Size() > l.bytes:
+		return nil, l.pastBytes(info.Size()), nil
 	}
 	f, err := fs.Open(name)
 	if err != nil {
-		return ignoreFile{why: unreadable(err)}, nil
+		return nil, unreadable(err), nil
 	}
 	defer func() { _ = f.Close() }()
-	content, err := io.ReadAll(io.LimitReader(f, r.bytes+1))
-	if err != nil {
-		return ignoreFile{why: unreadable(err)}, nil
+	if content, err = io.ReadAll(io.LimitReader(f, l.bytes+1)); err != nil {
+		return nil, unreadable(err), nil
 	}
-	if int64(len(content)) > r.bytes {
-		return ignoreFile{why: r.pastBytes(int64(len(content)))}, nil
+	if int64(len(content)) > l.bytes {
+		return nil, l.pastBytes(int64(len(content))), nil
 	}
-	patterns := parseIgnore(content)
-	if n := len(patterns); n > r.patterns {
-		why := fmt.Sprintf("%s, past the %s one status applies", format.CountOf(n, "pattern"),
+	return content, "", nil
+}
+
+// spend counts a file of size bytes and its n patterns against what is left,
+// or is why it is not applied.
+func (l *patternsLeft) spend(size, n int) (why string) {
+	switch {
+	case n > maxIgnorePatterns:
+		return fmt.Sprintf("%s, past the %s one status applies", format.CountOf(n, "pattern"),
 			format.CountOf(maxIgnorePatterns, "pattern"))
-		if n <= maxIgnorePatterns {
-			why = fmt.Sprintf("%s, which with those read before it are past the %s one status applies",
-				format.CountOf(n, "pattern"), format.CountOf(maxIgnorePatterns, "pattern"))
-		}
-		return ignoreFile{why: why}, nil
+	case n > l.patterns:
+		return fmt.Sprintf("%s, which with those read before it are past the %s one status applies",
+			format.CountOf(n, "pattern"), format.CountOf(maxIgnorePatterns, "pattern"))
 	}
-	r.bytes -= int64(len(content))
-	r.patterns -= len(patterns)
-	return ignoreFile{patterns: patterns, reach: base}, nil
+	l.bytes -= int64(size)
+	l.patterns -= n
+	return ""
 }
 
 // dir is dir, a directory of the working tree with its trailing slash, ""
@@ -616,13 +654,13 @@ func foldFlag(fold bool) wmFlags {
 	return 0
 }
 
-// pastBytes is why an ignore file of size bytes is not read.
-func (r *ignoresRead) pastBytes(size int64) string {
+// pastBytes is why a pattern file of size bytes is not read.
+func (l *patternsLeft) pastBytes(size int64) string {
 	if size > maxIgnoreBytes {
-		return fmt.Sprintf("%s, past the %s of ignore files one status reads", format.Bytes(size), format.Bytes(maxIgnoreBytes))
+		return fmt.Sprintf("%s, past the %s of %ss one status reads", format.Bytes(size), format.Bytes(maxIgnoreBytes), l.kind)
 	}
-	return fmt.Sprintf("%s, which with those read before it is past the %s of ignore files one status reads",
-		format.Bytes(size), format.Bytes(maxIgnoreBytes))
+	return fmt.Sprintf("%s, which with those read before it is past the %s of %ss one status reads",
+		format.Bytes(size), format.Bytes(maxIgnoreBytes), l.kind)
 }
 
 // readIgnoreFile is an ignore file as go-git reads it, the content this hands
@@ -682,11 +720,12 @@ func sameAsIndexed(fs billy.Filesystem, name string, entry *index.Entry, budget 
 	return h.Sum() == entry.Hash
 }
 
-// notApplied is an ignore file a status did not apply, why, and the
+// notApplied is a pattern file a status did not apply, why, and the
 // directory its patterns reach (ignoreFile).
 type notApplied struct{ path, why, reach string }
 
-// unapplied is the ignore files one status did not apply, in path order.
+// unapplied is the pattern files of one kind one status did not apply, in path
+// order.
 type unapplied []notApplied
 
 // unapplied is what the status did not apply of the ignore files it read.
@@ -702,8 +741,8 @@ func (r *ignoresRead) unapplied() unapplied {
 }
 
 // sentence names the files, the first five with why, and counts the rest;
-// so says what the answer carries for them.
-func (u unapplied) sentence(so string) string {
+// so says what the answer carries for them, and kind what they are.
+func (u unapplied) sentence(kind, so string) string {
 	named := make([]string, 0, min(len(u), 5))
 	for _, n := range u[:min(len(u), 5)] {
 		named = append(named, n.path+" ("+n.why+")")
@@ -712,7 +751,7 @@ func (u unapplied) sentence(so string) string {
 	if len(u) > len(named) {
 		more = fmt.Sprintf(" and %d more", len(u)-len(named))
 	}
-	return fmt.Sprintf("%s not applied, so %s: %s%s", format.CountOf(len(u), "ignore file"), so,
+	return fmt.Sprintf("%s not applied, so %s: %s%s", format.CountOf(len(u), kind), so,
 		strings.Join(named, ", "), more)
 }
 

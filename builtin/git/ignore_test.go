@@ -193,13 +193,13 @@ func TestTheStatusOfAnInMemoryCloneIsReadThroughTheSameBounds(t *testing.T) {
 		if err := util.WriteFile(wt.Filesystem, "x.log", []byte("log\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		status, ignored, err := worktreeStatus(context.Background(), time.Now().Add(time.Minute), clone, wt,
+		status, notes, err := worktreeStatus(context.Background(), time.Now().Add(time.Minute), clone, wt,
 			req(t, ".", nil))
 		if err != nil {
 			t.Fatal(err)
 		}
 		var got []string
-		for _, n := range ignored {
+		for _, n := range notes.ignores {
 			got = append(got, n.path)
 		}
 		got = append(got, changedPaths(status)...)
