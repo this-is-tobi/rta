@@ -591,6 +591,83 @@ func userAgent() string {
 	return "rta"
 }
 
+// giveHeaders puts the headers of the call on r, each as often as it was given, and refuses
+// one that would not leave as it is written. What net/http writes itself it takes from the
+// request and not from its headers, and drops the header without a word: a dry run showed
+// it, and the server never saw it.
+func giveHeaders(r *stdhttp.Request, req plugin.Request) *view.Error {
+	hosts := 0
+	for _, h := range wholeHeaders(req.Surface(), req.StringSlice("header")) {
+		key, value, found := strings.Cut(h, ":")
+		if !found {
+			return view.Errorf("http.header.invalid", "invalid header %q", h).WithHint("use 'Key: Value' form")
+		}
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		// Named and not quoted whole: the value is where a credential goes.
+		switch {
+		case !httpguts.ValidHeaderFieldName(key):
+			return view.Errorf("http.header.invalid", "%q is not a header name net/http will send", key).
+				WithHint("a header name is one word of letters, digits and dashes, as Content-Type")
+		case !httpguts.ValidHeaderFieldValue(value):
+			return view.Errorf("http.header.invalid", "the value of %s is not one net/http will send", key).
+				WithHint("a header value is one line, with no control characters in it")
+		}
+		switch key = stdhttp.CanonicalHeaderKey(key); key {
+		case "Host":
+			if hosts++; hosts > 1 {
+				return view.Errorf("http.header.host", "a request has one Host, and two are given").WithHint("give the one it is for")
+			}
+			if verr := giveHost(r, req.Surface(), value); verr != nil {
+				return verr
+			}
+			continue
+		case "Content-Length", "Transfer-Encoding", "Trailer":
+			return view.Errorf("http.header.unsent", "%s would not be sent: how the body is framed is this client's to write", key).
+				WithHint("leave it out: it follows from the body")
+		case "User-Agent":
+			if len(r.Header.Values(key)) > 0 {
+				return view.Errorf("http.header.unsent", "a second User-Agent would not be sent").WithHint("give one")
+			}
+		case "Connection", "Keep-Alive", "Proxy-Connection":
+			// HTTP/2 has none of them, and whether a server speaks it is known once it is
+			// asked. A connection to be upgraded is HTTP/1.1's, or fails and says so.
+			if r.URL.Scheme == "https" && !strings.Contains(strings.ToLower(value), "upgrade") {
+				return view.Errorf("http.header.unsent", "%s would not be sent to a server that speaks HTTP/2", key).
+					WithHint("leave it out: the connection is this client's to keep or close")
+			}
+		}
+		r.Header.Add(key, value)
+	}
+	return nil
+}
+
+// giveHost makes host the one r asks its server for, which is how a person reaches one site
+// of a server that holds several before its name points there.
+//
+// Never for an agent. Its grant names the host of the URL, a person read that one, and the
+// site this header picks can be another on the same server: the admin page behind the
+// public one. Nothing carries it to a redirect, since none is followed (client).
+func giveHost(r *stdhttp.Request, sf plugin.Surface, host string) *view.Error {
+	if sf == plugin.SurfaceMCP {
+		return view.Refusef("http.header.host", "Host is not an agent's to give: a grant names the host of the URL, and this would ask for another").
+			WithHint("write the host in the URL")
+	}
+	ascii, err := httpguts.PunycodeHostPort(host)
+	if err != nil || ascii == "" || !httpguts.ValidHostHeader(ascii) {
+		return view.Errorf("http.header.host", "%q is not a host net/http will send", host).
+			WithHint("a Host is a name or an address, and a port after a colon, as shop.example.com:8080")
+	}
+	// Asked for a plain http URL, a proxy is written the whole address, and net/http makes
+	// it from this host: the request would go there and not to the server the URL names,
+	// past the check of where that one is (checkDestination).
+	if proxy, err := proxyFunc(r); r.URL.Scheme == "http" && err == nil && proxy != nil && strings.HasPrefix(proxy.Scheme, "http") {
+		return view.Errorf("http.header.host", "the proxy this request goes through would take it to %s and not to the server of the URL", ascii).
+			WithHint("list the server in NO_PROXY, or use https")
+	}
+	r.Host = ascii
+	return nil
+}
+
 func doRequest(ctx context.Context, method string, req plugin.Request) (view.View, error) {
 	// And never over MCP, whatever arrived: the input is Local and the bridge
 	// refuses it there, so this is the second lock on the same door.
@@ -631,23 +708,8 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 		return nil, view.Errorf("http.request.invalid", "%s names no host", textclean.Address(url)).
 			WithHint("write the URL with the host in it, as https://api.example.com/items").WithInput("url")
 	}
-	for _, h := range wholeHeaders(req.Surface(), req.StringSlice("header")) {
-		key, value, found := strings.Cut(h, ":")
-		if !found {
-			return nil, view.Errorf("http.header.invalid", "invalid header %q", h).
-				WithHint("use 'Key: Value' form").WithInput("header")
-		}
-		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
-		// Named and not quoted whole: the value is where a credential goes.
-		switch {
-		case !httpguts.ValidHeaderFieldName(key):
-			return nil, view.Errorf("http.header.invalid", "%q is not a header name net/http will send", key).
-				WithHint("a header name is one word of letters, digits and dashes, as Content-Type").WithInput("header")
-		case !httpguts.ValidHeaderFieldValue(value):
-			return nil, view.Errorf("http.header.invalid", "the value of %s is not one net/http will send", key).
-				WithHint("a header value is one line, with no control characters in it").WithInput("header")
-		}
-		httpReq.Header.Set(key, value)
+	if verr := giveHeaders(httpReq, req); verr != nil {
+		return nil, verr.WithInput("header")
 	}
 
 	// A dry run must not reach the network. POST, PUT and DELETE change
@@ -884,7 +946,8 @@ func dryRunOf(req plugin.Request, method, url string, httpReq *stdhttp.Request, 
 //
 // The credential it would carry is named by where it comes from, and every
 // other header the call gives by its name alone: a value is the caller's to
-// know, and the one that matters here is masked everywhere else.
+// know, and the one that matters here is masked everywhere else. Host is the
+// exception, since it says which site of the server loses something.
 func wouldDelete(req plugin.Request, url string, header stdhttp.Header, from []view.Pair) view.Text {
 	line := "would send DELETE " + textclean.Address(url)
 	var with []string
@@ -906,8 +969,12 @@ func wouldDelete(req plugin.Request, url string, header stdhttp.Header, from []v
 	}
 	var named []string
 	for _, h := range wholeHeaders(req.Surface(), req.StringSlice("header")) {
-		key, _, _ := strings.Cut(h, ":")
-		if key = stdhttp.CanonicalHeaderKey(strings.TrimSpace(key)); key != "Authorization" {
+		key, value, _ := strings.Cut(h, ":")
+		switch key = stdhttp.CanonicalHeaderKey(strings.TrimSpace(key)); key {
+		case "Authorization":
+		case "Host":
+			named = append(named, "Host: "+strings.TrimSpace(value))
+		default:
 			named = append(named, key)
 		}
 	}
@@ -937,6 +1004,9 @@ func dryRunView(method, url string, httpReq *stdhttp.Request, data string, from 
 		{Key: "dry run", Value: "nothing was sent"},
 		{Key: "method", Value: method},
 		{Key: "url", Value: textclean.Address(url)},
+	}
+	if httpReq.Host != httpReq.URL.Host {
+		pairs = append(pairs, view.Pair{Key: "header:Host", Value: httpReq.Host, Status: view.GradePlain})
 	}
 	names := make([]string, 0, len(httpReq.Header))
 	for name := range httpReq.Header {
