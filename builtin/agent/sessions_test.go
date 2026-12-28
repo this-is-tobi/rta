@@ -67,6 +67,16 @@ func recent() time.Time {
 	return midnight
 }
 
+// anHourAgo is a moment an hour before recent, whose next minute is of the same day: a session of a
+// few seconds that starts there does not run over midnight, where a page puts the date on each time.
+func anHourAgo() time.Time {
+	at := recent().Add(-time.Hour)
+	if soon := at.Add(time.Minute); !sameDay(at, soon) {
+		return soon
+	}
+	return at
+}
+
 func listSessions(t *testing.T, values map[string]any) view.Table {
 	t.Helper()
 	v, err := run(t, "agent.session.list", values)
@@ -917,7 +927,7 @@ func TestASessionIsShownByAStartOfItsOwn(t *testing.T) {
 			t.Errorf("%s is shown as %q, want %q", id, got, want)
 		}
 	}
-	at := recent().Add(-time.Hour)
+	at := anHourAgo()
 	recordActivity(t, slices.Concat(reported(at, one, "t1", activity.KindShell, "echo one", "none", ""),
 		reported(at.Add(time.Second), two, "t1", activity.KindShell, "echo two", "none", ""))...)
 	names := suggestSessionCalls(t.Context(), plugin.Request{})
