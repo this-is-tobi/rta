@@ -611,7 +611,7 @@ func renamedFrom(ctx context.Context, store *boundedHistory, deadline time.Time,
 	if err == nil {
 		settled, rest := sameContent(changes)
 		if changes = settled; !slices.ContainsFunc(settled, func(c *object.Change) bool { return c.To.Name == path }) {
-			changes, err = object.DetectRenames(rest, renameOptions())
+			changes, err = similarContent(rest)
 		}
 	}
 	if err != nil {

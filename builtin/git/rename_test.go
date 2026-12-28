@@ -168,6 +168,49 @@ func TestABlameFollowsAFileWithTheContentOfTwoDeletedOnes(t *testing.T) {
 	}
 }
 
+// go-git compares regular files alone for similar content, and a script that was moved and
+// edited was one deleted and another added, each of its lines blamed on the commit that
+// moved it.
+func TestAFileThatIsRunIsFollowedWhereItIsMovedAndEdited(t *testing.T) {
+	lines := strings.Repeat("a line\n", 9)
+	for name, modes := range map[string][2]string{
+		"run before and after": {"+x", "+x"},
+		"run before alone":     {"+x", "-x"},
+		"run after alone":      {"-x", "+x"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			byGit(t, dir, "init", "-q", ".")
+			writeFile(t, dir, "one.sh", lines)
+			byGit(t, dir, "add", ".")
+			byGit(t, dir, "update-index", "--chmod="+modes[0], "one.sh")
+			byGit(t, dir, "commit", "-qm", "one")
+			byGit(t, dir, "rm", "-q", "--cached", "one.sh")
+			writeFile(t, dir, "two.sh", lines+"more\n")
+			byGit(t, dir, "add", "two.sh")
+			byGit(t, dir, "update-index", "--chmod="+modes[1], "two.sh")
+			byGit(t, dir, "commit", "-qm", "two")
+
+			var theirs strings.Builder
+			for line := range strings.Lines(byGit(t, dir, "show", "--format=", "-M", "HEAD")) {
+				if !strings.HasPrefix(line, "similarity index ") {
+					theirs.WriteString(line)
+				}
+			}
+			if got, want := unhashed(text(t, runDiff, req(t, dir, map[string]any{"commit": "HEAD"}))), unhashed(theirs.String()); got != want {
+				t.Errorf("the diff is\n%swhere git's is\n%s", got, want)
+			}
+			var want []string
+			for line := range strings.Lines(byGit(t, dir, "blame", "--root", "-s", "-l", "HEAD", "--", "two.sh")) {
+				want = append(want, line[:7])
+			}
+			if got := hashesOf(table(t, runBlame, req(t, dir, map[string]any{"file": dir + "/two.sh"}))); !slices.Equal(got, want) {
+				t.Errorf("the lines are blamed on\n%v, and by git on\n%v", got, want)
+			}
+		})
+	}
+}
+
 // go-git goes into no directory whose name holds a control character, and a blame that
 // looked for a rename beside one failed with "directory not found". No path is in its
 // answer, so it goes on there, as git does, out of such a directory and into one.
