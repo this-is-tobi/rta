@@ -95,22 +95,44 @@ func reworded(err error, verr *view.Error) error {
 	return verr
 }
 
+// mostUnasked is the most the host reads of what a plugin answers when nobody
+// made a call: its declaration, what fills a form and what completes a box.
+//
+// go-plugin lifts gRPC's limit for these as it does for a call, and there is no
+// surface to give them one of its own. A declaration is read of a plugin that
+// nobody has decided to trust yet, and the other two ask while somebody types, so
+// without this a plugin took the host's memory before any call was made. The
+// largest declaration in use is a few kilobytes.
+const mostUnasked = 16 << 20
+
+// unasked is the option each of those three is asked with.
+func unasked() grpc.CallOption { return grpc.MaxCallRecvMsgSize(mostUnasked) }
+
 // overLimit is the refusal of an answer gRPC would not receive for being over
 // limit, with its size from the message gRPC gives ("received message larger
 // than max (104857600 vs. 8388608)"), or nil for any other failure.
 func overLimit(id string, limit int, err error) *view.Error {
-	if limit <= 0 || status.Code(err) != codes.ResourceExhausted {
+	size, over := receivedOver(err)
+	if limit <= 0 || !over {
 		return nil
+	}
+	return plugin.ResultTooLarge(id, size, limit)
+}
+
+// receivedOver reports whether err is gRPC refusing a message for its size, and
+// that size, 0 where the message does not say.
+func receivedOver(err error) (size int, over bool) {
+	if status.Code(err) != codes.ResourceExhausted {
+		return 0, false
 	}
 	msg := status.Convert(err).Message()
 	if !strings.Contains(msg, "larger than max") {
-		return nil
+		return 0, false
 	}
-	size := 0
 	if _, after, found := strings.Cut(msg, "("); found {
 		size, _ = strconv.Atoi(strings.SplitN(after, " ", 2)[0])
 	}
-	return plugin.ResultTooLarge(id, size, limit)
+	return size, true
 }
 
 // failure is the plugin's own failure of a call to capability id, as the
@@ -195,7 +217,7 @@ func (c *Client) prefill(ctx context.Context, id string, req plugin.Request) (ma
 		CapabilityId: id,
 		Values:       wire.ValuesToProto(req.Values()),
 		Trusted:      req.Trusted(),
-	})
+	}, unasked())
 	if err != nil {
 		return nil, c.transportError(ctx, id, err)
 	}
@@ -242,7 +264,7 @@ func (c *Client) suggest(ctx context.Context, id, field string, req plugin.Reque
 		// visible moment must not run on this path had no way to be obeyed.
 		Surface: wire.SurfaceToProto(req.Surface()),
 		Trusted: req.Trusted(),
-	})
+	}, unasked())
 	if err != nil {
 		return nil
 	}

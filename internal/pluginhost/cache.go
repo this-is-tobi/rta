@@ -59,12 +59,9 @@ const cacheEntries = 128
 // cache is read on every run, shell completion's included, from a directory
 // something with less trust than the operator can write, and an entry that
 // never ended — a link to /dev/zero — kept every rta reading until memory ran
-// out (atomicfile.ReadCapped). The largest declaration in use is a few
-// kilobytes. How many capabilities a plugin declares is deliberately not
-// capped (plugin.Validate), so one past this is possible, and it costs that
-// plugin its cache — a launch per run, the answer every miss gets — rather
-// than costing rta its memory.
-const maxCacheEntry = sha256.Size + 16<<20
+// out (atomicfile.ReadCapped). A plugin whose declaration is larger is refused
+// when it is asked for it (mostUnasked).
+const maxCacheEntry = sha256.Size + mostUnasked
 
 func cachePath(digest string) string {
 	return filepath.Join(paths.Data(), cacheDir, digest+".pb")

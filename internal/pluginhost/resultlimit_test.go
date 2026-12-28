@@ -2,15 +2,23 @@ package pluginhost
 
 import (
 	"context"
+	"math"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
+
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
+	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
 )
 
 var (
@@ -102,5 +110,54 @@ func TestACallGivenNoLimitIsNotBounded(t *testing.T) {
 	}
 	if body := v.(view.Text).Body; len(body) != 6<<20 {
 		t.Fatalf("the answer is %d bytes, want %d", len(body), 6<<20)
+	}
+}
+
+// talker is a plugin process that answers whatever is asked of it but a call with 64 MiB.
+type talker struct {
+	rtav1.UnimplementedPluginServiceServer
+	said string
+}
+
+func (s talker) Describe(context.Context, *rtav1.DescribeRequest) (*rtav1.DescribeResponse, error) {
+	return &rtav1.DescribeResponse{Plugin: &rtav1.Plugin{Name: "big", Summary: s.said}}, nil
+}
+
+func (s talker) Prefill(context.Context, *rtav1.PrefillRequest) (*rtav1.PrefillResponse, error) {
+	return &rtav1.PrefillResponse{Values: map[string]*rtav1.Value{"text": {Kind: &rtav1.Value_StringValue{StringValue: s.said}}}}, nil
+}
+
+func (s talker) Suggest(context.Context, *rtav1.SuggestRequest) (*rtav1.SuggestResponse, error) {
+	return &rtav1.SuggestResponse{Values: []string{s.said}}, nil
+}
+
+// Only the answer to a call was held to a limit. A declaration is read of a plugin that
+// nobody has looked at yet, and a form and a completion ask while somebody types, so each
+// could take the host's memory with no call made at all.
+func TestWhatNoCallAskedForIsBoundedToo(t *testing.T) {
+	srv := grpc.NewServer(grpc.MaxSendMsgSize(math.MaxInt32))
+	rtav1.RegisterPluginServiceServer(srv, talker{said: strings.Repeat("x", 64<<20)})
+	lis := bufconn.Listen(1 << 20)
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+	// As go-plugin dials, with gRPC's own limit lifted.
+	conn, err := grpc.NewClient("passthrough:///big", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(math.MaxInt32)),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	c := &Client{stub: rtav1.NewPluginServiceClient(conn), Identity: Identity{Path: "/plugins/big"}}
+
+	if err := c.describe(context.Background()); err == nil || !strings.Contains(err.Error(), "declares 64.0 MiB, over the 16.0 MiB") {
+		t.Errorf("a declaration of 64 MiB: %v", err)
+	}
+	req := plugin.NewRequest(nil, false, false)
+	if values, err := c.prefill(context.Background(), "big.dump", req); err == nil {
+		t.Errorf("a form was handed %d bytes", len(values["text"].(string)))
+	}
+	if got := c.suggest(context.Background(), "big.dump", "text", req); got != nil {
+		t.Errorf("a completion was handed %d bytes", len(got[0]))
 	}
 }
