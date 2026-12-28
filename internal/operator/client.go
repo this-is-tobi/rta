@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,10 +34,9 @@ import (
 // HTTPS_PROXY et al.
 
 // RemotesPath is where the server list lives: beside config.yaml, because it
-// is configuration a person writes, not state rta manages.
-func RemotesPath() string {
-	return filepath.Join(filepath.Dir(config.Path()), "remotes.yaml")
-}
+// is configuration a person writes, not state rta manages. "" where there is no
+// config directory (config.Beside), and then there is no list.
+func RemotesPath() string { return config.Beside("remotes.yaml") }
 
 // remotesFile is the on-disk shape:
 //
@@ -87,6 +85,11 @@ func ServerNames() []string {
 
 func remotes() (remotesFile, *view.Error) {
 	var rf remotesFile
+	if RemotesPath() == "" {
+		return rf, view.Errorf("core.operator.remotes",
+			"no server list: neither HOME nor XDG_CONFIG_HOME names a config directory, and one in the working directory is not read").
+			WithHint("set RTA_CONFIG to your config file; remotes.yaml is read from beside it")
+	}
 	f, err := atomicfile.Open(RemotesPath())
 	if err != nil {
 		return rf, view.Errorf("core.operator.remotes",

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -52,7 +53,7 @@ func newAgentWatchCommand(opts *globalOpts) *cobra.Command {
 			switch {
 			case server == "":
 				return serveUsage("rta agent watch needs --server, the server whose calls you answer",
-					"it is a name from "+operatorid.RemotesPath()+". The calls that wait on this machine are answered in the TUI, or with `rta agent approve`")
+					"it is a name from "+cmp.Or(operatorid.RemotesPath(), "the remotes.yaml beside your config file")+". The calls that wait on this machine are answered in the TUI, or with `rta agent approve`")
 			case window <= 0 || window > watchMost:
 				return serveUsage("--for is how long the watch stays open, up to "+format.Duration(watchMost),
 					"the operator key is unlocked for that long; start it again when it has closed")
