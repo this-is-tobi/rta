@@ -73,10 +73,28 @@ type conversion struct {
 	lines lineEndings
 	// ident is a file git stores each `$Id: ... $` of as `$Id$` (identWriter).
 	ident bool
-	// binary is a file whose lines git shows none of, whatever it holds: `-diff`,
-	// which `binary` gives too. A driver diff names has no say here: what it
-	// adds is a program, and none is run.
-	binary bool
+	// shown is how git shows a change of the file, which has no say in what it
+	// stores.
+	shown shownAs
+}
+
+// shownAs is whether git shows a changed file by its lines or as a binary one,
+// and it is told by what the file holds where no attribute says it.
+type shownAs uint8
+
+const (
+	byContent shownAs = iota
+	asText
+	asBinary
+)
+
+// binary reports whether git shows f, a side of a change, as binary, content
+// being what git looks at of it. The attributes are not asked of a link.
+func (s shownAs) binary(f *diffFile, content string) bool {
+	if f.regular() && s != byContent {
+		return s == asBinary
+	}
+	return isBinary(content)
 }
 
 // readThrough is what git reads a file through before it compares it, and this
@@ -223,8 +241,8 @@ func (c *conversions) of(path string) conversion {
 			how.through.encoding = format.Clip(named.value, 40)
 		}
 	}
-	if lines, ok := given["diff"]; ok {
-		how.binary = lines.given == attributeUnset
+	if diff, ok := given["diff"]; ok {
+		how.shown = c.shownAs(diff)
 	}
 	if ident, ok := given["ident"]; ok {
 		how.ident = ident.given == attributeSet
@@ -246,6 +264,40 @@ func (c *conversions) of(path string) conversion {
 		}
 	}
 	return how
+}
+
+// shownAs is how git shows a change of a file given diff so: `-diff`, which
+// `binary` gives too, as binary, `diff` as text, and the driver it names as
+// diff.<driver>.binary has it in the last of the config that sets it. A driver
+// may name a program too, and none is run. diff.default.binary, which git has for
+// a file or a link that names no driver, is not read.
+func (c *conversions) shownAs(diff attribute) shownAs {
+	switch diff.given {
+	case attributeSet:
+		return asText
+	case attributeUnset:
+		return asBinary
+	case attributeUnspecified:
+		return byContent
+	}
+	shown := byContent
+	for _, f := range c.configs {
+		for _, driver := range f.config.Raw.Section("diff").Subsections {
+			if !driver.IsName(diff.value) || !driver.HasOption("binary") {
+				continue
+			}
+			switch value := driver.Option("binary"); {
+			case gitBool(value), f.blank[configKey("diff", diff.value, "binary")].last:
+				shown = asBinary
+			case isGitBool(value):
+				shown = asText
+			default:
+				// `auto`, or a value git refuses to run with.
+				shown = byContent
+			}
+		}
+	}
+	return shown
 }
 
 func linesOf(given map[string]attribute, name string) lineEndings {
