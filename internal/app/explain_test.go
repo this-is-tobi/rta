@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,6 +55,30 @@ func TestExplainListsWhatIsUnderAPluginOrAPrefix(t *testing.T) {
 				t.Errorf("rta explain %s: %q is not under it:\n%s", arg, notWant, out)
 			}
 		}
+	}
+	// The words of the command are the ID with its dots left out, which is how
+	// somebody about to type `rta net hosts add` has it in mind.
+	for words, want := range map[string]string{
+		"net hosts": "net.hosts.toggle", "net hosts add": "rta net hosts add <ip>", "sys cpu": "rta sys cpu [",
+	} {
+		if got, _, err := run(t, reg, append([]string{"explain"}, strings.Fields(words)...)...); err != nil || !strings.Contains(got, want) {
+			t.Errorf("rta explain %s: %v, want %q in\n%s", words, err, want, got)
+		}
+	}
+	var unknown *view.Error
+	if _, _, err := run(t, reg, "explain", "sys", "cpuu"); !errors.As(err, &unknown) || !strings.Contains(unknown.Hint, "sys.cpu") {
+		t.Errorf("rta explain sys cpuu: %v, want sys.cpu offered", err)
+	}
+	var next []string
+	for _, offered := range complete(t, reg, "explain", "net", "hosts", "") {
+		word, _, _ := strings.Cut(offered, "\t")
+		next = append(next, word)
+	}
+	if !slices.Equal(next, []string{"add", "list", "rm", "toggle"}) {
+		t.Errorf("after `rta explain net hosts` a tab offers %v", next)
+	}
+	if got := complete(t, reg, "explain", "sys.cpu", ""); len(got) != 0 {
+		t.Errorf("after a whole ID a tab offers %v", got)
 	}
 	// A word that is no prefix of anything is still an unknown capability.
 	if _, _, err := run(t, reg, "explain", "syss"); err == nil {
