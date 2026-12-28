@@ -2,7 +2,6 @@ package git
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -26,8 +25,9 @@ import (
 )
 
 // conversions is what git does to each file of a working tree before it
-// compares it with what it has stored, read from the attributes the file is
-// given, core.autocrlf and the filters the config defines.
+// compares it with what it has stored, its line endings and its `$Id$`, read
+// from the attributes the file is given, core.autocrlf and the filters the
+// config defines.
 //
 // **go-git compares the bytes on disk with the bytes stored, and git does
 // not.** A file checked out with CRLF, which `*.bat text eol=crlf` asks of it
@@ -65,6 +65,8 @@ const (
 
 type conversion struct {
 	lines lineEndings
+	// ident is a file git stores each `$Id: ... $` of as `$Id$` (identWriter).
+	ident bool
 	// filter is the one git runs a program for, "" for none.
 	filter string
 	// binary is a file whose lines git shows none of, whatever it holds: `-diff`,
@@ -72,6 +74,30 @@ type conversion struct {
 	// adds is a program, and none is run.
 	binary bool
 }
+
+// none reports whether git compares the file as it is.
+func (how conversion) none() bool {
+	return how.filter == "" && how.lines == asTheyAre && !how.ident
+}
+
+// into is a writer to which a file is written as it is, and from which `to`
+// gets it as git stores it, once closed: its line endings, those of a file that
+// may be text as those of one that is, and then its `$Id$`, in git's order.
+func (how conversion) into(to io.Writer) io.WriteCloser {
+	var w io.WriteCloser = stored{to}
+	if how.ident {
+		w = &identWriter{to: w}
+	}
+	if how.lines == toLF || how.lines == toLFWhereText {
+		w = &lfWriter{to: w}
+	}
+	return w
+}
+
+// stored is the last writer of a conversion's, with nothing of its own to close.
+type stored struct{ io.Writer }
+
+func (stored) Close() error { return nil }
 
 // notCompared is the state of a file whose bytes are not those stored, and
 // which git compares only after a filter has read it.
@@ -152,6 +178,9 @@ func (c *conversions) of(path string) conversion {
 	if lines, ok := given["diff"]; ok {
 		how.binary = lines.given == attributeUnset
 	}
+	if ident, ok := given["ident"]; ok {
+		how.ident = ident.given == attributeSet
+	}
 	// crlf is what text was called, and git still reads it where text is not
 	// given.
 	if how.lines = linesOf(given, "text"); how.lines == undecided {
@@ -215,12 +244,12 @@ func (c *conversions) settle(status git.Status, opened []string) map[string]stri
 			continue
 		}
 		how := c.of(path)
-		if how.filter == "" && how.lines == asTheyAre {
+		if how.none() {
 			continue
 		}
 		info, err := c.tree.Lstat(path)
 		if err != nil || !info.Mode().IsRegular() ||
-			!resized(info, entry) && (how.filter != "" || how.lines != toLF || !c.holdsCRLF(path, info)) {
+			!resized(info, entry) && (how.filter != "" || !c.converts(path, info, how)) {
 			continue
 		}
 		if !listed {
@@ -238,7 +267,7 @@ func (c *conversions) settle(status git.Status, opened []string) map[string]stri
 			continue
 		}
 		how := c.of(path)
-		if how.filter == "" && how.lines == asTheyAre {
+		if how.none() {
 			continue
 		}
 		info, err := c.tree.Lstat(path)
@@ -249,7 +278,7 @@ func (c *conversions) settle(status git.Status, opened []string) map[string]stri
 		case how.filter != "":
 			status[path].Worktree = notCompared
 			filters[path] = how.filter
-		case c.sameWithLF(path, info, entry, how.lines):
+		case c.sameAsStored(path, info, entry, how):
 			unmodified(status, path)
 		}
 	}
@@ -295,24 +324,70 @@ func unmodified(status git.Status, path string) {
 	}
 }
 
-// sameWithLF reports whether the file at path, its line endings read as how
-// says, is the content entry records.
+// sameAsStored reports whether the file at path, converted as how says, is the
+// content entry records.
 //
 // **A size tells most changed files apart without a read.** Each CRLF read as
-// an LF is a byte less, so a file no longer than what is stored has none that
-// would make it that.
-func (c *conversions) sameWithLF(path string, info os.FileInfo, entry *index.Entry, how lineEndings) bool {
-	stored, err := c.attributes.store.EncodedObjectSize(entry.Hash)
-	if err != nil || info.Size() <= stored {
+// an LF is a byte less, and each `$Id$` is shorter than what git wrote for it,
+// so a file no longer than what is stored has nothing that would make it that.
+func (c *conversions) sameAsStored(path string, info os.FileInfo, entry *index.Entry, how conversion) bool {
+	size, err := c.attributes.store.EncodedObjectSize(entry.Hash)
+	if err != nil || info.Size() <= size {
 		return false
+	}
+	// A file with nothing to convert but line endings git leaves is not what is
+	// stored, since its bytes are not, and one read tells both. With something
+	// else to convert, git may leave them and it still be the same.
+	if how.ident {
+		how = c.decided(path, how, func(w io.Writer) error { return c.read(path, info, w) })
 	}
 	var seen textStats
-	h := plumbing.NewHasher(plumbing.BlobObject, stored)
-	lf := lfWriter{to: h}
-	if c.read(path, info, io.MultiWriter(&seen, &lf)) != nil || lf.close() != nil {
+	h := plumbing.NewHasher(plumbing.BlobObject, size)
+	w := how.into(h)
+	if c.read(path, info, io.MultiWriter(&seen, w)) != nil || w.Close() != nil {
 		return false
 	}
-	return h.Sum() == entry.Hash && (how == toLF || !seen.binary())
+	return h.Sum() == entry.Hash && (how.lines != toLFWhereText || !seen.binary())
+}
+
+// converts reports whether git makes anything else of the file at path, whose
+// bytes are the ones stored, than what it holds. Each conversion that changes a
+// file makes it shorter, so the length tells.
+func (c *conversions) converts(path string, info os.FileInfo, how conversion) bool {
+	// A CRLF in a file that may be text is one stored with it, which git leaves.
+	if how.lines == toLFWhereText {
+		how.lines = asTheyAre
+	}
+	if how.none() {
+		return false
+	}
+	var left byteCount
+	w := how.into(&left)
+	return c.read(path, info, w) == nil && w.Close() == nil && int64(left) != info.Size()
+}
+
+// byteCount counts what is written to it.
+type byteCount int64
+
+func (n *byteCount) Write(p []byte) (int, error) {
+	*n += byteCount(len(p))
+	return len(p), nil
+}
+
+// decided is how with nothing left to tell of the file at path, which read
+// writes: whether git reads its line endings, where that is for what it holds
+// (toLFWhereText).
+func (c *conversions) decided(path string, how conversion, read func(io.Writer) error) conversion {
+	if how.lines != toLFWhereText {
+		return how
+	}
+	var seen textStats
+	if read(&seen) == nil && seen.crlf > 0 && !seen.binary() && !c.storedWithCRLF(path) {
+		how.lines = toLF
+	} else {
+		how.lines = asTheyAre
+	}
+	return how
 }
 
 // read copies the file at path to w, no further than the size info gives it and
@@ -328,37 +403,22 @@ func (c *conversions) read(path string, info os.FileInfo, w io.Writer) error {
 	return err
 }
 
-func (c *conversions) holdsCRLF(path string, info os.FileInfo) bool {
-	return errors.Is(c.read(path, info, &crlfFinder{}), errCRLF)
-}
-
-// errCRLF ends the read of a file once a CRLF is found in it.
-var errCRLF = errors.New("holds a CRLF")
-
-type crlfFinder struct{ cr bool }
-
-func (f *crlfFinder) Write(p []byte) (int, error) {
-	if f.cr && len(p) > 0 && p[0] == '\n' || bytes.Contains(p, crlf) {
-		return 0, errCRLF
-	}
-	f.cr = bytes.HasSuffix(p, crlf[:1])
-	return len(p), nil
-}
-
-// asStored is content, what the file at path holds, with its line endings as
-// git would store them.
+// asStored is content, what the file at path holds, as git would store it.
 func (c *conversions) asStored(path, content string, how conversion) string {
-	if how.lines == asTheyAre || !strings.Contains(content, string(crlf)) {
+	read := func(w io.Writer) error {
+		_, err := io.WriteString(w, content)
+		return err
+	}
+	how = c.decided(path, how, read)
+	if how.none() {
 		return content
 	}
-	if how.lines == toLFWhereText {
-		var seen textStats
-		_, _ = io.WriteString(&seen, content)
-		if seen.binary() || c.storedWithCRLF(path) {
-			return content
-		}
+	var out strings.Builder
+	w := how.into(&out)
+	if read(w) != nil || w.Close() != nil {
+		return content
 	}
-	return strings.ReplaceAll(content, string(crlf), "\n")
+	return out.String()
 }
 
 // storedWithCRLF reports whether the index holds path as text with a CRLF in it.
@@ -385,7 +445,7 @@ var crlf = []byte("\r\n")
 
 // lfWriter writes what it is given to another writer with each CRLF an LF.
 type lfWriter struct {
-	to io.Writer
+	to io.WriteCloser
 	cr bool // a CR ended the last write, and what follows it is not known yet
 }
 
@@ -401,13 +461,14 @@ func (w *lfWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// close writes the CR that ended the content, if one did.
-func (w *lfWriter) close() error {
-	if !w.cr {
-		return nil
+// Close writes the CR that ended the content, if one did.
+func (w *lfWriter) Close() error {
+	if w.cr {
+		if _, err := w.to.Write(crlf[:1]); err != nil {
+			return err
+		}
 	}
-	_, err := w.to.Write(crlf[:1])
-	return err
+	return w.to.Close()
 }
 
 // textStats is what git's gather_stats counts of a file to tell text from

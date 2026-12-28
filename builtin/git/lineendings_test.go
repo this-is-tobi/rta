@@ -526,25 +526,20 @@ func TestLineEndingsAreReadAcrossTheCutsOfARead(t *testing.T) {
 	for size := 1; size <= len(content); size++ {
 		var out strings.Builder
 		var seen textStats
-		var found crlfFinder
-		lf := lfWriter{to: &out}
-		var err error
+		lf := lfWriter{to: stored{&out}}
 		for rest := content; rest != ""; {
 			n := min(size, len(rest))
 			_, _ = io.WriteString(&seen, rest[:n])
 			if _, e := io.WriteString(&lf, rest[:n]); e != nil {
 				t.Fatal(e)
 			}
-			if err == nil {
-				_, err = io.WriteString(&found, rest[:n])
-			}
 			rest = rest[n:]
 		}
-		if e := lf.close(); e != nil {
+		if e := lf.Close(); e != nil {
 			t.Fatal(e)
 		}
-		if out.String() != want || seen.crlf != 3 || seen.loneCR != 2 || err != errCRLF {
-			t.Errorf("%d bytes at a time: %q, %d CRLF, %d CR, found %v", size, out.String(), seen.crlf, seen.loneCR, err)
+		if out.String() != want || seen.crlf != 3 || seen.loneCR != 2 {
+			t.Errorf("%d bytes at a time: %q, %d CRLF, %d CR", size, out.String(), seen.crlf, seen.loneCR)
 		}
 	}
 }
