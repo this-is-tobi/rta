@@ -660,10 +660,18 @@ func noteOf(said string) view.Error {
 	return view.Error{Code: "grant.note", Message: strings.TrimPrefix(said, "note: "), Advisory: true}
 }
 
+// stands is the window that was asked for, as the ceilings leave it to the grants (parseTTL).
+func (i issuance) stands() time.Duration {
+	d, _, _ := core.ClampTTL(min(i.window, core.MaxTTL))
+	return d
+}
+
 // environmentFacts is the bundle's facts with what it replaces, for the
 // listing, the dry run and the receipt alike. dry says nothing is issued yet.
 func (i issuance) environmentFacts(sf plugin.Surface, replaced []core.Grant, dry bool) []view.Pair {
-	pairs := i.env.describe(sf, i.run, dry)
+	run := i.run
+	run.window = i.stands()
+	pairs := i.env.describe(sf, run, dry)
 	if s := replacedSummary(i.agent, replaced); s != "" {
 		key := "replaced"
 		if dry {
@@ -688,7 +696,7 @@ func (i issuance) dryRun(sf plugin.Surface, prepared []core.Grant, plan view.Tab
 		}}
 	}
 	would := fmt.Sprintf("would issue %s to %s: %d %s for %s", i.role.Name, i.agent, len(prepared),
-		format.Plural(len(prepared), "grant", "grants"), format.Duration(i.window))
+		format.Plural(len(prepared), "grant", "grants"), format.Duration(i.stands()))
 	if waiting != "" {
 		would += "\n" + waiting
 	}
