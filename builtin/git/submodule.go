@@ -62,8 +62,8 @@ type submodules struct {
 //
 // Each is opened where it is, through files and the gate like the repository holding it
 // (openAt), and its own status is taken, held to the same deadline. One that cannot be
-// read is said not to be compared, and one that has lost a directory of its own HEAD, on
-// which git fails, comes with that directory.
+// read is said not to be compared, as is one whose HEAD cannot be, and one that has lost a
+// directory of its own HEAD, on which git fails, comes with that directory.
 //
 // git's own switches for it are honoured where this reads them (submoduleIgnore): all
 // leaves out whatever is on disk, dirty what is in the checkout, and untracked the files
@@ -144,13 +144,21 @@ func (s submodules) read(e *index.Entry, ignore string) (checkout, error) {
 	}
 	inner, notes, err := worktreeStatusAt(s.budget.ctx, s.budget.deadline, sub, wt, s.req, s.depth+1)
 	var refused *view.Error
-	switch {
-	case errors.As(err, &refused):
+	if errors.As(err, &refused) {
 		return c, err
-	case err != nil:
-		return c, nil
 	}
-	if len(notes.lost) > 0 && objectsAllHere(s.budget.ctx, s.req, sub, at) == nil {
+	// What is missing may be where git finds it and this does not look, and is then
+	// not lost.
+	var elsewhere *view.Error
+	if len(notes.lost) > 0 || errors.Is(err, plumbing.ErrObjectNotFound) {
+		elsewhere = objectsAllHere(s.budget.ctx, s.req, sub, at)
+	}
+	switch {
+	case elsewhere != nil:
+		c.unread.repository = notReadHere(at, elsewhere)
+	case err != nil:
+		c.unread.repository = statusFailed("git.status.failed", err).Message
+	default:
 		c.lost = notes.lost
 	}
 	for path, fs := range inner {
