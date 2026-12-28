@@ -35,6 +35,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/textclean/frame"
 	"github.com/this-is-tobi/rta/internal/tlstrust"
 	"github.com/this-is-tobi/rta/internal/toolcall"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -1714,6 +1715,26 @@ func forAgent(rec *row, c plugin.Capability, verr *view.Error) *view.Error {
 	return verr.WithInput("")
 }
 
+// mostToldOfAFailure is the most an agent is sent of the message of a failure, and
+// of its hint.
+const mostToldOfAFailure = 8 << 10
+
+// briefly is s with its middle left out where it is longer than that.
+//
+// A refusal names what it refuses, and a hint that is a command holds it again: an
+// agent that sent a whole document as the name of a key was sent it back twice, in
+// the context it pays for, and a result is bounded where an error was not. The two
+// ends are the sentence around it. Last of what is done to a text, since a
+// credential cut in half is one that nothing masks.
+func briefly(s string) string {
+	if len(s) <= mostToldOfAFailure {
+		return s
+	}
+	const head, tail = mostToldOfAFailure * 3 / 4, mostToldOfAFailure / 4
+	return fmt.Sprintf("%s … (%s left out) … %s", strings.ToValidUTF8(s[:head], ""),
+		format.Bytes(len(s)-head-tail), strings.ToValidUTF8(s[len(s)-tail:], ""))
+}
+
 // errResultAs is errResult for a call that ran against a connection the operator
 // stated (statedFor): what the error says of where it went is told by the
 // profile or the input that holds it, and a hint that probes it is not told.
@@ -1726,7 +1747,7 @@ func errResultAs(e *view.Error, stated *statedValues) *sdk.CallToolResult {
 	// of the connection they pointed the call at, theirs too (stated), and
 	// what it sent in a URL or a header is not repeated to it with its secrets.
 	told := view.MapErrorStrings(e, func(s string) string {
-		return withoutOperatorPaths(textclean.Credentials(stated.mask(textclean.Model(s))))
+		return briefly(withoutOperatorPaths(textclean.Credentials(stated.mask(textclean.Model(s)))))
 	})
 	// The input is a name from the tool's own schema, which forAgent holds it
 	// to, and never a value: read for the operator's stated values, a setting
