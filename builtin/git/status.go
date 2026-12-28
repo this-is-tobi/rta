@@ -44,7 +44,8 @@ func statusCapability() plugin.Capability {
 			"`R` with `old -> new` in Path; with an edit it stays a `D` and an `A`. A submodule moved to " +
 			"another commit, or with a change inside it, is listed as modified, honouring its ignore setting. " +
 			"A file taken out of the index and kept on disk (`git rm --cached`) is the two rows git prints, " +
-			"the `D` that is staged and the untracked file. " +
+			"the `D` that is staged and the untracked file. An untracked directory with a repository of its own, a " +
+			"clone or a worktree kept inside the checkout, is one row, `name/`, as git lists it. " +
 			"A file is compared as git stores it: its line endings, its `$Id$` under `ident`, and UTF-16 or UTF-32 " +
 			"as UTF-8 under `working-tree-encoding` (.gitattributes, core.attributesFile, core.autocrlf); one git " +
 			"reads through a filter first, as git-lfs has it do, is `not compared` where its bytes differ, since a filter " +
@@ -53,12 +54,13 @@ func statusCapability() plugin.Capability {
 			"patterns; a pattern file past that, or a .gitignore that is a symbolic link, is skipped with a " +
 			"warning. Past two seconds it " +
 			"is refused as git.status.timeout, never answered with a cleaner tree.",
-		Agent: "One row per staged, unstaged or untracked path. A path a merge stopped on is listed as git lists " +
-			"it (UU, AA, UD, DU); a staged move with unchanged content is one `R` row, `old -> new` in Path. " +
-			"A submodule moved or changed inside is modified. `not compared` is a file git reads through a filter, " +
+		Agent: "One row per staged, unstaged or untracked path. A path a merge stopped on is UU, AA, UD or DU, " +
+			"as in git; a staged move with unchanged content is one `R` row, `old -> new`. " +
+			"A submodule moved or changed inside is modified; an untracked repository is one row, `name/`. " +
+			"`not compared` is a file git reads through a filter, " +
 			"never run, or an encoding but UTF-8, 16 or 32. Ignore files apply, up to 1 MiB and 10000 patterns; a " +
-			"larger one, or a symlinked .gitignore, is skipped with a warning. Past two seconds it is refused as " +
-			"git.status.timeout, not answered in part.",
+			"larger one, or a symlinked .gitignore, is skipped with a warning. Past two seconds it is refused: " +
+			"git.status.timeout.",
 		Inputs: []plugin.Field{
 			pathField("repository path, or a subdirectory of one"),
 		},
@@ -246,9 +248,11 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	if !trustsFileMode(configs, cerr) {
 		disk = indexModes{Filesystem: disk, entryOf: entryOf}
 	}
+	look := &beneathRoots{req: req}
+	defer look.close()
 	var opened, whole []string
 	reader, err := git.Open(storer, statusFiles{Filesystem: disk, budget: budget, opened: &opened, entryOf: entryOf,
-		tracks: indexHolds(idx), whole: &whole})
+		tracks: indexHolds(idx), nested: nestedRepositories{root: root, look: look}, whole: &whole})
 	if err != nil {
 		return nil, notes, err
 	}

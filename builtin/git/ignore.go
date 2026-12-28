@@ -93,16 +93,17 @@ var (
 // What is in the directory of a submodule, by the index entryOf looks up, is not
 // listed: it is the submodule's, and git lists none of it (submodules).
 //
-// Nor is an untracked directory go-git would refuse to list for the control character in
-// its name, and fail the status for (controlPathRefusal). It is noted in whole, with a
-// slash after its name, as one thing that is untracked. tracks says that the index has
-// something in a directory.
+// Nor is an untracked directory that holds a repository of its own (nestedRepositories),
+// nor one go-git would refuse to list for the control character in its name, and fail the
+// status for (controlPathRefusal). Each is noted in whole, with a slash after its name, as
+// one thing that is untracked. tracks says that the index has something in a directory.
 type statusFiles struct {
 	billy.Filesystem
 	budget  *statusBudget
 	opened  *[]string
 	entryOf func(path string) *index.Entry
 	tracks  func(dir string) bool
+	nested  nestedRepositories
 	whole   *[]string
 }
 
@@ -119,6 +120,11 @@ func (f statusFiles) ReadDir(path string) ([]os.FileInfo, error) {
 	listed, err := f.Filesystem.ReadDir(path)
 	if f.whole == nil {
 		return listed, err
+	}
+	hasGit := slices.ContainsFunc(listed, func(info os.FileInfo) bool { return info.Name() == gitDirName })
+	if hasGit && pathpkg.Clean(path) != "." && !f.tracks(path) && f.nested.at(path) {
+		*f.whole = append(*f.whole, path+"/")
+		return nil, nil
 	}
 	return slices.DeleteFunc(listed, func(info os.FileInfo) bool {
 		dir := pathpkg.Join(path, info.Name())
