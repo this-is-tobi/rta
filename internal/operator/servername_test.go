@@ -55,3 +55,23 @@ func TestAServerListThatNestsTooDeepIsRefused(t *testing.T) {
 		t.Fatalf("got %v, want core.operator.remotes naming the limit", verr)
 	}
 }
+
+// **A repository does not choose where a signed call goes.** With no config directory the
+// config is the working directory's, and the server list beside it was read from there too:
+// `--server prod` in a clone went to the address its author gave prod.
+func TestTheServerListOfAWorkingDirectoryIsNotRead(t *testing.T) {
+	for _, name := range []string{"RTA_CONFIG", "XDG_CONFIG_HOME", "HOME"} {
+		t.Setenv(name, "")
+	}
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("remotes.yaml", []byte("servers:\n  prod:\n    url: https://rta.example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	url, verr := ServerURL("prod")
+	if verr == nil || verr.Code != "core.operator.remotes" || !strings.Contains(verr.Hint, "RTA_CONFIG") {
+		t.Errorf("--server prod: %q, %v, want the list refused and RTA_CONFIG named", url, verr)
+	}
+	if names := ServerNames(); len(names) != 0 {
+		t.Errorf("a tab offers %v", names)
+	}
+}
