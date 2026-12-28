@@ -2,9 +2,11 @@ package git
 
 import (
 	"iter"
+	"os"
 	"path"
 	"sort"
 
+	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/format/index"
@@ -79,6 +81,54 @@ func changesOf(status git.Status, paths []string) iter.Seq2[string, *git.FileSta
 		}
 	}
 }
+
+// indexModes is a working tree whose execute bits git is told not to trust
+// (trustsFileMode): a tracked file has the one the index records, which is how
+// git reads it.
+//
+// **Given to go-git's status with the file, not taken out of what it lists.**
+// A mode that differs has it read the whole file to compare, and on a
+// filesystem that keeps no such bit, which is where git turns core.fileMode off,
+// that is every file there is.
+type indexModes struct {
+	billy.Filesystem
+	entryOf func(path string) *index.Entry
+}
+
+func (f indexModes) ReadDir(dir string) ([]os.FileInfo, error) {
+	infos, err := f.Filesystem.ReadDir(dir)
+	for i, info := range infos {
+		infos[i] = f.asIndexed(path.Join(dir, info.Name()), info)
+	}
+	return infos, err
+}
+
+func (f indexModes) Lstat(name string) (os.FileInfo, error) {
+	info, err := f.Filesystem.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	return f.asIndexed(name, info), nil
+}
+
+func (f indexModes) asIndexed(name string, info os.FileInfo) os.FileInfo {
+	switch e := f.entryOf(name); {
+	case e == nil:
+		return info
+	case e.Mode == filemode.Executable:
+		return fileOfMode{info, info.Mode() | 0o111}
+	default:
+		return fileOfMode{info, info.Mode() &^ 0o111}
+	}
+}
+
+// fileOfMode is a file on disk with another mode than its own.
+type fileOfMode struct {
+	os.FileInfo
+	mode os.FileMode
+}
+
+func (f fileOfMode) Mode() os.FileMode { return f.mode }
 
 // pairRenames folds a staged delete and a staged add of the same content into
 // the one row `git status` shows, "R", with the old name in Extra, as git

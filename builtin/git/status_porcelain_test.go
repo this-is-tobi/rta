@@ -252,3 +252,44 @@ func TestALinkTakenOutOfTheIndexIsDeletedWhereverItLeads(t *testing.T) {
 		t.Errorf("the diff is\n%s\nwant the link deleted", body)
 	}
 }
+
+// The execute bit is no change where core.fileMode is off, which git writes in
+// a repository on a filesystem that keeps none, and where every file then had
+// one: git.status listed the whole tree as modified, and git nothing of it.
+func TestTheExecuteBitIsAsGitTrustsIt(t *testing.T) {
+	for name, config := range map[string][]string{
+		"off": {"core.fileMode=false"}, "off and on": {"core.fileMode=false", "core.fileMode=true"}, "not said": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			byGit(t, dir, "init", "-q", ".")
+			byGit(t, dir, "config", "--unset", "core.fileMode")
+			for _, f := range []string{"gained.sh", "sub/gained.sh", "lost.sh", "edited.sh", "crlf.txt", ".gitignore"} {
+				writeFile(t, dir, f, "one\ntwo\n")
+			}
+			chmod := func(mode os.FileMode, files ...string) {
+				for _, f := range files {
+					if err := os.Chmod(filepath.Join(dir, f), mode); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			chmod(0o755, "lost.sh")
+			byGit(t, dir, "add", ".")
+			byGit(t, dir, "commit", "-qm", "one")
+			for _, c := range config {
+				key, value, _ := strings.Cut(c, "=")
+				byGit(t, dir, "config", "--add", key, value)
+			}
+			writeFile(t, dir, "edited.sh", "one\ntwo\nthree\n")
+			writeFile(t, dir, "crlf.txt", "one\r\ntwo\r\n")
+			writeFile(t, dir, ".git/info/attributes", "crlf.txt text\n")
+			forgotten(t, dir, "crlf.txt")
+			chmod(0o755, "gained.sh", "sub/gained.sh", "edited.sh", "crlf.txt", ".gitignore")
+			chmod(0o644, "lost.sh")
+			// The one file go-git is not shown as it is (restoreRootIgnore).
+			touch(t, dir, ".gitignore")
+			asGit(t, dir)
+		})
+	}
+}
