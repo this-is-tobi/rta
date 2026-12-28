@@ -107,12 +107,18 @@ func TestOnATileTheListOpensWithWhenANoteIsDue(t *testing.T) {
 		name string
 		tbl  view.Table
 		want []string
+		drop []string
 	}{
-		{"terminal", on(nil, plugin.SurfaceCLI), []string{"ID", "Status", "Due", "Created", "Note"}},
-		{"page", on(map[string]any{"detail": true}, plugin.SurfaceTUI), []string{"ID", "Status", "Due", "Created", "Note", "Tags", "Content"}},
+		{"terminal", on(nil, plugin.SurfaceCLI), []string{"ID", "Status", "Due", "Created", "Note"}, []string{"Created"}},
+		{"page", on(map[string]any{"detail": true}, plugin.SurfaceTUI),
+			[]string{"ID", "Status", "Due", "Created", "Note", "Tags", "Content"}, []string{"Content", "Tags", "Created"}},
 	} {
-		if names, _ := columns(tc.tbl); !slices.Equal(names, tc.want) {
+		names, dropped := columns(tc.tbl)
+		if !slices.Equal(names, tc.want) {
 			t.Errorf("%s: the columns are %v, want %v", tc.name, names, tc.want)
+		}
+		if !slices.Equal(dropped, tc.drop) {
+			t.Errorf("%s: a narrow one gives up %v, want %v and never the day it is due", tc.name, dropped, tc.drop)
 		}
 		if due := tc.tbl.Rows[0][2]; due != "OVERDUE · Jan 2 2020" {
 			t.Errorf("%s: due reads %q, want the day", tc.name, due)

@@ -768,7 +768,9 @@ func timeline(sf plugin.Surface, s activity.Session, of timelineOf, now time.Tim
 		columns = append(columns, c)
 	}
 	if of.detail {
-		columns = append(columns, view.Column{Name: "Tool"})
+		// Before how long each took: the call's own page has it too, and only the
+		// whole timeline does.
+		columns = append(columns, view.Column{Name: "Tool", Priority: 4})
 	}
 	columns = append(columns, callColumn)
 	layout := secondsLayout(s)

@@ -543,10 +543,12 @@ func runList(_ context.Context, req plugin.Request) (view.View, error) {
 		status.Priority, id.Priority, created.Priority = 1, 2, 3
 		cols = []view.Column{due, id, status, created, {Name: "Note", Role: view.RoleTitle}}
 	}
+	// The TUI's list is the full page, so these two are on it at any width: they go
+	// before anything the short list has, or a due date loses its day to them.
 	if detail {
 		cols = append(cols,
-			view.Column{Name: "Tags"},
-			view.Column{Name: "Content"})
+			view.Column{Name: "Tags", Priority: 2},
+			view.Column{Name: "Content", Priority: 3})
 	}
 	t := view.Table{Columns: cols}
 	now := time.Now()
