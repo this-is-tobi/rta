@@ -616,7 +616,7 @@ func runAllowFrom(ctx context.Context, req plugin.Request, reg registryView, seq
 	}
 	card := make([]string, 0, len(grants)+1)
 	for _, g := range grants {
-		card = append(card, wouldLet(g, lasts(g)))
+		card = append(append(card, wouldLet(g, lasts(g))), WouldReplace(g)...)
 	}
 	if capped != "" {
 		card = append(card, capped)
@@ -721,9 +721,10 @@ func lasts(g core.Grant) time.Duration { return g.Expires.Sub(g.Issued) }
 // one fail after another stood, the refusal names those that stand and the calls that take
 // them back, and says which of the calls that waited they let on.
 func (m Missed) issue(ctx context.Context, sf plugin.Surface, grants []core.Grant, capped, asked string, goesOn GoingOn) (view.View, error) {
-	var lines, back []string
+	var lines, back, replaced []string
 	for i, g := range grants {
-		if _, verr := issueGrant(nil, g); verr != nil {
+		old, verr := issueGrant(nil, g)
+		if verr != nil {
 			if len(lines) == 0 {
 				return nil, verr
 			}
@@ -732,12 +733,19 @@ func (m Missed) issue(ctx context.Context, sf plugin.Surface, grants []core.Gran
 		}
 		lines = append(lines, nowMay(g, lasts(g)))
 		back = append(back, "`"+TakeBack(sf, g)+"`")
+		if old != nil {
+			replaced = append(replaced, Replaces(*old))
+		}
 	}
 	goesOn, warnings := goesOn.After(ctx)
 	// The screen showed the rest before the key was pressed, and its bar holds a line.
 	if sf == plugin.SurfaceTUI {
+		for _, n := range replaced {
+			warnings = append(warnings, view.Error{Code: "grant.note", Message: n, Advisory: true})
+		}
 		return view.Text{Body: barReceipt(lines, grants, capped != "", asked, goesOn), Warnings: warnings}, nil
 	}
+	lines = append(lines, replaced...)
 	if goesOn.said != "" {
 		lines = append(lines, goesOn.said)
 	}

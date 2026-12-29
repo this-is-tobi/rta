@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -236,7 +237,10 @@ func TestACallThatTheServerHoldsLockedIsNotSaidToGoOn(t *testing.T) {
 		if draft := allowOnLab(t, true); strings.Contains(draft.Body, "would go on") {
 			t.Errorf("with the lock file %s a dry run says\n%s", file, draft.Body)
 		}
-		if receipt := allowOnLab(t, false); strings.Contains(receipt.Body, "waits") || len(receipt.Warnings) != 0 {
+		receipt := allowOnLab(t, false)
+		// The second is issued over the first, which is a note of its own.
+		receipt.Warnings = slices.DeleteFunc(receipt.Warnings, func(w view.Error) bool { return strings.HasPrefix(w.Message, "replaces ") })
+		if strings.Contains(receipt.Body, "waits") || len(receipt.Warnings) != 0 {
 			t.Errorf("with the lock file %s the receipt says\n%s\n%+v", file, receipt.Body, receipt.Warnings)
 		}
 	}
