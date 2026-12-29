@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -187,6 +188,16 @@ func (h *operatorHandler) refuse(w http.ResponseWriter, why string) {
 	})
 }
 
+// quoted is what a caller nobody has verified sent, as a line of the log says it: at
+// most n bytes of it, cut before it is quoted, since quoting spells some bytes with
+// four. The caller chooses the text, and the listener takes a megabyte of it from
+// anybody.
+func quoted(sent string, n int) string { return strconv.Quote(agentlog.Clip(sent, n)) }
+
+// maxClaim is the most of a fingerprint or of a verb an envelope claims that is
+// logged before its signature is known to hold. The real ones fit whole.
+const maxClaim = 64
+
 func (h *operatorHandler) challenge(w http.ResponseWriter, _ *http.Request) {
 	nonce, err := h.nonces.Issue()
 	if err != nil {
@@ -215,13 +226,15 @@ func (h *operatorHandler) call(w http.ResponseWriter, r *http.Request) {
 	// stranger sends costs this server a MAC and a verify, and leaves
 	// nothing behind.
 	if _, fresh := h.nonces.Fresh(env.Nonce); !fresh {
-		h.refuse(w, fmt.Sprintf("nonce not honoured (expired, or not minted by this server) for fingerprint %q", env.Fingerprint))
+		h.refuse(w, fmt.Sprintf("nonce not honoured (expired, or not minted by this server) for fingerprint %s",
+			quoted(env.Fingerprint, maxClaim)))
 		return
 	}
 	id, ok := h.cfg.Roster.Verify(env, h.cfg.URL)
 	if !ok {
-		h.refuse(w, fmt.Sprintf("signature rejected for fingerprint %q, verb %q — a valid-looking envelope "+
-			"may have been signed for a different server than %q", env.Fingerprint, env.Verb, h.cfg.URL))
+		h.refuse(w, fmt.Sprintf("signature rejected for fingerprint %s, verb %s — a valid-looking envelope "+
+			"may have been signed for a different server than %q",
+			quoted(env.Fingerprint, maxClaim), quoted(env.Verb, maxClaim), h.cfg.URL))
 		return
 	}
 	if !h.nonces.Spend(env.Nonce) {
