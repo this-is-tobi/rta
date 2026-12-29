@@ -144,7 +144,8 @@ func Plugin() plugin.Plugin {
 					"`update-ca-certificates`; `cert.chain` draws them to be read. `include` chooses " +
 					"which: chain (the default) is everything the host presented, leaf the end-entity " +
 					"certificate alone, and issuers the chain without the leaf, which is what a ca-bundle " +
-					"behind a private CA has to hold. A presented chain is what the host chose to send and " +
+					"behind a private CA has to hold. A file's leaf is found by who issued whom, whichever " +
+					"order the file is in. A presented chain is what the host chose to send and " +
 					"may be incomplete: this reports what arrived rather than filling the gap from a trust " +
 					"store, so a bundle never silently differs from what the server serves. The PEM comes " +
 					"back in the response. " + overMCPReadsAFile,
@@ -671,7 +672,8 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 	if err != nil {
 		return nil, err
 	}
-	leaf := certs[0]
+	o := orderOf(certs, state != nil)
+	leaf := o.leaf()
 	sum := sha256.Sum256(leaf.Raw)
 	pairs := []view.Pair{
 		{Key: "subject", Value: orEmpty(leaf.Subject.String())},
@@ -685,7 +687,7 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 		{Key: "public-key", Value: publicKeyOf(leaf)},
 	}
 	pairs = append(pairs, usagePairs(leaf)...)
-	pairs = append(pairs, view.Pair{Key: "chain", Value: verify(certs, hostOf(state))})
+	pairs = append(pairs, view.Pair{Key: "chain", Value: verify(o.fromLeaf(), hostOf(state))})
 	// Beside the date it is about. expires-in counts down to an end that a
 	// certificate not yet valid is a long way from, which read as a sound one.
 	if now := time.Now(); now.Before(leaf.NotBefore) {
@@ -695,7 +697,7 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 	if state != nil {
 		pairs = append(pairs, view.Pair{Key: "tls", Value: protocolOf(state.Version)})
 	}
-	return view.KeyValue{Pairs: append(pairs, namePairs(leaf)...)}, nil
+	return view.KeyValue{Pairs: append(pairs, namePairs(leaf)...), Warnings: o.untold()}, nil
 }
 
 // keyUsageNames and extKeyUsageNames spell the bits a certificate's key usage
@@ -868,25 +870,37 @@ func namePairs(c *x509.Certificate) []view.Pair {
 }
 
 func runChain(ctx context.Context, req plugin.Request) (view.View, error) {
-	certs, _, err := loadCerts(ctx, req, req.String("target"), dialTimeout(req))
+	certs, state, err := loadCerts(ctx, req, req.String("target"), dialTimeout(req))
 	if err != nil {
 		return nil, err
 	}
-	// Chain renders leaf-first, each certificate nested under its issuer's
-	// presenter position.
-	var build func(i int) []view.Node
-	build = func(i int) []view.Node {
-		if i >= len(certs) {
-			return nil
+	// Leaf first, each certificate over the one that issued it. What issued none
+	// of them stands beside the chain and says so: drawn inside it, a stray
+	// certificate read as the issuer of the one before it.
+	var draw func(l *link) view.Node
+	draw = func(l *link) view.Node {
+		n := view.Node{
+			Label:  nameOf(l.cert),
+			Detail: fmt.Sprintf("expires %s (%s)", l.cert.NotAfter.Format("2006-01-02"), humanUntil(l.cert.NotAfter)),
 		}
-		c := certs[i]
-		return []view.Node{{
-			Label:    nameOf(c),
-			Detail:   fmt.Sprintf("expires %s (%s)", c.NotAfter.Format("2006-01-02"), humanUntil(c.NotAfter)),
-			Children: build(i + 1),
-		}}
+		for _, issuer := range l.issuers {
+			n.Children = append(n.Children, draw(issuer))
+		}
+		return n
 	}
-	return view.Tree{Roots: build(0)}, nil
+	o := orderOf(certs, state != nil)
+	tree := view.Tree{Warnings: o.untold()}
+	for i, l := range o.roots {
+		n := draw(l)
+		switch {
+		case l.again:
+			n.Detail += ", a second copy of one above"
+		case i > 0 && o.told:
+			n.Detail += ", unrelated: it issued none of the certificates above"
+		}
+		tree.Roots = append(tree.Roots, n)
+	}
+	return tree, nil
 }
 
 // runPEM hands back the certificates themselves, in the encoding every other
@@ -899,11 +913,11 @@ func runPEM(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, view.Errorf("cert.out.dash", "%q is not written to standard output, and nothing was written", out).
 			WithHint("leave " + req.Surface().InputName("out") + " out to print it").WithInput("out")
 	}
-	certs, _, err := loadCerts(ctx, req, target, dialTimeout(req))
+	certs, state, err := loadCerts(ctx, req, target, dialTimeout(req))
 	if err != nil {
 		return nil, err
 	}
-	chosen, verr := include(req.Surface(), certs, req.String("include"))
+	chosen, warnings, verr := include(req.Surface(), certs, state != nil, req.String("include"))
 	if verr != nil {
 		return nil, verr
 	}
@@ -913,10 +927,10 @@ func runPEM(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 
 	if out == "" {
-		return view.Text{Body: body}, nil
+		return view.Text{Body: body, Warnings: warnings}, nil
 	}
 	if req.DryRun {
-		return view.Text{Body: fmt.Sprintf("would write %s from %s to %s",
+		return view.Text{Warnings: warnings, Body: fmt.Sprintf("would write %s from %s to %s",
 			format.Count(len(chosen), "certificate", "certificates"), textclean.Address(target), out)}, nil
 	}
 	path := pathguard.ExpandTilde(out)
@@ -938,7 +952,7 @@ func runPEM(ctx context.Context, req plugin.Request) (view.View, error) {
 	if err := atomicfile.Write(path, []byte(body), 0o644); err != nil {
 		return nil, view.Errorf("cert.out.unwritable", "writing %s: %v", path, err).WithInput("out")
 	}
-	return view.Text{Body: fmt.Sprintf("wrote %s from %s to %s (%d bytes, mode 0644)",
+	return view.Text{Warnings: warnings, Body: fmt.Sprintf("wrote %s from %s to %s (%d bytes, mode 0644)",
 		format.Count(len(chosen), "certificate", "certificates"), textclean.Address(target), out, len(body))}, nil
 }
 
@@ -949,22 +963,41 @@ func runPEM(ctx context.Context, req plugin.Request) (view.View, error) {
 // bundle a trust store takes. A chain of one certificate has no issuers in it,
 // and saying so beats handing back an empty file that fails later somewhere
 // with no explanation.
-func include(sf plugin.Surface, certs []*x509.Certificate, which string) ([]*x509.Certificate, *view.Error) {
+//
+// A certificate that issued nothing in the leaf's chain is not one of its
+// issuers, wherever it stood, and is left out and named: in a trust store it
+// would vouch for whatever its own key signs. The chain itself is what arrived,
+// in the order it did.
+func include(sf plugin.Surface, certs []*x509.Certificate, live bool, which string) ([]*x509.Certificate, []view.Error, *view.Error) {
 	switch which {
 	case "", "chain":
-		return certs, nil
+		return certs, nil, nil
 	case "leaf":
-		return certs[:1], nil
+		o := orderOf(certs, live)
+		return []*x509.Certificate{o.leaf()}, o.untold(), nil
 	case "issuers":
-		if len(certs) < 2 {
-			return nil, view.Errorf("cert.chain.leafonly",
-				"only the leaf certificate was presented, so there are no issuers to print").
-				WithHint("many servers omit their intermediates; " + sf.InputName("include") +
-					" set to chain prints what did arrive").WithInput("include")
+		o := orderOf(certs, live)
+		if !o.told {
+			return certs[1:], o.untold(), nil
 		}
-		return certs[1:], nil
+		issuers, others := o.issuers(), o.unrelated()
+		hint := "many servers omit their intermediates; " + sf.InputName("include") + " set to chain prints what did arrive"
+		switch {
+		case len(issuers) == 0 && len(others) == 0:
+			return nil, nil, view.Errorf("cert.chain.leafonly",
+				"only the leaf certificate was presented, so there are no issuers to print").
+				WithHint(hint).WithInput("include")
+		case len(issuers) == 0:
+			return nil, nil, view.Errorf("cert.chain.unrelated",
+				"nothing here issued the leaf %s, so there are no issuers to print, and these are unrelated to it: %s",
+				nameOf(o.leaf()), someNames(others)).WithHint(hint).WithInput("include")
+		case len(others) == 0:
+			return issuers, nil, nil
+		}
+		return issuers, []view.Error{{Code: "cert.chain.unrelated", Advisory: true,
+			Message: "left out as unrelated, having issued nothing in the leaf's chain: " + someNames(others)}}, nil
 	}
-	return nil, view.Errorf("cert.include.invalid", "unknown include %q", which).
+	return nil, nil, view.Errorf("cert.include.invalid", "unknown include %q", which).
 		WithHint("one of: chain, issuers, leaf").WithInput("include")
 }
 
@@ -1171,6 +1204,11 @@ func expiryChain(ctx context.Context, req plugin.Request, target string, timeout
 	}
 	if len(chain) == 0 {
 		return nil, nil, view.Errorf("cert.none", "no certificate in %s", textclean.Address(target))
+	}
+	// A row names the certificate that decides it when it is not the leaf, so the
+	// leaf of a file written root first is found here as cert.inspect finds it.
+	if state == nil {
+		chain = orderOf(chain, false).fromLeaf()
 	}
 	return chain, state, nil
 }
