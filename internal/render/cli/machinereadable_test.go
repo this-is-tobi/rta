@@ -221,6 +221,28 @@ func TestATabSurvivesYAMLInAnErrorToo(t *testing.T) {
 	}
 }
 
+// What is printed is read by other programs, and a commit of digits and one e is
+// a number to most of them when it has no quotes. A number with an exponent is one
+// to all only with a point in it.
+func TestYAMLSaysTheSameToAnotherReader(t *testing.T) {
+	v := view.Table{
+		Columns: []view.Column{{Name: "Hash"}, {Name: "At"}},
+		Rows:    [][]string{{"83532e6", "12:30:45"}, {"83532f6", "8080:80"}},
+	}
+	out := render(t, v, YAML)
+	for _, want := range []string{`- "83532e6"`, `- "12:30:45"`, "- 83532f6\n", "- 8080:80\n", `Hash: "83532e6"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %s in\n%s", want, out)
+		}
+	}
+	for n, want := range map[any]string{1e-8: "1.0e-08", 1.5e21: "1.5e+21", 0.5: "0.5", 1500.0: "1500.0", json.Number("1e-30"): "1.0e-30"} {
+		got, err := yaml.Marshal(yamlSafe(map[string]any{"rate": n}))
+		if err != nil || strings.TrimSpace(string(got)) != "rate: "+want {
+			t.Errorf("%v is written %s, %v, want %s", n, got, err, want)
+		}
+	}
+}
+
 // …and nothing that does not need quoting gets it, or every yaml output rta
 // produces becomes a wall of escapes for no reason.
 func TestOnlyTheValuesThatNeedQuotingGetIt(t *testing.T) {

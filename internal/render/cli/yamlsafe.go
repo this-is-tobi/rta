@@ -47,6 +47,11 @@ func yamlSafe(v any) any {
 		return t
 	case json.Number:
 		return plainNumber(t)
+	case float64:
+		if text := strconv.FormatFloat(t, 'g', -1, 64); strings.Contains(text, "e") {
+			return plainNumber(text)
+		}
+		return t
 	case map[string]any:
 		quoted := make(map[any]any)
 		out := make(map[string]any, len(t))
@@ -82,7 +87,10 @@ func yamlSafe(v any) any {
 // and a space. Found by adding it to the hostile strings every format is
 // swept with; the encoder quotes the other indicators itself. The rule is
 // yamlguard's, which the config and the manifests are written by too.
-func needsQuotedValue(s string) bool { return yamlguard.NeedsQuotes(s) }
+//
+// What is printed here is read by other programs, which take more for a number
+// than the encoder does, so that is quoted as well (yamlguard.TakenForAnother).
+func needsQuotedValue(s string) bool { return yamlguard.NeedsQuotes(s) || yamlguard.TakenForAnother(s) }
 
 // needsQuotedKey is a map key the encoder would write as itself and every
 // parser would read as another, or reject: what a value needs (above), and a
@@ -99,18 +107,18 @@ func needsQuotedValue(s string) bool { return yamlguard.NeedsQuotes(s) }
 // contains a newline survives as a block scalar, so the value case has never
 // needed this half.
 //
-// One more is a key's alone, found the same way, by writing every hostile
-// string as a column name and reading the record back: the encoder writes
-// `<<` bare, which every parser takes for YAML's merge key, and the string
-// after it failed the whole document. A SQL alias can be one. The indicators
-// that mean something only alone or elsewhere in a line — `?`, `:`, `-`, `|`,
-// a flow bracket — the encoder already quotes.
+// Among what a value needs is `<<`, found the same way, by writing every hostile
+// string as a column name and reading the record back: the encoder writes it
+// bare, which every parser takes for YAML's merge key, and the string after it
+// failed the whole document. A SQL alias can be one. The indicators that mean
+// something only alone or elsewhere in a line — `?`, `:`, `-`, `|`, a flow
+// bracket — the encoder already quotes.
 //
 // The keys that do not need it are left as the strings they are, and a map
 // without such a key is written exactly as it was: the encoder orders both
 // kinds of map by the key's text, so quoting a key moves nothing.
 func needsQuotedKey(k string) bool {
-	return needsQuotedValue(k) || strings.ContainsRune(k, '\n') || k == "<<"
+	return needsQuotedValue(k) || strings.ContainsRune(k, '\n')
 }
 
 // quotedScalar is a string that writes itself as a double-quoted YAML scalar,
@@ -128,9 +136,10 @@ func (q quotedScalar) MarshalYAML() ([]byte, error) {
 // plainNumber is a number that writes itself as the digits it was given: one
 // no Go number holds exactly, which ToMap leaves as its json.Number. A
 // json.Number is a string underneath, and the encoder quoted it, so
-// 12345678901234567.89 came back a string.
+// 12345678901234567.89 came back a string. One with an exponent is written so that
+// every reader takes it for a number, which the encoder's 1e-08 is not to all.
 type plainNumber json.Number
 
 func (n plainNumber) MarshalYAML() ([]byte, error) {
-	return []byte(n), nil
+	return []byte(yamlguard.Number(string(n))), nil
 }

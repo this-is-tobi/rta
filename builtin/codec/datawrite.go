@@ -405,7 +405,7 @@ func (s *yamlWriter) value(v any, indent int) {
 			s.value(item, indent+2)
 		}
 	case json.Number:
-		s.text(yamlNumber(string(t)))
+		s.text(yamlguard.Number(string(t)))
 	case notFinite:
 		s.text(string(t))
 	case string:
@@ -426,23 +426,6 @@ func nested(v any) bool {
 		return len(t) > 0
 	}
 	return false
-}
-
-// yamlNumber is a number as written, but for one with an exponent, which not
-// every reader of YAML takes for a number unless it has a point as well.
-func yamlNumber(n string) string {
-	if !strings.ContainsAny(n, "eE") {
-		return n
-	}
-	f, err := strconv.ParseFloat(n, 64)
-	if err != nil {
-		return n
-	}
-	out := strconv.FormatFloat(f, 'g', -1, 64)
-	if !strings.ContainsAny(out, ".e") {
-		out += ".0"
-	}
-	return out
 }
 
 // string writes a string: with no quotes where it reads back so, on the line or,
@@ -501,13 +484,11 @@ func (s *yamlWriter) unquoted(text string) bool {
 // unquoted reports whether text written with no quotes, on a line or as a
 // block, is read as the string it is.
 func unquoted(text string) bool {
-	if token.IsNeedQuoted(text) || yamlguard.NeedsQuotes(text) {
+	if token.IsNeedQuoted(text) || yamlguard.NeedsQuotes(text) || yamlguard.TakenForAnother(text) {
 		return false
 	}
 	switch {
 	case text == "?", text == "---", strings.HasPrefix(text, "..."), strings.HasSuffix(text, "<<"):
-		return false
-	case strings.EqualFold(strings.TrimLeft(text, "+-"), ".inf"), strings.EqualFold(text, ".nan"):
 		return false
 	// A block is as far to the right as its first line that is not blank.
 	case strings.Trim(text, "\n") == "", strings.HasPrefix(strings.TrimLeft(text, "\n"), " "):
