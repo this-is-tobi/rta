@@ -1045,7 +1045,7 @@ func (m Model) updateSearch(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// A call typed as the hints write one opens its form with what it
 		// stated, for the person to read and send: nothing runs from the bar
 		// that would not have run before, it only arrives filled in.
-		_, given := searchCall(m.query)
+		_, given := searchCall(m.query, m.reg.Capability)
 		stated, refused := givenValues(c, given)
 		if refused != "" {
 			m.searchEditing = true
