@@ -226,7 +226,7 @@ rta note rm 4 --yes
 
 ## `--help`
 
-Every command's `--help` says what it does in a line, then how to type it (`USAGE`), its `ARGUMENTS`, `EXAMPLES` and `FLAGS`, and ends with the `DETAILS` that explain the rest, laid out for the width of your terminal — eighty columns in a pipe, `COLUMNS` when you set it. `FLAGS` is what this command takes, and `COMMON FLAGS` after it is what every command has: how an answer is drawn, in which format, and what makes it an exit status. `--dry-run` and `--yes` are with the first, and only where the command writes or has something to preview.
+Every command's `--help` says what it does in a line, then how to type it (`USAGE`), its `ARGUMENTS`, `EXAMPLES` and `FLAGS`, and ends with the `DETAILS` that explain the rest, laid out for the width of your terminal — eighty columns in a pipe, `COLUMNS` when you set it. `FLAGS` is what this command takes; `CONNECTION FLAGS`, on a command that reaches a service, is where it is asked and as whom; and `COMMON FLAGS` after them is what every command has: how an answer is drawn, in which format, and what makes it an exit status. `--dry-run` and `--yes` are with the first, and only where the command writes or has something to preview.
 
 ```bash
 rta cert expiry --help

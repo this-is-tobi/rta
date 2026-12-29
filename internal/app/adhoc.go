@@ -38,6 +38,9 @@ import (
 // states the same connection for the same reason. Nothing here is a grant, and
 // none of it is recorded as an agent's call.
 
+// adHocFlags are the flags addAdHocFlags adds.
+var adHocFlags = []string{"kube", "secret", "secrets-from"}
+
 // addAdHocFlags gives a connection-bearing capability the flags that state a
 // connection on its own command line.
 //
@@ -53,7 +56,7 @@ func addAdHocFlags(cmd *cobra.Command, c plugin.Capability) {
 	if !plugin.Profilable(c) || !plugin.Tunnellable([]plugin.Capability{c}) {
 		return
 	}
-	for _, name := range []string{"kube", "secret", "secrets-from"} {
+	for _, name := range adHocFlags {
 		if cmd.Flags().Lookup(name) != nil {
 			return
 		}
@@ -66,6 +69,9 @@ func addAdHocFlags(cmd *cobra.Command, c plugin.Capability) {
 		"it from the cluster, kv:<entry> from the local store — never the credential itself")
 	cmd.Flags().String("secrets-from", "", "which cluster `context/namespace` holds the Secrets --secret reads, "+
 		"when the service is reached directly and not through --kube")
+	for _, name := range adHocFlags {
+		_ = cmd.Flags().SetAnnotation(name, annotConnection, []string{"true"})
+	}
 }
 
 // adHocConnection is the connection the command line states, and whether it

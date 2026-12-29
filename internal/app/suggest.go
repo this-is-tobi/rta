@@ -377,17 +377,28 @@ func unknownBeforeFlag(cmd *cobra.Command) error {
 // unexpected argument and shown a usage line with no flag in it; the person
 // typed the value they meant to check against, and the flag that takes it,
 // --expect, is what the sentence has to say. "" for a command with none.
+//
+// The flags of the question, and those of the connection only where it has no other: the
+// sentence has room for four, and a word typed after `rta github pr list` is a repository
+// or a state and never the file of a certificate authority.
 func valueFlagsHint(cmd *cobra.Command) string {
-	var names []string
+	var names, connection []string
 	cmd.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) {
-		if f.Hidden || f.Name == "help" || f.Name == "profile" || f.Value.Type() == "bool" || f.Value.Type() == "count" {
+		if f.Hidden || f.Name == "help" || commonFlag(cmd, f) || f.Value.Type() == "bool" || f.Value.Type() == "count" {
 			return
 		}
 		if _, credential := f.Annotations[annotCredential]; credential {
 			return
 		}
+		if f.Annotations[annotConnection] != nil {
+			connection = append(connection, "--"+f.Name)
+			return
+		}
 		names = append(names, "--"+f.Name)
 	})
+	if len(names) == 0 {
+		names = connection
+	}
 	if len(names) == 0 {
 		return ""
 	}
