@@ -772,6 +772,9 @@ func TestStatusReferenceIsOfflineAndComplete(t *testing.T) {
 	if all := v.(view.Table); all.Total < 60 {
 		t.Errorf("every code: %d rows, want the whole of net/http's list", all.Total)
 	}
+	if i := slices.IndexFunc(v.(view.Table).Rows, func(r []string) bool { return r[2] == "" }); i >= 0 {
+		t.Errorf("a code with nothing said of it: %v", v.(view.Table).Rows[i])
+	}
 
 	_, err = runStatus(context.Background(), plugin.NewRequest(map[string]any{"code": "teapot"}, false, false))
 	if ve := view.AsError(err, "x"); ve.Code != "http.status.badcode" || ve.Hint == "" {
@@ -780,6 +783,53 @@ func TestStatusReferenceIsOfflineAndComplete(t *testing.T) {
 	_, err = runStatus(context.Background(), plugin.NewRequest(map[string]any{"code": "299"}, false, false))
 	if ve := view.AsError(err, "x"); ve.Code != "http.status.unknown" {
 		t.Errorf("unknown code = %+v", ve)
+	}
+}
+
+// net/http has the names some codes had before RFC 9110. The card, the table and
+// the completion have the name in force, and the older ones beside it: they are
+// what a server's log and a framework's constant say.
+func TestACodeHasItsNameOfTodayAndIsFoundByTheOlderOnes(t *testing.T) {
+	run := func(code string) view.View {
+		t.Helper()
+		v, err := runStatus(context.Background(), plugin.NewRequest(map[string]any{"code": code}, false, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	table := run("4xx").(view.Table)
+	offered := suggestStatusCodes(context.Background(), plugin.Request{})
+	for code, names := range map[string][]string{
+		"413": {"Content Too Large", "Payload Too Large", "Request Entity Too Large"},
+		"414": {"URI Too Long", "Request-URI Too Long"},
+		"416": {"Range Not Satisfiable", "Requested Range Not Satisfiable"},
+		"422": {"Unprocessable Content", "Unprocessable Entity"},
+	} {
+		card := run(code).(view.KeyValue)
+		if got := card.Pairs[1]; got.Key != "text" || got.Value != names[0] {
+			t.Errorf("the text of %s is %q, want %q", code, got.Value, names[0])
+		}
+		if last := card.Pairs[len(card.Pairs)-1]; !strings.Contains(last.Value, "RFC 9110") {
+			t.Errorf("%s has its name from RFC 9110 and is defined in %q", code, last.Value)
+		}
+		row := slices.IndexFunc(table.Rows, func(r []string) bool { return r[0] == code })
+		offer := slices.IndexFunc(offered, func(s string) bool { return strings.HasPrefix(s, code+"\t") })
+		if row < 0 || offer < 0 {
+			t.Fatalf("%s is not listed", code)
+		}
+		if table.Rows[row][1] != names[0] {
+			t.Errorf("the table calls %s %q, want %q", code, table.Rows[row][1], names[0])
+		}
+		for _, name := range names {
+			for where, text := range map[string]string{
+				"card": fmt.Sprint(card.Pairs), "table": strings.Join(table.Rows[row], " "), "completion": offered[offer],
+			} {
+				if !strings.Contains(text, name) {
+					t.Errorf("the %s does not find %s by %q: %s", where, code, name, text)
+				}
+			}
+		}
 	}
 }
 
