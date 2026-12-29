@@ -147,7 +147,7 @@ func (f statusFiles) ReadDir(path string) ([]os.FileInfo, error) {
 	if f.whole == nil {
 		return listed, err
 	}
-	hasGit := slices.ContainsFunc(listed, func(info os.FileInfo) bool { return info.Name() == gitDirName })
+	listed, hasGit := f.withoutGitDir(path, listed)
 	if hasGit && untracked && f.nested.at(path) {
 		*f.whole = append(*f.whole, path+"/")
 		return nil, nil
@@ -160,6 +160,29 @@ func (f statusFiles) ReadDir(path string) ([]os.FileInfo, error) {
 		*f.whole = append(*f.whole, dir+"/")
 		return true
 	}), err
+}
+
+// withoutGitDir is listed, what is in the directory path, without the git directory there, and
+// whether there is one.
+//
+// By whatever name it is listed. Where a system takes .GIT for .git, a repository copied so is
+// one, and go-git, which leaves out the one name, listed all that is in it as untracked: the
+// diff then showed its config, with what is secret in it.
+func (f statusFiles) withoutGitDir(path string, listed []os.FileInfo) ([]os.FileInfo, bool) {
+	found := false
+	rest := slices.DeleteFunc(listed, func(info os.FileInfo) bool {
+		if !isGitDirName(info.Name()) {
+			return false
+		}
+		is := info.Name() == gitDirName
+		if !is {
+			git, err := f.Filesystem.Lstat(pathpkg.Join(path, gitDirName))
+			is = err == nil && os.SameFile(info, git)
+		}
+		found = found || is
+		return is
+	})
+	return rest, found
 }
 
 // unlistedDirs is each directory of a working tree that git tracks nothing in and that could

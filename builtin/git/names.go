@@ -5,13 +5,16 @@ import (
 	"errors"
 	"fmt"
 	iofs "io/fs"
+	"maps"
 	"os"
 	pathpkg "path"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/format/index"
 	"github.com/go-git/go-git/v5/plumbing/object"
 )
 
@@ -98,9 +101,12 @@ func (f treeFiles) ReadDir(name string) ([]os.FileInfo, error) {
 // other names, and what it answers is read back (truePath). One that starts as those do has
 // one too, so that no two names are ever given as one.
 //
+// So has one with a slash in it, which a tree written by hand can hold: read back, its parts
+// would be names of their own, and `a/rta-name-62` the `b` of the directory a.
+//
 // A `..` and a `.git` are left for go-git to refuse: git tracks nothing by those names.
 func standIn(name string) string {
-	if !strings.HasPrefix(name, standInStart) && !strings.Contains(name, `\`) && !shortNameOfGit(name) {
+	if !strings.HasPrefix(name, standInStart) && !strings.ContainsAny(name, `\/`) && !shortNameOfGit(name) {
 		return name
 	}
 	return standInStart + hex.EncodeToString([]byte(name))
@@ -115,6 +121,36 @@ func shortNameOfGit(name string) bool {
 		if len(name) >= len(git) && strings.EqualFold(name[:len(git)], git) {
 			after := name[len(git):]
 			return after == "" && git != gitDirName || after != "" && strings.IndexByte(" .:", after[0]) >= 0
+		}
+	}
+	return false
+}
+
+// isGitDirName reports whether a system may take name for .git: in letters of another case, as
+// macOS does, or with characters in it that its older disks pass over. git tracks nothing by
+// any of these names, whatever the system it runs on.
+func isGitDirName(name string) bool {
+	if len(name) < len(gitDirName) || name[0] != '.' && name[0] < utf8.RuneSelf {
+		return false
+	}
+	return strings.EqualFold(strings.Map(func(r rune) rune {
+		if r >= 0x200c && r <= 0x200f || r >= 0x202a && r <= 0x202e || r >= 0x206a && r <= 0x206f || r == 0xfeff {
+			return -1
+		}
+		return r
+	}, name), gitDirName)
+}
+
+// noFileOf reports whether git keeps no file by path, in any repository: one that leads into
+// the git directory or out of the working tree, or that has a name of nothing in it.
+//
+// **An index, and a tree, can hold one all the same.** Neither is checked as it is read, by git
+// or by go-git, only as a file is made of it. The diff read what is on the disk by that path,
+// and showed the config of the repository, with what is secret in it, as a file that changed.
+func noFileOf(path string) bool {
+	for name := range strings.SplitSeq(path, "/") {
+		if name == "" || name == "." || name == ".." || isGitDirName(name) {
+			return true
 		}
 	}
 	return false
@@ -151,16 +187,39 @@ func renamedBy(path string, of func(string) string) string {
 }
 
 // trueNames puts each path of status under its true name.
-func trueNames(status git.Status) {
-	real := git.Status{}
+//
+// An entry of HEAD with a slash in its name was compared as one name, and what the index and
+// the disk have by that path as another: it reads as deleted, beside a file that was added or
+// is not tracked. What HEAD has there, by head, and the index, by entryOf, say which it is.
+func trueNames(status git.Status, head *headFiles, entryOf func(string) *index.Entry) {
+	real, whole := git.Status{}, []string{}
 	for path, fs := range status {
-		if name := truePath(path); name != path {
-			delete(status, path)
+		name := truePath(path)
+		if name == path {
+			continue
+		}
+		delete(status, path)
+		if strings.Count(name, "/") > strings.Count(path, "/") {
+			whole = append(whole, name)
+		} else {
 			real[name] = fs
 		}
 	}
-	for path, fs := range real {
-		status[path] = fs
+	maps.Copy(status, real)
+	for _, name := range whole {
+		fs, was, is := status[name], head.entry(name), entryOf(name)
+		switch {
+		case is == nil && fs == nil:
+			status[name] = &git.FileStatus{Staging: git.Deleted, Worktree: git.Unmodified}
+		case fs == nil || fs.Staging != git.Added:
+			// markTakenOut has the one that is deleted and not tracked.
+		case was != nil && was.Hash == is.Hash && was.Mode == is.Mode:
+			if fs.Staging = git.Unmodified; fs.Worktree == git.Unmodified {
+				delete(status, name)
+			}
+		default:
+			fs.Staging = git.Modified
+		}
 	}
 }
 

@@ -291,7 +291,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	if err != nil {
 		return nil, notes, err
 	}
-	trueNames(status)
+	trueNames(status, head, entryOf)
 	markTakenOut(repo, status, budget)
 	for _, dir := range whole {
 		status[dir] = &git.FileStatus{Staging: git.Untracked, Worktree: git.Untracked}
