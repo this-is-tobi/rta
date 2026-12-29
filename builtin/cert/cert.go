@@ -486,7 +486,7 @@ func readPEM(req plugin.Request, path string) ([]*x509.Certificate, error) {
 			}
 		}
 	}
-	rest := data
+	rest := unmarked(data)
 	for {
 		before := rest
 		var block *pem.Block
@@ -590,6 +590,18 @@ const (
 	pemBegin = "-----BEGIN "
 	pemEnd   = "-----END "
 )
+
+// utf8BOM is the byte order mark an editor or a shell on Windows puts before the
+// text it saves as UTF-8.
+const utf8BOM = "\xef\xbb\xbf"
+
+// unmarked is data without the byte order mark a BEGIN line stands behind, which
+// keeps it from the start of the line where pem.Decode looks for it. The mark is
+// inside the file as well as at its start once two files that each had one are
+// joined, and there the certificate behind it was left out with nothing said.
+func unmarked(data []byte) []byte {
+	return bytes.ReplaceAll(bytes.TrimPrefix(data, []byte(utf8BOM)), []byte("\n"+utf8BOM+pemBegin), []byte("\n"+pemBegin))
+}
 
 // endsInsideBlock reports whether data's last PEM block has no END line after
 // its BEGIN line: the file stops inside it.
