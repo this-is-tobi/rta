@@ -154,3 +154,25 @@ func TestTheHeaderSaysWhileTheStoreIsUnlocked(t *testing.T) {
 		t.Errorf("the header does not say the store is unlocked:\n%s", header)
 	}
 }
+
+// With no store on this machine nothing locks it, and a page about it asked for
+// "the passphrase this store is locked with" before it said that there is none.
+// What reveals a value keeps its form, and so does what makes the store.
+func TestAPageAboutTheStoreAsksForNoPassphraseWhileThereIsNone(t *testing.T) {
+	m, _ := kvModel(t)
+	quick := 0
+	for _, c := range m.reg.Capabilities() {
+		if !strings.HasPrefix(c.ID, "kv.") || !hasInput(c, "passphrase") || slices.ContainsFunc(c.Inputs, requiredHere) {
+			continue
+		}
+		_, runs := m.quickRun(c)
+		if want := c.Safety == plugin.Read && !c.Reveals; runs != want {
+			t.Errorf("%s runs at once with no store to open: %v, want %v", c.ID, runs, want)
+		} else if runs {
+			quick++
+		}
+	}
+	if quick < 3 {
+		t.Errorf("%d pages ran at once, want kv.list, kv.overview and kv.tree among them", quick)
+	}
+}

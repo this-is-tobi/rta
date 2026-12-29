@@ -2,6 +2,7 @@ package kv
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -163,6 +164,25 @@ func TestTheNoStoreSentenceIsSpelledForTheSurfaceThatSaysIt(t *testing.T) {
 	} {
 		if got := NoStoreReason(sf, entries); got != want {
 			t.Errorf("%v: %q, want %q", sf, got, want)
+		}
+	}
+}
+
+// On a screen, where there is no store the page and its tile name the key that
+// makes one, which both of them answer.
+func TestAPageAboutNoStoreNamesTheKeyThatMakesOne(t *testing.T) {
+	setup(t)
+	for h, want := range map[string]string{"kv.overview": "select it, press a to add", "kv.status": "press a to add the first key"} {
+		c := capabilityOf(t, h)
+		if !slices.ContainsFunc(c.Actions, func(a plugin.Action) bool { return a.Key == "a" && a.Target == "kv.set" }) {
+			t.Fatalf("premise: %s adds an entry with a", h)
+		}
+		v, err := c.Run(context.Background(), plugin.NewRequest(nil, false, false).WithSurface(plugin.SurfaceTUI))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if raw := fmt.Sprintf("%+v", v); !strings.Contains(raw, want) {
+			t.Errorf("%s: %s", h, raw)
 		}
 	}
 }

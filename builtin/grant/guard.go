@@ -245,7 +245,7 @@ func guardLine(sf plugin.Surface, held []core.Grant, verr *view.Error) string {
 			", then " + sf.Call("grant.guard.on")
 	}
 	if !guard.Enabled() {
-		return "off — any process running as you can issue a grant (" + sf.Call("grant.guard.on") + ")"
+		return "off — any process running as you can issue a grant (`" + sf.Call("grant.guard.on") + "`)"
 	}
 	since := format.Clock(guard.Created())
 	if guard.Remote() {

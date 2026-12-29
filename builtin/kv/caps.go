@@ -1438,15 +1438,25 @@ func (f storeFacts) lock(unlocks string) []view.Pair {
 // compact answer): one line, when the file changed and how big it is, since the
 // path fits no tile and the line is the one a glance reads it for. When it changed
 // comes first, because a tile cuts a line from its end. A store that is not there
-// says so, and what makes one, in a few words.
+// says which key of the tile makes one, in the words the narrowest tile holds
+// whole: the key answers on the tile that is selected, and on no other.
 func (f storeFacts) whereOn(tile bool) []view.Pair {
 	if !tile {
 		return f.where
 	}
 	if f.mode == "" {
-		return []view.Pair{{Key: "state", Value: plugin.SurfaceTUI.CapabilityName("kv.set") + " creates one"}}
+		return []view.Pair{{Key: "state", Value: "select it, press a to add"}}
 	}
 	return []view.Pair{{Key: "store", Value: "changed " + format.Ago(f.changed) + " · " + format.Bytes(f.size)}}
+}
+
+// firstEntry is NoStoreNext for a page about the store. On a screen that page
+// answers a key for it, so the key is named rather than a call to go and type.
+func firstEntry(sf plugin.Surface) string {
+	if sf == plugin.SurfaceTUI {
+		return "press a to add the first key, and choose the passphrase or the key file that locks it"
+	}
+	return NoStoreNext(sf, plugin.Placeholder("key"))
 }
 
 func readStoreFacts(req plugin.Request) (storeFacts, *view.Error) {
@@ -1457,7 +1467,7 @@ func readStoreFacts(req plugin.Request) (storeFacts, *view.Error) {
 	case os.IsNotExist(err):
 		return storeFacts{where: append(where, view.Pair{
 			Key:   "state",
-			Value: "no store yet — " + NoStoreNext(req.Surface(), plugin.Placeholder("key")),
+			Value: "no store yet — " + firstEntry(req.Surface()),
 		})}, nil
 	case err != nil:
 		return storeFacts{}, view.Errorf("kv.store.unreadable", "reading %s: %v", path, err)
