@@ -74,7 +74,7 @@ func TestAnInvalidRowSortsWithTheFailuresAndNotByItsEndDate(t *testing.T) {
 		{cells: []string{"fine", "300d", "x", "ok"}, notAfter: time.Now().Add(300 * day)},
 		{cells: []string{"early", "400d", "x", "INVALID — not valid until 2099-01-01"}, notAfter: time.Now().Add(400 * day), failing: true},
 		{cells: []string{"soon", "5d", "x", "WARN <30d"}, notAfter: time.Now().Add(5 * day)},
-		{cells: []string{"down", "-", "-", "ERROR: connecting"}, failing: true},
+		{cells: []string{"down", "", "", "ERROR: connecting"}, failing: true},
 	}
 	soonestFirst(results)
 	var got []string

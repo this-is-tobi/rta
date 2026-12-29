@@ -427,7 +427,7 @@ func usageDetail(ctx context.Context, req plugin.Request, path string,
 // nothing has no share to value.
 func shareCell(size, total int64) view.Cell {
 	if total <= 0 {
-		return view.Plain("—")
+		return view.Plain("")
 	}
 	pct := float64(size) * 100 / float64(total)
 	return view.Number(fmt.Sprintf("%.1f%%", pct), pct)

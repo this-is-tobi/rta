@@ -140,7 +140,7 @@ func (s toolState) behind() bool {
 // prints only a commit hash, a flag that means something else there — and
 // toolsTable's default turned the second into the same word as the first.
 func (s toolState) compared() bool {
-	return s.Installed != "" && s.Installed != "-" && s.Latest != ""
+	return s.Installed != "" && s.Latest != ""
 }
 
 func readTools(ctx context.Context, c *registryClient, raw []string) ([]toolState, *view.Error) {
@@ -155,7 +155,7 @@ func readTools(ctx context.Context, c *registryClient, raw []string) ([]toolStat
 	// host, ten seconds each.
 	var stopped *view.Error
 	for _, t := range tools {
-		st := toolState{tool: t, Installed: "-"}
+		st := toolState{tool: t}
 		if p, err := lookPath(t.Bin); err == nil {
 			st.Where = p
 			st.Installed = installedVersion(ctx, t.Bin, p)
@@ -212,8 +212,8 @@ var versionRe = regexp.MustCompile(`v?(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?
 var storeDirRe = regexp.MustCompile(`^` + versionRe.String() + `$`)
 
 // installedVersion is the version of the binary bin, found at path, from the
-// first of two readers that has one, and "-" when neither does, which reads
-// as unknown, never as current.
+// first of two readers that has one, and "" when neither does, which is
+// unknown, never current.
 //
 // The binary is asked first, with `--version` only: the convention nearly
 // every Go and Rust tool follows, and the one a binary answers alone.
@@ -231,10 +231,7 @@ func installedVersion(ctx context.Context, bin, path string) string {
 	if v := askedVersion(ctx, bin); v != "" {
 		return v
 	}
-	if v := versionOnDisk(path, bin); v != "" {
-		return v
-	}
-	return "-"
+	return versionOnDisk(path, bin)
 }
 
 // askedVersion is the first thing that looks like a version in what the

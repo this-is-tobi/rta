@@ -576,7 +576,7 @@ func TestHooksWithoutRulesAreAsTheyWereOverAConfigurationThatDoesNotRead(t *test
 		t.Fatal(err)
 	}
 	breakRules(t)
-	if r := statusRows(t)["Claude Code"]; r["Hook"] != "installed (plugin)" || r["Next"] != "—" {
+	if r := statusRows(t)["Claude Code"]; r["Hook"] != "installed (plugin)" || r["Next"] != "" {
 		t.Errorf("Claude Code = %q, want its hooks installed and nothing to do", r)
 	}
 	if row := report(t)["hooks"]; row[0] != "ok" {

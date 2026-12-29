@@ -44,13 +44,13 @@ func managersTable(ctx context.Context) view.Table {
 		{Name: "Status", Kind: view.KindStatus},
 	}}
 	for _, m := range managers() {
-		root := "-"
+		root := ""
 		if m.root {
 			root = "yes"
 		}
 		path, err := lookPath(m.bin)
 		if err != nil {
-			t.Add(view.Plain(m.name), view.Plain(m.bin), view.Plain("-"), view.Plain("-"), view.Plain(root), view.Status("absent", view.GradeInfo))
+			t.Add(view.Plain(m.name), view.Plain(m.bin), view.Plain(""), view.Plain(""), view.Plain(root), view.Status("absent", view.GradeInfo))
 			continue
 		}
 		status := view.Status("ok", view.GradeOK)
@@ -77,7 +77,7 @@ func managerVersion(ctx context.Context, m manager) string {
 	}
 	out, verr := run(ctx, argv[0], argv[1:]...)
 	if verr != nil {
-		return "-"
+		return ""
 	}
 	return parseVersion(out)
 }
@@ -85,10 +85,5 @@ func managerVersion(ctx context.Context, m manager) string {
 var versionRE = regexp.MustCompile(`\d+\.\d+[0-9A-Za-z.\-+]*`)
 
 func parseVersion(out string) string {
-	line := firstLine(out, "")
-	v := versionRE.FindString(line)
-	if v == "" {
-		return "-"
-	}
-	return v
+	return versionRE.FindString(firstLine(out, ""))
 }

@@ -278,7 +278,7 @@ func TestTheDiskTableHasInodesOnlyWhenTheyAreHigh(t *testing.T) {
 		}
 		got = append(got, []string{row[0], row[at-1], row[at], row[len(row)-1]})
 	}
-	for i, want := range [][]string{{"/", "60%", "10%", "ok"}, {"/var", "40%", "97%", "ERROR inodes >90%"}, {"/mnt/nas", "25%", "—", "ok"}} {
+	for i, want := range [][]string{{"/", "60%", "10%", "ok"}, {"/var", "40%", "97%", "ERROR inodes >90%"}, {"/mnt/nas", "25%", "", "ok"}} {
 		if !slices.Equal(got[i], want) {
 			t.Errorf("row %d = %v, want %v", i, got[i], want)
 		}

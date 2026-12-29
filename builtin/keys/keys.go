@@ -211,11 +211,7 @@ func keyTable(paths []string) view.Table {
 		// the other against somebody with an account on this machine.
 		cols = append(cols[:3:3], append([]view.Column{{Name: "Exposed"}}, cols[3:]...)...)
 		for i, row := range rows {
-			cell := exposed[i]
-			if cell == "" {
-				cell = "—"
-			}
-			rows[i] = append(row[:3:3], append([]string{cell}, row[3:]...)...)
+			rows[i] = append(row[:3:3], append([]string{exposed[i]}, row[3:]...)...)
 		}
 	}
 	return view.Table{Columns: cols, Rows: rows, Total: len(rows)}

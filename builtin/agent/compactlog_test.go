@@ -77,8 +77,8 @@ func TestOnATerminalTheLogIsFiveColumnsAndOneLinePerCall(t *testing.T) {
 	if !slices.Equal(results, want) {
 		t.Errorf("results = %q\nwant      %q", results, want)
 	}
-	if tbl.Rows[1][3] != "db-password" || tbl.Rows[0][3] != "—" {
-		t.Errorf("the record column is %q and %q, want the record named and a dash for none", tbl.Rows[1][3], tbl.Rows[0][3])
+	if tbl.Rows[1][3] != "db-password" || tbl.Rows[0][3] != "" {
+		t.Errorf("the record column is %q and %q, want the record named and nothing for none", tbl.Rows[1][3], tbl.Rows[0][3])
 	}
 	for i, r := range tbl.Rows {
 		if w := len(strings.Join(r, "  ")); w > 70 {
@@ -444,7 +444,7 @@ func TestSeveralServersUnderOneNameAreOneEntry(t *testing.T) {
 }
 
 // A parked call that names no record is not a call on the record "".
-func TestAParkedCallThatNamesNoRecordShowsADash(t *testing.T) {
+func TestAParkedCallThatNamesNoRecordShowsNone(t *testing.T) {
 	isolate(t)
 	park(t, "note.add")
 	v, err := run(t, "agent.pending", nil)
@@ -452,7 +452,7 @@ func TestAParkedCallThatNamesNoRecordShowsADash(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := v.(view.Table).Rows[0]
-	if row[2] != "—" {
-		t.Errorf("the record cell is %q, want a dash", row[2])
+	if row[2] != "" {
+		t.Errorf("the record cell is %q, want an empty one", row[2])
 	}
 }

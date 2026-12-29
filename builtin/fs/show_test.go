@@ -274,7 +274,7 @@ func TestADirectoryIsShownAsWhatItHolds(t *testing.T) {
 		t.Errorf("b.txt is %q", got)
 	}
 	for _, name := range []string{"sub/", "link → a.txt", "pipe"} {
-		if got := rowFor(t, tbl, name)[1]; got != "—" {
+		if got := rowFor(t, tbl, name)[1]; got != "" {
 			t.Errorf("%s has the size %q, and none was asked for", name, got)
 		}
 	}

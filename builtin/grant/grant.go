@@ -1841,11 +1841,11 @@ func grantsTable(grants []core.Grant, stale func(core.Grant) bool, states []core
 	if opts.tile {
 		capability.Name, left.Name, budget.Name = "Grant", "Left", "Budget"
 	}
-	// An em dash for the same reason the Profile column uses one: an
-	// empty agent is not a wildcard. It is the server launched without a
-	// name, and beside a row that names one the difference is exactly what the
+	// Left empty, as the Profile column is, and never the Record column's
+	// "any": an empty agent is not a wildcard. It is the server launched without
+	// a name, and beside a row that names one the difference is exactly what the
 	// operator needs to see.
-	agent := func(_ int, g core.Grant, _ time.Time) string { return dash(g.Agent) }
+	agent := func(_ int, g core.Grant, _ time.Time) string { return g.Agent }
 	add(true, capability, func(_ int, g core.Grant, _ time.Time) string { return g.Target })
 	add(opts.tile && named, view.Column{Name: "Agent"}, agent)
 	add(artifacts, view.Column{Name: "Artifact"}, func(i int, g core.Grant, _ time.Time) string {
@@ -1854,7 +1854,7 @@ func grantsTable(grants []core.Grant, stale func(core.Grant) bool, states []core
 	add(profiled, view.Column{Name: "Profile"}, func(_ int, g core.Grant, _ time.Time) string {
 		return core.RosterProfile(g.Profile, stale != nil && stale(g))
 	})
-	role := func(_ int, g core.Grant, _ time.Time) string { return dash(g.Role) }
+	role := func(_ int, g core.Grant, _ time.Time) string { return g.Role }
 	// As the gate compares it, byte for byte: a record holding a no-break
 	// space, or a space at its end, is shown quoted with the character named,
 	// never as the record it looks like (textclean.Record). It is the one
@@ -2399,7 +2399,7 @@ func stillStanding(sf plugin.Surface, agent string) string {
 
 // originLabel is how a grant says where it came from.
 //
-// An em dash for a grant sealed before the field existed, and never the word
+// Nothing for a grant sealed before the field existed, and never the word
 // "command": unknown and unattended are different facts, and a display that
 // conflated them would accuse an old grant of something it did not do.
 func originLabel(g core.Grant) string {
@@ -2417,5 +2417,5 @@ func originLabel(g core.Grant) string {
 	if strings.HasPrefix(g.From, core.FromOperatorPrefix) {
 		return g.From
 	}
-	return "—"
+	return ""
 }

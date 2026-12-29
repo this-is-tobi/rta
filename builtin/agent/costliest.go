@@ -101,7 +101,7 @@ func costliest(fig spendFigures, rows []usage.Row, now time.Time, detail bool) (
 		if now.Sub(s.Last) >= time.Hour {
 			last = format.RelativeAt(s.Last, now)
 		}
-		tbl.Add(view.Plain(id), view.Plain(shortLabelOf(s.CLI)), view.Plain(orDash(dearestOf(s.projects))),
+		tbl.Add(view.Plain(id), view.Plain(shortLabelOf(s.CLI)), view.Plain(dearestOf(s.projects)),
 			view.Number(thousands(s.calls), float64(s.calls)), tokenCell(s.tokens),
 			view.Number(dollars(s.usd), s.usd), shareCell(s.usd, total),
 			view.Time(last, s.Last))

@@ -248,10 +248,10 @@ func showDir(ctx context.Context, req plugin.Request, path string) (view.View, e
 // it is, and for a file how large it is. The name a key opens is the entry's own and
 // has no mark (view.Name).
 func entryRow(dir *pathin.Dir, item os.DirEntry) []view.Cell {
-	name, size := view.Name(item.Name()), view.Plain("—")
+	name, size := view.Name(item.Name()), view.Plain("")
 	info, err := dir.Lstat(item.Name())
 	if err != nil {
-		return []view.Cell{name, view.Plain("unreadable"), view.Plain("—")}
+		return []view.Cell{name, view.Plain("unreadable"), view.Plain("")}
 	}
 	switch {
 	case info.IsDir():

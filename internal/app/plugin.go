@@ -395,11 +395,7 @@ func needsInventory() view.View {
 		allowed := set.Allowed(c.Identity.Digest)
 		status, action := "warn", "rta plugin access add "+c.Declared.Name
 		if len(ungranted(c.Declared.Needs, allowed)) == 0 {
-			status, action = "ok", "—"
-		}
-		asks := needNames(c.Declared.Needs)
-		if len(c.Declared.Needs) == 0 {
-			asks = "—"
+			status, action = "ok", ""
 		}
 		// A named path a launch now leaves out (pluginhost.ResolveAllowing): it
 		// was swapped for, or now leads to, what CheckPath refuses. Marked, and
@@ -414,9 +410,9 @@ func needsInventory() view.View {
 				}
 			}
 		}
-		row := []view.Cell{view.Plain(c.Declared.Name), view.Plain(asks), view.Plain(status), view.Plain(action)}
+		row := []view.Cell{view.Plain(c.Declared.Name), view.Plain(needNames(c.Declared.Needs)), view.Plain(status), view.Plain(action)}
 		if named {
-			row = append(row, view.Plain(dashIfNone(strings.Join(shown, ", "))))
+			row = append(row, view.Plain(strings.Join(shown, ", ")))
 		}
 		t.Add(row...)
 	}
@@ -1652,13 +1648,4 @@ func removePaths(cmd *cobra.Command, opts *globalOpts, format cli.Format, c *plu
 	}
 	pairs = append(pairs, view.Pair{Key: "next", Value: next})
 	return cli.Render(cmd.OutOrStdout(), view.KeyValue{Pairs: pairs}, renderOptions(cmd, format, opts.noColor))
-}
-
-// dashIfNone is s, or a dash for an empty cell that would otherwise read as
-// one nobody filled in.
-func dashIfNone(s string) string {
-	if s == "" {
-		return "—"
-	}
-	return s
 }

@@ -395,9 +395,6 @@ func describeKey(path string) []string {
 	if keyType == "" {
 		keyType = "unknown"
 	}
-	if fp == "" {
-		fp = "-"
-	}
 	return []string{path, keyType, lockedCell, eligible, fp}
 }
 

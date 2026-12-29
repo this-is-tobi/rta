@@ -125,7 +125,7 @@ func managerNames() []string {
 func upgradeCommand(m manager, pkg string) string {
 	argv := m.upgrade(pkg)
 	if argv == nil {
-		return "-"
+		return ""
 	}
 	cmd := strings.Join(argv, " ")
 	if m.root {

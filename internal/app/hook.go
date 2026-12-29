@@ -877,23 +877,20 @@ func statusTable(env hook.Env, conds []hookCondition, p hook.Params) view.Table 
 		}
 		health := h.Health()
 		present := health != hook.NotHere && health != hook.NotInstalled
-		last := view.Plain("—")
+		last := view.Plain("")
 		switch {
 		case !h.heard.Last.IsZero():
 			last = view.Ago(h.heard.Last)
 		case present:
 			last = view.Plain("not yet")
 		}
-		today := view.Plain("—")
+		today := view.Plain("")
 		if present || !h.heard.Last.IsZero() {
 			today = view.Count(h.heard.Today)
 		}
-		used := view.Plain("—")
+		used := view.Plain("")
 		if !h.used.IsZero() {
 			used = view.Ago(h.used)
-		}
-		if next == "" {
-			next = "—"
 		}
 		line := statusLineCell(env, h.CLI, health != hook.NotHere, p)
 		t.Add(view.Plain(h.CLI.Label), state, used, last, today, line, view.Plain(next))

@@ -592,10 +592,10 @@ func TestHookStatusSaysLastHeardAndToday(t *testing.T) {
 	rows := statusRows(t)
 	r := rows["Claude Code"]
 	heard := strings.HasSuffix(r["Last Heard"], " ago") || r["Last Heard"] == "just now"
-	if r["Hook"] != "installed (plugin)" || !heard || r["Today"] != "2" || r["Next"] != "—" {
+	if r["Hook"] != "installed (plugin)" || !heard || r["Today"] != "2" || r["Next"] != "" {
 		t.Errorf("Claude Code = %q, want installed (plugin), heard a moment ago, 2 today, nothing next", r)
 	}
-	if r := rows["GitHub Copilot CLI"]; r["Hook"] != "not on this machine" || r["Last Used"] != "—" {
+	if r := rows["GitHub Copilot CLI"]; r["Hook"] != "not on this machine" || r["Last Used"] != "" {
 		t.Errorf("GitHub Copilot CLI = %q, want not on this machine, and never used", r)
 	}
 
@@ -626,7 +626,7 @@ func TestHookStatusSaysWhenEachCLIWasLastUsed(t *testing.T) {
 	if r := rows["Claude Code"]; r["Hook"] != "not installed" || r["Last Used"] != "3h ago" {
 		t.Errorf("Claude Code = %q, want not installed, used 3h ago", r)
 	}
-	if r := rows["Codex"]; r["Last Used"] != "—" {
+	if r := rows["Codex"]; r["Last Used"] != "" {
 		t.Errorf("Codex = %q, want it never used", r)
 	}
 }
@@ -903,7 +903,7 @@ func TestHookInstallNeverWritesYourHooksFile(t *testing.T) {
 	if got := readHookFile(t, path); got != yourCodexHooks {
 		t.Errorf("the person's hooks file was written:\n%s", got)
 	}
-	if r := statusRows(t)["Codex"]; r["Hook"] != "not installed" || r["Last Heard"] != "—" || r["Next"] != "rta hook install codex" {
+	if r := statusRows(t)["Codex"]; r["Hook"] != "not installed" || r["Last Heard"] != "" || r["Next"] != "rta hook install codex" {
 		t.Errorf("status = %q, want not installed, never heard, and the install", r)
 	}
 
@@ -1066,7 +1066,7 @@ func TestStatusShowsWhetherTheStatusLineIsSet(t *testing.T) {
 	claude, p := rtasLine(t)
 	claudeSettings(t, home, claude.StatusLineCommand(p, ""))
 	rows := statusRows(t)
-	for label, want := range map[string]string{"Claude Code": "set", "Antigravity": "not set", "GitHub Copilot CLI": "—", "Codex": "—"} {
+	for label, want := range map[string]string{"Claude Code": "set", "Antigravity": "not set", "GitHub Copilot CLI": "", "Codex": ""} {
 		if got := rows[label]["Status Line"]; got != want {
 			t.Errorf("%s: Status Line %q, want %q", label, got, want)
 		}

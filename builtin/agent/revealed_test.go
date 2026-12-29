@@ -118,8 +118,8 @@ func TestAShippedRowSpellsNothingOneWayAndItsSeqIsANumber(t *testing.T) {
 				t.Errorf("seq is %q of kind %q, want 7 as a number", got, c.Kind)
 			}
 		case "credential", "role", "profile":
-			if got != "—" {
-				t.Errorf("%s with nothing set reads %q, want the em dash every field of nothing uses", c.Name, got)
+			if got != "" {
+				t.Errorf("%s with nothing set reads %q, want it empty as every field of nothing is", c.Name, got)
 			}
 		}
 	}

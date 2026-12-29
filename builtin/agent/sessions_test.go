@@ -145,7 +145,7 @@ func TestSessionListShowsNewestFirst(t *testing.T) {
 		t.Fatalf("%d rows, want 2: %v", len(table.Rows), table.Rows)
 	}
 	for column, want := range map[string]string{
-		"CLI": "Copilot CLI", "Project": "homelab", "Calls": "2", "Mode": "—", "Touched": "—", "Last": "live",
+		"CLI": "Copilot CLI", "Project": "homelab", "Calls": "2", "Mode": "", "Touched": "", "Last": "live",
 	} {
 		if got := cellOf(t, table, 0, column); got != want {
 			t.Errorf("the newest session's %s = %q, want %q", column, got, want)
@@ -338,8 +338,8 @@ func TestASessionThatNeverSaysHowACallWentCountsNoFailures(t *testing.T) {
 		hookCall(at.Add(2*time.Second), "codex", codex, activity.KindEdit, "src/app.ts", activity.OutcomeEnded, 0),
 	)
 	table := listSessions(t, nil)
-	if got := cellOf(t, table, 0, "Failed"); got != "—" {
-		t.Errorf("Failed = %q, want —", got)
+	if got := cellOf(t, table, 0, "Failed"); got != "" {
+		t.Errorf("Failed = %q, want nothing", got)
 	}
 	if got := cellOf(t, table, 0, "CLI"); got != "Codex" {
 		t.Errorf("CLI = %q, want Codex", got)
@@ -471,7 +471,7 @@ func TestSessionShowSaysWhyASessionStartedAndEndedInWords(t *testing.T) {
 	at := time.Now().Add(-time.Hour)
 	for _, c := range []struct{ cli, id, start, end, wantStart, wantEnd string }{
 		{"claude", "w0rd-exit", "startup", "prompt_input_exit", "new", "exited"},
-		{"claude", "w0rd-other", "compact", "other", "compacted", "—"},
+		{"claude", "w0rd-other", "compact", "other", "compacted", ""},
 		{"copilot", "w0rd-copilot", "resume", "user_exit", "resumed", "exited"},
 		{"claude", "w0rd-later", "teleport", "bypass_permissions_disabled", "teleport", "bypass_permissions_disabled"},
 	} {

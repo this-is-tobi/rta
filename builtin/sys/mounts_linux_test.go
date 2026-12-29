@@ -26,7 +26,7 @@ func TestTheMountTableSaysWhatCannotBeWrittenTo(t *testing.T) {
 		t.Fatalf("mounts = %+v, %v, want the three of the table", parts, err)
 	}
 	for i, want := range []string{"read-only", "", "read-only"} {
-		if got := neverFills(parts[i]); got != want {
+		if got, never := neverFills(parts[i]); got != want || never != (want != "") {
 			t.Errorf("%s with the options %v is %q, want %q", parts[i].Mountpoint, parts[i].Opts, got, want)
 		}
 	}

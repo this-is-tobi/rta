@@ -199,7 +199,7 @@ func TestAPinnedPackageIsSaidToBeHeldAndNotOfferedForUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][]string{
-		"jq": {"brew", "jq", "1.6", "1.7.1", "info pinned at 1.6", "-"}, "iterm2": {"brew", "iterm2", "3.4", "3.5", "info pinned at 3.4", "-"},
+		"jq": {"brew", "jq", "1.6", "1.7.1", "info pinned at 1.6", ""}, "iterm2": {"brew", "iterm2", "3.4", "3.5", "info pinned at 3.4", ""},
 		"yq": {"brew", "yq", "4.1", "4.2", "outdated", "brew upgrade yq"},
 	}
 	rows := v.(view.Table).Rows
@@ -403,7 +403,7 @@ func TestNpmsOwnErrorIsAFailedRowNotAPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	tbl := v.(view.Table)
-	if len(tbl.Rows) != 1 || tbl.Rows[0][0] != "npm" || tbl.Rows[0][1] != "-" ||
+	if len(tbl.Rows) != 1 || tbl.Rows[0][0] != "npm" || tbl.Rows[0][1] != "" ||
 		!strings.HasPrefix(tbl.Rows[0][4], "fail ") || !strings.Contains(tbl.Rows[0][4], "ECONNREFUSED") {
 		t.Errorf("rows = %v, want one failed npm row carrying npm's reason", tbl.Rows)
 	}
@@ -937,12 +937,12 @@ func TestManagersListsPresentAndAbsentWithVersions(t *testing.T) {
 		}
 	}
 	for name, want := range map[string][]string{
-		"brew":   {"brew", "/usr/local/bin/brew", "4.3.10", "-", "ok"},
-		"go":     {"go", "/usr/local/bin/go", "1.23.0", "-", "ok"},
+		"brew":   {"brew", "/usr/local/bin/brew", "4.3.10", "", "ok"},
+		"go":     {"go", "/usr/local/bin/go", "1.23.0", "", "ok"},
 		"apt":    {"apt-get", "/usr/local/bin/apt-get", "2.7.14", "yes", "ok"},
 		"pacman": {"pacman", "/usr/local/bin/pacman", "6.1.0", "yes", "ok"},
-		"npm":    {"npm", "-", "-", "-", "absent"},
-		"dnf":    {"dnf", "-", "-", "yes", "absent"},
+		"npm":    {"npm", "", "", "", "absent"},
+		"dnf":    {"dnf", "", "", "yes", "absent"},
 	} {
 		r := got[name]
 		if r == nil || r[1] != want[0] || r[2] != want[1] || r[3] != want[2] || r[4] != want[3] || r[5] != want[4] {
@@ -963,8 +963,8 @@ func TestParseVersionReadsTheFirstThingThatLooksLikeOne(t *testing.T) {
 		"apk-tools 2.14.0, compiled for x86_64.\n": "2.14.0",
 		"mise 2024.9.0 macos-arm64\n":              "2024.9.0",
 		"cargo 1.80.0 (376290515 2024-07-16)\n":    "1.80.0",
-		"nothing here\n":                           "-",
-		"":                                         "-",
+		"nothing here\n":                           "",
+		"":                                         "",
 	} {
 		if got := parseVersion(in); got != want {
 			t.Errorf("parseVersion(%q) = %q, want %q", in, got, want)
@@ -1030,7 +1030,7 @@ func TestAToolIsNeverAskedForItsVersionTheSecondWay(t *testing.T) {
 			t.Errorf("the tool was run as %q, want %q only", ran, "kubectl --version")
 		}
 	}
-	if states[0].Installed != "-" {
+	if states[0].Installed != "" {
 		t.Errorf("installed = %q, want it unread", states[0].Installed)
 	}
 	if status := toolsTable(states).Rows[0][4]; status != "unknown — its version could not be read" {

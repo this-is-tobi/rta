@@ -215,7 +215,7 @@ func callPage(sf plugin.Surface, found foundSession, i, n int, now time.Time) vi
 	}
 	add("call", fmt.Sprintf("%d of %d in session %s — %s", n, s.Calls, found.ref, in))
 	quote("what", strings.Trim(e.Kind+" · "+e.Tool, " ·"))
-	quote("subject", orDash(hook.WrittenOut(e.Subject)))
+	page.Pairs = append(page.Pairs, view.Pair{Key: "subject", Value: hook.WrittenOut(e.Subject), Status: view.GradePlain})
 	add("outcome", outcomeSaid(s, i, row, i >= openFrom(s, now)))
 	add("at", e.At.In(timefmt.Zone()).Format("2006-01-02 15:04:05")+" ("+format.Ago(e.At)+")")
 	if e.Millis > 0 {

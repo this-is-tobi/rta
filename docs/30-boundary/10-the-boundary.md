@@ -141,7 +141,7 @@ kv.get      any     claude  command      59m43s  unlimited
 | `form` | issued from a TUI form |
 | `terminal` | issued at a command line with somebody on the other end of it |
 | `command` | issued by something with nobody there: a provisioning script, a CI job — or an agent's shell tool |
-| `—` | issued before rta recorded this, which is not the same fact and does not read as one |
+| `—` | issued before rta recorded this, which is not the same fact and does not read as one; empty in `-o json`, `yaml` and `csv` |
 
 **The column appears only when something says `command`.** On a machine where every grant was typed by hand it never shows up, and the day one was not, a column arrives saying which — the same rule the Agent column follows, for a sharper version of its reason. `rta doctor` says the same thing in a sentence, and names revoking everything as the answer if none of those was you.
 

@@ -171,11 +171,11 @@ func listCosts(req plugin.Request, sessions []activity.Session, now time.Time) (
 
 // costCell is a session's cost as its list row shows it: "$4.10", "$4.10+"
 // when some of its calls have no price, "own key" or "no price" when none
-// has, and "—" for a session with nothing counted.
+// has, and nothing for a session with nothing counted.
 func costCell(s sessionSpend) view.Cell {
 	switch {
 	case !s.counted:
-		return view.Plain("—")
+		return view.Plain("")
 	case !s.priced && !s.otherUnpriced:
 		return view.Plain("own key")
 	case !s.priced:
@@ -243,7 +243,7 @@ func usageSections(s activity.Session, rows []usage.Row, p usage.Prices, snaps [
 		if m.Provider == usage.ProviderOwnKey {
 			model += " (own key)"
 		}
-		cost := view.Plain("—")
+		cost := view.Plain("")
 		if m.Priced {
 			cost = view.Number(dollars(m.USD), m.USD)
 		}

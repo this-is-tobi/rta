@@ -177,7 +177,7 @@ func (w *walker) row(cells ...string) {
 
 func (w *walker) flushText() {
 	if w.text.Len() > 0 {
-		w.row(w.text.String(), "text", "-")
+		w.row(w.text.String(), "text", "")
 		w.text.Reset()
 	}
 }

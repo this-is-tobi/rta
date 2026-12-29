@@ -55,7 +55,7 @@ func brewManager() manager {
 
 func last(v []string) string {
 	if len(v) == 0 {
-		return "-"
+		return ""
 	}
 	return v[len(v)-1]
 }

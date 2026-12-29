@@ -173,10 +173,6 @@ func remoteStatus(ctx context.Context, req plugin.Request, server string) (view.
 			guardCell += " — key " + st.GuardFingerprint
 		}
 	}
-	agent := st.Agent
-	if agent == "" {
-		agent = "—"
-	}
 	enrolled := make([]string, 0, len(st.Operators))
 	for _, o := range st.Operators {
 		enrolled = append(enrolled, o.String())
@@ -184,7 +180,7 @@ func remoteStatus(ctx context.Context, req plugin.Request, server string) (view.
 	return view.KeyValue{Pairs: []view.Pair{
 		{Key: "server", Value: server + " (" + base + ")"},
 		{Key: "version", Value: st.Version},
-		{Key: "agent", Value: agent},
+		{Key: "agent", Value: st.Agent},
 		{Key: "guard", Value: guardCell},
 		{Key: "operators", Value: fmt.Sprintf("%d enrolled: %s", len(st.Operators),
 			joinOr(enrolled, "none"))},

@@ -159,7 +159,7 @@ func TestExpiryReadsCertificateFilesAtATerminalOnly(t *testing.T) {
 		t.Errorf("a file at a terminal: status = %q, want the bundle graded", row[3])
 	}
 	row = expiryRows(t, req(values).WithSurface(plugin.SurfaceMCP))[0]
-	if !strings.Contains(row[3], "file path") || row[1] != "-" {
+	if !strings.Contains(row[3], "file path") || row[1] != "" {
 		t.Errorf("a file over MCP: %v, want it refused as a file path and not read", row)
 	}
 }

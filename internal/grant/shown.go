@@ -1,6 +1,7 @@
 package grant
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/registry"
@@ -35,25 +36,27 @@ func (g Grant) named(target string) string {
 	return target + " " + textclean.Record(g.Scope)
 }
 
-// The roster's own words, beside the records and connections it lists: none
-// of either, a folder's width, and a connection repointed since issue.
+// The roster's own words, beside the records and connections it lists: no
+// record, a folder's width, and a connection repointed since issue, which the
+// base connection can be too.
 const (
 	rosterAnyRecord = "any"
-	rosterNoProfile = "—"
+	rosterBase      = "—"
 	rosterFolder    = " (all)"
 	rosterChanged   = " (changed)"
 )
 
 // ShownRecord is a record as a listing shows it: as the gate compares it
 // (textclean.Record), none for a grant naming no record — the listing's own
-// word for that, "any" in the roster and a dash in a plan — and quoted when
-// the record is spelled like that word, or a kv key named any reads as a
-// grant over the whole store.
+// word for that, "any" in the roster and an empty cell in a plan — and quoted
+// when the record is spelled like that word, or like the dash an empty cell is
+// drawn as: a kv key named any reads as a grant over the whole store, and one
+// named with a dash as a grant naming no key.
 func ShownRecord(scope, none string) string {
 	switch scope {
 	case "":
 		return none
-	case none:
+	case none, "—":
 		return glyph.Quote(scope)
 	}
 	return textclean.Record(scope)
@@ -108,19 +111,15 @@ func RecordOfRoster(cell string) (string, bool) {
 }
 
 // RosterProfile is a grant's connection in the roster's Profile column: the
-// profile it names, a dash for the base connection — not the word "any",
+// profile it names, nothing for the base connection — not the word "any",
 // which the Record column beside it uses for the opposite meaning: an empty
 // profile is not a wildcard — and marked when the connection has been
 // repointed since the grant was issued.
 func RosterProfile(profile string, changed bool) string {
-	shown := profile
-	if shown == "" {
-		shown = rosterNoProfile
+	if !changed {
+		return profile
 	}
-	if changed {
-		shown += rosterChanged
-	}
-	return shown
+	return cmp.Or(profile, rosterBase) + rosterChanged
 }
 
 // ProfileOfRoster reads a Profile cell back into the profile it shows, for
@@ -131,7 +130,7 @@ func RosterProfile(profile string, changed bool) string {
 func ProfileOfRoster(cell string) (string, bool) {
 	body, changed := strings.CutSuffix(cell, rosterChanged)
 	profile := body
-	if body == rosterNoProfile {
+	if body == rosterBase {
 		profile = ""
 	}
 	if RosterProfile(profile, changed) != cell {

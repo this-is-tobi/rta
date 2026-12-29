@@ -180,7 +180,7 @@ func TestSessionListSaysWhatEachSessionTouched(t *testing.T) {
 		}
 	}
 	for id, want := range map[string]string{
-		"t0uch-in": "rule of two · 2 sends", "t0uch-we": "untrusted", "t0uch-no": "—", "t0uch-se": "untrusted · secret · outbound",
+		"t0uch-in": "rule of two · 2 sends", "t0uch-we": "untrusted", "t0uch-no": "", "t0uch-se": "untrusted · secret · outbound",
 	} {
 		if got[id] != want {
 			t.Errorf("%s touched %q, want %q", id, got[id], want)
@@ -210,7 +210,7 @@ func TestSessionListCountsWhatRtaHandedOver(t *testing.T) {
 	for i := range table.Rows {
 		got[cellOf(t, table, i, "Session")] = cellOf(t, table, i, "Touched")
 	}
-	for id, want := range map[string]string{"e4rlier": "secret", "l4ter": "secret", "n0rev": "—"} {
+	for id, want := range map[string]string{"e4rlier": "secret", "l4ter": "secret", "n0rev": ""} {
 		if got[id] != want {
 			t.Errorf("%s touched %q, want %q", id, got[id], want)
 		}

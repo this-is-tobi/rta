@@ -1457,11 +1457,11 @@ func logColumns(shown []agentlog.Entry, terse, detail bool) []logColumn {
 	agent := logColumn{view.Column{Name: "agent"},
 		func(e agentlog.Entry, _ string) string { return whoCalled(e) }}
 	credential := logColumn{view.Column{Name: "credential"},
-		func(e agentlog.Entry, _ string) string { return credentialCell(e) }}
+		func(e agentlog.Entry, _ string) string { return e.Credential }}
 	session := logColumn{view.Column{Name: "session"},
-		func(e agentlog.Entry, _ string) string { return sessionCell(e) }}
+		func(e agentlog.Entry, _ string) string { return e.Session }}
 	record := logColumn{view.Column{Name: "record"},
-		func(e agentlog.Entry, _ string) string { return recordsCell(e.Records) }}
+		func(e agentlog.Entry, _ string) string { return textclean.CallRecords(e.Records) }}
 
 	if terse {
 		cols := []logColumn{seq, at, capability}
@@ -1482,9 +1482,9 @@ func logColumns(shown []agentlog.Entry, terse, detail bool) []logColumn {
 	}
 
 	// The rows a log shipper reads, so each field has one spelling of nothing,
-	// the em dash the roster gives a name nobody set, and seq is a number: the
-	// shipping recipe's `jq '.records[]'` met "—" in two fields, "" in profile
-	// and "-" in revealed, and a seq of "1" it had to cast before comparing.
+	// the empty string, and seq is a number: the shipping recipe's
+	// `jq '.records[]'` met "—" in two fields, "" in profile and "-" in revealed,
+	// and a seq of "1" it had to cast before comparing.
 	cols := []logColumn{seq, atUTC, capability, agent}
 	// What the client called itself, beside the name the operator gave it: the
 	// pair the docs describe, one a person chose and one that only the client
@@ -1492,17 +1492,17 @@ func logColumns(shown []agentlog.Entry, terse, detail bool) []logColumn {
 	// do not grow a field they were not written against.
 	if detail {
 		cols = append(cols, logColumn{view.Column{Name: "client"},
-			func(e agentlog.Entry, _ string) string { return dashed(e.Client) }})
+			func(e agentlog.Entry, _ string) string { return e.Client }})
 	}
 	cols = append(cols, credential, session,
-		logColumn{view.Column{Name: "role"}, func(e agentlog.Entry, _ string) string { return dashed(e.Role) }},
+		logColumn{view.Column{Name: "role"}, func(e agentlog.Entry, _ string) string { return e.Role }},
 		// The records as the call named them, shown as every other surface
 		// shows a record (textclean.Record): the arguments beside them are
 		// kept cleaned, and a record padded with a zero-width character read
 		// there as the bare one.
 		record,
 		logColumn{view.Column{Name: "arguments"}, func(e agentlog.Entry, _ string) string { return argsLine(e.Args) }},
-		logColumn{view.Column{Name: "profile"}, func(e agentlog.Entry, _ string) string { return dashed(e.Profile) }},
+		logColumn{view.Column{Name: "profile"}, func(e agentlog.Entry, _ string) string { return e.Profile }},
 		logColumn{view.Column{Name: "outcome", Kind: view.KindStatus},
 			func(e agentlog.Entry, _ string) string { return string(e.Outcome) }},
 		logColumn{view.Column{Name: "authorized"}, func(e agentlog.Entry, _ string) string { return string(e.Auth) }},
@@ -1600,7 +1600,7 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request, declares func(strin
 		// invisible character in it is shown quoted and named, or the
 		// operator reads the bare record while answering for another
 		// (textclean.Record).
-		class, outcome, record := view.Plain(r.Safety), r.Preview, recordsCell(r.Scopes)
+		class, outcome, record := view.Plain(r.Safety), r.Preview, textclean.CallRecords(r.Scopes)
 		if screen {
 			class, outcome = view.Plain(classRead(r, has[i].reveals)), outcomeRead(r, has[i], declares != nil)
 			record = clipRecord(record)
@@ -1689,15 +1689,6 @@ func identicalNote(reqs []consent.Request) string {
 		": approving runs one of a row's, denying refuses them all"
 }
 
-// recordsCell is a row's records, each as textclean.Record shows one, or a
-// dash for a call that named none.
-func recordsCell(records []string) string {
-	if shown := textclean.CallRecords(records); shown != "" {
-		return shown
-	}
-	return "—"
-}
-
 // longRecord is how many characters of what a call names the queue draws on a
 // screen: more than a URL or a key is long, and a few lines of a cell.
 const longRecord = 240
@@ -1729,19 +1720,7 @@ func roleCovers(cell, want string) bool {
 	return false
 }
 
-func dashed(s string) string {
-	if s == "" {
-		return "—"
-	}
-	return s
-}
-
-func sessionCell(e agentlog.Entry) string {
-	if e.Session == "" {
-		return "—"
-	}
-	return e.Session
-}
+func sessionCell(e agentlog.Entry) string { return e.Session }
 
 // whoCalled is the one cell that answers "which agent was this".
 //
@@ -1758,9 +1737,8 @@ func whoCalled(e agentlog.Entry) string {
 		return e.Agent
 	case e.Client != "":
 		return "(" + e.Client + ")"
-	default:
-		return "—"
 	}
+	return ""
 }
 
 // credentialCell is which bearer credential authenticated this call — a
@@ -1769,12 +1747,7 @@ func whoCalled(e agentlog.Entry) string {
 // itself, and neither says which of possibly several valid tokens for that
 // one server actually authenticated this particular row. Empty for every
 // call served over stdio, where nothing on the wire verified an identity.
-func credentialCell(e agentlog.Entry) string {
-	if e.Credential == "" {
-		return "—"
-	}
-	return e.Credential
-}
+func credentialCell(e agentlog.Entry) string { return e.Credential }
 
 func runShow(catalog func() []plugin.Capability) plugin.Handler {
 	return func(ctx context.Context, req plugin.Request) (view.View, error) {

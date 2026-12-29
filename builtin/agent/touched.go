@@ -305,7 +305,7 @@ func (m touched) cell() view.Cell {
 	case m.inOrder:
 		return view.Status("rule of two · "+strconv.Itoa(m.tried)+" tried", view.GradeWarn)
 	case m.legs == 0:
-		return view.Plain("—")
+		return view.Plain("")
 	}
 	return view.Status(m.legs.String(), view.GradePlain)
 }
@@ -515,8 +515,8 @@ func sentAfterBoth(sf plugin.Surface, s foundSession, m touched, rows map[int]ag
 	numbers, layout, open := callNumbers(s.Session), secondsLayout(s.Session), openFrom(s.Session, now)
 	for _, i := range m.sends[max(0, len(m.sends)-sendsShown):] {
 		e := s.Timeline[i]
-		t.Add(view.Time(e.At.Local().Format(layout), e.At), view.Plain(orDash(e.Kind)),
-			view.Plain(orDash(shownFor(e, hook.Outbound, rows[i], at.call(s.Session, e)))), outcomeCell(e, rows[i], i >= open), callCell(s.Session, numbers[i]))
+		t.Add(view.Time(e.At.Local().Format(layout), e.At), view.Plain(e.Kind),
+			view.Plain(shownFor(e, hook.Outbound, rows[i], at.call(s.Session, e))), outcomeCell(e, rows[i], i >= open), callCell(s.Session, numbers[i]))
 	}
 	if hidden := len(m.sends) - sendsShown; hidden > 0 {
 		t.Warnings = append(t.Warnings, view.Error{Code: codeSessionEarlier, Advisory: true,

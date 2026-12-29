@@ -94,17 +94,17 @@ func neededTable(sf plugin.Surface, refused []agentlog.Entry, standing []grant.G
 		t.Columns = slices.Insert(t.Columns, 3, view.Column{Name: "Profile", Kind: view.KindName})
 	}
 	for i, g := range needed[:min(len(needed), mostNeeded)] {
-		record := namedOrDash(g.record)
+		record := nameCell(g.record)
 		if g.record != "" {
-			record.Text = grant.ShownRecord(g.record, dashed(""))
+			record.Text = grant.ShownRecord(g.record, "")
 			if screen {
 				record.Text = clipRecord(record.Text)
 			}
 		}
-		row := []view.Cell{view.Plain(g.capID), record, namedOrDash(g.agent),
+		row := []view.Cell{view.Plain(g.capID), record, nameCell(g.agent),
 			view.Plain(strconv.FormatInt(asked[i].Seq, 10)), view.Time(format.Ago(asked[i].At), asked[i].At)}
 		if profiled {
-			row = slices.Insert(row, 3, namedOrDash(g.profile))
+			row = slices.Insert(row, 3, nameCell(g.profile))
 		}
 		t.Add(row...)
 	}
@@ -126,10 +126,11 @@ func allowsBelow(sf plugin.Surface) string {
 	return "below, `" + sf.Call("grant.allow", plugin.Arg{Name: "from", Value: plugin.Placeholder("call")}) + "` allows one"
 }
 
-// namedOrDash is a name as a cell, or a dash that hands on nothing.
-func namedOrDash(name string) view.Cell {
+// nameCell is a name as a cell, and an empty one for none, which would be drawn as a pair
+// of quotation marks.
+func nameCell(name string) view.Cell {
 	if name == "" {
-		return view.Plain(dashed(""))
+		return view.Plain("")
 	}
 	return view.Name(name)
 }

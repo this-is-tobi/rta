@@ -743,7 +743,7 @@ func TestListReportsAnEd25519KeyAsBackupEligible(t *testing.T) {
 		t.Fatalf("got %d rows, want 1: %+v", table.Total, table.Rows)
 	}
 	row := table.Rows[0]
-	if row[1] != "ssh-ed25519" || row[2] != "no" || row[3] != "yes" || row[4] == "-" {
+	if row[1] != "ssh-ed25519" || row[2] != "no" || row[3] != "yes" || row[4] == "" {
 		t.Errorf("got %v", row)
 	}
 }
@@ -801,7 +801,7 @@ func TestListReportsALockedKeyAsLockedButStillIdentifiesItFromTheContainersOwnPu
 	if row[3] != "yes" {
 		t.Errorf("backup-eligible = %q, want yes", row[3])
 	}
-	if row[4] == "-" {
+	if row[4] == "" {
 		t.Errorf("fingerprint = %q, want a real fingerprint", row[4])
 	}
 }
@@ -1095,7 +1095,7 @@ func TestListReportsAnUnparseableKeyFileAsUnknownRatherThanCrashing(t *testing.T
 	// that it carries no passphrase — a claim about a key this never read,
 	// in the one column somebody checks before deciding a key is exposed.
 	// The type and eligibility beside it have said "unknown" all along.
-	if row[1] != "unknown" || row[2] != "unknown" || row[3] != "unknown" || row[4] != "-" {
+	if row[1] != "unknown" || row[2] != "unknown" || row[3] != "unknown" || row[4] != "" {
 		t.Errorf("got %v", row)
 	}
 }
@@ -1213,11 +1213,7 @@ func TestTheExposedColumnAppearsOnlyWhenAKeyIs(t *testing.T) {
 	}
 	graded := map[string]string{loose: "world (0644)", team: "group (0640)"}
 	for _, row := range tbl.Rows {
-		want, listed := graded[row[0]]
-		if !listed {
-			want = "—"
-		}
-		if row[at] != want {
+		if want := graded[row[0]]; row[at] != want {
 			t.Errorf("%s: Exposed = %q, want %q", row[0], row[at], want)
 		}
 	}
@@ -1255,7 +1251,7 @@ func TestListFallsBackToThePrivateKeyWhenThePubSiblingIsCorrupt(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := v.(view.Table).Rows[0]
-	if row[1] != "ssh-ed25519" || row[3] != "yes" || row[4] == "-" {
+	if row[1] != "ssh-ed25519" || row[3] != "yes" || row[4] == "" {
 		t.Errorf("got %v, want the private key's real type/eligibility/fingerprint despite the corrupt .pub", row)
 	}
 }

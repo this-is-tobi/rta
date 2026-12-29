@@ -175,9 +175,6 @@ func runWatchAt(ctx context.Context, req plugin.Request, base string) (view.View
 // was asked for, so "no such cycle" says which one. A warning, whichever it is: the
 // entry is there to be told when its support ends, and nobody will be.
 func missingRow(product, cycle, status string) []view.Cell {
-	if cycle == "" {
-		cycle = "-"
-	}
-	dash := view.Plain("-")
-	return []view.Cell{view.Plain(product), view.Plain(cycle), dash, dash, dash, dash, dash, view.Status(status, view.GradeWarn)}
+	none := view.Plain("")
+	return []view.Cell{view.Plain(product), view.Plain(cycle), none, none, none, none, none, view.Status(status, view.GradeWarn)}
 }

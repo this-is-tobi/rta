@@ -82,7 +82,7 @@ func TestTheOriginColumnAppearsOnlyWhenAGrantWasUnwatched(t *testing.T) {
 	}
 }
 
-// A grant sealed before this field existed says "unknown", never "command".
+// A grant sealed before this field existed has no origin to say, never "command".
 // Unknown and unattended are different facts, and conflating them would
 // accuse an old grant of something it did not do.
 func TestAGrantFromBeforeThisFieldIsNotAccused(t *testing.T) {
@@ -91,17 +91,10 @@ func TestAGrantFromBeforeThisFieldIsNotAccused(t *testing.T) {
 		{Target: "kv.get", Issued: now, Expires: now.Add(time.Hour)},
 		{Target: "pg.query", Issued: now, Expires: now.Add(time.Hour), From: core.FromCommand},
 	})
-	var old string
-	for _, row := range tbl.Rows {
-		if strings.HasPrefix(row[0], "kv.get") {
-			old = strings.Join(row, " ")
+	for i, row := range tbl.Rows {
+		if want := map[string]string{"kv.get": "", "pg.query": "command"}[row[0]]; cell(t, tbl, i, "Origin") != want {
+			t.Errorf("the origin of %s reads %q, want %q", row[0], cell(t, tbl, i, "Origin"), want)
 		}
-	}
-	if strings.Contains(old, "command") {
-		t.Errorf("a grant with no recorded origin was reported as unattended: %q", old)
-	}
-	if !strings.Contains(old, "—") {
-		t.Errorf("a grant with no recorded origin says nothing at all: %q", old)
 	}
 }
 

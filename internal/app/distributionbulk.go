@@ -85,7 +85,7 @@ func upgradeAllView(outcomes []plugindist.UpgradeOutcome, left []view.Pair, dryR
 		switch {
 		case o.Problem != nil:
 			failedNames = append(failedNames, o.Name)
-			t.Rows = append(t.Rows, []string{o.Name, "—", "—", "failed"})
+			t.Rows = append(t.Rows, []string{o.Name, "", "", "failed"})
 			warnings = append(warnings, *o.Problem)
 		case o.Older:
 			// Before the authority case: nothing was fetched, so there is no
@@ -345,12 +345,8 @@ func runPluginRemoveAll(cmd *cobra.Command, opts *globalOpts) error {
 			return verr
 		}
 		still += systemTrustedAmong(removed.Digests)
-		orphans := "—"
-		if len(removed.Orphans) > 0 {
-			orphans = strings.Join(removed.Orphans, ", ")
-			orphaned = true
-		}
-		t.Rows = append(t.Rows, []string{removed.Name, fmt.Sprint(len(removed.Digests)), orphans})
+		orphaned = orphaned || len(removed.Orphans) > 0
+		t.Rows = append(t.Rows, []string{removed.Name, fmt.Sprint(len(removed.Digests)), strings.Join(removed.Orphans, ", ")})
 	}
 
 	body := fmt.Sprintf("%s %s — %s", removedLabel,
