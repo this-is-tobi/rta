@@ -374,14 +374,23 @@ func remoteRevoke(ctx context.Context, req plugin.Request, server string, spec o
 					"` shows what a revoke without it would match")
 		}
 		if spec.DryRun {
-			return view.Text{Body: revokeBody(req.Surface(), narrowedTo(spec, seen), server, seen, nil, "", true)}, nil
+			return remoteRevoked(req, server, spec, seen)
 		}
 	}
 	var out operatorid.RevokeOutcome
 	if verr := client.Call(ctx, operatorid.VerbGrantRevoke, spec, &out); verr != nil {
 		return nil, verr
 	}
-	return view.Text{Body: revokeBody(req.Surface(), narrowedTo(spec, out), server, out, nil, "", req.DryRun)}, nil
+	return remoteRevoked(req, server, spec, out)
+}
+
+// remoteRevoked is what a server's outcome of spec is told as.
+func remoteRevoked(req plugin.Request, server string, spec operatorid.RevokeSpec, out operatorid.RevokeOutcome) (view.View, error) {
+	narrowed := narrowedTo(spec, out)
+	if verr := noneRevoked(req.Surface(), spec, narrowed, server, out, nil); verr != nil {
+		return nil, verr
+	}
+	return view.Text{Body: revokeBody(req.Surface(), narrowed, server, out, nil, "", req.DryRun)}, nil
 }
 
 // narrowedTo is spec as the server applied it: a server answers for its own

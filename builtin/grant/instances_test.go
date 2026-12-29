@@ -174,7 +174,7 @@ func TestAnEnvironmentNameTakesEveryConnectionInIt(t *testing.T) {
 	}
 
 	reissue()
-	run(t, revokeH, map[string]any{"target": "kv.get", "profile": "staging", "agent": "test", "exact": true})
+	refusedAs(t, revokeH, req(map[string]any{"target": "kv.get", "profile": "staging", "agent": "test", "exact": true}), "grant.notfound")
 	if got := profiles(); len(got) != 4 {
 		t.Fatalf("an exact revoke of the bare environment name took %q, want none: it names no grant", got)
 	}

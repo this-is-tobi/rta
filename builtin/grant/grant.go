@@ -1168,7 +1168,7 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 	now := time.Now()
 	var renewed, kept []string
 	var stale, unbound, waits []string
-	var again, honoured []core.Grant
+	var active, again, honoured []core.Grant
 	// The renewed grants on a changed connection, counted apart from the
 	// connections stale names once each: the note is about the grants.
 	var staleGrants int
@@ -1196,7 +1196,7 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 	}
 	if verr := core.Mutate(func(stored []core.Grant) ([]core.Grant, bool) {
 		renewed, kept = nil, nil
-		stale, unbound, waits, again, honoured = nil, nil, nil, nil, nil
+		stale, unbound, waits, active, again, honoured = nil, nil, nil, nil, nil, nil
 		staleGrants = 0
 		clear(seenStale)
 		capped = false
@@ -1207,6 +1207,7 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 			if !g.Active(now) {
 				continue
 			}
+			active = append(active, g)
 			// The same selector as revoke: a plugin name takes every grant
 			// inside it. `renew kv` used to match nothing while `revoke kv`
 			// took them all. And exact names one grant, for renew most of
@@ -1299,10 +1300,10 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 		return nil, verr
 	}
 	if len(renewed)+len(kept) == 0 {
-		if sel.exact {
-			return view.Text{Body: "Nothing to renew — no active grant is exactly " + sel.described() + "."}, nil
+		if sel.names() {
+			return nil, noneRenewed(req, sel, active)
 		}
-		return view.Text{Body: "Nothing to renew — no matching grant is active."}, nil
+		return view.Text{Body: "Nothing to renew — no grant is active."}, nil
 	}
 	verb := "renewed"
 	if req.DryRun {
@@ -2351,27 +2352,18 @@ func runRevoke(ctx context.Context, req plugin.Request, catalog func() []plugin.
 	if verr := unknownRevokeTarget(req.Surface(), nil, catalog, spec, out, ""); verr != nil {
 		return nil, verr
 	}
+	if verr := noneRevoked(req.Surface(), spec, spec, "", out, left); verr != nil {
+		return nil, verr
+	}
 	bundle := ""
 	if !req.DryRun {
 		bundle = issuedAsABundle(req.Surface(), catalog, gone)
 	}
 	body := revokeBody(req.Surface(), spec, "", out, gone, bundle, req.DryRun)
-	if out.Revoked == 0 && !out.NoneActive && out.Still == nil {
-		lines := missed(req.Surface(), spec, left)
-		if req.Surface() != plugin.SurfaceTUI {
-			return view.Text{Body: strings.Join(append([]string{body}, lines...), "\n")}, nil
-		}
-		// The bar holds a line, and an answer that warns is opened as a page.
-		answer := view.Text{Body: body}
-		for _, line := range lines {
-			answer.Warnings = append(answer.Warnings, view.Error{Code: "grant.note", Message: line, Advisory: true})
-		}
-		return answer, nil
-	}
 	if spec.Role != "" && !req.DryRun {
 		body += "\n" + stillStanding(req.Surface(), spec.Agent)
 	}
-	if !req.DryRun && (out.Revoked > 0 || out.NoneActive) {
+	if !req.DryRun {
 		if running := stillConnected(req.Surface()); running != "" {
 			body += "\n" + running
 		}
