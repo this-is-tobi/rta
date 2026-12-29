@@ -179,10 +179,20 @@ func exampleLine(c plugin.Capability, e plugin.Example) string {
 // capabilityExamples is what `rta <command> --help` shows under EXAMPLES for a
 // capability that declares calls of its own: the plugin's, in the order it
 // wrote them, spelled for this surface.
+//
+// One that takes a document has the first of them again with the document in a file, where
+// it nearly always is. No declaration can say it: an example is the values of a call, which
+// an agent is shown as its tool's arguments, and a redirect is a command line's alone.
 func capabilityExamples(c plugin.Capability) string {
 	lines := make([]string, len(c.Examples))
 	for i, e := range c.Examples {
 		lines[i] = exampleLine(c, e)
+	}
+	if file, ok := documents[c.ID]; ok && len(c.Examples) > 0 {
+		if f, given := leftToPipe(c, nil); given {
+			first := c.Examples[0]
+			lines = append(lines, withoutPiped(c, f, first.Inputs)+" < "+file+"   # "+first.Title+", from a file")
+		}
 	}
 	return strings.Join(lines, "\n")
 }

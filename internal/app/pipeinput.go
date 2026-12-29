@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -34,6 +35,8 @@ const (
 	codePasted = "core.input.multiline"
 	// codeDash is the refusal of a `-` given for what standard input holds.
 	codeDash = "core.input.dash"
+	// codeFileName is the refusal of a file's name given for what is in the file.
+	codeFileName = "core.input.filename"
 )
 
 // quietPipe is how long a pipe may say nothing before the person is told what the
@@ -72,7 +75,10 @@ func pipedValue(ctx context.Context, w io.Writer, c plugin.Capability, values ma
 ) (map[string]any, *view.Error) {
 	f, left := leftToPipe(c, values)
 	if !left {
-		return nil, dashForPipe(f, values)
+		if verr := dashForPipe(f, values); verr != nil {
+			return nil, verr
+		}
+		return nil, fileForPipe(w, c, f, values)
 	}
 	var text string
 	var verr *view.Error
@@ -113,6 +119,56 @@ func dashForPipe(f plugin.Field, values map[string]any) *view.Error {
 	}
 	return view.Errorf(codeDash, "%q is not read as standard input, and nothing was run", "-").
 		WithHint("leave " + plugin.SurfaceCLI.FieldName(f) + " out to read the pipe").WithInput(f.Name)
+}
+
+// documents names the capabilities whose Piped input is a whole document, each with a file
+// that its help reads one from.
+var documents = map[string]string{"codec.data": "values.yaml"}
+
+// fileForPipe is for a Piped input given the name of a file that is there, which is the
+// first thing that somebody who comes from yq or base64 types. The text is what the
+// input takes, so it was the name that was converted, and the answer was a good one of the
+// wrong thing, on exit 0: `rta codec data values.yaml --to json` printed "values.yaml".
+//
+// Refused where a document goes (documents), since a word is not one that anybody has
+// converted. What a word may well be the value of is run, with a line on w that says which
+// of the two was taken.
+//
+// Only what was typed is looked at: a pipe holds text whose content is nobody's file name,
+// and a script must not depend on what lies in the directory it is started in. And only
+// here, on the command line. An agent told apart by it which files exist would have a way
+// around the roots its paths are held to, and the TUI's box is typed into from nowhere.
+func fileForPipe(w io.Writer, c plugin.Capability, f plugin.Field, values map[string]any) *view.Error {
+	text, _ := values[f.Name].(string)
+	if text == "" || !namesAFile(text) {
+		return nil
+	}
+	name, from := plugin.SurfaceCLI.FieldName(f), "< "+plugin.ShellWord(text)
+	if _, document := documents[c.ID]; document {
+		return view.Errorf(codeFileName, "%q is a file here, and %s is taken as the text itself", text, name).
+			WithHint("`" + withoutPiped(c, f, values) + " " + from + "` reads the file").WithInput(f.Name)
+	}
+	fmt.Fprintf(w, "%q is a file here, and %s is taken as the text itself: `%s` in its place reads the file\n", text, name, from)
+	return nil
+}
+
+// namesAFile says whether text, as somebody typed it, is the name of a file and nothing
+// else. What holds a mark that a document is made of is the document it reads as, whatever
+// lies in the directory.
+func namesAFile(text string) bool {
+	if strings.ContainsAny(text, "\n{}[]\",:") {
+		return false
+	}
+	info, err := os.Stat(text)
+	return err == nil && info.Mode().IsRegular()
+}
+
+// withoutPiped is the command line that gives c the inputs of values and leaves f, its Piped
+// one, to standard input.
+func withoutPiped(c plugin.Capability, f plugin.Field, values map[string]any) string {
+	rest := maps.Clone(values)
+	maps.DeleteFunc(rest, func(name string, _ any) bool { return name == f.Name })
+	return c.ExampleCall(plugin.SurfaceCLI, plugin.Example{Inputs: rest})
 }
 
 // pipeSpelling points a `-` that named a file at the spelling a Path input takes for a pipe.
