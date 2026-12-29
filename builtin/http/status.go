@@ -17,8 +17,8 @@ import (
 // eol in the binary: no network, no configuration, and a question a person
 // asks in the middle of reading a response somebody else's service sent —
 // which is exactly when reaching for a browser costs the most. The text is
-// the standard's own (net/http's StatusText) with one sentence per code on
-// what it usually means in practice, and the RFC that defines it.
+// the standard's own (statusText) with one sentence per code on what it
+// usually means in practice, and the RFC that defines it.
 func statusCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:      "http.status",
@@ -45,9 +45,32 @@ func suggestStatusCodes(context.Context, plugin.Request) []string {
 	out := make([]string, 0, 4+len(codes))
 	out = append(out, "2xx\tsuccess", "3xx\tredirection", "4xx\tclient error", "5xx\tserver error")
 	for _, c := range codes {
-		out = append(out, strconv.Itoa(c)+"\t"+stdhttp.StatusText(c))
+		text := statusText(c)
+		if r, ok := renamed[c]; ok {
+			text += " (formerly " + r.before + ")"
+		}
+		out = append(out, strconv.Itoa(c)+"\t"+text)
 	}
 	return out
+}
+
+// renamed is each code net/http names as an earlier RFC did, with its name in RFC
+// 9110 and the ones it had before. Many servers and frameworks go on saying an
+// older one too, so those stay in the answer to be found by.
+var renamed = map[int]struct{ name, before string }{
+	413: {"Content Too Large", "Payload Too Large, Request Entity Too Large"},
+	414: {"URI Too Long", "Request-URI Too Long"},
+	416: {"Range Not Satisfiable", "Requested Range Not Satisfiable"},
+	422: {"Unprocessable Content", "Unprocessable Entity"},
+}
+
+// statusText is the name the standard gives a code, or "" for one net/http does
+// not know.
+func statusText(code int) string {
+	if r, ok := renamed[code]; ok {
+		return r.name
+	}
+	return stdhttp.StatusText(code)
 }
 
 // knownStatusCodes is every code net/http has a text for, ascending.
@@ -79,7 +102,7 @@ func runStatus(_ context.Context, req plugin.Request) (view.View, error) {
 		if c < lo || c > hi {
 			continue
 		}
-		t.Add(view.Count(c), view.Plain(stdhttp.StatusText(c)), view.Plain(statusMeaning(c)))
+		t.Add(view.Count(c), view.Plain(statusText(c)), view.Plain(statusMeaning(c)))
 	}
 	t.Total = len(t.Rows)
 	if len(t.Rows) == 0 {
@@ -123,7 +146,7 @@ func badStatus(raw string) *view.Error {
 }
 
 func statusCard(sf plugin.Surface, code int) (view.View, error) {
-	text := stdhttp.StatusText(code)
+	text := statusText(code)
 	if text == "" {
 		return nil, view.Errorf("http.status.unknown", "%d is not a status code net/http knows", code).
 			WithHint(sf.CapabilityName("http.status") + " with no code lists every one it knows").WithInput("code")
@@ -171,10 +194,14 @@ func statusGrade(code int) view.Grade {
 // statusMeaning is the sentence the standard's short text does not give:
 // what a person reading a response usually needs to know next.
 func statusMeaning(code int) string {
-	if m, ok := statusMeanings[code]; ok {
-		return m
+	m, ok := statusMeanings[code]
+	if !ok {
+		m = "see the RFC"
 	}
-	return "see the RFC"
+	if r, ok := renamed[code]; ok {
+		m += " (formerly " + r.before + ")"
+	}
+	return m
 }
 
 func statusRFC(code int) string {
@@ -183,7 +210,7 @@ func statusRFC(code int) string {
 		return "RFC 2518 (WebDAV)"
 	case 103:
 		return "RFC 8297"
-	case 207, 422, 423, 424, 507:
+	case 207, 423, 424, 507:
 		return "RFC 4918 (WebDAV)"
 	case 208:
 		return "RFC 5842 (WebDAV)"
