@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -263,9 +264,10 @@ func TestARefThatHoldsNoCommitIsPassedOverAndNamed(t *testing.T) {
 	}
 }
 
-// gcfg, which reads config for go-git, refuses a file with a subsection of nothing. git reads
-// it, and tells its keys apart from the section's own.
-func TestASubsectionOfNothingIsReadAsGitReadsIt(t *testing.T) {
+// gcfg, which reads config for go-git, refuses a file with a subsection of nothing, whose
+// keys git tells apart from the section's own, and one with a subsection after a dot, as git
+// wrote them once. A value that goes on after a backslash it gives with the end of the line in it.
+func TestConfigIsReadAsGitReadsIt(t *testing.T) {
 	machineConfig(t, "")
 	for name, config := range map[string]string{
 		"a submodule":               "[submodule \"\"]\n\tactive = true\n",
@@ -278,13 +280,25 @@ func TestASubsectionOfNothingIsReadAsGitReadsIt(t *testing.T) {
 		"a branch and a remote":     "[branch \"\"]\n\tmerge = refs/heads/main\n[remote \"\"]\n\turl = here\n",
 		"in a value":                "[alias]\n\tx = \"a \\\n[submodule \\\"\\\"]\"\n\ty = a \\\n[submodule \"\"]\n",
 		"after a backslash":         "[alias]\n\tx = a\\\\\n[submodule \"\"]\n\ty = b\n",
+		"after a comment":           "# as before \\\n[submodule \"\"]\n\ty = b ; and \\\n[b \"\"]\n\tx = 1\n",
+		"after a dot":               "[branch.main]\n\tremote = origin\n[Diff.Tool.X]\n\tcmd = y\n\tprompt\n",
+		"nothing after a dot":       "[core.]\n\thooksPath = elsewhere\n",
+		"after a dot in a value":    "[alias]\n\tx = a \\\n[branch.main]\n",
+		"a dot and quotes":          "[Diff.Tool \"X \\\"y\"]\n\tcmd = z\n[Diff.Tool \"\"]\n\tcmd = w\n",
+		"a key beside its header":   "[alias] x = 1 \\\n 2\n[a.b] [branch \"\"] y = 3 # [c]\n[d] ; [e] z = 4\n[f]\t\r\n\tg = 5\n",
+		"a value on two lines":      "[alias]\n\tx = !echo one \\\n    two \\\r\n  three # \\\n\ty = b\n",
+		"one in quotes":             "[alias]\n\tx = \"a # \\\n; b\" \\\n c\n\ty = b\n",
+		"one that begins on two":    "[alias]\n\tx = \\\n   \\\n  a\n\ty = \\\n\n\tz = \"\\\n  a\"\n",
+		"one that ends on two":      "[alias]\n\tx = a  \\\n\n\ty = b \\\n # c\n\tz = \\\"\\\n#\n",
+		"one that ends with a file": "[alias]\n\tx = a \\",
 	} {
 		dir := withConfig(t, "[core]\n\trepositoryformatversion = 0\n"+config)
 		var got []string
 		for _, row := range table(t, runConfig, req(t, dir, nil)).Rows {
 			if row[0] == "local" {
-				// gcfg keeps the end of a line that goes on, and git does not.
-				got = append(got, strings.ToLower(row[1])+"="+strings.ReplaceAll(row[2], "\n", ""))
+				// As it is written here, where git has all but the subsection in lower case.
+				first, last := strings.Index(row[1], "."), strings.LastIndex(row[1], ".")
+				got = append(got, strings.ToLower(row[1][:first])+row[1][first:last]+strings.ToLower(row[1][last:])+"="+row[2])
 			}
 		}
 		var want []string
@@ -302,5 +316,60 @@ func TestASubsectionOfNothingIsReadAsGitReadsIt(t *testing.T) {
 				t.Errorf("%s: %s = %s, want an answer", name, capability, code)
 			}
 		}
+	}
+}
+
+// What git refuses is refused, and by the line it is on.
+func TestAConfigGitRefusesIsRefused(t *testing.T) {
+	machineConfig(t, "")
+	for name, c := range map[string]struct{ config, line string }{
+		"a name on two lines":                {"[a]\n\tx \\\n = 1\n", "6:"},
+		"a quote that does not end":          {"[a]\n\tx = \"b\n\ty = 1\n", "6:"},
+		"one, after lines that go on":        {"[a]\n\tx = b \\\n c \\\n d\n\tz = 1\n\ty = \"b\n", "10:"},
+		"one, after a noted header":          {"[a] # b\n[c]\n\ty = \"b\n", "7:"},
+		"one, after a header go-git refuses": {"[a.b]\n\tx = 1\n[c]\n\ty = \"b\n", "8:"},
+		"a dot before the name":              {"[.a.]\n\tx = 1\n[a_b]\n", "5:"},
+	} {
+		dir := withConfig(t, "[core]\n\trepositoryformatversion = 0\n"+c.config)
+		if out, err := exec.Command("git", "-C", dir, "config", "--list", "--local").CombinedOutput(); err == nil {
+			t.Fatalf("%s: git reads it: %s", name, out)
+		}
+		_, err := runConfig(t.Context(), req(t, dir, nil))
+		if err == nil || !strings.Contains(err.Error(), " "+c.line) {
+			t.Errorf("%s: %v, want a refusal of line %s", name, err, c.line)
+		}
+	}
+}
+
+// A byte order mark, which some editors write, comes before the header of the first section.
+func TestAConfigWithAByteOrderMarkIsRead(t *testing.T) {
+	machineConfig(t, "")
+	dir := withConfig(t, "")
+	writeFile(t, dir, ".git/config", "\ufeff[core] bare = false\n[a.b]\n\tx = 1\n")
+	if out := byGit(t, dir, "config", "a.b.x"); strings.TrimSpace(out) != "1" {
+		t.Fatalf("git reads %q", out)
+	}
+	for capability, code := range codes(t, dir) {
+		if code != "" {
+			t.Errorf("%s = %s, want an answer", capability, code)
+		}
+	}
+}
+
+// Where the working tree is, is a value as well, and the one the path gate judges by.
+func TestAWorkingTreeNamedOnTwoLinesIsTheOneGitHas(t *testing.T) {
+	machineConfig(t, "")
+	elsewhere := t.TempDir()
+	at := len(elsewhere) - 2
+	for _, end := range []string{"\n", "\r\n"} {
+		dir := withConfig(t, "[core]\n\trepositoryformatversion = 0\n\tworktree = "+elsewhere[:at]+"\\"+end+elsewhere[at:]+"\n")
+		repo, done, verr := openRepo(t.Context(), req(t, dir, nil))
+		if verr != nil {
+			t.Fatal(verr)
+		}
+		if got := configuredWorktree(repo); got != elsewhere {
+			t.Errorf("the working tree is %q, want %q", got, elsewhere)
+		}
+		done()
 	}
 }

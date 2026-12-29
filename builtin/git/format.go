@@ -339,19 +339,21 @@ func (s decidedFormat) Config() (*gitconfig.Config, error) {
 }
 
 // ownConfig is the repository's own config file, store's, as go-git reads it
-// where it reads it, and read as git reads it (readableConfig) where go-git
-// refuses what git does not. repoConfig is the same for a repository opened
-// here, and go-git's own for a clone in memory, which it made.
+// where it reads it as git does, and read as git reads it (readableConfig) where
+// go-git refuses what git does not, or gives a value on two lines with the end of
+// the first in it (forGcfg). repoConfig is the same for a repository opened here,
+// and go-git's own for a clone in memory, which it made.
 func ownConfig(store *filesystem.Storage) (*gitconfig.Config, error) {
 	cfg, err := store.Config()
-	if err == nil {
+	content, rerr := readGitDirFile(store.Filesystem(), "config")
+	if rerr != nil || err == nil && !bytes.Contains(content, []byte("\\\n")) && !bytes.Contains(content, []byte("\\\r\n")) {
+		return cfg, err
+	}
+	read, rerr := readableConfig(content, err)
+	if read == nil && err == nil {
 		return cfg, nil
 	}
-	content, rerr := readGitDirFile(store.Filesystem(), "config")
-	if rerr != nil {
-		return nil, err
-	}
-	return readableConfig(content, err)
+	return read, rerr
 }
 
 func repoConfig(repo *git.Repository) (*gitconfig.Config, error) {
@@ -380,7 +382,8 @@ func repoConfig(repo *git.Repository) (*gitconfig.Config, error) {
 func readableConfig(content []byte, refused error) (*gitconfig.Config, error) {
 	lines, err := fileLines(content)
 	if err != nil {
-		return nil, refused
+		// Not go-git's own, which may be about a line that git reads.
+		return nil, err
 	}
 	whole, passed := rawOf(lines), rawOf(lines)
 	passOverGoGitsRefusals(passed)

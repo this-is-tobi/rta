@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/go-git/gcfg"
@@ -109,7 +110,7 @@ func fileLines(content []byte) ([]configLine, error) {
 			none: blank && name != "", emptySubsection: empty})
 		return nil
 	}
-	err := gcfg.ReadWithCallback(bytes.NewReader(markEmpty(content)), read)
+	err := gcfg.ReadWithCallback(bytes.NewReader(forGcfg(content)), read)
 	return lines, err
 }
 
@@ -118,30 +119,108 @@ func fileLines(content []byte) ([]configLine, error) {
 // reads has a section by such a name.
 const emptyMark = "\u00f8"
 
-// emptyHeader is the start of the header of one, on a line of its own as gcfg wants it, up to
-// the bracket that git wants right after the quotes.
-var emptyHeader = regexp.MustCompile(`^([ \t]*\[[-0-9A-Za-z]+)[ \t]+""\]`)
+// configHeader is the header of a section as git reads one: its name, dots and all, and what
+// its quotes hold.
+var configHeader = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^[ \t]*\[([-0-9A-Za-z]+)(?:\.([-.0-9A-Za-z]*))?(?:[ \t]+"((?:[^"\\]|\\.)*)")?\]`)
+})
 
-// markEmpty is content, a file of git config, with emptyMark for each subsection of nothing.
+// forGcfg is content, a file of git config, written so that gcfg reads in it what git does.
 //
-// **gcfg refuses the file for one, and git reads it.** One `[submodule ""]`, which a script
-// that was given no name writes, had every capability say that the repository is none. A line
-// that carries on the value before it is no header, whatever it looks like, and is left.
-func markEmpty(content []byte) []byte {
-	if !bytes.Contains(content, []byte(`""]`)) {
-		return content
-	}
+// **gcfg refuses the file for one header it does not know, and git reads it.** One
+// `[submodule ""]`, which a script that was given no name writes, a `[branch.main]` as git
+// itself once wrote them, or a `[core] bare = false` on one line, had every capability say that
+// the repository is none. And in a value that goes on after a backslash, gcfg keeps the end of
+// the line, which git drops: a working tree or a directory of hooks was then one by another
+// name.
+//
+// A line that carries on the value before it is no header, whatever it looks like. The ends
+// of lines that are taken out come back after the value, so that a refusal still names the
+// line that it is about. A key that shares the line of its header is the one thing that moves
+// the lines after it.
+func forGcfg(content []byte) []byte {
 	out := make([]byte, 0, len(content))
-	carriesOn := false
-	for line := range bytes.Lines(content) {
-		if !carriesOn {
-			line = emptyHeader.ReplaceAll(line, []byte("${1}"+emptyMark+"]"))
+	var v valueLine
+	taken := 0
+	for line := range bytes.Lines(bytes.TrimPrefix(content, []byte("\ufeff"))) {
+		if !v.goesOn {
+			v = valueLine{}
+			for {
+				m := configHeader().FindSubmatch(line)
+				if m == nil {
+					break
+				}
+				out = append(out, gcfgHeader(m)...)
+				line = line[len(m[0]):]
+				if rest := bytes.TrimLeft(line, " \t\r\n"); len(rest) == 0 || rest[0] == '#' || rest[0] == ';' {
+					break
+				}
+				out = append(out, '\n')
+			}
 		}
-		out = append(out, line...)
-		end := bytes.TrimSuffix(line, []byte("\n"))
-		carriesOn = (len(end)-len(bytes.TrimRight(end, `\`)))%2 == 1
+		text := bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
+		if v.read(text); !v.goesOn {
+			out = append(out, line...)
+			out = append(out, strings.Repeat("\n", taken)...)
+			taken = 0
+			continue
+		}
+		taken++
+		out = append(out, text[:len(text)-1]...)
+		if v.holds {
+			// The space before the backslash is of the value, where at its end it would not be.
+			out = append(out, `""`...)
+		}
 	}
 	return out
+}
+
+// gcfgHeader is the header that m, a match of configHeader, found, as gcfg reads it: what
+// follows a dot is a subsection, which git has in lower case, and one of nothing is emptyMark.
+func gcfgHeader(m [][]byte) []byte {
+	section, dotted, quoted := m[1], m[2], m[3]
+	switch {
+	case dotted == nil && quoted == nil:
+		return m[0]
+	case dotted != nil && quoted != nil:
+		quoted = slices.Concat(bytes.ToLower(dotted), []byte("."), quoted)
+	case dotted != nil:
+		quoted = bytes.ToLower(dotted)
+	}
+	if len(quoted) == 0 {
+		return fmt.Appendf(nil, "[%s%s]", section, emptyMark)
+	}
+	return fmt.Appendf(nil, `[%s "%s"]`, section, quoted)
+}
+
+// valueLine is how far a key and its value have been read, over the lines they go on.
+type valueLine struct {
+	value         bool // past the = of the key
+	quoted, holds bool // between quotes; past the first character of the value
+	goesOn        bool // the next line of the file is of the same value
+}
+
+// read reads the next line of the file, without its end.
+func (v *valueLine) read(text []byte) {
+	v.goesOn = false
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		switch {
+		case !v.quoted && (c == '#' || c == ';'):
+			return
+		case !v.value:
+			v.value = c == '='
+		case c == '"':
+			v.quoted = !v.quoted
+		case c == '\\' && i == len(text)-1:
+			v.goesOn = true
+		case c == '\\':
+			i++
+			v.holds = true
+		case v.quoted || c != ' ' && c != '\t':
+			v.holds = true
+		}
+	}
 }
 
 // rawOf is lines as go-git holds a file of config.
