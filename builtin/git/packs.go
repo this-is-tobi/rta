@@ -1,14 +1,21 @@
 package git
 
 import (
+	"errors"
+	"fmt"
 	"io"
+	iofs "io/fs"
 	"os"
 	pathpkg "path"
 	"path/filepath"
 	"strings"
 	"sync"
 
+	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+
+	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // packNames is the packs of a git directory that go-git would not read by the name they
@@ -33,6 +40,59 @@ type packNames struct {
 
 // packDir is where a git directory keeps its packs.
 const packDir = "objects/pack"
+
+// maxPackIndexBytes bounds the indexes of a repository's packs, together.
+//
+// **go-git holds every one of them in memory, whole, to read a single object.** One made
+// sparse, which costs its writer nothing on disk, cost git.log as much memory as it said it
+// was long. An index is 28 bytes for each object: this is nineteen million of them, twice what
+// the Linux kernel has.
+const maxPackIndexBytes = 512 << 20
+
+// indexesInBounds is why the indexes among infos, the entries of packDir, are not read.
+func indexesInBounds(infos []os.FileInfo) error {
+	var size int64
+	for _, info := range infos {
+		if strings.HasSuffix(info.Name(), ".idx") {
+			size += info.Size()
+		}
+	}
+	if size > maxPackIndexBytes {
+		return fmt.Errorf("the indexes of its packs are %s together, %w", format.Bytes(size), errPackIndexes)
+	}
+	return nil
+}
+
+var errPackIndexes = fmt.Errorf("larger than the %s this reads of them", format.Bytes(maxPackIndexBytes))
+
+// packsReadable refuses a repository, which root holds, whose packs cannot be listed.
+//
+// Before go-git looks for an object in them. It says why of the first it is asked for alone,
+// and of every one after that it is not found, as though the repository had lost it.
+func packsReadable(repo *git.Repository, root string) *view.Error {
+	store, ok := storageOf(repo)
+	if !ok {
+		return nil
+	}
+	_, err := store.Filesystem().ReadDir(packDir)
+	switch {
+	case err == nil, errors.Is(err, iofs.ErrNotExist):
+		return nil
+	case errors.Is(err, errPackIndexes):
+		return view.Errorf("git.repository.toolarge", "%s: %s", root, reasonOf(err)).
+			WithHint("they are read whole, and a repository twice the size of the Linux kernel's has less")
+	}
+	return view.Errorf("git.objects.unreadable", "%s: reading %s: %s", root, packDir, reasonOf(err))
+}
+
+// reasonOf is err without the path it is about.
+func reasonOf(err error) string {
+	var at *iofs.PathError
+	if errors.As(err, &at) {
+		return at.Err.Error()
+	}
+	return err.Error()
+}
 
 // listed is infos, the entries of packDir, as go-git is to have them. checksum is of the pack
 // whose index is the file it is given, "" where that cannot be read.

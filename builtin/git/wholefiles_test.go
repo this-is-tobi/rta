@@ -55,6 +55,71 @@ func TestAFileGoGitReadsWholeIsRefusedPastItsBound(t *testing.T) {
 	}
 }
 
+// The index of a pack is read into memory whole, each time a repository is opened to read an
+// object, and one that is sparse costs its writer nothing. They are held to a bound together,
+// since a repository has as many as whoever wrote it likes.
+func TestTheIndexesOfThePacksAreHeldToABoundTogether(t *testing.T) {
+	for name, sizes := range map[string][]int64{
+		"one": {maxPackIndexBytes + 1}, "many": {maxPackIndexBytes / 2, maxPackIndexBytes / 2, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, repo := testRepo(t)
+			commitFile(t, repo, dir, "a.txt", "v1\n", "initial")
+			byGit(t, dir, "repack", "-q", "-a", "-d")
+			pack := filepath.Join(dir, ".git", "objects", "pack")
+			for i, size := range sizes {
+				grow(t, filepath.Join(pack, "pack-"+strings.Repeat(string(rune('a'+i)), 40)+".idx"), size)
+			}
+			for _, r := range []plugin.Request{
+				req(t, dir, nil).WithSurface(plugin.SurfaceCLI), guarded(t, dir, dir).WithSurface(plugin.SurfaceMCP),
+			} {
+				for capability, run := range map[string]plugin.Handler{"git.status": runStatus, "git.overview": runOverview} {
+					_, err := run(context.Background(), r)
+					if errCode(err) != "git.repository.toolarge" || !strings.Contains(err.Error(), "the indexes of its packs are ") {
+						t.Errorf("%v: %s = %v, want the indexes refused", r.Surface(), capability, err)
+					}
+				}
+			}
+		})
+	}
+}
+
+// Packs that cannot be listed are said to be that: every object in them was "not found".
+func TestPacksThatMayNotBeReadAreNotLostObjects(t *testing.T) {
+	dir, repo := testRepo(t)
+	commitFile(t, repo, dir, "a.txt", "v1\n", "initial")
+	byGit(t, dir, "repack", "-q", "-a", "-d")
+	closed(t, filepath.Join(dir, ".git", "objects", "pack"))
+	_, err := runStatus(context.Background(), req(t, dir, nil))
+	if errCode(err) != "git.objects.unreadable" || !strings.HasSuffix(err.Error(), "reading objects/pack: permission denied") {
+		t.Errorf("git.status = %v, want why the packs are not read", err)
+	}
+}
+
+// And one is refused by the open as well, for one that has grown since it was listed, and
+// says what size it is, by which go-git tells that the file cannot hold what it says it does.
+func TestAnIndexOfAPackSaysItsSizeAndIsHeldToTheBound(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "objects/pack/pack-a.idx", "index")
+	grow(t, filepath.Join(dir, "objects", "pack", "pack-b.idx"), maxPackIndexBytes+1)
+	files := gitFiles(hostFilesAt(dir))
+	if _, err := files.Open("objects/pack/pack-b.idx"); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("one past the bound = %v, want it refused", err)
+	}
+	f, err := files.Open("objects/pack/pack-a.idx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	s, ok := f.(interface{ Stat() (os.FileInfo, error) })
+	if !ok {
+		t.Fatalf("a %T does not say its size", f)
+	}
+	if info, err := s.Stat(); err != nil || info.Size() != 5 {
+		t.Errorf("its size = %v, %v, want 5", info, err)
+	}
+}
+
 // A working tree's .gitmodules is read whole by go-git's status, and parsed
 // as config, and it is a file any commit can carry: one made sparse at 768 MiB
 // cost one git.status 2.9 GiB. Past the config's bound it is refused by name
