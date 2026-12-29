@@ -180,6 +180,28 @@ func askServer(ctx context.Context, addr string, name dnsmessage.Name, rtype str
 	return got, err
 }
 
+// NoSuchName asks this machine's first nameserver whether name, in ASCII, is one that
+// does not exist, and fails where it did not find out.
+//
+// The system's resolver says of such a name what it says of one that is there and has
+// no record of the type asked for: that no such host was found.
+func NoSuchName(ctx context.Context, name string) (bool, error) {
+	server, err := firstNameserver()
+	if err != nil {
+		return false, err
+	}
+	question, err := dnsmessage.NewName(strings.TrimSuffix(name, ".") + ".")
+	if err != nil {
+		return false, err
+	}
+	got, err := askServer(ctx, server, question, "SOA")
+	if err != nil {
+		return false, failedAt(server, name, err)
+	}
+	// An alias of a name that is gone is there itself.
+	return got.gone && got.alias == "", nil
+}
+
 // dnsExchange is a question and the number it was sent under, which is what an
 // answer to it repeats.
 type dnsExchange struct {

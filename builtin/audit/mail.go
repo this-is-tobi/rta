@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
+	rtanet "github.com/this-is-tobi/rta/builtin/net"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -64,7 +65,7 @@ func runMail(ctx context.Context, req plugin.Request) (view.View, error) {
 	res := &stdnet.Resolver{}
 	f := lookupMail(ctx, res, domain, selector)
 	f.surface = req.Surface()
-	if verr := requireDomain(ctx, res, f); verr != nil {
+	if verr := requireDomain(ctx, res, rtanet.NoSuchName, f); verr != nil {
 		return nil, verr
 	}
 	return mailReport(ctx, req, f)
@@ -838,21 +839,27 @@ func auditMailTransport(r *findings.Report, f mailFacts) {
 // about a typo. A misspelling would otherwise come back as a full report
 // card, in the shape of an answer, about nothing.
 //
-// A domain is taken to exist if it publishes anything at all: an address,
-// a mail exchanger, or a TXT record. Mail-only domains have no address
-// records and would fail a naive resolve, and a domain with no mail is
-// precisely the case the audit still has something to say about.
+// A domain that publishes an address, a mail exchanger or a TXT record
+// exists. Mail-only domains have no address records and would fail a naive
+// resolve, and a domain with no mail is precisely the case the audit still
+// has something to say about: one that is registered and has nothing but its
+// nameservers is anybody's to send as. So where none of the three is found,
+// it is absent only if a nameserver says that there is no such name, which
+// absent is asked for, since the system's resolver does not tell that from a
+// name without the record. Asked last: a name only the hosts file or a VPN has
+// is found by the address lookup, and no other server is told of it.
 //
-// Decided from the facts the audit already gathered, with one address
-// lookup only when they leave it open. It used to run first — an address,
+// Decided from the facts the audit already gathered, with these two lookups
+// only when they leave it open. It used to run first — an address,
 // then MX, then the apex TXT — and lookupMail then asked for the apex TXT
 // and the MX again: up to nine queries where six suffice, against a third
 // party's authoritative servers, for a capability whose Description
 // promises a handful of lookups. This optimises the ordinary path: a real
 // domain now costs its six queries and no more. A typo pays six empty
-// answers before its refusal where it used to pay three, and a typo is the
-// rare case.
-func requireDomain(ctx context.Context, res mailResolver, f mailFacts) *view.Error {
+// answers and these two before its refusal where it used to pay three, and a
+// typo is the rare case.
+func requireDomain(ctx context.Context, res mailResolver, absent func(context.Context, string) (bool, error),
+	f mailFacts) *view.Error {
 	// Before settled, which a failed apex lookup satisfies: a failure is not
 	// an absent name, but when every lookup failed there is nothing left to
 	// report — each row would say it could not read its record, under an
@@ -867,13 +874,20 @@ func requireDomain(ctx context.Context, res mailResolver, f mailFacts) *view.Err
 		return nil
 	}
 	_, err := res.LookupHost(ctx, inFull(f.domain))
-	switch {
-	case err == nil:
+	if err == nil {
 		return nil
-	case !notFound(err):
+	}
+	gone := false
+	if notFound(err) {
+		gone, err = absent(ctx, f.domain)
+	}
+	switch {
+	case err != nil:
 		return view.Errorf("audit.mail.resolver", "resolving %q: %v", f.domain, noanswer.Cause(ctx, f.domain, asNamed(err))).
 			WithHint("the lookup failed rather than coming back empty — check your resolver, or raise " +
 				f.surface.InputName("timeout"))
+	case !gone:
+		return nil
 	}
 	return view.Errorf("audit.mail.nxdomain", "%q does not exist in DNS", f.domain).
 		WithHint("check the spelling — every check would otherwise report its record as missing").WithInput("domain")
