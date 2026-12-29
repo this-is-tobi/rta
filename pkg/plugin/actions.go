@@ -270,7 +270,7 @@ var reservedActionKeys = map[string]string{
 	"b": "browse", ":": "commands", "/": "search", "?": "help", "tab": "next",
 	"h": "left", "j": "down", "k": "up", "l": "right", "S": "sort", "C": "columns", "W": "wrap", "M": "more rows",
 	"+": "full width", "[": "previous page", "]": "next page", "<": "previous page", ">": "next page",
-	"{": "narrower tile", "}": "wider tile", "z": "fold", "Z": "fold all",
+	"{": "narrower tile", "}": "wider tile", "z": "fold", "Z": "fold all", "|": "full screen",
 }
 
 // ReservedActionKeys lists the keys an action may not bind, with what each
