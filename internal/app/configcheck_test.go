@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -153,6 +154,33 @@ func TestConfigCheckNamesAFileThatDoesNotParseWithItsLine(t *testing.T) {
 // Checking one file must not leave its colours on the screen. Asked of the
 // check itself and not of the command around it, which paints the palette of
 // the configuration it was started with before it runs.
+// A value of the wrong kind stops the file from loading, and the key has the column
+// that names keys, with the line it is on and none of the decoder's words.
+func TestConfigCheckNamesTheKeyWhoseValueStopsTheFile(t *testing.T) {
+	for text, want := range map[string][]string{
+		"output: json\ndashboard:\n  width: wide\n":        {"3", "dashboard.width", "is text, and takes a whole number from 0 to 12"},
+		"hooks:\n  max_mb: lots\n":                         {"2", "hooks.max_mb", fmt.Sprintf("is text, and takes a whole number from 1 to %d", config.MaxHooksMB)},
+		"profiles:\n  shop:\n    dashboard: [1, 2]\n":      {"3", "profiles.shop.dashboard", "is a list of something other than names, and takes the name of a view, a list of names or a block of keys: tiles, add, hidden, order, width, height, refresh, sections"},
+		"output:json\n":                                    {"1", "", "the file is text, and takes a block of keys: output, "},
+		"dashboard:\n\twidth: 3\n":                         {"2", "", "a tab indents this line, and YAML takes spaces only"},
+		"profiles:\n  shop:\n    plugin:\n      net: {}\n": {"2", "profiles.shop", `has plugin, which nothing reads (did you mean "plugins"? a profile takes `},
+	} {
+		out, _, _, err := configRun(t, configRegistry(t), text, "config", "check", "-o", "json")
+		if ExitCode(err) != 1 {
+			t.Errorf("%q: exit %d, %v", text, ExitCode(err), err)
+		}
+		var table struct{ Rows [][]any }
+		if json.Unmarshal([]byte(out), &table) != nil || len(table.Rows) != 1 || len(table.Rows[0]) != 3 {
+			t.Errorf("%q: want one row, got %s", text, out)
+			continue
+		}
+		row := table.Rows[0]
+		if fmt.Sprint(row[0]) != want[0] || row[1] != want[1] || !strings.HasPrefix(fmt.Sprint(row[2]), want[2]) {
+			t.Errorf("%q: row = %q, want %q", text, row, want)
+		}
+	}
+}
+
 func TestConfigCheckLeavesThePaletteAsItFoundIt(t *testing.T) {
 	theme.Apply(map[string]string{"good": "#112233"})
 	t.Cleanup(func() { theme.Apply(nil) })

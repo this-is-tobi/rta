@@ -106,6 +106,37 @@ func TestARefusalRepeatsNoValue(t *testing.T) {
 	}
 }
 
+// The mistakes of a first file say what to change on the line, where the library
+// names a token, a node or a context of its own.
+func TestASlipOfTheKeyboardSaysWhatToChange(t *testing.T) {
+	const (
+		tab    = "a tab indents this line, and YAML takes spaces only"
+		noKey  = "this line is not a key and its value, written `key: value`"
+		beside = "a key with its value on its line takes no other key beside or under it"
+	)
+	for doc, says := range map[string]string{
+		"a:\n\tb: c\n":         "[2:1] " + tab,
+		"a: |\n\tb\n":          "[2:1] " + tab,
+		"a: b\nfoo\n":          "[2:1] " + noKey,
+		"foo\nc: d\n":          "[1:1] " + noKey,
+		"a: b: c\n":            "[1:4] " + beside,
+		"a: b\n  c: d\n":       "[1:4] " + beside,
+		"a:\n  b: 3\n c: 4\n":  "[3:2] this is not lined up with anything above it",
+		"a: %b\n":              "[1:4] a text that begins with % has to be in quotes",
+		"\ta: b\n":             "[1:2] " + tab,
+		"a:\n  b: c\n\td: e\n": "[3:1] " + tab,
+		"a: [b, c\n":           "[1:4] the list that [ opens here is not closed with ]",
+		"a: {b: c\n":           "[1:4] the block that { opens here is not closed with }",
+		"a: [b, c\nd: e\n":     "[2:1] a list in brackets takes a comma between its entries and a ] at its end",
+		"a: {b: c\nd: e\n":     "[2:1] a block in braces takes a comma between its keys and a } at its end",
+	} {
+		_, err := Parse([]byte(doc))
+		if err == nil || err.Error() != says {
+			t.Errorf("%q: %v, want %q", doc, err, says)
+		}
+	}
+}
+
 // Everything else is the decoder's own answer, for callers to find with
 // errors.As.
 func TestTheDecodersOwnAnswerIsPassedOn(t *testing.T) {

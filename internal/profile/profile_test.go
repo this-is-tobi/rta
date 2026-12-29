@@ -598,36 +598,30 @@ profiles:
 	}
 }
 
-// A file written in the pre-environment shape gets a migration instruction, not
-// "plugin, which nothing reads".
-//
-// The generic message is technically true and useless. Somebody whose config
-// worked last release wants to be told what it became.
-func TestTheOldSinglePluginShapeSaysWhatItBecame(t *testing.T) {
+// A key a profile does not take is answered with the key it was meant as, or with
+// where the key goes when it is one of a plugin's entry.
+func TestAKeyAProfileDoesNotTakeSaysWhichOneWasMeant(t *testing.T) {
 	reg := pgRegistry(t)
-	old := load(t, `
-profiles:
-  staging:
-    plugin: pg
-    set:
-      host: s.internal
-`)
-	problems := Check(old, reg)
-	if len(problems) == 0 {
-		t.Fatal("a profile in the old shape was accepted, and it configures nothing")
+	for key, want := range map[string]string{
+		"plugin: pg":        `did you mean "plugins"?`,
+		"dashbord: ops":     `did you mean "dashboard"?`,
+		"set: {host: here}": "set goes under a plugin's entry",
+		"zzzzzz: 1":         "a profile takes plugins, note, ttl, color, ",
+	} {
+		cfg := load(t, "profiles:\n  staging:\n    "+key+"\n")
+		problems := Check(cfg, reg)
+		if len(problems) != 1 || !strings.Contains(problems[0].Hint, want) || !strings.Contains(problems[0].Hint, "a profile takes ") {
+			t.Errorf("%s: problems = %+v, want one with %q in its hint", key, problems, want)
+			continue
+		}
+		_, verr := Lookup(cfg, pgCap(), "staging", reg)
+		if verr == nil || verr.Code != "core.profile.unknownkey" || verr.Hint != problems[0].Hint {
+			t.Errorf("%s: a call is refused with %+v, and the check says %q", key, verr, problems[0].Hint)
+		}
 	}
-	if !strings.Contains(problems[0].Reason, "old single-plugin shape") {
-		t.Errorf("the report does not say what happened: %v", problems[0])
-	}
-	if !strings.Contains(problems[0].Hint, "plugins:") {
-		t.Errorf("the hint does not say what to write instead: %v", problems[0])
-	}
-	_, verr := Lookup(old, pgCap(), "staging", reg)
-	if verr == nil {
-		t.Fatal("a profile in the old shape resolved")
-	}
-	if verr.Code != "core.profile.legacy" {
-		t.Errorf("refused with %q, want core.profile.legacy", verr.Code)
+	cfg := load(t, "profiles:\n  staging:\n    plugins:\n      pg:\n        secret: {}\n")
+	if problems := Check(cfg, reg); len(problems) == 0 || !strings.Contains(problems[0].Hint, `did you mean "secrets"?`) {
+		t.Errorf("a key of a plugin's entry: %+v", problems)
 	}
 }
 

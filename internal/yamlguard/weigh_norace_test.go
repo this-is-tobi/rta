@@ -384,7 +384,7 @@ func TestARefusalDoesNotRepeatTheDocument(t *testing.T) {
 	long, letters := strings.Repeat("k", 1<<20), strings.Repeat("漢", 1<<10)
 	secret := "hunter2-" + fmt.Sprint(len(long))
 	for name, c := range map[string]struct{ doc, says string }{
-		"a list never closed":     {"never: [" + strings.Repeat("1,", 125_000), "[1:8] sequence end token ']' not found"},
+		"a list never closed":     {"never: [" + strings.Repeat("1,", 125_000), "[1:8] the list that [ opens here is not closed with ]"},
 		"a row of signs":          {strings.Repeat("@", 250_000), "[1:1] '@' is a reserved character"},
 		"a key given twice":       {long + ": 1\n" + long + ": 2\n", "already defined at [1:1]"},
 		"a tag of another kind":   {"a: !!bool " + long, "[1:10] cannot convert"},

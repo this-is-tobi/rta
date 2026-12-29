@@ -276,10 +276,6 @@ func (p Profile) clone() Profile {
 		v := p.Dashboard.Inline.clone()
 		out.Dashboard.Inline = &v
 	}
-	if p.Dashboard.bad != nil {
-		b := *p.Dashboard.bad
-		out.Dashboard.bad = &b
-	}
 	out.unknown = slices.Clone(p.unknown)
 	return out
 }

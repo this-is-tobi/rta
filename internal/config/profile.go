@@ -3,6 +3,7 @@ package config
 import (
 	"github.com/this-is-tobi/rta/pkg/format"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -431,6 +432,21 @@ func (p Profile) UnknownKeys() []string { return p.unknown }
 // Trusted reports whether this profile came from a config path somebody named.
 func (p Profile) Trusted() bool { return p.trusted }
 
+// ProfileKeys are the keys a profile takes, in the order it declares them, and
+// ConnectionKeys the ones an entry of its `plugins:` takes: what a key neither has
+// is answered with.
+func ProfileKeys() []string { return keysOf(reflect.TypeOf(Profile{})) }
+
+func ConnectionKeys() []string { return keysOf(reflect.TypeOf(Connection{})) }
+
+func keysOf(t reflect.Type) []string {
+	var keys []string
+	for key := range yamlFields(t) {
+		keys = append(keys, key)
+	}
+	return keys
+}
+
 // profileKeys is every key a profile may carry, and connectionKeys every key
 // one of its plugin entries may carry. The loader compares the raw document
 // against these, so a field added above without a line here is reported as
@@ -453,22 +469,6 @@ func unclaimed(raw map[string]any, claimed map[string]bool) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-// legacyProfileKeys are the keys of the single-plugin shape profiles had
-// before they became environments. Recognised by name so the failure is a
-// migration instruction rather than "plugin, which nothing reads" — an
-// operator whose file stopped working deserves to be told what it became.
-var legacyProfileKeys = map[string]bool{"plugin": true, "set": true, "secrets": true, "kube": true}
-
-// Legacy reports whether this profile is written in the pre-environment shape.
-func (p Profile) Legacy() bool {
-	for _, k := range p.unknown {
-		if legacyProfileKeys[k] {
-			return true
-		}
-	}
-	return false
 }
 
 // Namespaces lists the plugin namespaces this profile configures, without

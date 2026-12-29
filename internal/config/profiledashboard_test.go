@@ -102,7 +102,7 @@ func TestADashboardThatIsNeitherANameNorABlockIsRefusedNamingProfileAndFile(t *t
 		}
 		msg := err.Error()
 		file := filepath.Join(dir, "config.d", "20-staging.yaml")
-		for _, want := range []string{file, "profile staging", "dashboard is " + tc.says, "[5:16]", "the name of a view or a block"} {
+		for _, want := range []string{file, "[5:16]", "profiles.staging.dashboard is " + tc.says, "the name of a view, a list of names or a block"} {
 			if !strings.Contains(msg, want) {
 				t.Errorf("%s: %q lacks %q", what, msg, want)
 			}

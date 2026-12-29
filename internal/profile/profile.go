@@ -33,9 +33,11 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/tunnel"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -160,9 +162,9 @@ func Lookup(cfg config.Config, c plugin.Capability, ref string, inst Installed) 
 				"path rta owns — set $RTA_CONFIG to name this file deliberately")
 	}
 	if unknown := p.UnknownKeys(); len(unknown) > 0 {
-		return none, migrationOr(name, p, view.Errorf("core.profile.unknownkey",
+		return none, view.Errorf("core.profile.unknownkey",
 			"profile %q has %s, which nothing reads", name, strings.Join(unknown, ", ")).
-			WithHint("a profile takes plugins, note, ttl, color, dashboard and theme"))
+			WithHint(profileKeysHint(unknown))
 	}
 	// Ahead of resolution, deliberately: two entries for one namespace and
 	// instance — a stale pin left beside its replacement, most realistically
@@ -326,23 +328,6 @@ func Lookup(cfg config.Config, c plugin.Capability, ref string, inst Installed) 
 			"profile %q: %s", name, problems[0].Reason).WithHint(problems[0].Hint)
 	}
 	return conn, nil
-}
-
-// migrationOr replaces "these keys read nothing" with the migration
-// instruction when the keys are the ones the single-plugin shape used.
-//
-// The generic message is technically true and useless: somebody whose file
-// worked last release wants to be told what it became, not that `plugin` is
-// unrecognised.
-func migrationOr(name string, p config.Profile, generic *view.Error) *view.Error {
-	if !p.Legacy() {
-		return generic
-	}
-	return view.Errorf("core.profile.legacy",
-		"profile %q is written in the old single-plugin shape", name).
-		WithHint("a profile is an environment now — move `plugin: pg@abcd` and its `set:`/" +
-			"`secrets:` under `plugins:\n    pg@abcd:\n      set: …`, and add the rest of " +
-			"the environment beside it")
 }
 
 // repinHint is the command that writes the installed pin into every entry
@@ -863,10 +848,7 @@ func Check(cfg config.Config, inst Installed) []Problem {
 		// somebody looking for a line that is right there in front of them —
 		// while "has plguins, which nothing reads" is the whole answer.
 		if unknown := p.UnknownKeys(); len(unknown) > 0 {
-			verr := migrationOr(name, p, view.Errorf("x",
-				"has %s, which nothing reads", strings.Join(unknown, ", ")).
-				WithHint("a profile takes plugins, note, ttl, color, dashboard and theme"))
-			add(verr.Message, verr.Hint)
+			add("has "+strings.Join(unknown, ", ")+", which nothing reads", profileKeysHint(unknown))
 			continue
 		}
 		if len(p.Plugins) == 0 {
@@ -1260,15 +1242,40 @@ func checkTunnel(conn config.Connection) *view.Error {
 	return nil
 }
 
-// connectionKeysHint is what a plugin entry naming a key no field claims is
-// told: the keys an entry takes, or, for the one key that changed spelling,
-// what it is now. Wording only, as plugin.Plugin.Renamed is: the old key does
-// nothing, and the entry is refused like one naming any key nothing reads.
-func connectionKeysHint(unknown []string) string {
-	if slices.Contains(unknown, "tunnelTLS") {
-		return "`tunnelTLS` is spelled `tunnel-tls` now, like every other key"
+// profileKeysHint is what a profile with a key it does not take is told: the key it
+// was likely meant as, or that the key is one of a plugin's entry, and what a
+// profile takes.
+func profileKeysHint(unknown []string) string {
+	hint := "a profile takes " + format.And(config.ProfileKeys())
+	if guess := guessed(unknown, config.ProfileKeys()); guess != "" {
+		return guess + " " + hint
 	}
-	return "a plugin entry takes set, only, secrets, secrets-from, kube, ssh and tunnel-tls"
+	for _, key := range unknown {
+		if slices.Contains(config.ConnectionKeys(), key) {
+			return key + " goes under a plugin's entry, `plugins: {<plugin>: {" + key + ": …}}`; " + hint
+		}
+	}
+	return hint
+}
+
+// connectionKeysHint is the same of a key a plugin's entry does not take.
+func connectionKeysHint(unknown []string) string {
+	hint := "a plugin entry takes " + format.And(config.ConnectionKeys())
+	if guess := guessed(unknown, config.ConnectionKeys()); guess != "" {
+		return guess + " " + hint
+	}
+	return hint
+}
+
+// guessed is the question for the first of the keys that is near one of those there
+// are, "" when none is.
+func guessed(unknown, keys []string) string {
+	for _, key := range unknown {
+		if guess := near.Word(key, keys); guess != "" {
+			return fmt.Sprintf("did you mean %q?", guess)
+		}
+	}
+	return ""
 }
 
 // tunnelTLSUnused is the refusal of `tunnel-tls: true` for a plugin that takes

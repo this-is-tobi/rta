@@ -428,7 +428,8 @@ var marks = []string{"[", "[", "{", "{a: ", "]", "}", "-", "- ", "- ", "? ", ": 
 // record is one of an export that writes a field with no value as a key alone.
 const record = "- id: 1\n  first: a\n  middle:\n  last: b\n  phone:\n  city: c\n  country: d\n  zip: 1\n"
 
-// What is no YAML is refused in the parser's own words, about the same place:
+// What is no YAML is refused in the parser's own words, or in the ones that stand for
+// them (plainly), about the same place:
 // parsed a document at a time, a text whose second document holds a character
 // YAML has no use for was refused for what the first one lacked. What the parser
 // adds to its words, the lines around the place, is left out.
@@ -444,7 +445,7 @@ func TestASyntaxErrorIsTheParsersOwn(t *testing.T) {
 	} {
 		_, want := parser.ParseBytes([]byte(text), 0)
 		_, got := Parse([]byte(text))
-		if want == nil || got == nil || got.Error() != yaml.FormatError(want, false, false) {
+		if want == nil || got == nil || got.Error() != withoutValues(yaml.FormatError(want, false, false)) {
 			t.Errorf("%q: %v\nwant %v", text, got, want)
 		}
 	}

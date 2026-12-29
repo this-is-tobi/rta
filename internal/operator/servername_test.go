@@ -24,7 +24,7 @@ func TestAServerTheListDoesNotHoldNamesTheServerInput(t *testing.T) {
 func TestAServerListThatDoesNotParseIsNotRepeated(t *testing.T) {
 	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 	for text, says := range map[string]string{
-		"servers: [" + strings.Repeat("1,", 125_000): "[1:10] sequence end token ']' not found",
+		"servers: [" + strings.Repeat("1,", 125_000): "[1:10] the list that [ opens here is not closed with ]",
 		strings.Repeat("@", 250_000):                 "[1:1] '@' is a reserved character",
 	} {
 		if err := os.WriteFile(RemotesPath(), []byte(text), 0o600); err != nil {
