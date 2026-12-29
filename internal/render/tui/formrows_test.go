@@ -216,7 +216,7 @@ func TestAnEmptyBoxSaysItsExampleItsShapeOrItsDefault(t *testing.T) {
 	m := rowsForm(t, 80, 24)
 	rows := formLines(m)
 	for name, want := range map[string]string{
-		"subject": "> e.g. db-password", "max-uses": "> (int)", "token": "> (secret)", "body": "> (multi-line)",
+		"subject": "> e.g. db-password", "max-uses": "> (whole number)", "token": "> (secret)", "body": "> (multi-line)",
 	} {
 		if row, _ := rowNamed(rows, name); !strings.HasSuffix(row, want) {
 			t.Errorf("%s reads %q, want %q", name, row, want)

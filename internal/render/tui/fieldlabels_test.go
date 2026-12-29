@@ -108,12 +108,12 @@ func TestABoxIsDescribedInThePersonsWordsNotGos(t *testing.T) {
 			t.Errorf("under %s the form says %q, want %q", name, last, want)
 		}
 	}
-	for _, shape := range []string{"(list, comma-separated)", "(multi-line)", "(int)", "(secret list, comma-separated)"} {
+	for _, shape := range []string{"(list, comma-separated)", "(multi-line)", "(whole number)", "(secret list, comma-separated)"} {
 		if !strings.Contains(all, "> "+shape) {
 			t.Errorf("no empty box says it takes %s", shape)
 		}
 	}
-	for _, jargon := range []string{"(string", "stringSlice", "secretSlice", "(text", "(bool"} {
+	for _, jargon := range []string{"(string", "stringSlice", "secretSlice", "(text", "(bool", "(int"} {
 		if strings.Contains(all, jargon) {
 			t.Errorf("the form still says %q:\n%s", jargon, all)
 		}

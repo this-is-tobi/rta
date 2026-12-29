@@ -1616,8 +1616,8 @@ func fieldDescription(f plugin.Field) string {
 // stringSlice is a list written with commas, and a text is more than one line.
 // A picker says its choices by being a picker, a bool by its yes and no, and a
 // string by being the thing a box holds, so none of the three is told its
-// type. The numbers, a duration, a path and a secret keep theirs, since each
-// narrows what the box accepts or what happens to it. A SecretSlice cannot
+// type. A duration, a path and a secret keep theirs, since each narrows what
+// the box accepts or what happens to it, and a number says which kind. A SecretSlice cannot
 // carry the completion hint a StringSlice gets, since nothing is completed
 // into a masked box, so the shape has to be said in words or it is not said at
 // all.
@@ -1634,6 +1634,10 @@ func shapeWord(f plugin.Field) string {
 		return "secret list, comma-separated"
 	case plugin.Text:
 		return "multi-line"
+	case plugin.Int:
+		return "whole number"
+	case plugin.Float:
+		return "number"
 	}
 	return string(f.Type)
 }
