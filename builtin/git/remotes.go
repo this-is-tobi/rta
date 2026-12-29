@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -349,19 +348,18 @@ func gitReadsAsAString(key string) bool {
 // much more expensive thing wearing the same name.
 func knownBranches(repo *git.Repository) map[string]int {
 	out := map[string]int{}
-	refs, err := repo.References()
+	refs, _, err := refsOf(repo)
 	if err != nil {
 		return out
 	}
-	_ = refs.ForEach(func(r *plumbing.Reference) error {
+	for _, r := range refs {
 		name := r.Name()
 		if !name.IsRemote() {
-			return nil
+			continue
 		}
 		if remote, _, ok := strings.Cut(name.Short(), "/"); ok {
 			out[remote]++
 		}
-		return nil
-	})
+	}
 	return out
 }

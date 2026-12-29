@@ -201,8 +201,9 @@ func (s lostTrees) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbi
 	return o, given.Encode(o)
 }
 
-// shutIn gives as a file each directory in t whose name holds a control character, and
-// reports whether there is one.
+// shutIn gives as a file each directory in t whose name holds a control character, and by
+// another name what go-git would refuse to look up by its own (standIn), and reports whether
+// there is one of either.
 //
 // **One such directory stopped the whole walk, which did not say which.** go-git takes
 // the name for a file, and to go into a directory looks it up by its name, which it then
@@ -213,8 +214,12 @@ func (s lostTrees) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbi
 func (s lostTrees) shutIn(t *object.Tree) bool {
 	found := false
 	for i := range t.Entries {
-		if e := &t.Entries[i]; e.Mode == filemode.Dir && hasControlByte(e.Name) {
+		e := &t.Entries[i]
+		if e.Mode == filemode.Dir && hasControlByte(e.Name) {
 			e.Mode, s.shut[e.Hash], found = filemode.Regular, true, true
+		}
+		if name := standIn(e.Name); name != e.Name {
+			e.Name, found = name, true
 		}
 	}
 	if found {
@@ -233,12 +238,14 @@ func (s lostTrees) gaveAsFile(e object.TreeEntry) bool {
 // errShut is why a directory shutIn gives as a file is not compared.
 var errShut = errors.New("its name holds a control character")
 
-// between takes out of changes, those from one commit to another read through s, what is
-// in a directory that either has lost, and gives each such directory, and each one given
-// as a file (shutIn). from is nil where to has no parent.
+// between gives changes, those from one commit to another read through s, their true names
+// (standIn), and takes out of them what is in a directory that either has lost. It gives each
+// such directory, and each one given as a file (shutIn). from is nil where to has no parent.
 func (s lostTrees) between(from, to *object.Commit, changes object.Changes) (object.Changes, lostDirs) {
 	lost := lostDirs{}
 	for _, c := range changes {
+		trueSide(&c.From)
+		trueSide(&c.To)
 		for _, side := range []struct {
 			object.ChangeEntry
 			of *object.Commit

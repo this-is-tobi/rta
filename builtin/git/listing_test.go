@@ -167,18 +167,6 @@ func TestWhatIsBesideTheRefsAndNoRefIsNotReadAsOne(t *testing.T) {
 	}
 }
 
-// A ref with nothing in it, as a machine that lost its power may leave one, is a fault to
-// say, by the name of the file that has it.
-func TestAnEmptyRefIsNamed(t *testing.T) {
-	dir, repo := testRepo(t)
-	commitFile(t, repo, dir, "a.txt", "v1\n", "initial")
-	writeFile(t, dir, ".git/refs/heads/broken", "")
-	_, err := runBranches(context.Background(), req(t, dir, nil))
-	if err == nil || !strings.Contains(err.Error(), "refs/heads/broken") || !strings.Contains(err.Error(), "empty") {
-		t.Errorf("git.branches = %v, want the empty ref named", err)
-	}
-}
-
 // goneOnceOpened is a filesystem whose files are taken away as they are opened, before
 // they are looked at by name.
 type goneOnceOpened struct{ billy.Filesystem }

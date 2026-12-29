@@ -254,7 +254,7 @@ func (p *overviewPage) tracking(ctx context.Context, req plugin.Request, repo *g
 
 // workingTree adds what is changed, unless there is no working tree to say it of.
 func (p *overviewPage) workingTree(ctx context.Context, req plugin.Request, repo *git.Repository) *view.Error {
-	wt, err := repo.Worktree()
+	wt, err := worktreeOf(repo)
 	if err != nil {
 		return nil //nolint:nilerr // a bare repository has no working tree, and a line saying so would be about nothing
 	}
@@ -413,7 +413,7 @@ func repoDir(repo *git.Repository) (dir string, onDisk bool) {
 	if !ok {
 		return "", false
 	}
-	if wt, err := repo.Worktree(); err == nil {
+	if wt, err := worktreeOf(repo); err == nil {
 		return wt.Filesystem.Root(), true
 	}
 	return store.Filesystem().Root(), true

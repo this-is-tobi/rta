@@ -163,7 +163,7 @@ func pathGate(req plugin.Request, repo *git.Repository) func(path string) *view.
 		}
 		return nil
 	}
-	if wt, err := repo.Worktree(); err == nil {
+	if wt, err := worktreeOf(repo); err == nil {
 		root := wt.Filesystem.Root()
 		elsewhere := configuredWorktree(repo)
 		if elsewhere != "" && realPath(elsewhere) == realPath(root) {
@@ -704,7 +704,7 @@ func shownByAttributes(ctx context.Context, req plugin.Request, repo *git.Reposi
 ) {
 	configs, cerr := gitConfigs(ctx, req, repo)
 	var tree billy.Filesystem
-	if wt, err := repo.Worktree(); err == nil {
+	if wt, err := worktreeOf(repo); err == nil {
 		tree = wt.Filesystem
 	}
 	budget := &statusBudget{ctx: ctx, deadline: statusDeadline(ctx)}
@@ -1173,7 +1173,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	req plugin.Request,
 ) (view.View, error) {
 	deadline := matchDeadline(ctx)
-	wt, err := repo.Worktree()
+	wt, err := worktreeOf(repo)
 	if err != nil {
 		return nil, view.Errorf("git.diff.worktree", "no working tree here: %v", err).
 			WithHint("a bare repository has no working tree to diff")
@@ -1223,7 +1223,8 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	idx, _ := repo.Storer.Index()
 	entryOf := indexLookup(idx)
 	var bumps []string
-	declared := readGitmodules(repo, wt.Filesystem, entryOf(gitmodules))
+	// The status came to it first, and failed where it matters that it is no config.
+	declared, _ := readGitmodules(repo, wt.Filesystem, entryOf(gitmodules))
 	if len(paths) > maxDiffFiles {
 		paths, unseen = paths[:maxDiffFiles], len(paths)-maxDiffFiles
 	}

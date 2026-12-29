@@ -317,7 +317,7 @@ func hooksDir(ctx context.Context, req plugin.Request, repo *git.Repository, fs 
 	ownedByOperator bool, warnings []view.Error, err error,
 ) {
 	base = fs.Root()
-	if wt, werr := repo.Worktree(); werr == nil {
+	if wt, werr := worktreeOf(repo); werr == nil {
 		base = wt.Filesystem.Root()
 	}
 	value, set, ownedByOperator, warnings, err := hooksPathSetting(ctx, req, repo)

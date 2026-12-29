@@ -327,7 +327,7 @@ func openAt(req plugin.Request, files *repoFiles, root, path string, what reads)
 		return nil, verr
 	}
 
-	storage := storageAt(dot, common)
+	storage := storageAt(dot, common, wt)
 	// A config that cannot be read is go-git's to refuse, as it refused it.
 	if cfg, err := ownConfig(storage.Storage); err == nil {
 		var blank map[string]valueless
@@ -588,8 +588,13 @@ func wholeFilesInBounds(dot, shared, work billy.Filesystem) *view.Error {
 		files = append(files, file{work, gitmodules, false})
 	}
 	for _, f := range files {
-		info, err := f.fs.Stat(f.name)
-		if err != nil {
+		stat := f.fs.Stat
+		if !f.gitDir {
+			// A link is not followed to one (readGitmodules).
+			stat = f.fs.Lstat
+		}
+		info, err := stat(f.name)
+		if err != nil || !f.gitDir && !info.Mode().IsRegular() {
 			continue //nolint:nilerr // no such file is nothing to bound, and one that cannot be opened is refused by the open, with its reason
 		}
 		if limit := readLimit(f.name, f.gitDir); info.Size() > limit {
@@ -644,12 +649,10 @@ func gitFiles(fs billy.Filesystem) regularFiles {
 }
 
 // errNotAFile is why regularFiles refuses a pipe, a socket, a device or a
-// directory where a file was asked for, errEmptyRef why it refuses a ref that
-// names nothing, which go-git refuses without its name, and errReadOnly why it
-// refuses to write.
+// directory where a file was asked for, and errReadOnly why it refuses to
+// write.
 var (
 	errNotAFile = errors.New("not a regular file")
-	errEmptyRef = errors.New("an empty file, where git keeps the commit a ref is at")
 	errReadOnly = errors.New("rta reads a repository and writes nothing to it")
 )
 
@@ -708,7 +711,8 @@ func (f regularFiles) open(name string, flag int, perm os.FileMode) (billy.File,
 	case err == nil && !info.Mode().IsRegular():
 		err = errNotAFile
 	case err == nil && f.gitDir && info.Size() == 0 && isRef(name):
-		err = errEmptyRef
+		// As one that is not there: go-git goes on with the others, and refsOf names it.
+		err = iofs.ErrNotExist
 	}
 	if err != nil {
 		_ = file.Close()
@@ -1026,7 +1030,7 @@ func fileHelp(what string) string {
 // it had. spelled is how the caller's surface names the input, for the hint.
 func repoFile(repo *git.Repository, file string, surface plugin.Surface, spelled string) (string, *view.Error) {
 	_, onDisk := storageOf(repo)
-	wt, err := repo.Worktree()
+	wt, err := worktreeOf(repo)
 	if !onDisk || err != nil {
 		if cwd, cerr := os.Getwd(); cerr == nil && surface == plugin.SurfaceMCP && filepath.IsAbs(file) {
 			if rel, rerr := filepath.Rel(realPath(cwd), file); rerr == nil && !climbsOut(rel) {

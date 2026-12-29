@@ -288,7 +288,7 @@ func TestTheExecuteBitIsAsGitTrustsIt(t *testing.T) {
 			forgotten(t, dir, "crlf.txt")
 			chmod(0o755, "gained.sh", "sub/gained.sh", "edited.sh", "crlf.txt", ".gitignore")
 			chmod(0o644, "lost.sh")
-			// The one file go-git is not shown as it is (restoreRootIgnore).
+			// The one file go-git is not shown as it is (restoreHanded).
 			touch(t, dir, ".gitignore")
 			asGit(t, dir)
 		})

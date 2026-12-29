@@ -378,12 +378,11 @@ func repoConfig(repo *git.Repository) (*gitconfig.Config, error) {
 // refuses of them is left out of that reading alone. Anything else it
 // refuses is refused, as it was.
 func readableConfig(content []byte, refused error) (*gitconfig.Config, error) {
-	whole, passed := format.New(), format.New()
-	for _, raw := range []*format.Config{whole, passed} {
-		if err := format.NewDecoder(bytes.NewReader(content)).Decode(raw); err != nil {
-			return nil, refused
-		}
+	lines, err := fileLines(content)
+	if err != nil {
+		return nil, refused
 	}
+	whole, passed := rawOf(lines), rawOf(lines)
 	passOverGoGitsRefusals(passed)
 	var b bytes.Buffer
 	if err := format.NewEncoder(&b).Encode(passed); err != nil {
@@ -397,12 +396,14 @@ func readableConfig(content []byte, refused error) (*gitconfig.Config, error) {
 	return cfg, nil
 }
 
-// passOverGoGitsRefusals takes out of raw each branch and remote setting
-// go-git's reader refuses and git reads: a branch whose name go-git does not
-// take for one, a merge that does not name a branch in full, a rebase that is
-// not true, interactive or false, and a fetch refspec it cannot parse.
+// passOverGoGitsRefusals takes out of raw each subsection of nothing, and each
+// branch and remote setting go-git's reader refuses and git reads: a branch
+// whose name go-git does not take for one, a merge that does not name a branch
+// in full, a rebase that is not true, interactive or false, and a fetch refspec
+// it cannot parse.
 func passOverGoGitsRefusals(raw *format.Config) {
 	for _, s := range raw.Sections {
+		s.Subsections = slices.DeleteFunc(s.Subsections, func(sub *format.Subsection) bool { return sub.Name == "" })
 		switch {
 		case s.IsName("branch"):
 			kept := s.Subsections[:0]

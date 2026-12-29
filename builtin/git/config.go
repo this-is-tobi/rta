@@ -1,7 +1,6 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,7 +14,6 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/go-git/gcfg"
 	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-git/v5"
 	gitconfig "github.com/go-git/go-git/v5/config"
@@ -162,7 +160,7 @@ func configBase(repo *git.Repository) string {
 	if !onDisk {
 		return ""
 	}
-	if wt, err := repo.Worktree(); err == nil {
+	if wt, err := worktreeOf(repo); err == nil {
 		return wt.Filesystem.Root()
 	}
 	return store.Filesystem().Root()
@@ -311,18 +309,16 @@ func configKey(section, subsection, name string) string {
 }
 
 // valuelessKeys is each key content, a file of git config, sets with no
-// value at all. It is read with gcfg, the reader go-git reads config with,
-// whose callback tells a name alone apart from one set to nothing, which
-// go-git passes over; a file gcfg refuses is one go-git refused already.
+// value at all, which go-git does not tell apart from one set to nothing; a file
+// that cannot be read is one go-git refused already.
 func valuelessKeys(content []byte) map[string]valueless {
 	keys := map[string]valueless{}
-	_ = gcfg.ReadWithCallback(bytes.NewReader(content), func(section, subsection, name, _ string, blank bool) error {
-		if name != "" {
-			key := configKey(section, subsection, name)
-			keys[key] = valueless{any: keys[key].any || blank, last: blank}
+	lines, _ := fileLines(content)
+	for _, l := range lines {
+		if key := l.key(); l.name != "" {
+			keys[key] = valueless{any: keys[key].any || l.none, last: l.none}
 		}
-		return nil
-	})
+	}
 	return keys
 }
 

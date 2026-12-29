@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -17,6 +18,7 @@ import (
 	"github.com/go-git/go-git/v5"
 	gitconfig "github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
+	gitformat "github.com/go-git/go-git/v5/plumbing/format/config"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -82,11 +84,19 @@ const (
 // configLine is one line of config as git reads it, in the order it reads
 // them: a section's header, where name is "", or a key in it, set to value,
 // or with no value at all where none is true (valueless). emptySubsection is
-// a key of the environment's with a subsection of nothing, `core..hooksPath`,
-// which is a key git tells apart from core.hooksPath; a file cannot spell one.
+// a subsection of nothing, `[core ""]` in a file and `core..hooksPath` in the
+// environment, whose keys git tells apart from core.hooksPath.
 type configLine struct {
 	section, subsection, name, value string
 	none, emptySubsection            bool
+}
+
+// key is the key l sets, as git compares it (configKey).
+func (l configLine) key() string {
+	if l.emptySubsection {
+		return strings.ToLower(l.section) + ".." + strings.ToLower(l.name)
+	}
+	return configKey(l.section, l.subsection, l.name)
 }
 
 // fileLines is content, a file of git config, read into its lines with gcfg,
@@ -94,12 +104,67 @@ type configLine struct {
 func fileLines(content []byte) ([]configLine, error) {
 	var lines []configLine
 	read := func(section, subsection, name, value string, blank bool) error {
+		section, empty := strings.CutSuffix(section, emptyMark)
 		lines = append(lines, configLine{section: section, subsection: subsection, name: name, value: value,
-			none: blank && name != ""})
+			none: blank && name != "", emptySubsection: empty})
 		return nil
 	}
-	err := gcfg.ReadWithCallback(bytes.NewReader(content), read)
+	err := gcfg.ReadWithCallback(bytes.NewReader(markEmpty(content)), read)
 	return lines, err
+}
+
+// emptyMark ends the name of a section that is read in place of one with a subsection of
+// nothing. gcfg takes a letter of any alphabet in one and git those of ASCII, so no file git
+// reads has a section by such a name.
+const emptyMark = "\u00f8"
+
+// emptyHeader is the start of the header of one, on a line of its own as gcfg wants it, up to
+// the bracket that git wants right after the quotes.
+var emptyHeader = regexp.MustCompile(`^([ \t]*\[[-0-9A-Za-z]+)[ \t]+""\]`)
+
+// markEmpty is content, a file of git config, with emptyMark for each subsection of nothing.
+//
+// **gcfg refuses the file for one, and git reads it.** One `[submodule ""]`, which a script
+// that was given no name writes, had every capability say that the repository is none. A line
+// that carries on the value before it is no header, whatever it looks like, and is left.
+func markEmpty(content []byte) []byte {
+	if !bytes.Contains(content, []byte(`""]`)) {
+		return content
+	}
+	out := make([]byte, 0, len(content))
+	carriesOn := false
+	for line := range bytes.Lines(content) {
+		if !carriesOn {
+			line = emptyHeader.ReplaceAll(line, []byte("${1}"+emptyMark+"]"))
+		}
+		out = append(out, line...)
+		end := bytes.TrimSuffix(line, []byte("\n"))
+		carriesOn = (len(end)-len(bytes.TrimRight(end, `\`)))%2 == 1
+	}
+	return out
+}
+
+// rawOf is lines as go-git holds a file of config.
+func rawOf(lines []configLine) *gitformat.Config {
+	raw := gitformat.New()
+	for _, l := range lines {
+		addLine(raw, l)
+	}
+	return raw
+}
+
+// addLine reads l into raw, as go-git's decoder adds a line to the config it reads.
+func addLine(raw *gitformat.Config, l configLine) {
+	switch {
+	case l.name == "" && l.subsection == "":
+		raw.Section(l.section)
+	case l.name == "":
+		raw.Section(l.section).Subsection(l.subsection)
+	case l.emptySubsection:
+		raw.Section(l.section).Subsection("").AddOption(l.name, l.value)
+	default:
+		raw.AddOption(l.section, l.subsection, l.name, l.value)
+	}
 }
 
 // rawLines is cfg, config already read, as the lines it holds: for a clone in
@@ -137,21 +202,10 @@ func (f scopedConfig) continued() scopedConfig {
 		judged: f.judged, config: gitconfig.NewConfig(), blank: map[string]valueless{}}
 }
 
-// add reads l into f, as go-git's decoder adds a line to the config it reads.
+// add reads l into f.
 func (f *scopedConfig) add(l configLine) {
-	switch {
-	case l.name == "" && l.subsection == "":
-		f.config.Raw.Section(l.section)
-	case l.name == "":
-		f.config.Raw.Section(l.section).Subsection(l.subsection)
-	default:
-		key := configKey(l.section, l.subsection, l.name)
-		if l.emptySubsection {
-			f.config.Raw.Section(l.section).Subsection("").AddOption(l.name, l.value)
-			key = strings.ToLower(l.section) + ".." + strings.ToLower(l.name)
-		} else {
-			f.config.Raw.AddOption(l.section, l.subsection, l.name, l.value)
-		}
+	addLine(f.config.Raw, l)
+	if key := l.key(); l.name != "" {
 		f.blank[key] = valueless{any: f.blank[key].any || l.none, last: l.none}
 	}
 }

@@ -173,6 +173,8 @@ func entryName(r *bufio.Reader, length int, before string, size int, version uin
 // it whole, and one sorted after a file staged for deletion was listed as
 // deleted too. Compared as any other, it is left out afterwards
 // (leaveOutMarked).
+//
+// And each path is in it as go-git is given it (standIn).
 type unmarkedIndex struct{ noSubmodules }
 
 func (s unmarkedIndex) Index() (*index.Index, error) {
@@ -181,7 +183,7 @@ func (s unmarkedIndex) Index() (*index.Index, error) {
 		return nil, err
 	}
 	for _, e := range idx.Entries {
-		e.SkipWorktree = false
+		e.SkipWorktree, e.Name = false, standInPath(e.Name)
 	}
 	return idx, nil
 }

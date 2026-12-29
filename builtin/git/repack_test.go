@@ -232,7 +232,7 @@ func (l countedPacks) ReadDir(name string) ([]os.FileInfo, error) {
 
 func listingsOf(dir string, then func(n int)) (store onDisk, listed *int) {
 	listed = new(int)
-	return storageAt(countedPacks{gitFiles(hostFilesAt(filepath.Join(dir, ".git"))), listed, then}, nil), listed
+	return storageAt(countedPacks{gitFiles(hostFilesAt(filepath.Join(dir, ".git"))), listed, then}, nil, nil), listed
 }
 
 // changedAt makes at the time the packs of the repository at dir last changed.
