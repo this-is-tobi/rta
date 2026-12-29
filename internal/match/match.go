@@ -152,6 +152,51 @@ func Nearest(query string, items []Item) []Result { return nearest(query, items,
 // letter in it is not taken for a slip (near.AnotherWord).
 func Meant(query string, items []Item) []Result { return nearest(query, items, plainSlip) }
 
+// Offer is where in items the ones are that somebody who typed query, which is the ID of
+// none, is asked whether they meant: at most limit, the likeliest first.
+//
+// The name one slip away, where there is one, and otherwise what the words find. Neither is
+// enough. A word with a letter wrong in it finds nothing, so `agent.session.lixt` was left
+// with the two words that were spelled right, which every capability of a session has; and
+// letters say nothing of a name that went, where the third of a long one that may differ
+// made `kube.deployment.list` a misspelt `kube.event.list`.
+func Offer(query string, items []Item, limit int) []int {
+	if at := oneSlipAway(query, items); len(at) > 0 {
+		return at[:min(limit, len(at))]
+	}
+	var at []int
+	found := Meant(query, items)
+	for _, r := range found {
+		// Only what is worth offering: below the floor is a word found inside
+		// another (`ports` in the summary of kv.env, which says "exports"), and a
+		// list that ends in one teaches that the first line is a guess too. So does
+		// one that ends in what fewer of the words found: `kv.gte` is kv.get, and
+		// kv.copy is there for the half that was spelled right.
+		if r.Score < Likely || r.Words < found[0].Words || len(at) == limit {
+			break
+		}
+		at = append(at, r.Index)
+	}
+	return at
+}
+
+// oneSlipAway is where the items are whose ID is query with one letter added, dropped,
+// changed or swapped.
+func oneSlipAway(query string, items []Item) []int {
+	typed := strings.ToLower(query)
+	var at []int
+	for i, it := range items {
+		id := strings.ToLower(it.ID)
+		// One slip changes a length by one at most, and the distance is the product of
+		// the two.
+		if d := len(id) - len(typed); d < -utf8.UTFMax || d > utf8.UTFMax || near.Distance(typed, id) > 1 {
+			continue
+		}
+		at = append(at, i)
+	}
+	return at
+}
+
 func nearest(query string, items []Item, slips slip) []Result {
 	words := Words(query)
 	if len(words) == 0 {

@@ -682,6 +682,26 @@ func TestUnknownTargetIsRefused(t *testing.T) {
 	}
 }
 
+// A grant or a role line of a capability that went is told what does its work now, as
+// `rta explain` tells it, and not the name with the most letters in the same places.
+func TestATargetThatWentIsToldWhatDoesItsWork(t *testing.T) {
+	cluster := func() []plugin.Capability {
+		return []plugin.Capability{
+			{ID: "kube.event.list", Summary: "What the cluster said lately"},
+			{ID: "kube.workload.list", Summary: "Deployments, StatefulSets and Jobs, and what is ready"},
+		}
+	}
+	for typed, want := range map[string]string{
+		"kube.deployment.list": "kube.workload.list",
+		"kube.evnt.list":       "kube.event.list",
+		"kubee":                "kube",
+	} {
+		if got := nearestTarget(cluster, typed); got != want {
+			t.Errorf("%s is told %q, want %q", typed, got, want)
+		}
+	}
+}
+
 // A namespace target is not itself a capability ID, and must not be treated
 // as an unknown one.
 func TestNamespaceTargetIsStillAccepted(t *testing.T) {

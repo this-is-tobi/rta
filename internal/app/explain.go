@@ -662,17 +662,8 @@ func capabilityNotFound(reg *registry.Registry, id string) *view.Error {
 		return e.WithHint(hint)
 	}
 	var ids []string
-	nearest := match.Meant(id, capabilityItems(caps))
-	for _, r := range nearest {
-		// Only what is worth offering: below the floor is a word found inside
-		// another (`ports` in the summary of kv.env, which says "exports"), and a
-		// list that ends in one teaches that the first line is a guess too. So does
-		// one that ends in what fewer of the words found: `kv.gte` is kv.get, and
-		// kv.copy is there for the half that was spelled right.
-		if r.Score < match.Likely || r.Words < nearest[0].Words || len(ids) == 3 {
-			break
-		}
-		ids = append(ids, caps[r.Index].ID)
+	for _, at := range match.Offer(id, capabilityItems(caps), 3) {
+		ids = append(ids, caps[at].ID)
 	}
 	if len(ids) == 0 {
 		return e.WithHint("run `rta explain` to list all capabilities")

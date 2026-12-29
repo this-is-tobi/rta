@@ -73,7 +73,7 @@ func TestConfigCheckNamesAnIDOfAScreenThatIsNoCapability(t *testing.T) {
 		{"3", "dashboard.add[0].id", "tile db.staus draws nothing: " + unknown("db.staus")},
 		{"7", "dashboard.hidden[0]", "hidden db.satus hides nothing: " + unknown("db.satus")},
 		{"10", "dashboard.order[1]", "order db.stats@prod places nothing: " + unknown("db.stats")},
-		{"16", "dashboard.views.ops.tiles[1].id", "tile dbstatus (view ops) draws nothing: unknown capability \"dbstatus\" — did you mean db.status or grant.guard.status?"},
+		{"16", "dashboard.views.ops.tiles[1].id", "tile dbstatus (view ops) draws nothing: unknown capability \"dbstatus\" — did you mean db.status?"},
 		{"25", "profiles.staging.dashboard.add[0].id", "tile grant.allow (view staging) draws nothing: grant.allow is not a read, " +
 			"and a tile runs on a timer with no confirmation — only a read can be a tile — `rta explain grant.allow` names its safety class"},
 	}
