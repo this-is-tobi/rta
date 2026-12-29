@@ -458,6 +458,16 @@ func valueToStore(req plugin.Request) (value []byte, filename string, piped, giv
 	if raw == "" {
 		return nil, "", false, false, nil
 	}
+	// `echo "$NEW" | rta kv set tok -` stored the dash over the credential, and "1 B" in
+	// the receipt was the only sign of it. Refused whatever standard input is, so that the
+	// line means the same to a person and in a script; the pipe is spelled the one way it
+	// is for every path (the CLI's pipeSpelling), and can hold the dash itself. The TUI's
+	// box and an agent's argument have no pipe beside them, so there a dash is a value.
+	if raw == "-" && req.Surface() == plugin.SurfaceCLI {
+		return nil, "", false, false, view.Errorf("kv.set.dash", "%q is not read as standard input, and nothing was stored", raw).
+			WithHint("a pipe is /dev/stdin: `" + req.Surface().Call("kv.set", keyArg(req.String("key")),
+				plugin.Arg{Name: "file", Value: "/dev/stdin"}) + "`").WithInput("value")
+	}
 	if len(raw) > maxValueBytes {
 		return nil, "", false, false, valueTooLarge("the value").WithInput("value")
 	}

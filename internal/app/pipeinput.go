@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -30,6 +32,8 @@ const (
 	codePiped = "core.input.piped"
 	// codePasted is the refusal of a paste the prompt could not take whole.
 	codePasted = "core.input.multiline"
+	// codeDash is the refusal of a `-` given for what standard input holds.
+	codeDash = "core.input.dash"
 )
 
 // quietPipe is how long a pipe may say nothing before the person is told what the
@@ -68,7 +72,7 @@ func pipedValue(ctx context.Context, w io.Writer, c plugin.Capability, values ma
 ) (map[string]any, *view.Error) {
 	f, left := leftToPipe(c, values)
 	if !left {
-		return nil, nil
+		return nil, dashForPipe(f, values)
 	}
 	var text string
 	var verr *view.Error
@@ -89,6 +93,49 @@ func pipedValue(ctx context.Context, w io.Writer, c plugin.Capability, values ma
 		return nil, plugin.MissingInput(c, f, plugin.SurfaceCLI)
 	}
 	return nil, nil
+}
+
+// dashForPipe refuses a Piped input given as `-`, which is how most of what a person has
+// typed before is told to read standard input. Taken as the text, it was the answer to
+// another question on exit 0: `… | rta codec b64 -` printed a dash encoded, and the pipe
+// was never read.
+//
+// Whatever standard input is: a script is started with a terminal behind it one day and
+// none the next, and a line that means one thing in each is found out in the second. The
+// one text this gives up is the dash itself, which a pipe can hold.
+//
+// The command line alone is held to it. An agent's argument and the TUI's box have no pipe
+// beside them, so there a dash is a dash.
+func dashForPipe(f plugin.Field, values map[string]any) *view.Error {
+	list, _ := values[f.Name].([]string)
+	if values[f.Name] != "-" && !slices.Equal(list, []string{"-"}) {
+		return nil
+	}
+	return view.Errorf(codeDash, "%q is not read as standard input, and nothing was run", "-").
+		WithHint("leave " + plugin.SurfaceCLI.FieldName(f) + " out to read the pipe").WithInput(f.Name)
+}
+
+// pipeSpelling points a `-` that named a file at the spelling a Path input takes for a pipe.
+// curl and most of what a person has typed before read standard input from `-`, and "open
+// -: no such file or directory" gives no way from there to the answer; taking it would leave
+// the command line with two spellings where the rest of the guide has one.
+//
+// On the refusal, and here rather than where each file is opened: a plugin's path is
+// answered as a built-in's is, and a file that is called `-` is read. The hint the refusal
+// came with stays after it, since a dash may have been no pipe at all: `git status -`.
+func pipeSpelling(c plugin.Capability, values map[string]any, ve *view.Error) *view.Error {
+	f, ok := c.ErrorInput(ve)
+	if !ok || f.Type != plugin.Path || values[f.Name] != "-" {
+		return ve
+	}
+	if _, err := os.Lstat("-"); !errors.Is(err, fs.ErrNotExist) {
+		return ve
+	}
+	hint := "a pipe is /dev/stdin, as it is for every path rta reads"
+	if ve.Hint != "" {
+		hint += "; " + ve.Hint
+	}
+	return ve.WithHint(hint)
 }
 
 // readStdin is what was piped to the command, read as the input called name, with a
