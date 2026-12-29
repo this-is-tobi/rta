@@ -103,16 +103,33 @@ func (m Model) widened(wide bool) Model {
 // One that is out of sight, scrolled past or behind something, is among them and cut to
 // nothing: the terminal then keeps what it was sent, and closing a dialog does not send a
 // photograph again. Off the result's screen there are none, and the terminal lets go.
+//
+// Of both sides, where two answers are on the screen: the lines left for a picture on the
+// side without the keys are as empty without it.
 func (m Model) picturesShown() []tea.Image {
-	if len(m.placed) == 0 || (m.mode != modeResult && m.mode != modeConfirm) || m.height <= 0 {
+	other := m.split() && len(m.beside.placed) > 0
+	if len(m.placed) == 0 && !other || (m.mode != modeResult && m.mode != modeConfirm) || m.height <= 0 {
 		return nil
 	}
-	pane := m.pictureRoom()
+	foot := m.height - lipgloss.Height(m.footerFor(m.mode)) - 1
+	out := m.picturesAbove(foot)
+	if other {
+		out = append(out, m.swapped().picturesAbove(foot)...)
+	}
+	return out
+}
+
+// picturesAbove are those of the answer that has the keys, with the bar from line foot on.
+func (m Model) picturesAbove(foot int) []tea.Image {
+	if len(m.placed) == 0 {
+		return nil
+	}
+	pane, x := m.pictureRoom(foot), m.sideX()+paneLeft
 	out := make([]tea.Image, len(m.placed))
 	for i, p := range m.placed {
 		out[i] = tea.Image{
 			Image: p.Pixels, Key: p.Key,
-			X: paneLeft, Y: m.banner + paneTop + p.Line - m.viewport.YOffset(),
+			X: x, Y: m.banner + paneTop + p.Line - m.viewport.YOffset(),
 			Width: p.Size.X, Height: p.Size.Y, Fit: tea.FitStretch, Clip: &pane,
 		}
 	}
@@ -129,15 +146,15 @@ const (
 // pictureRoom is the cells of the frame a picture can be on: the pane, less the lines
 // kept over its top (pinnedAt) and what a message in the bar takes from its foot, and
 // nothing while something else is drawn over it.
-func (m Model) pictureRoom() image.Rectangle {
+func (m Model) pictureRoom(foot int) image.Rectangle {
 	shape, listW, _ := m.inspectLayout()
 	if m.help || m.commands != nil || m.dialog != nil || shape == inspectSheet || listW < 10 {
 		return image.Rectangle{}
 	}
-	top, foot := paneTop, m.height-lipgloss.Height(m.footerFor(m.mode))-1
+	top, left := paneTop, m.sideX()+paneLeft
 	if m.mode == modeResult {
 		top += len(m.pinnedAt(m.viewport.YOffset()))
 	}
-	pane := image.Rect(paneLeft, top, paneLeft+m.viewport.Width(), min(paneTop+m.viewport.Height(), foot))
+	pane := image.Rect(left, top, left+m.viewport.Width(), min(paneTop+m.viewport.Height(), foot))
 	return pane.Add(image.Pt(0, m.banner))
 }

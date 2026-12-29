@@ -398,16 +398,19 @@ func (m *Model) holdAdHoc(ns string, conn *config.Connection, oldLabel, newLabel
 		out[profileInput] = newLabel
 		return out
 	}
-	if plugin.Namespace(m.result.cap.ID) == ns {
-		m.lastValues = relabel(m.lastValues)
-	}
-	trail := slices.Clone(m.trail)
-	for i := range trail {
-		if plugin.Namespace(trail[i].cap.ID) == ns {
-			trail[i].values = relabel(trail[i].values)
+	relabelled := func(a *answerState) {
+		if plugin.Namespace(a.result.cap.ID) == ns {
+			a.lastValues = relabel(a.lastValues)
+		}
+		a.trail = slices.Clone(a.trail)
+		for i := range a.trail {
+			if plugin.Namespace(a.trail[i].cap.ID) == ns {
+				a.trail[i].values = relabel(a.trail[i].values)
+			}
 		}
 	}
-	m.trail = trail
+	relabelled(&m.answerState)
+	m.beside = m.beside.each(relabelled)
 }
 
 // leaveAdHocForm goes back to the run form without stating anything, on the

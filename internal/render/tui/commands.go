@@ -166,7 +166,7 @@ type screenStamp struct {
 	filtering           filterBox
 	finding             textFind
 	inspected           inspectShape
-	keyed               bool
+	keyed, split        bool
 	field               fieldRef
 	item                string
 	filter              list.FilterState
@@ -192,7 +192,7 @@ func (m Model) stampNow() screenStamp {
 		s.heading, s.folded = cur.heading, m.result.folded(cur.at)
 		s.filters, s.filtering, s.finding = fmt.Sprint(m.result.lens.filters), m.filter, m.result.lens.find
 		s.inspected, _, _ = m.inspectLayout()
-		s.keyed, s.field = m.inspect.focus, m.inspect.field
+		s.keyed, s.field, s.split = m.inspect.focus, m.inspect.field, m.split()
 	case modeBrowse:
 		if it, ok := m.list.SelectedItem().(capItem); ok {
 			s.item = it.c.ID

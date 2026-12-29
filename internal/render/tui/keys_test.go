@@ -82,9 +82,9 @@ func documentedKeys(t *testing.T, heading string) map[string]bool {
 		if !strings.HasPrefix(line, "| `") {
 			continue
 		}
-		cell, _, _ := strings.Cut(strings.TrimPrefix(line, "|"), "|")
+		cell, _, _ := strings.Cut(strings.TrimPrefix(line, "|"), " |")
 		for _, m := range code.FindAllStringSubmatch(cell, -1) {
-			documented[m[1]] = true
+			documented[strings.ReplaceAll(m[1], `\|`, "|")] = true // as a table has to spell it
 		}
 	}
 	if len(documented) < 5 {
@@ -622,12 +622,13 @@ func fingerprint(m Model) string {
 	if m.dialog != nil {
 		asked = fmt.Sprintf("%d:%d", m.dialog.id, m.dialog.focus)
 	}
-	return fmt.Sprintf("%v|%d|%d|%d|%d|%d|%d|%q|%v|%v|%v|%v|%d|%q|%d|%q|%v|%v|%q|%v|%s|%d|%v|%d|%v|%v|%v|%v|%d|%v|%v|%v",
+	return fmt.Sprintf("%v|%d|%d|%d|%d|%d|%d|%q|%v|%v|%v|%v|%d|%q|%d|%q|%v|%v|%q|%v|%s|%d|%v|%d|%v|%v|%v|%v|%d|%v|%v|%v|%v|%v|%v",
 		m.mode, m.selected, m.pluginSel, m.pluginScroll, m.profileSel, m.profileScroll,
 		m.row, m.query, m.searchEditing, m.form != nil, m.themeForm != nil,
 		m.pick != nil, len(m.trail), m.flash, m.tickGen, m.armedDelete, m.armed != nil, m.previewing,
 		m.header, m.folds, asked, m.list.Index(), m.list.FilterState(), m.viewport.YOffset(), m.commands != nil,
-		m.inspect.open, m.inspect.focus, m.inspect.field, m.inspect.top, m.filter, m.result.lens.filters, m.result.lens.find)
+		m.inspect.open, m.inspect.focus, m.inspect.field, m.inspect.top, m.filter, m.result.lens.filters, m.result.lens.find,
+		m.full, m.beside != nil, m.beside != nil && m.beside.list)
 }
 
 // One idea, one word, one notation — everywhere. Three spellings of "the

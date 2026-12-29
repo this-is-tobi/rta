@@ -343,6 +343,10 @@ var (
 	// bindFields hands the keys from a list to the record beside it and back.
 	bindFields = binding{display: "tab", keys: []string{"tab", "shift+tab"}, label: "fields", rank: rankPrimary, group: groupOpen,
 		detail: "step into the record beside the list"}
+	// bindFull gives what stands beside a list the whole screen, and puts it back
+	// (beside.go).
+	bindFull = binding{display: "|", keys: []string{"|"}, label: "full screen", rank: rankExtra, group: groupArrange,
+		detail: "what stands beside the list alone on the screen, or beside it again", words: []string{"zoom", "wide", "split", "side"}}
 	// bindStep is the row before and after, from the record. A notation of its
 	// own beside the arrows that move a cursor, because it is another verb: up
 	// and down walk the fields there, and this swaps the record they are of.

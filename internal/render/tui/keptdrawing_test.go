@@ -64,12 +64,13 @@ func checkDrawn(t *testing.T, said string, m Model) {
 	}
 }
 
-// A drawing is as long as its list, and one is kept for the answer on screen alone: the
-// way back to a list draws it anew. Also where a record had been open beside it, which
-// is laid out from that drawing.
+// A drawing is as long as its list, and is kept no longer than the list is: a page over it
+// lets go of both, and the way back draws it anew. Also where a record had been open beside
+// it, which is laid out from that drawing. Beside its page the list is on the screen, and is
+// let go of when it is left.
 func TestADrawingIsLetGoOfWithItsAnswer(t *testing.T) {
 	for _, opened := range []bool{false, true} {
-		m := longList(t, 160, 30, 80)
+		m := longList(t, splitFrom-1, 30, 80)
 		if opened {
 			m = send(t, send(t, send(t, m, "space"), "down"), "space")
 		}
@@ -83,6 +84,22 @@ func TestADrawingIsLetGoOfWithItsAnswer(t *testing.T) {
 		}
 		runtime.KeepAlive(m)
 	}
+
+	m := longList(t, 160, 30, 80)
+	kept := weak.Make(m.result.drawn)
+	opens, _ := m.reg.Capability("note.show")
+	page := resultMsg{cap: opens, view: view.Text{Body: "shown"}}
+	m = sent(t, send(t, m, "enter"), page)
+	runtime.GC()
+	if kept.Value() == nil {
+		t.Error("the list is beside its page and its drawing is gone")
+	}
+	m = sent(t, send(t, send(t, m, "esc"), "esc"), page)
+	runtime.GC()
+	if kept.Value() != nil {
+		t.Error("the list was left for the dashboard, and its drawing is held under the next answer")
+	}
+	runtime.KeepAlive(m)
 }
 
 // anyTables is an answer for r that holds no tree.

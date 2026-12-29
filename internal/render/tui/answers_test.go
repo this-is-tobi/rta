@@ -259,7 +259,8 @@ func TestAnApprovalThatHoldsSomethingBackSaysWhat(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c.park(t)
 			done := c.answer(t, screenOf(t, "agent.pending", nil))
-			screen := plain(done.View().Content)
+			// The answer stands beside the queue, and is read off the whole width.
+			screen := plain(press(t, done, "|").View().Content)
 			if done.current.ID != approveCapability || !strings.Contains(unwrapped(screen), unwrapped(c.want)) {
 				t.Fatalf("after the answer %q is on show and says %q, want the approval and %q:\n%s", done.current.ID, done.flash, c.want, screen)
 			}

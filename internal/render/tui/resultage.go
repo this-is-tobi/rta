@@ -42,7 +42,7 @@ func (m Model) timeSaid(now time.Time) []metaPart {
 		return []metaPart{warns(whole+", last answer "+age, whole, short)}
 	}
 	var parts []metaPart
-	if m.mode == modeResult && m.current.Live {
+	if m.mode == modeResult && m.current.Live && !m.idle {
 		parts = append(parts, quiet("live"))
 	}
 	if age != "" {

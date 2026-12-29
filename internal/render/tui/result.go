@@ -943,6 +943,7 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	// reload afterwards has to land one level further back.
 	m.subjectGone = a.src == srcSelf && cap.Safety == plugin.Destructive
 	m.below = a.src.picks() && m.isTop(cap)
+	m.opening = a.src != srcNone
 	// Read before m.current moves: an action carries on from the view it was
 	// pressed in, so the form has to open on that view's inputs and not on
 	// the declared defaults of the capability replacing it.
@@ -1832,6 +1833,15 @@ func (m Model) resultFooterItems() []hintItem {
 	if onHeading {
 		keys = append(keys, m.headingHint(heading, "enter", " ", "space"), leads(item(bindFoldAll)))
 	}
+	// How to get to the list, before the keys of the page: beside it, or while it has given its
+	// place away, when nothing else says that there is one.
+	split := m.split()
+	switch {
+	case split:
+		keys = append(keys, m.acrossHint())
+	case m.full && m.fills():
+		keys = append(keys, leads(m.fullHint()))
+	}
 	again := item(bindRerun)
 	if m.atTop() {
 		again = labelled(bindRerun, "refresh")
@@ -1848,6 +1858,9 @@ func (m Model) resultFooterItems() []hintItem {
 			}
 			keys = append(keys, leads(t.hint(label)))
 		}
+	}
+	if !m.full && m.fills() {
+		keys = append(keys, leads(m.fullHint()))
 	}
 	if hint, ok := copyHint(m.current, m.result.view); ok {
 		keys = append(keys, leads(hint))
@@ -1934,10 +1947,14 @@ func (m Model) resultFooterItems() []hintItem {
 	// catalogue.
 	back := item(bindBack)
 	switch {
+	case split && !m.beside.list:
+		back = labelled(bindBack, "close page")
 	case m.finding():
 		back = labelled(bindBack, "end search")
 	case m.filtered():
 		back = labelled(bindBack, "clear filter")
+	case m.leftOf() != nil && m.depth() == m.leftOf().level+1:
+		back = labelled(bindBack, "close")
 	}
 	return append(keys, back, item(bindQuit))
 }
@@ -2216,7 +2233,28 @@ func scrollPercent(atTop, atBottom bool, fraction float64) string {
 // was nothing: the summary is on the screen the capability was chosen from, and is the
 // same over every answer.
 func (m Model) resultView() string {
+	footer := m.footerFor(modeResult)
+	h := m.height - lipgloss.Height(footer)
+	shape, listW, recordW := m.inspectLayout()
+	switch {
+	case m.split():
+		return m.withOther(m.beside, m.answerPanel(listW, h, true), h) + "\n" + footer
+	case shape == inspectSheet:
+		return m.recordView(shape, recordW, h) + "\n" + footer
+	case shape == inspectSplit:
+		// Two panels of exactly their widths, so that which one a pointer is
+		// over is told by its column, and the one with the keys framed as the
+		// dashboard frames its selected tile.
+		return measure.Beside(m.answerPanel(listW, h, !m.inspect.focus), m.recordView(shape, recordW, h)) + "\n" + footer
+	}
+	return m.answerPanel(listW, h, false) + "\n" + footer
+}
+
+// answerPanel is the answer in its panel, w by h cells, framed as the one with the keys
+// where lit says so.
+func (m Model) answerPanel(w, h int, lit bool) string {
 	head := capHead(m.current)
+	head.Heavy = m.noColor
 	head.Note = cmp.Or(m.result.asked, head.Note)
 	// How far down the answer the pane is, or what a refusal cost; the ad hoc
 	// marker joins them below and outlasts both on a narrow terminal.
@@ -2227,26 +2265,15 @@ func (m Model) resultView() string {
 	if took := m.result.refusalTook(); took != "" {
 		right = append(right, took)
 	}
+	// Two answers on the screen are read as of one moment, and one of them is not.
+	if m.outdated {
+		right = append(right, "before the last write")
+	}
 	head.Right = strings.Join(right, " · ")
-	shape, listW, recordW := m.inspectLayout()
 	if where := m.adHocNote(); where != "" {
-		head.Right = markedRight(head, listW, where, head.Right)
+		head.Right = markedRight(head, w, where, head.Right)
 	}
-
-	footer := m.footerFor(modeResult)
-	h := m.height - lipgloss.Height(footer)
-	switch shape {
-	case inspectSheet:
-		return m.recordView(shape, recordW, h) + "\n" + footer
-	case inspectSplit:
-		// Two panels of exactly their widths, so that which one a pointer is
-		// over is told by its column, and the one with the keys framed as the
-		// dashboard frames its selected tile.
-		head.Heavy = m.noColor
-		list := panel(head, m.paneView(), listW, h, !m.inspect.focus)
-		return measure.Beside(list, m.recordView(shape, recordW, h)) + "\n" + footer
-	}
-	return panel(head, m.paneView(), listW, h, false) + "\n" + footer
+	return panel(head, m.paneView(), w, h, lit)
 }
 
 // capTitle renders a capability identity for a panel top border, with the

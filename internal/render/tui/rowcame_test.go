@@ -418,11 +418,26 @@ func TestTheWayBackToAnotherRowIsNoStepToIt(t *testing.T) {
 	x, y := waits(t, "first"), waits(t, "second")
 	byHand(t)
 	m := standingOn(t, pressedAll(t, looked(t, screenOf(t, queueCapability, nil)), "r"), x.Request.ID)
-	card := pressedAll(t, m, "enter")
-	if asked := pressedAll(t, card, "esc", "a"); asked.armed == nil || asked.armed.base["id"] != x.Request.ID {
-		t.Errorf("a on the row that was come back to says %q", asked.flash)
+	beside := pressedAll(t, m, "enter")
+	card := pressedAll(t, sent(t, m, tea.WindowSizeMsg{Width: splitFrom - 1, Height: 40}), "enter")
+	for _, card := range []Model{beside, card} {
+		if asked := pressedAll(t, card, "esc", "a"); asked.armed == nil || asked.armed.base["id"] != x.Request.ID {
+			t.Errorf("a on the row that was come back to says %q", asked.flash)
+		}
 	}
 	x.Close()
+
+	// Beside the call's page the queue stands as it was read, and the other call comes under
+	// the cursor by itself at the next look.
+	kept := pressedAll(t, beside, "esc")
+	if !strings.Contains(underCursor(kept), x.Request.ID) {
+		t.Errorf("esc left the queue that was beside the page on %q", underCursor(kept))
+	}
+	if kept = looked(t, kept); !strings.Contains(underCursor(kept), y.Request.ID) {
+		t.Fatalf("the look after it left the queue on %q", underCursor(kept))
+	}
+	untouched(t, pressedAll(t, kept, "d"), "d")
+
 	back := pressedAll(t, card, "esc")
 	if back.current.ID != queueCapability || !strings.Contains(underCursor(back), y.Request.ID) {
 		t.Fatalf("esc went back to %s, on %q", back.current.ID, underCursor(back))
