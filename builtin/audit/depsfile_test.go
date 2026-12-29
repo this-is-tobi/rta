@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -183,6 +184,29 @@ func TestEveryDependencyFindingHasAFile(t *testing.T) {
 			if f.File != "" {
 				t.Errorf("%s, which is no finding, is about %q", f.Check, f.File)
 			}
+		}
+	}
+}
+
+// A project whose every line is a range has nothing to ask about, and what it is told is
+// which lines those are: a go.mod was sent to look for a requirements.txt.
+func TestAManifestOfRangesOnlySaysWhatItLeftOut(t *testing.T) {
+	for file, tc := range map[string]struct{ body, check, says string }{
+		"go.mod":           {"module x\n\ngo 1.24\n", "standard library", "go.mod says go 1.24 and no release of it"},
+		"requirements.txt": {"flask>=1.0\n", "unpinned", "flask"},
+	} {
+		names := []string{file}
+		r := &findings.Report{}
+		gradeDeps(r, read(fstest.MapFS{file: {Data: []byte(tc.body)}}, names, names), nil, nil, false, true, plugin.SurfaceCLI)
+		said := map[string]string{}
+		for _, f := range r.Findings {
+			said[f.Check] = f.Detail
+		}
+		if !strings.Contains(said[tc.check], tc.says) {
+			t.Errorf("%s: nothing says %q: %v", file, tc.says, said)
+		}
+		if want := "read 1 manifest and found no dependency with a version"; said["dependencies"] != want {
+			t.Errorf("%s: says %q, want %q", file, said["dependencies"], want)
 		}
 	}
 }

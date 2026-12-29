@@ -350,7 +350,8 @@ func ungradedAliases(ids []string, records map[string]osvRecord) []string {
 	return more
 }
 
-// fetchAll runs one bounded, concurrent wave into out, and reports whether the context ended before every id was dispatched.
+// fetchAll runs one bounded, concurrent wave into out, and reports whether the
+// context ended before every id was dispatched.
 func fetchAll(ctx context.Context, client *stdhttp.Client, base string, ids []string,
 	out map[string]osvRecord) bool {
 	var (
