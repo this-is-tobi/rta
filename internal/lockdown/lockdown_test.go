@@ -720,3 +720,43 @@ func TestALockThatRanOutKeepsNoOtherFromItsPlace(t *testing.T) {
 		t.Errorf("the locks are now %+v, want the new one", locks)
 	}
 }
+
+// A credential may be any name, so one operator's key can place locks on them without end.
+// They stop short of what the file may hold, which every read of it refuses past: that held
+// every principal, and left the terminal no way to place the lock that stops the operator.
+func TestLocksOnCredentialsLeaveRoomForTheOnesThatMatter(t *testing.T) {
+	fresh(t)
+	key, verr := sealKey(true)
+	if verr != nil || len(key) == 0 {
+		t.Fatal(verr)
+	}
+	var many []Lock
+	for i := range 2000 {
+		l := Lock{Kind: KindCredential, Name: fmt.Sprintf("c%d", i), Note: strings.Repeat("n", maxNote), By: "operator:contractor", At: time.Now()}
+		if verr := roomFor(l, append(many, l)); verr != nil {
+			break
+		}
+		many = append(many, l)
+	}
+	if len(many) < 100 || len(many) == 2000 {
+		t.Fatalf("%d locks fit", len(many))
+	}
+	if verr := save(many); verr != nil {
+		t.Fatal(verr)
+	}
+	one, verr := Build("credential", "one-more", strings.Repeat("n", maxNote), "", "operator:contractor")
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	if verr := Add(one); verr == nil || verr.Code != "core.lock.full" || !strings.Contains(verr.Hint, "rta lock rm") {
+		t.Errorf("a lock with no room answered %v", verr)
+	}
+	mustAdd(t, "operator", "contractor", "stolen", "")
+	mustAdd(t, "agent", Everyone, "", "")
+	if locks, verr := Load(); verr != nil || len(locks) != len(many)+2 {
+		t.Errorf("the file reads as %d locks, %v, want %d", len(locks), verr, len(many)+2)
+	}
+	if _, _, verr := Remove(KindCredential, "c0"); verr != nil {
+		t.Errorf("lifting one: %v", verr)
+	}
+}

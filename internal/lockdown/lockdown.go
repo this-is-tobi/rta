@@ -278,6 +278,11 @@ const (
 	// happens before the seal check, so a forged file need not be valid to
 	// cost something, only large. A lock is a few hundred bytes.
 	maxLockFile = 256 << 10
+	// maxCredentialLocks is how much of it a lock on a credential may fill. An agent and
+	// an operator are names somebody configured, and a credential's is any at all, so
+	// these are the locks an operator's key can be made to pile up without end: the rest
+	// of the file is kept for the lock that stops it.
+	maxCredentialLocks = maxLockFile / 2
 	// maxNote bounds what Build accepts, so a pasted stack trace cannot
 	// write a file maxLockFile then refuses to read back — a store that
 	// bricks itself on its own accepted input is the one failure a bound
@@ -483,7 +488,7 @@ func save(locks []Lock) *view.Error {
 	if err != nil {
 		return view.Errorf("core.lock.write", "%v", err)
 	}
-	data, err := json.MarshalIndent(sealed{Seal: seal.MAC(key, raw), Locks: locks}, "", "  ")
+	data, err := written(sealed{Seal: seal.MAC(key, raw), Locks: locks})
 	if err != nil {
 		return view.Errorf("core.lock.write", "%v", err)
 	}
@@ -491,6 +496,28 @@ func save(locks []Lock) *view.Error {
 		return view.Errorf("core.lock.write", "%v", err)
 	}
 	return nil
+}
+
+// written is the file as it is on disk.
+func written(doc sealed) ([]byte, error) { return json.MarshalIndent(doc, "", "  ") }
+
+// roomFor refuses to place l where the file with it in, which locks are, would be more
+// than it may hold. A file that load refuses to read holds every principal, and keeps
+// the terminal from placing or lifting anything.
+func roomFor(l Lock, locks []Lock) *view.Error {
+	most := maxLockFile
+	if l.Kind == KindCredential {
+		most = maxCredentialLocks
+	}
+	data, err := written(sealed{Seal: seal.MAC(nil, nil), Locks: locks})
+	if err != nil {
+		return view.Errorf("core.lock.write", "%v", err)
+	}
+	if len(data) <= most {
+		return nil
+	}
+	return view.Errorf("core.lock.full", "there is no room for this lock: %s holds as many as it may", Path()).
+		WithHint("`rta lock list` shows them, and `rta lock rm <kind> <name>` lifts one that is not needed any more")
 }
 
 // mutate rewrites the store under its lock. f's second return says whether
@@ -626,6 +653,7 @@ func AddAs(by Asker, l Lock) (kept *Lock, verr *view.Error) {
 	if verr := checkName(l.Kind, l.Name); verr != nil {
 		return nil, verr
 	}
+	var full *view.Error
 	verr = by.mutate(func(stored []Lock) ([]Lock, bool) {
 		out := stored[:0]
 		for _, s := range stored {
@@ -635,8 +663,16 @@ func AddAs(by Asker, l Lock) (kept *Lock, verr *view.Error) {
 				kept = &s
 			}
 		}
-		return append(out, l), kept == nil
+		if kept != nil {
+			return nil, false
+		}
+		out = append(out, l)
+		full = roomFor(l, out)
+		return out, full == nil
 	})
+	if full != nil {
+		return nil, full
+	}
 	return kept, verr
 }
 
