@@ -43,8 +43,25 @@ func TestARepeatedPluginKeyExplainsItselfInsteadOfSuggestingAFreshFile(t *testin
 	if strings.Contains(verr.Hint, "re-create") {
 		t.Errorf("hint tells them to re-create the file, which discards every profile: %q", verr.Hint)
 	}
-	if !strings.Contains(verr.Hint, "one connection per plugin") {
-		t.Errorf("hint = %q, want it to name the rule that was broken", verr.Hint)
+	if !strings.Contains(verr.Hint, "write the second as `pg/<name>@f334a1a8e088`") {
+		t.Errorf("hint = %q, want how a second connection is written", verr.Hint)
+	}
+}
+
+// A key that is no connection has nothing to do with plugins.
+func TestAKeyWrittenTwiceIsToldToStandOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	t.Setenv("RTA_CONFIG", path)
+	if err := os.WriteFile(path, []byte("output: json\noutput: yaml\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := LoadFile()
+	verr, ok := err.(*view.Error)
+	if !ok {
+		t.Fatalf("err = %#v, want a *view.Error", err)
+	}
+	if !strings.Contains(verr.Hint, "keep one of the two") || strings.Contains(verr.Hint, "plugin") {
+		t.Errorf("hint = %q", verr.Hint)
 	}
 }
 
