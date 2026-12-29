@@ -291,4 +291,9 @@ type LockList struct {
 // operator clearing an incident deserves to know which sentence is true.
 type LockRmOutcome struct {
 	Removed bool `json:"removed"`
+	// Standing are the locks that hold the operator named after it, which this server
+	// did not place and does not lift: the terminal's, and another server's on the same
+	// key. Without them "unlocked" would be read of a key that is still refused. Empty
+	// for the other kinds, and from a server older than the field.
+	Standing []lockdown.Lock `json:"standing,omitempty"`
 }

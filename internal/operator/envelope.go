@@ -97,7 +97,7 @@ func (r Roster) Verify(env Envelope, server string) (Identity, bool) {
 	msg := message(server, env.Nonce, env.Verb, env.Payload)
 	for _, e := range r.keys[env.Fingerprint] {
 		if ed25519.Verify(e.key, msg, raw) {
-			return Identity{Label: e.label, Role: e.role, Expires: e.expires}, true
+			return Identity{Label: e.label, Key: e.public(), Role: e.role, Expires: e.expires}, true
 		}
 	}
 	// An unknown fingerprint costs one verify against a throwaway key, the

@@ -43,7 +43,7 @@ func TestALockedAgentIsRefusedEverythingUntilLifted(t *testing.T) {
 	if !strings.Contains(text, "core.lock.frozen") || !strings.Contains(text, "runaway loop") {
 		t.Fatalf("the refusal neither names the lock nor carries its note: %s", text)
 	}
-	if _, verr := lockdown.Remove(lockdown.KindAgent, "claude"); verr != nil {
+	if _, _, verr := lockdown.Remove(lockdown.KindAgent, "claude"); verr != nil {
 		t.Fatal(verr)
 	}
 	if res := callTool(t, s, "demo_item_list", map[string]any{"name": "x"}); res.IsError {
@@ -173,13 +173,13 @@ func TestALockedOperatorKeyGetsNoVerb(t *testing.T) {
 		if err := json.Unmarshal(body, &refused); err != nil {
 			t.Fatal(err)
 		}
-		if want := "`rta lock rm tobi --kind operator --server <name>`"; !strings.Contains(refused.Error.Hint, want) {
+		if want := "a person at this server's machine lifts it with `rta lock rm tobi --kind operator`"; refused.Error.Hint != want {
 			t.Fatalf("the refusal hands on another command than %s: %s", want, refused.Error.Hint)
 		}
 	}
 
 	// The terminal is the recovery path.
-	if _, verr := lockdown.Remove(lockdown.KindOperator, "tobi"); verr != nil {
+	if _, _, verr := lockdown.Remove(lockdown.KindOperator, "tobi"); verr != nil {
 		t.Fatal(verr)
 	}
 	if status, body := call(operator.VerbStatus, nil); status != http.StatusOK {

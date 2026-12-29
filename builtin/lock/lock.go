@@ -19,6 +19,7 @@ package lock
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"golang.org/x/term"
@@ -58,12 +59,16 @@ func Plugin() plugin.Plugin {
 					"ungated read tier included, which is what `grant.revoke` alone never covered — " +
 					"and a locked operator key gets no verb on the operator channel. Running servers " +
 					"pick it up on their next request, no restart. Re-locking the same principal " +
-					"replaces the row, so a new note or window needs no rm first. With `all`: every " +
+					"replaces the lock, so a new note or window needs no rm first; on an operator, " +
+					"only the one from the same place on the same key, and one placed here stands beside those " +
+					"placed through a server. With `all`: every " +
 					"agent at once, the ones that have not connected yet included — the stop for an " +
 					"incident whose agent has not been named yet. Asks for no " +
 					"passphrase: a lock only subtracts, and an incident is the wrong moment to " +
 					"demand a secret. With `server`: places the lock on a remote rta server, " +
-					"as a signed operator call. Never reachable over MCP.",
+					"as a signed operator call; one on an operator then holds the key that server's " +
+					"roster has under the label, on every server there that enrolls it. Never " +
+					"reachable over MCP.",
 				Safety:     plugin.Write,
 				Idempotent: true,
 				Scope:      "name",
@@ -90,7 +95,8 @@ func Plugin() plugin.Plugin {
 				Title:   "Locks",
 				Summary: "Who is frozen right now, and why",
 				Description: "The live locks: kind, principal, the note the locked party is shown, " +
-					"who placed it and until when. With `server`: reads a remote server's " +
+					"who placed it and until when, and the fingerprint of the key a lock on an " +
+					"operator holds where a server placed it. With `server`: reads a remote server's " +
 					"locks as a signed operator call. Never reachable over MCP — who an operator " +
 					"has frozen is incident state, and not an agent's to enumerate.",
 				Safety:     plugin.Read,
@@ -123,7 +129,9 @@ func Plugin() plugin.Plugin {
 					"hold, which is why the harness deny list from `audit.clients` with `fix` covers " +
 					"`rta lock` and why this is never reachable over MCP. With `all`: lifts the " +
 					"lock `lock.add` placed on every agent, and only that one — a lock on one " +
-					"agent stands until it is lifted by name. With `server`: " +
+					"agent stands until it is lifted by name. An operator may be under several, the " +
+					"terminal's and those of each server: they are lifted together here, and through a " +
+					"server only its own. With `server`: " +
 					"lifts a lock on a remote server, as a signed operator call.",
 				Safety:     plugin.Write,
 				Idempotent: true,
@@ -285,7 +293,7 @@ func suggestLockedNames(_ context.Context, req plugin.Request) []string {
 	for _, l := range locks {
 		// Not the row on every agent: `*` completed onto a command line is a
 		// glob the shell expands before rta sees it, and `--all` is how it is lifted.
-		if l.Kind == kind && l.Name != lockdown.Everyone {
+		if l.Kind == kind && l.Name != lockdown.Everyone && !slices.Contains(out, l.Name) {
 			out = append(out, l.Name)
 		}
 	}
@@ -305,13 +313,55 @@ func runRm(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr
 	}
 	if req.DryRun {
-		return view.Text{Body: fmt.Sprintf("would lift the lock on %s, if one stands", said(kind, name))}, nil
+		lock := "the lock"
+		if kind == lockdown.KindOperator {
+			lock = "every lock"
+		}
+		return view.Text{Body: fmt.Sprintf("would lift %s on %s, if one stands", lock, said(kind, name))}, nil
 	}
-	removed, verr := lockdown.Remove(kind, name)
+	lifted, left, verr := lockdown.Remove(kind, name)
 	if verr != nil {
 		return nil, verr
 	}
-	return rmView(req.Surface(), kind, name, removed, ""), nil
+	v := rmView(req.Surface(), kind, name, len(lifted) > 0, "", stillHeld(sameKey(lifted, left), func(l lockdown.Lock) string {
+		return "`" + l.LiftCall(req.Surface()) + "`"
+	}))
+	if len(lifted) > 1 {
+		// Said because one name was asked for, and the row under a cursor is one.
+		by := make([]string, len(lifted))
+		for i, l := range lifted {
+			by[i] = "by " + l.PlacedBy()
+			if key := l.Fingerprints(); key != "" {
+				by[i] += ", key " + key
+			}
+		}
+		v.Pairs = append(v.Pairs, view.Pair{Key: "locks lifted", Value: strings.Join(by, "; ")})
+	}
+	return v, nil
+}
+
+// sameKey is the locks of left that hold a key one of lifted held, under another name: a
+// server's roster may call it otherwise, and the terminal lifts by name.
+func sameKey(lifted, left []lockdown.Lock) []lockdown.Lock {
+	var out []lockdown.Lock
+	for _, l := range left {
+		if slices.ContainsFunc(lifted, func(was lockdown.Lock) bool {
+			return slices.ContainsFunc(was.Keys, func(key string) bool { return slices.Contains(l.Keys, key) })
+		}) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// stillHeld names locks that hold an operator after one on it was lifted, with lift the
+// words for the command that lifts one, and "" for none.
+func stillHeld(locks []lockdown.Lock, lift func(lockdown.Lock) string) string {
+	said := make([]string, len(locks))
+	for i, l := range locks {
+		said[i] = l.Said() + " (by " + l.PlacedBy() + ") — " + lift(l) + " lifts it"
+	}
+	return strings.Join(said, "; ")
 }
 
 // lockedView confirms one placed lock; server names the one it was placed on
@@ -326,6 +376,9 @@ func lockedView(sf plugin.Surface, l lockdown.Lock, server, unknown string) view
 	effect := "its next call is refused — running servers need no restart"
 	if l.Kind == lockdown.KindAgent && l.Name == lockdown.Everyone {
 		effect = "every agent is refused on its next call, the ones running now and any that connects later"
+	}
+	if len(l.Keys) > 0 {
+		effect = "its key " + l.Fingerprints() + " is refused on its next call, on every server there that enrolls it — running servers need no restart"
 	}
 	pairs := []view.Pair{
 		{Key: "locked", Value: said(l.Kind, l.Name) + where},
@@ -345,8 +398,21 @@ func lockedView(sf plugin.Surface, l lockdown.Lock, server, unknown string) view
 	return view.KeyValue{Pairs: pairs}
 }
 
-func rmView(sf plugin.Surface, kind lockdown.Kind, name string, removed bool, where string) view.View {
+// rmView is the receipt of a lift; still says which other locks hold the operator after it
+// (stillHeld), "" for none.
+func rmView(sf plugin.Surface, kind lockdown.Kind, name string, removed bool, where, still string) view.KeyValue {
 	who := said(kind, name)
+	if still != "" {
+		done := view.Pair{Key: "lock lifted", Value: who + where}
+		if !removed {
+			done = view.Pair{Key: "nothing to lift", Value: who + " is under no lock placed" + where}
+		}
+		return view.KeyValue{Pairs: []view.Pair{
+			done,
+			{Key: "effect", Value: "none yet: another lock holds the operator, and its next call is still refused"},
+			{Key: "still locked", Value: still},
+		}}
+	}
 	if !removed {
 		was := who + where + " was not locked"
 		if name == lockdown.Everyone && kind == lockdown.KindAgent {
@@ -393,6 +459,10 @@ func agentsStillLocked(where string) string {
 func lockTable(locks []lockdown.Lock, lift func(lockdown.Lock) string) view.View {
 	rows := make([][]string, 0, len(locks))
 	var warnings []view.Error
+	// Which operator a row holds, where it is not everybody of the name: several rows may
+	// have one name. Last, and only where a lock has one, so that every other list is the
+	// one a script was written against.
+	keyed := slices.ContainsFunc(locks, func(l lockdown.Lock) bool { return len(l.Keys) > 0 })
 	for _, l := range locks {
 		if l.Kind == lockdown.KindAgent && l.Name == lockdown.Everyone {
 			// The row's name is the `*` lock.rm takes, which is what a row
@@ -406,14 +476,22 @@ func lockTable(locks []lockdown.Lock, lift func(lockdown.Lock) string) view.View
 		if !l.Expires.IsZero() {
 			until = "until " + format.Clock(l.Expires)
 		}
-		rows = append(rows, []string{string(l.Kind), l.Name, l.Note, l.By, until})
+		row := []string{string(l.Kind), l.Name, l.Note, l.PlacedBy(), until}
+		if keyed {
+			row = append(row, l.Fingerprints())
+		}
+		rows = append(rows, row)
+	}
+	columns := []view.Column{{Name: "Kind"}, {Name: "Name", Role: view.RoleTitle}, {Name: "Note"}, {Name: "By"}, {Name: "Stands"}}
+	if keyed {
+		columns = append(columns, view.Column{Name: "Key"})
 	}
 	return view.Table{
 		// kind and name are spelled exactly as lock.rm's inputs are, so a TUI
 		// row action can lift the lock under the cursor without a form: the
 		// row carries both halves of the principal, and the surface matches
 		// columns to inputs by name.
-		Columns: []view.Column{{Name: "Kind"}, {Name: "Name", Role: view.RoleTitle}, {Name: "Note"}, {Name: "By"}, {Name: "Stands"}},
+		Columns: columns,
 		Rows:    rows,
 		// Advisory, for the reason a grant on a replaced plugin is: the rows are
 		// all here, and one of them means more than its cells say.
@@ -532,5 +610,7 @@ func remoteRm(ctx context.Context, req plugin.Request, server, kindRaw, name str
 	if verr := client.Call(ctx, operatorid.VerbLockRm, operatorid.LockRmSpec{Kind: kindRaw, Name: name}, &out); verr != nil {
 		return nil, verr
 	}
-	return rmView(req.Surface(), kind, name, out.Removed, " on "+server), nil
+	return rmView(req.Surface(), kind, name, out.Removed, " on "+server, stillHeld(out.Standing, func(l lockdown.Lock) string {
+		return l.LiftOn(req.Surface(), server, client.URL)
+	})), nil
 }

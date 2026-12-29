@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -297,7 +298,9 @@ func (h *operatorHandler) answer(env operator.Envelope, id operator.Identity,
 	// beats editing the roster and restarting. Post-auth, so the named
 	// operator is owed the real reason — including the note whoever locked
 	// them wrote for exactly this moment.
-	if l, alarm := h.locks.Frozen(lockdown.KindOperator, label); l != nil || alarm != "" {
+	// By the key that signed as well as by the label: the one Verify checked the
+	// signature with, since the envelope's fingerprint may be two keys'.
+	if l, alarm := h.locks.Frozen(lockdown.KindOperator, label, id.Key); l != nil || alarm != "" {
 		if alarm != "" {
 			h.logf("%s", alarm)
 		}
@@ -311,10 +314,13 @@ func (h *operatorHandler) answer(env operator.Envelope, id operator.Identity,
 				if l.Note != "" {
 					msg += ": " + l.Note
 				}
-				verr = view.Errorf("core.lock.operator", "%s", msg).
-					WithHint("another full operator lifts it with `" + l.LiftCall(plugin.SurfaceCLI,
+				lift := "a person at this server's machine lifts it with `" + l.LiftCall(plugin.SurfaceCLI) + "`"
+				if h.placedHere(*l) {
+					lift = "another full operator lifts it with `" + l.LiftCall(plugin.SurfaceCLI,
 						plugin.Arg{Name: "server", Value: plugin.Placeholder("name")}) +
-						"`, or a person at the machine runs it without the server")
+						"`, or a person at the machine runs it without the server"
+				}
+				verr = view.Errorf("core.lock.operator", "%s", msg).WithHint(lift)
 			}
 			refusedBy(rec, verr)
 			return http.StatusForbidden, errorBody{Error: verr}
@@ -629,7 +635,7 @@ func (h *operatorHandler) dispatch(env operator.Envelope, label string, role ope
 			return nil, verr
 		}
 		// This server's own agent's grants, and no other's: see the scope
-		// rule above lockOwned. The rest authorize nothing here.
+		// rule above ownAgent. The rest authorize nothing here.
 		grants := stored[:0]
 		for _, g := range stored {
 			if g.Agent == h.cfg.Agent {
@@ -768,7 +774,12 @@ func (h *operatorHandler) dispatch(env operator.Envelope, label string, role ope
 		if verr != nil {
 			return nil, verr
 		}
-		if !h.lockOwned(l) && !l.MachineWide() {
+		// The key is this roster's to say, and never the client's: LockSpec has no
+		// field for one.
+		if key, enrolled := h.cfg.Roster.Keys()[l.Name]; enrolled && l.Kind == lockdown.KindOperator {
+			l.Keys = []string{key}
+		}
+		if !h.ownAgent(l) && !l.MachineWide() && len(l.Keys) == 0 {
 			return nil, lockScope(l, "lock")
 		}
 		l.Via = h.cfg.URL
@@ -789,14 +800,22 @@ func (h *operatorHandler) dispatch(env operator.Envelope, label string, role ope
 		if verr != nil {
 			return nil, verr
 		}
-		found, refused, verr := lockdown.RemoveIf(kind, spec.Name, h.mayLift)
+		lifted, left, verr := lockdown.RemoveIf(kind, spec.Name, h.mayLift)
 		if verr != nil {
 			return nil, verr
 		}
-		if refused {
+		if len(lifted) == 0 && slices.ContainsFunc(left, func(l lockdown.Lock) bool { return l.Kind == kind && l.Name == spec.Name }) {
 			return nil, lockScope(lockdown.Lock{Kind: kind, Name: spec.Name}, "lift")
 		}
-		return operator.LockRmOutcome{Removed: found}, nil
+		out := operator.LockRmOutcome{Removed: len(lifted) > 0}
+		if key, enrolled := h.cfg.Roster.Keys()[spec.Name]; enrolled && kind == lockdown.KindOperator {
+			for _, l := range left {
+				if l.HoldsOperator(spec.Name, key) {
+					out.Standing = append(out.Standing, l)
+				}
+			}
+		}
+		return out, nil
 	default:
 		return nil, view.Errorf("core.operator.verb",
 			"this server does not answer %q — its rta may be older than your client", env.Verb).
@@ -885,19 +904,27 @@ func (h *operatorHandler) checkSubmitted(g grant.Grant, label string) *view.Erro
 	return grant.CheckCeiling(g.Target, g.Scope, g.Profile)
 }
 
-// The lock verbs act on the locks this server owns. The lock file is every
+// The lock verbs act on what is this server's. The lock file is every
 // server's of this account, while a roster is one server's trust decision —
 // the consent verbs' reason (OperatorConfig.Consent), and it held for the
 // locks too: an operator enrolled on staging lifted the lock the terminal had
 // placed on prod's agent, or on one of prod's operator keys, and read every
-// lock on the machine. A server owns its own agent and its roster's
-// operators; a lock on every agent or on a credential is machine-wide, and it
-// applies here as much as anywhere, so it may be placed through any server
+// lock on the machine. Its own agent is a server's to lock and to lift, whoever
+// placed the lock. A lock on every agent or on a credential is machine-wide, and
+// it applies here as much as anywhere, so it may be placed through any server
 // and is lifted only through the one that placed it, or at the terminal.
+//
+// So is a lock on an operator, which a server places on the operators of its
+// roster. The label was the whole of what one held and of who might lift it, and
+// it is one roster's word: with a `tobi` in both, whose keys differ, staging let
+// go the key prod had locked. The lock holds the key (lockdown.Lock.Keys), so it
+// follows the key to every server that enrolls it, and a roster that has the
+// label too says nothing of it.
 //
 // Placing a lock replaces the one on the same principal, so it is held to the
 // rule of lifting (mayLift): a lock of one second placed over the terminal's
 // open-ended one ended it a second later, and was staging's to lift at once.
+// On an operator it goes beside the ones placed elsewhere (lockdown.Lock.replaces).
 //
 // The grant file is the same kind of file, and the grant verbs answer for this
 // server's own agent alone: grant.list shows the grants naming it, and
@@ -907,17 +934,16 @@ func (h *operatorHandler) checkSubmitted(g grant.Grant, label string) *view.Erro
 // operator a map of prod's records and agents. There is no machine-wide grant
 // to carve out the way a lock on every agent is carved out above.
 
-// lockOwned reports whether l names this server's own agent or an operator of
-// its roster.
-func (h *operatorHandler) lockOwned(l lockdown.Lock) bool {
-	switch l.Kind {
-	case lockdown.KindAgent:
-		return h.cfg.Agent != "" && l.Name == h.cfg.Agent
-	case lockdown.KindOperator:
-		for _, o := range h.cfg.Roster.Operators() {
-			if o.Label == l.Name {
-				return true
-			}
+// ownAgent reports whether l names this server's own agent.
+func (h *operatorHandler) ownAgent(l lockdown.Lock) bool {
+	return l.Kind == lockdown.KindAgent && h.cfg.Agent != "" && l.Name == h.cfg.Agent
+}
+
+// holdsOurs reports whether l holds an operator of this server's roster.
+func (h *operatorHandler) holdsOurs(l lockdown.Lock) bool {
+	for label, key := range h.cfg.Roster.Keys() {
+		if l.HoldsOperator(label, key) {
+			return true
 		}
 	}
 	return false
@@ -931,36 +957,37 @@ func (h *operatorHandler) placedHere(l lockdown.Lock) bool {
 // mayLift reports whether this server's operators may end l, by lifting it or by
 // placing another over it.
 func (h *operatorHandler) mayLift(l lockdown.Lock) bool {
-	return h.lockOwned(l) || h.placedHere(l)
+	return h.ownAgent(l) || h.placedHere(l)
 }
 
 // lockApplies reports whether l is one this server's operators are shown: what
-// it owns, what it placed, and the machine-wide locks, which hold here too.
+// it placed, and what holds here whoever placed it: a lock on its agent, on an
+// operator it enrolls, or on the whole machine.
 func (h *operatorHandler) lockApplies(l lockdown.Lock) bool {
-	return h.lockOwned(l) || l.MachineWide() || h.placedHere(l)
+	return h.placedHere(l) || h.ownAgent(l) || h.holdsOurs(l) || l.MachineWide()
 }
 
-// lockScope refuses a lock this server does not own, to place (verb "lock")
-// or to lift.
+// lockScope refuses a lock that is not this server's, to place (verb "lock") or
+// to lift.
 func lockScope(l lockdown.Lock, verb string) *view.Error {
+	through := "that runs that agent, or that enrolls that operator"
+	if verb == "lift" {
+		through = "that placed it, or that runs that agent"
+	}
 	return view.Errorf("core.operator.lock.scope",
-		"the %s %q is not this server's to %s: its operators lock its own agent and its own operators, "+
-			"and lift a lock on every agent or on a credential only through the server that placed it",
+		"the %s %q is not this server's to %s: its operators lock its own agent and the operators of its roster, "+
+			"and any lock but one on that agent is lifted only through the server that placed it",
 		l.Kind, l.Name, verb).
-		WithHint("lock or lift it at that machine's terminal, or through the server it belongs to")
+		WithHint(verb + " it at that machine's terminal, or through the server " + through)
 }
 
 // lockStands refuses a lock placed over l, which this server's operators may not
 // lift. It names who placed l and through which server, since both are theirs to
 // read: only a machine-wide lock gets here, and lock.list shows those (lockApplies).
 func lockStands(l lockdown.Lock) *view.Error {
-	by := l.By
-	if l.Via != "" {
-		by += " through " + l.Via
-	}
 	return view.Errorf("core.operator.lock.scope",
 		"%s is already locked (by %s), and that lock stands: this server may not lift it, so it may not replace it either",
-		l.Said(), by).
+		l.Said(), l.PlacedBy()).
 		WithHint("it holds on this server too, and `" + plugin.SurfaceCLI.Call("lock.list",
 			plugin.Arg{Name: "server", Value: plugin.Placeholder("name")}) + "` shows how long it stands; " +
 			"change it at that machine's terminal, or through the server it was placed through")

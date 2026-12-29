@@ -41,6 +41,7 @@
 package lockdown
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,6 +54,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/filelock"
 	"github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/internal/passkey"
 	"github.com/this-is-tobi/rta/internal/seal"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -70,9 +72,10 @@ const (
 	// KindCredential matches the identity the bearer wall or OIDC verifier
 	// proved — one token among several on a shared HTTP server.
 	KindCredential Kind = "credential"
-	// KindOperator matches a roster label on the operator channel: the
-	// answer to a compromised operator key that beats editing the roster
-	// and restarting, because it lands on the next call.
+	// KindOperator matches an operator's key on the operator channel, or a
+	// roster label where the lock was placed with no roster to read the key
+	// from (Lock.Keys): the answer to a compromised operator key that beats
+	// editing the roster and restarting, because it lands on the next call.
 	KindOperator Kind = "operator"
 )
 
@@ -124,8 +127,17 @@ type Lock struct {
 	// this account, and a label is one roster's word, so it is what lets a
 	// server lift a lock it placed on every agent, and no lock another
 	// server's operators placed.
-	Via string    `json:"via,omitempty"`
-	At  time.Time `json:"at"`
+	Via string `json:"via,omitempty"`
+	// Keys are the public keys a lock on an operator holds, spelled as in the
+	// roster of the server that placed it, which read them there. The name beside
+	// them is that roster's word: another server may give the label to somebody
+	// else, and this key another label. Whole, and never by fingerprint, which is
+	// short enough to make a second key for: Fingerprints is for a person to read.
+	// Empty for a lock placed at the terminal, which has no roster, and for one
+	// written before it was recorded: those hold whoever carries the label, on
+	// every server, which only refuses more.
+	Keys []string  `json:"keys,omitempty"`
+	At   time.Time `json:"at"`
 	// Expires zero means until removed — incident locks usually are.
 	Expires time.Time `json:"expires,omitempty"`
 
@@ -141,14 +153,69 @@ func (l Lock) expired(at time.Time) bool {
 	return !l.Expires.IsZero() && !l.Expires.After(at)
 }
 
+// holds reports whether l is on the principal of kind that name names, and of an
+// operator whose public key is key. The name is not asked of a lock that has a key:
+// see Keys. A principal with no name is none.
+func (l Lock) holds(kind Kind, name, key string) bool {
+	switch {
+	case l.Kind != kind || name == "":
+		return false
+	case kind == KindOperator && len(l.Keys) > 0:
+		return slices.Contains(l.Keys, key)
+	}
+	return l.Name == name
+}
+
+// HoldsOperator reports whether l holds the operator a roster calls label, whose public
+// key it has as key.
+func (l Lock) HoldsOperator(label, key string) bool { return l.holds(KindOperator, label, key) }
+
+// PlacedBy is who placed l, and through which server where it was one: two servers may
+// both have a lock on one name, and both know an operator of one label.
+func (l Lock) PlacedBy() string {
+	if l.Via == "" {
+		return l.By
+	}
+	return l.By + " through " + l.Via
+}
+
+// fingerprint is a var so that a test can have two keys share one.
+var fingerprint = passkey.Fingerprint
+
+// Fingerprints are the keys l holds as a person is shown them, "" for a lock that holds a
+// name. A lock also comes in another machine's answer, which nothing has read the keys of
+// (load does for this one's file), so one that is no key is said to be unreadable.
+func (l Lock) Fingerprints() string {
+	shown := make([]string, len(l.Keys))
+	for i, key := range l.Keys {
+		shown[i] = "unreadable"
+		if pub, ok := passkey.ParsePublicKey(key); ok {
+			shown[i] = fingerprint(pub)
+		}
+	}
+	return strings.Join(shown, ", ")
+}
+
+// readable reports whether every key of l is one, in the one spelling a roster's keys are
+// compared in. The decoder passes over a line break, which would leave a key that parses
+// and equals none.
+func (l Lock) readable() bool {
+	return !slices.ContainsFunc(l.Keys, func(key string) bool {
+		pub, ok := passkey.ParsePublicKey(key)
+		return !ok || base64.StdEncoding.EncodeToString(pub) != key
+	})
+}
+
 // Label is the principal as a sentence says it: the name, the kind beside it
 // when it is not an agent's, and "every agent" for the row on all of them,
 // which a bare "*" in a line about what is frozen would read as a glob nobody
-// typed.
+// typed. An operator's key is said, since another operator may have the name.
 func (l Lock) Label() string {
 	switch {
 	case l.Kind == KindAgent && l.Name == Everyone:
 		return "every agent"
+	case len(l.Keys) > 0:
+		return l.Name + " (" + string(l.Kind) + " key " + l.Fingerprints() + ")"
 	case l.Kind != KindAgent:
 		return l.Name + " (" + string(l.Kind) + ")"
 	}
@@ -171,9 +238,10 @@ func (l Lock) LiftCall(sf plugin.Surface, more ...plugin.Arg) string {
 }
 
 // LiftOn is how an operator of server, a name of remotes.yaml that answers at url, lifts l
-// there: over the channel, or at that machine where the channel refuses to.
+// there: over the channel, or at that machine where the channel refuses to. Only a lock on
+// the server's own agent is its to lift whoever placed it.
 func (l Lock) LiftOn(sf plugin.Surface, server, url string) string {
-	if l.MachineWide() && l.Via != url {
+	if (l.MachineWide() || l.Kind == KindOperator) && l.Via != url {
 		return "`" + l.LiftCall(plugin.SurfaceCLI) + "` at that machine's terminal"
 	}
 	return "`" + l.LiftCall(sf, plugin.Arg{Name: "server", Value: server}) + "`"
@@ -381,6 +449,15 @@ func load() (locks []Lock, present bool, verr *view.Error) {
 			"%s does not carry rta's own seal, so something else wrote it", Path()).
 			WithHint(recoveryHint)
 	}
+	for _, l := range doc.Locks {
+		// It would hold nobody, and read as a lock that does. Not left out: the operator it
+		// was placed on would be let back in, with nothing said.
+		if !l.readable() {
+			return nil, true, view.Errorf("core.lock.read",
+				"%s has a lock on operator %q whose key is not one, so whom it holds cannot be told", Path(), l.Name).
+				WithHint(recoveryHint)
+		}
+	}
 	at := now()
 	live := doc.Locks[:0]
 	for _, l := range doc.Locks {
@@ -479,8 +556,18 @@ func Build(kind, name, note, ttl, by string) (Lock, *view.Error) {
 	return l, nil
 }
 
-// Add places or refreshes one lock — same kind and name replaces the row,
-// so re-locking with a new note or window needs no rm first.
+// replaces reports whether placing l takes the place of s: the lock on the same name,
+// so that re-locking with a new note or window needs no rm first. On an operator it is
+// the one placed from the same place on the same key, or on the label where neither has
+// one. Any other holds somebody l does not, whom a command that locks would let go: the
+// terminal's, a key that a server had locked and another enrolls under another label;
+// and a server's own, once its roster has given the label a new key, the old one.
+func (l Lock) replaces(s Lock) bool {
+	return s.Kind == l.Kind && s.Name == l.Name &&
+		(l.Kind != KindOperator || s.Via == l.Via && slices.Equal(s.Keys, l.Keys))
+}
+
+// Add places or refreshes one lock, in the place of the one it replaces.
 func Add(l Lock) *view.Error {
 	_, verr := AddIf(l, func(Lock) bool { return true })
 	return verr
@@ -507,7 +594,7 @@ func AddIf(l Lock, may func(Lock) bool) (kept *Lock, verr *view.Error) {
 	verr = mutate(func(stored []Lock) ([]Lock, bool) {
 		out := stored[:0]
 		for _, s := range stored {
-			if s.Kind != l.Kind || s.Name != l.Name {
+			if !l.replaces(s) {
 				out = append(out, s)
 			} else if !may(s) {
 				kept = &s
@@ -518,31 +605,27 @@ func AddIf(l Lock, may func(Lock) bool) (kept *Lock, verr *view.Error) {
 	return kept, verr
 }
 
-// Remove lifts one lock. The second return says whether it was there —
-// "nothing was locked" and "unlocked" are different sentences.
-func Remove(kind Kind, name string) (bool, *view.Error) {
-	found, _, verr := RemoveIf(kind, name, func(Lock) bool { return true })
-	return found, verr
+// Remove lifts the locks on one name: one, but for an operator, on whom the terminal and
+// each server may have placed their own (replaces). The answer is RemoveIf's.
+func Remove(kind Kind, name string) (lifted, left []Lock, verr *view.Error) {
+	return RemoveIf(kind, name, func(Lock) bool { return true })
 }
 
-// RemoveIf lifts one lock when may allows it, judged on the row as it stands
-// under the file's lock, so the row judged is the row removed: a lock placed
+// RemoveIf lifts the locks on one name that may allows, judged on the rows as they
+// stand under the file's lock, so the row judged is the row removed: a lock placed
 // again in between, by somebody else, is not taken by an answer about the one
-// it replaced. found says the row was there, refused that may kept it.
-func RemoveIf(kind Kind, name string, may func(Lock) bool) (found, refused bool, verr *view.Error) {
+// it replaced. lifted is what went — "nothing was locked" and "unlocked" are
+// different sentences — and left every lock that stands after it, those may kept
+// among them.
+func RemoveIf(kind Kind, name string, may func(Lock) bool) (lifted, left []Lock, verr *view.Error) {
 	verr = mutate(func(stored []Lock) ([]Lock, bool) {
-		out := stored[:0]
+		left = stored[:0]
 		for _, s := range stored {
-			if s.Kind == kind && s.Name == name {
-				found = true
-				if !may(s) {
-					refused = true
-					out = append(out, s)
-					continue
-				}
-				continue
+			if s.Kind == kind && s.Name == name && may(s) {
+				lifted = append(lifted, s)
+			} else {
+				left = append(left, s)
 			}
-			out = append(out, s)
 		}
 		// Declining when nothing matched, for grant.Mutate's reason: a
 		// `lock rm` naming nothing must not be what mints a sealed file and
@@ -551,9 +634,9 @@ func RemoveIf(kind Kind, name string, may func(Lock) bool) (found, refused bool,
 		// is reachable — which is the cheap half. It also leaves any
 		// already-expired rows on disk until the next Add, and that costs
 		// nothing: load() drops them on every read and match() re-checks.
-		return out, found && !refused
+		return left, len(lifted) > 0
 	})
-	return found, refused, verr
+	return lifted, left, verr
 }
 
 // Pin is a serving process's view of the locks, re-read per check so a
@@ -641,10 +724,11 @@ const heldBy = "rta: lock file unverified"
 func (l Lock) Held() bool { return l.held }
 
 // Frozen reports the lock covering (kind, name), if any, and snapshot's
-// alarm.
-func (p *Pin) Frozen(kind Kind, name string) (*Lock, string) {
+// alarm. key is an operator's public key, as Lock.Keys has them, and "" for
+// the kinds that have none.
+func (p *Pin) Frozen(kind Kind, name, key string) (*Lock, string) {
 	locks, alarm, holding := p.snapshot()
-	if l := match(locks, kind, name); l != nil {
+	if l := match(locks, kind, name, key); l != nil {
 		return l, alarm
 	}
 	if holding {
@@ -672,7 +756,7 @@ func (p *Pin) Covering(agent, credential string) ([]Lock, string) {
 	locks, alarm, holding := p.snapshot()
 	var covering []Lock
 	for _, l := range []*Lock{
-		named(locks, KindAgent, agent), named(locks, KindAgent, Everyone), named(locks, KindCredential, credential),
+		named(locks, KindAgent, agent, ""), named(locks, KindAgent, Everyone, ""), named(locks, KindCredential, credential, ""),
 	} {
 		if l != nil {
 			covering = append(covering, *l)
@@ -684,24 +768,24 @@ func (p *Pin) Covering(agent, credential string) ([]Lock, string) {
 	return covering, alarm
 }
 
-// match is the lock covering (kind, name). A lock on the name itself wins over
+// match is the lock covering (kind, name, key). A lock on the name itself wins over
 // the one on every agent, so the sentence a frozen agent reads is the note
 // somebody wrote for it. The row on every agent covers any agent that asks,
 // even one that gives no name: a name that matched nothing is the reason
 // `mcp serve` will not start without one, and a lock whose purpose is to stop
 // everything has no reason to let that one through.
-func match(locks []Lock, kind Kind, name string) *Lock {
-	if l := named(locks, kind, name); l != nil || kind != KindAgent {
+func match(locks []Lock, kind Kind, name, key string) *Lock {
+	if l := named(locks, kind, name, key); l != nil || kind != KindAgent {
 		return l
 	}
-	return named(locks, KindAgent, Everyone)
+	return named(locks, KindAgent, Everyone, "")
 }
 
-// named is the live lock on name itself, and none for a principal with no name.
-func named(locks []Lock, kind Kind, name string) *Lock {
+// named is the live lock on the principal itself (Lock.holds).
+func named(locks []Lock, kind Kind, name, key string) *Lock {
 	at := now()
 	for i := range locks {
-		if l := &locks[i]; name != "" && l.Kind == kind && l.Name == name && !l.expired(at) {
+		if l := &locks[i]; l.holds(kind, name, key) && !l.expired(at) {
 			return l
 		}
 	}

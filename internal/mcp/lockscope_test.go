@@ -138,7 +138,7 @@ func TestAnOperatorReplacesTheLocksItsServerMayLift(t *testing.T) {
 			t.Errorf("%s: the locks are now %+v, want the new one alone", what, locks)
 		}
 		for _, l := range locks {
-			if _, verr := lockdown.Remove(l.Kind, l.Name); verr != nil {
+			if _, _, verr := lockdown.Remove(l.Kind, l.Name); verr != nil {
 				t.Fatal(verr)
 			}
 		}
