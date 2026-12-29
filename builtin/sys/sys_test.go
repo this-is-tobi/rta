@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"math"
+	"os"
+	"os/user"
 	"regexp"
 	"runtime"
 	"slices"
@@ -423,9 +425,194 @@ func TestPSHasRSSColumn(t *testing.T) {
 		t.Fatal(err)
 	}
 	tbl := v.(view.Table)
-	last := tbl.Columns[len(tbl.Columns)-1]
-	if last.Name != "RSS" || last.Kind != view.KindBytes {
-		t.Errorf("RSS column wrong: %+v", last)
+	if rss := tbl.Columns[column(t, tbl, "RSS")]; rss.Kind != view.KindBytes {
+		t.Errorf("RSS column wrong: %+v", rss)
+	}
+}
+
+// loadedAt is when this test binary set itself up, moments after its process
+// started.
+var loadedAt = time.Now()
+
+func column(t *testing.T, tbl view.Table, name string) int {
+	t.Helper()
+	i := slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return c.Name == name })
+	if i < 0 {
+		t.Fatalf("no %s column in %+v", name, tbl.Columns)
+	}
+	return i
+}
+
+func TestPSSaysWhoseAProcessIsAndSinceWhen(t *testing.T) {
+	// A limit no machine reaches, so this process is not cut off the end.
+	v, err := runPS(context.Background(), plugin.NewRequest(map[string]any{"limit": math.MaxInt32, "sort": "mem"}, false, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tbl := v.(view.Table)
+	owner, started := column(t, tbl, "User"), column(t, tbl, "Started")
+	pid := strconv.Itoa(os.Getpid())
+	row := slices.IndexFunc(tbl.Rows, func(r []string) bool { return r[0] == pid })
+	if row < 0 {
+		t.Fatalf("this process is not among the %d rows", len(tbl.Rows))
+	}
+	me, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tbl.Rows[row][owner]; got != me.Username {
+		t.Errorf("User = %q, want %q", got, me.Username)
+	}
+	at, ok := view.TimeOf(tbl.Value(row, started))
+	if !ok {
+		t.Fatalf("Started %q has no moment behind it: %q", tbl.Rows[row][started], tbl.Value(row, started))
+	}
+	// A second either way: Linux counts from a boot time held in whole seconds.
+	if at.Before(loadedAt.Add(-time.Minute)) || at.After(time.Now().Add(time.Second)) {
+		t.Errorf("Started = %s, want the start of a test binary loaded at %s", at, loadedAt)
+	}
+	if text := tbl.Rows[row][started]; text != "just now" && !strings.HasSuffix(text, " ago") {
+		t.Errorf("Started reads %q on a screen, want how long ago", text)
+	}
+}
+
+// Whose it is and since when are what a narrow terminal gives up, the age
+// before the owner; the name and the use are what the table is read for.
+func TestPSGivesUpStartAndOwnerBeforeItsUse(t *testing.T) {
+	tbl := view.Table{Columns: psColumns()}
+	var given []string
+	for _, i := range tbl.DropOrder() {
+		given = append(given, tbl.Columns[i].Name)
+	}
+	if !slices.Equal(given, []string{"Started", "User"}) {
+		t.Errorf("a narrow terminal gives up %v, want Started then User and nothing else", given)
+	}
+	if started := tbl.Columns[column(t, tbl, "Started")]; started.Kind != view.KindTimestamp {
+		t.Errorf("Started is a %q column, want a timestamp", started.Kind)
+	}
+}
+
+// answering replaces how ps reads whose a process is and since when it runs, for
+// the answers a machine does not give on demand.
+func answering(t *testing.T,
+	uids func(context.Context, *process.Process) ([]uint32, error),
+	start func(context.Context, *process.Process) (int64, error),
+	lookup func(string) (*user.User, error),
+) {
+	t.Helper()
+	oldUIDs, oldStart, oldLookup := processUIDs, processStart, lookupUID
+	t.Cleanup(func() { processUIDs, processStart, lookupUID = oldUIDs, oldStart, oldLookup })
+	processUIDs, processStart, lookupUID = uids, start, lookup
+}
+
+func listing(t *testing.T, limit int) view.Table {
+	t.Helper()
+	v, err := runPS(context.Background(), plugin.NewRequest(map[string]any{"limit": limit, "sort": "mem"}, false, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tbl := v.(view.Table)
+	if len(tbl.Rows) == 0 {
+		t.Fatal("no process listed")
+	}
+	return tbl
+}
+
+func TestPSAsksWhoseAndSinceWhenOnlyForTheRowsItShows(t *testing.T) {
+	uids, starts := 0, 0
+	readUIDs, readStart := processUIDs, processStart
+	answering(t,
+		func(ctx context.Context, p *process.Process) ([]uint32, error) { uids++; return readUIDs(ctx, p) },
+		func(ctx context.Context, p *process.Process) (int64, error) { starts++; return readStart(ctx, p) },
+		lookupUID)
+
+	tbl := listing(t, 1)
+	if uids != len(tbl.Rows) || starts != len(tbl.Rows) {
+		t.Errorf("of %d processes with %d shown, asked whose %d times and since when %d times",
+			tbl.Total, len(tbl.Rows), uids, starts)
+	}
+}
+
+func TestPSNamesTheUserAProcessRunsAs(t *testing.T) {
+	// Real, effective and saved, as both systems list them: a process its
+	// caller raised to another account is that account's.
+	const caller, runsAs = "1000", "4242"
+	for name, tc := range map[string]struct {
+		answer *user.User
+		err    error
+		want   string
+	}{
+		"by name":                    {answer: &user.User{Username: "orbit"}, want: "orbit"},
+		"by number without one":      {err: user.UnknownUserIdError(4242), want: runsAs},
+		"by number when it is empty": {answer: &user.User{}, want: runsAs},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked []string
+			answering(t,
+				func(context.Context, *process.Process) ([]uint32, error) { return []uint32{1000, 4242, 1000}, nil },
+				processStart,
+				func(uid string) (*user.User, error) {
+					asked = append(asked, uid)
+					if uid == caller {
+						return &user.User{Username: "caller"}, nil
+					}
+					return tc.answer, tc.err
+				})
+
+			tbl := listing(t, 5)
+			for _, row := range tbl.Rows {
+				if got := row[column(t, tbl, "User")]; got != tc.want {
+					t.Errorf("User = %q, want %q", got, tc.want)
+				}
+			}
+			if !slices.Equal(asked, []string{runsAs}) {
+				t.Errorf("looked up %v for %d rows of one user, want %s once", asked, len(tbl.Rows), runsAs)
+			}
+		})
+	}
+}
+
+func TestPSLeavesEmptyWhatItCannotReadOfAProcess(t *testing.T) {
+	refused := errors.New("operation not permitted")
+	for name, tc := range map[string]struct {
+		uids []uint32
+		ms   int64
+		err  error
+	}{
+		// With figures beside the error, which are not to be believed.
+		"refused":               {uids: []uint32{0, 0, 0}, ms: 1, err: refused},
+		"answered with nothing": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answering(t,
+				func(context.Context, *process.Process) ([]uint32, error) { return tc.uids, tc.err },
+				func(context.Context, *process.Process) (int64, error) { return tc.ms, tc.err },
+				lookupUID)
+
+			tbl := listing(t, 3)
+			owner, started := column(t, tbl, "User"), column(t, tbl, "Started")
+			for i, row := range tbl.Rows {
+				if row[owner] != "" || row[started] != "" || tbl.Value(i, started) != "" {
+					t.Errorf("User %q, Started %q (%q), want both empty", row[owner], row[started], tbl.Value(i, started))
+				}
+			}
+			for _, w := range tbl.Warnings {
+				if w.Code != "sys.ps.unread" {
+					t.Errorf("warned %+v for a cell left empty", w)
+				}
+			}
+		})
+	}
+}
+
+// The reads as they are, of a pid no system hands out.
+func TestAProcessThatIsGoneHasNoUserAndNoStart(t *testing.T) {
+	gone := &process.Process{Pid: math.MaxInt32}
+	if c := processUser(context.Background(), gone, map[uint32]string{}); c.Text != "" {
+		t.Errorf("User = %q, want empty", c.Text)
+	}
+	if c := processStarted(context.Background(), gone); c.Text != "" || c.Value != "" {
+		t.Errorf("Started = %q (%q), want empty", c.Text, c.Value)
 	}
 }
 
