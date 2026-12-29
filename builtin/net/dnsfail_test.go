@@ -42,8 +42,7 @@ func TestADNSLookupThatCouldNotBeMadeIsNotNoRecords(t *testing.T) {
 	if verr.Code != "net.dns.failed" {
 		t.Errorf("code = %s, want net.dns.failed: %s", verr.Code, verr.Message)
 	}
-	// Go names the first server of this machine's own list whatever was dialled in
-	// its place, so the failure of the resolver that was typed was put on another.
+	// The resolver that was typed, and not the first of this machine's own list.
 	if !strings.Contains(verr.Message, "on 127.0.0.1:9") {
 		t.Errorf("the failure does not name the resolver that was asked: %s", verr.Message)
 	}
@@ -69,7 +68,7 @@ func TestADNSLookupThatCouldNotBeMadeIsNotNoRecords(t *testing.T) {
 // not be reached — a laptop on a network that drops it, a sandbox — reported
 // the lookup failed, which is the other test's answer and the right one there:
 // this one is about what rta makes of a resolver saying no such name.
-func TestANameThatDoesNotExistIsStillNoRecords(t *testing.T) {
+func TestANameThatDoesNotExistIsAnAnswer(t *testing.T) {
 	_, err := runDNS(t.Context(), plugin.NewRequest(map[string]any{
 		"name": "no-such-name-rta-test.invalid", "type": "auto", "resolver": nxdomainServer(t), "timeout": "5s",
 	}, false, false))
@@ -80,8 +79,8 @@ func TestANameThatDoesNotExistIsStillNoRecords(t *testing.T) {
 	if !ok {
 		t.Fatalf("want a view.Error, got %T", err)
 	}
-	if verr.Code != "net.dns.norecords" {
-		t.Errorf("a nonexistent name reported %s, want net.dns.norecords: %s", verr.Code, verr.Message)
+	if verr.Code != "net.dns.nxdomain" {
+		t.Errorf("a nonexistent name reported %s, want net.dns.nxdomain: %s", verr.Code, verr.Message)
 	}
 }
 

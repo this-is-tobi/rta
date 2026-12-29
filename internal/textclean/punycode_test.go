@@ -70,9 +70,9 @@ func TestTheEncoderIsRFC3492s(t *testing.T) {
 // A host with nothing in it to encode gets no name from the encoder: only a
 // label that is not ASCII is encoded, and the rest are left as they were.
 func TestOnlyALabelThatIsNotASCIIIsEncoded(t *testing.T) {
-	got := asciiHost("WWW.Example." + cp(0x456) + "x.com")
+	got := ASCIIHost("WWW.Example." + cp(0x456) + "x.com")
 	if !strings.HasPrefix(got, "www.example.xn--") || !strings.HasSuffix(got, ".com") {
-		t.Errorf("asciiHost = %q, want the ASCII labels lowered and the other encoded", got)
+		t.Errorf("ASCIIHost = %q, want the ASCII labels lowered and the other encoded", got)
 	}
 }
 

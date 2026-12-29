@@ -604,17 +604,15 @@ func TestDNSDetailReportsTheResolver(t *testing.T) {
 	}
 }
 
-// resolverFor names the resolver being queried, and defaults a bare address
+// serverFor names the resolver being queried, and defaults a bare address
 // to port 53 — the flag takes "1.1.1.1", not "1.1.1.1:53".
-func TestResolverForLabelsAndDefaultsPort(t *testing.T) {
-	if _, label := resolverFor(""); label != "system" {
-		t.Errorf("no server = %q, want system", label)
-	}
-	if _, label := resolverFor("1.1.1.1"); label != "1.1.1.1:53" {
-		t.Errorf("bare address = %q", label)
-	}
-	if _, label := resolverFor("9.9.9.9:5353"); label != "9.9.9.9:5353" {
-		t.Errorf("explicit port = %q", label)
+func TestServerForLabelsAndDefaultsPort(t *testing.T) {
+	for named, want := range map[string]string{
+		"": "system", "1.1.1.1": "1.1.1.1:53", "9.9.9.9:5353": "9.9.9.9:5353", "2606:4700::1111": "[2606:4700::1111]:53",
+	} {
+		if _, label := serverFor(named); label != want {
+			t.Errorf("the resolver %q is labelled %q, want %q", named, label, want)
+		}
 	}
 }
 
