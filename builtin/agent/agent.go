@@ -2082,6 +2082,9 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		}
 		if ttl != "" {
 			if grants, _, verr := grantsFor(req, r, catalog, artifact, refused); verr == nil {
+				for _, line := range rtagrant.WouldReplace(grants...) {
+					would.Body += "\n" + line
+				}
 				would.Warnings = rtagrant.IssuedTogether(grants...)
 			}
 		}
@@ -2311,7 +2314,9 @@ func grantNamed(g grant.Grant) string {
 // One at a time, as a role's lines are issued: internal/grant writes a grant
 // at a time. Should one fail after another stood, the note names those that
 // stand beside the refusal, so the answer never claims a grant it did not
-// issue nor hides one it did. capped is the builder's word on a window
+// issue nor hides one it did. What a grant took the place of is said after them
+// (rtagrant.Replaces): one that stood and did not cover the call, for a plugin
+// upgraded since, is replaced by what was typed here. capped is the builder's word on a window
 // shorter than asked, and which ceiling bit: "capped" with no source sends the
 // operator to change a flag that was never the problem.
 func alsoGrant(held *grant.Held, prepared []grant.Grant, capped string, signer *guard.Signer) (issued []grant.Grant, note string, _ *view.Error) {
@@ -2319,8 +2324,10 @@ func alsoGrant(held *grant.Held, prepared []grant.Grant, capped string, signer *
 	// "note.rm for the next 15m", which promised the next note.rm too — and
 	// that one parked and expired, to an operator who had just been told
 	// it would not.
-	var names []string
-	said := func() string { return "this call, and " + format.And(names) + " " + forTheNext(prepared[0]) }
+	var names, replaced []string
+	said := func() string {
+		return strings.Join(append([]string{"this call, and " + format.And(names) + " " + forTheNext(prepared[0])}, replaced...), "; ")
+	}
 	// The window starts now, as each grant is written, and not when the builder
 	// ran before the passphrase was asked for (Grant.StartingAt).
 	now := time.Now()
@@ -2334,11 +2341,15 @@ func alsoGrant(held *grant.Held, prepared []grant.Grant, capped string, signer *
 		if signer != nil {
 			grant.SignWith(*signer, &g)
 		}
-		if _, verr := issueGrant(held, g); verr != nil {
+		old, verr := issueGrant(held, g)
+		if verr != nil {
 			if len(issued) == 0 {
 				return nil, "", verr
 			}
 			return issued, said(), verr
+		}
+		if old != nil {
+			replaced = append(replaced, rtagrant.Replaces(*old))
 		}
 		issued, names = append(issued, g), append(names, grantNamed(g))
 	}

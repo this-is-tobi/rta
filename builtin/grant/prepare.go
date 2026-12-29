@@ -1546,6 +1546,9 @@ func PrepareRemote(agent string, catalog func() []plugin.Capability,
 		if n := cappedNote(notes); n != "" {
 			p.Notes = append(p.Notes, n)
 		}
+		// With the draft and not with the answer to the issue, as every other thing the
+		// server knows of a grant is: the dry run and the receipt both show these.
+		p.Notes = append(p.Notes, WouldReplace(g)...)
 		if n := inactiveProfileNote(g); n != "" {
 			p.Notes = append(p.Notes, n)
 		}

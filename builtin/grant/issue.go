@@ -751,6 +751,45 @@ func replacedWords(old core.Grant) string {
 	return "by hand, " + left + " left"
 }
 
+// Replaces says of old that the grant just issued took its place, and with what of it
+// left: the whole of what is gone, since the new one is the terms it was typed with and
+// nothing of the old. `grant allow kv.get tok` over a grant of one use for eight hours is
+// fifteen minutes of any number of uses, and the receipt of that said what stands now and
+// not that anything had stood.
+func Replaces(old core.Grant) string {
+	what := "the grant"
+	if old.Role != "" {
+		what = "role " + old.Role + "'s grant"
+	}
+	if old.Scope != "" {
+		what += " on " + textclean.Record(old.Scope)
+	}
+	now := time.Now()
+	uses := "no limit on its uses"
+	if left := budgetLeft(old, now); left != unlimited {
+		uses = left
+	}
+	line := fmt.Sprintf("replaces %s issued %s: %s left, %s", what, format.Ago(old.Issued), format.Left(old.Expires.Sub(now)), uses)
+	if old.Note != "" {
+		line += fmt.Sprintf(", note %q", old.Note)
+	}
+	return line
+}
+
+// WouldReplace is Replaces of what issuing grants now would take the place of, for what is
+// said before they are written. Advisory for that reason, as the plan of a role is: only
+// what an issue hands back is what went.
+func WouldReplace(grants ...core.Grant) []string {
+	standing, _ := core.Load()
+	var lines []string
+	for _, g := range grants {
+		if old := equivalentOf(standing, g); old != nil {
+			lines = append(lines, Replaces(*old))
+		}
+	}
+	return lines
+}
+
 func issueLine(g core.Grant) string {
 	s := g.Target
 	if g.Scope != "" {

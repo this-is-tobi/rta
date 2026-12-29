@@ -807,6 +807,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	goesOn := reg.goOn("", g)
 	if !req.DryRun && !req.Yes && req.CanConfirm() && (!guard.Enabled() || !guard.Remote()) {
 		if reach := wideReach(catalog, g); len(reach) > 0 {
+			reach = append(reach, WouldReplace(g)...)
 			if goesOn.said != "" {
 				reach = append(reach, goesOn.said)
 			}
@@ -851,12 +852,13 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	}
 	// Reading the file and replacing it used to be two unlocked steps here,
 	// which is how a revoke issued in between got written back out. The
-	// replace-equivalent rule itself now lives in core.Issue, shared with
-	// the consent prompt that can also issue one.
+	// replace-equivalent rule itself now lives in core.IssueReplacing, shared
+	// with the consent prompt that can also issue one.
 	//
 	// The queue is read again: a call can have come since the question was put.
 	goesOn = reg.goOn("", g)
-	if verr := core.Issue(g, !req.DryRun); verr != nil {
+	old, verr := core.IssueReplacing(g, !req.DryRun)
+	if verr != nil {
 		return nil, verr
 	}
 	var warnings []view.Error
@@ -885,6 +887,9 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	// grant wasted. Said on a dry run too: finding this out is what the dry
 	// run was for.
 	capped, beside := cappedNote(notes), reg.notesOn(seen, g)
+	if old != nil {
+		beside = append([]string{Replaces(*old)}, beside...)
+	}
 	if req.Surface() == plugin.SurfaceTUI && !req.DryRun {
 		// The bar holds a line, and an answer that warns is opened as a page: as more lines
 		// these were "grant.allow done", a credential that the grant hands over among them.
@@ -2286,10 +2291,13 @@ func budgetLeft(g core.Grant, now time.Time) string {
 		}
 	}
 	if len(parts) == 0 {
-		return "unlimited"
+		return unlimited
 	}
 	return strings.Join(parts, ", ")
 }
+
+// unlimited is budgetLeft's word for a grant that counts neither its uses nor their pace.
+const unlimited = "unlimited"
 
 // HumanOnly for the same reason as grant.allow, the other direction: an
 // agent that could erase grants could silently take back its own
