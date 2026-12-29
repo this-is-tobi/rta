@@ -598,7 +598,8 @@ func regainedPairs(up plugindist.Upgraded, dryRun bool) []view.Pair {
 // leftBehind is everything an upgrade leaves bound to the build it replaced,
 // each said with the command that binds it to the new one: the profiles and
 // the plugins: section pinned to it (stalePinPairs), what the operator let it
-// read, and the grants issued against it. Nothing when nothing is.
+// read, and the grants issued against it; and what names a capability that build
+// had and the new one has not (droppedPairs). Nothing when nothing is.
 //
 // Said, and never done. Each is a decision somebody made about the old bytes —
 // that a profile's credentials go to them, that they may read the kubeconfig,
@@ -614,6 +615,7 @@ func leftBehind(up plugindist.Upgraded, dryRun bool) []view.Pair {
 	}
 	pairs := stalePinPairs(up.Name, up.FromDigest, up.Digest, dryRun, move)
 	pairs = append(pairs, unreadKeyPairs(up, dryRun)...)
+	pairs = append(pairs, droppedPairs(up, dryRun, move)...)
 	pairs = append(pairs, lostAccessPairs(up, dryRun, move)...)
 	return append(pairs, replacedGrantPairs(up, dryRun, move)...)
 }
@@ -688,21 +690,26 @@ func lostAccessPairs(up plugindist.Upgraded, dryRun bool, move string) []view.Pa
 //
 // The ones on what this rta refuses of the new build are a line of their own.
 // `rta grant allow` answers for them with the refusal, so naming it there sends the
-// operator to a command that cannot do what the line says.
+// operator to a command that cannot do what the line says. So are the ones on what the new
+// build does not have at all (droppedBy).
 func replacedGrantPairs(up plugindist.Upgraded, dryRun bool, move string) []view.Pair {
 	grants, verr := grant.Load()
 	if verr != nil {
 		return nil
 	}
 	from, to := up.Name+"@"+registry.ShortDigest(up.FromDigest), up.Name+"@"+registry.ShortDigest(up.Digest)
-	var again, waits []grant.Grant
+	dropped := droppedBy(up)
+	var again, waits, over []grant.Grant
 	for _, g := range grants {
 		if grant.Namespace(g.Target) != up.Name || g.Digest != up.FromDigest {
 			continue
 		}
-		if slices.ContainsFunc(up.Refused, func(f registry.Refused) bool { return f.Capability.ID == g.Target }) {
+		switch {
+		case slices.ContainsFunc(up.Refused, func(f registry.Refused) bool { return f.Capability.ID == g.Target }):
 			waits = append(waits, g)
-		} else {
+		case slices.Contains(dropped, g.Target):
+			over = append(over, g)
+		default:
 			again = append(again, g)
 		}
 	}
@@ -735,6 +742,7 @@ func replacedGrantPairs(up plugindist.Upgraded, dryRun bool, move string) []view
 	}
 	say(again, "`rta grant allow` issues "+format.Plural(len(again), "it", "each")+" again for "+to)
 	say(waits, grant.RefusedFix(len(waits)))
+	say(over, to+" does not have "+format.Plural(len(over), "it", "them")+", so there is none to issue again")
 	return pairs
 }
 

@@ -1219,7 +1219,7 @@ func doctorGrants(reg *registry.Registry, add func(check, status, detail string)
 		add("agent grants", "ok", "none active — agents cannot write or destroy anything")
 	} else {
 		named := make([]string, 0, len(grants))
-		var stale, unwatched, replaced, refused, gone []string
+		var stale, unwatched, replaced, refused, dropped, gone []string
 		// A role's grants are named once, as the role: "dev for claude (2)"
 		// is what the operator issued, and the roster says which lines.
 		roles := map[string]int{}
@@ -1266,9 +1266,13 @@ func doctorGrants(reg *registry.Registry, add func(check, status, detail string)
 			case len(rtagrant.HonouredStill(open, g)) > 0:
 				honoured = append(honoured, g)
 			case state == grant.ArtifactReplaced:
-				if _, waits := reg.RefusedCapability(g.Target); waits {
+				_, waits := reg.RefusedCapability(g.Target)
+				switch {
+				case waits:
 					refused = append(refused, g.Named())
-				} else {
+				case strings.Contains(g.Target, ".") && !isCapability(reg, g.Target):
+					dropped = append(dropped, g.Named())
+				default:
 					replaced = append(replaced, g.Named())
 				}
 			case state == grant.ArtifactGone:
@@ -1332,6 +1336,14 @@ func doctorGrants(reg *registry.Registry, add func(check, status, detail string)
 				"%s issued on a plugin that has been replaced since, so %s nothing: %s — %s",
 				format.Count(n, "grant was", "grants were"), format.Plural(n, "it authorizes", "they authorize"),
 				strings.Join(refused, ", "), grant.RefusedFix(n)))
+		}
+		// Nor is there anything for it to issue where the new build has no such capability.
+		if n := len(dropped); n > 0 {
+			add("agent grants", "warn", fmt.Sprintf(
+				"%s a capability its plugin does not have in the build installed now, so %s nothing: %s — "+
+					"`rta grant revoke` takes %s off the list",
+				format.Count(n, "grant names", "grants name"), format.Plural(n, "it authorizes", "they authorize"),
+				strings.Join(dropped, ", "), format.Plural(n, "it", "each")))
 		}
 		if n := len(gone); n > 0 {
 			add("agent grants", "warn", fmt.Sprintf(
