@@ -372,6 +372,31 @@ func TestTheStandardLibraryIsGradedWithWhatTheModulesLeave(t *testing.T) {
 	}
 }
 
+// Asked for once each, an alias that several advisories share would take the room of
+// others under the cap, and a report with every grade in it would say that some are missing.
+func TestAnAliasThatAdvisoriesShareIsAskedForOnce(t *testing.T) {
+	const vector = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"
+	table := map[string]osvRecord{"CVE-1": rec("CVE-1", nil, "", vector), "CVE-2": rec("CVE-2", nil, "", vector)}
+	ids := make([]string, 0, osvDetailMax-2)
+	for i := range osvDetailMax - 2 {
+		id := "GO-" + strconv.Itoa(i)
+		table[id] = rec(id, []string{"CVE-1", "CVE-2"}, "", "")
+		ids = append(ids, id)
+	}
+	srv, hits := osvServer(t, table)
+
+	got, capped := detailOSVAt(t.Context(), srv.Client(), srv.URL+"/", ids)
+	if capped {
+		t.Error("two aliases that fit under the cap were reported as cut")
+	}
+	if got["CVE-1"].ID != "CVE-1" || got["CVE-2"].ID != "CVE-2" {
+		t.Error("an alias that carries the grade was not fetched")
+	}
+	if n := hits.Load(); n != int64(osvDetailMax) {
+		t.Errorf("%d requests, want %d", n, osvDetailMax)
+	}
+}
+
 // A record that cannot be fetched is absent, never an error: the finding
 // already knows this advisory names this package, and a second request
 // failing must not turn a real result into no result.
