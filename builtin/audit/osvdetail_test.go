@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	stdhttp "net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -343,6 +344,31 @@ func TestTheSecondWaveOnlyChasesWhatCameBackUngraded(t *testing.T) {
 	}
 	if got["CVE-2"].ID != "CVE-2" {
 		t.Error("the alias that carries the grade was not fetched")
+	}
+}
+
+// A release of Go a few months old is named in more advisories than one run asks
+// about, and the module beside it is still graded, by its alias too.
+func TestTheStandardLibraryIsGradedWithWhatTheModulesLeave(t *testing.T) {
+	table := map[string]osvRecord{
+		"GO-9999": rec("GO-9999", []string{"CVE-9"}, "", ""),
+		"CVE-9":   rec("CVE-9", nil, "HIGH", ""),
+	}
+	vulns := map[string][]string{"Go/golang.org/x/text@v0.3.0": {"GO-9999"}}
+	for i := range osvDetailMax {
+		id := "GO-" + strconv.Itoa(1000+i)
+		table[id] = rec(id, nil, "HIGH", "")
+		vulns["Go/stdlib@1.24.3"] = append(vulns["Go/stdlib@1.24.3"], id)
+	}
+	srv, hits := osvServer(t, table)
+
+	packages, stdlib := everyAdvisory(vulns)
+	got, capped := detailOSVAt(t.Context(), srv.Client(), srv.URL+"/", packages, stdlib)
+	if _, ok := got["CVE-9"]; !ok {
+		t.Error("the module's advisory was left ungraded")
+	}
+	if n := hits.Load(); n != int64(osvDetailMax) || !capped {
+		t.Errorf("%d requests and capped %v, want %d and the cut reported", n, capped, osvDetailMax)
 	}
 }
 

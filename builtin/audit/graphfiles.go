@@ -211,8 +211,14 @@ const wideList = 256
 // it: a module replaced by a fork is listed under the fork's path, and a
 // relation kept under the path it was required by would leave the listed one
 // with none.
+//
+// The standard library is direct at the version the file gives it, by the line
+// somebody edits to change it.
 func goModGraph(text string) graph {
 	g := newGraph()
+	if version, _, release := goModGo(text); release {
+		g.pin(ref("Go", goStdlib), version)
+	}
 	replaced := goModReplaces(text)
 	goModLines(text, func(verb, line, comment string) {
 		fields := strings.Fields(line)

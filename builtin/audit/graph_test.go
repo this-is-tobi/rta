@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/this-is-tobi/rta/pkg/findings"
@@ -92,6 +93,42 @@ replace (
 `)
 	wantRelation(t, g, "Go", "github.com/me/lib-fork", "v1.0.1", relDirect)
 	wantRelation(t, g, "Go", "github.com/me/helper-fork", "v0.2.1", relIndirect)
+}
+
+// The version is the toolchain's where one is named, and otherwise the oldest
+// the module builds with. `go 1.24` is a range and `default` is nothing, and
+// OSV would answer for either, or for a name in full, as for a release.
+func TestGoModNamesTheStandardLibraryItIsBuiltWith(t *testing.T) {
+	for _, tc := range []struct {
+		lines, version, line string
+		gaps                 []string
+	}{
+		{lines: "go 1.24.3", version: "1.24.3", line: "go"},
+		{lines: "go 1.25rc1", version: "1.25rc1", line: "go"},
+		{lines: "go 1.24.0\n\ntoolchain go1.24.9", version: "1.24.9", line: "toolchain"},
+		{lines: "toolchain go1.24.9\n\ngo 1.24.0", version: "1.24.9", line: "toolchain"},
+		{lines: "go 1.24\n\ntoolchain go1.24.9-acme.2", version: "1.24.9", line: "toolchain"},
+		{lines: "go 1.20\n\ntoolchain go1.20", version: "1.20", line: "toolchain"},
+		{lines: "go 1.24.3\n\ntoolchain default", version: "1.24.3", line: "go"},
+		{lines: "go 1.24", gaps: []string{"go 1.24"}},
+		{lines: "go 1.24\n\ntoolchain default", gaps: []string{"go 1.24"}},
+		{lines: "go 1.24.3; id"},
+		{lines: ""},
+	} {
+		data := "module example.com/x\n\n" + tc.lines + "\n"
+		comps, g, gaps, err := parseManifest(fstest.MapFS{"go.mod": {Data: []byte(data)}}, "go.mod", "go.mod")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []component
+		if tc.version != "" {
+			want = []component{{ecosystem: "Go", name: "stdlib", version: tc.version, source: "go.mod", line: tc.line}}
+			wantRelation(t, g, "Go", "stdlib", tc.version, relDirect)
+		}
+		if !reflect.DeepEqual(comps, want) || !reflect.DeepEqual(gaps, tc.gaps) {
+			t.Errorf("%q: lists %+v and leaves out %q, want %+v and %q", tc.lines, comps, gaps, want, tc.gaps)
+		}
+	}
 }
 
 func TestGoModMarksIndirect(t *testing.T) {
@@ -1222,6 +1259,48 @@ func TestProvenanceReachesTheFinding(t *testing.T) {
 	count := mustFind(t, r, "dependencies")
 	if !strings.Contains(count.Detail, "2 asked for by name, 2 pulled in") {
 		t.Errorf("inventory line does not split the count: %q", count.Detail)
+	}
+}
+
+// An advisory of the standard library is answered by a line of go.mod, so the
+// finding says which one the version is from, and what that line leaves open. A
+// module whose line names no release has a row that says so, and no finding.
+func TestTheStandardLibraryIsFoundByItsLine(t *testing.T) {
+	fsys := fstest.MapFS{
+		"go.mod":     {Data: []byte("module example.com/x\n\ngo 1.24.3\n")},
+		"bom.json":   {Data: []byte(`{"bomFormat": "CycloneDX", "components": [{"name": "stdlib", "version": "1.24.3", "purl": "pkg:golang/stdlib@1.24.3"}]}`)},
+		"b/go.mod":   {Data: []byte("module example.com/x/b\n\ngo 1.23\n\ntoolchain go1.23.4\n")},
+		"old/go.mod": {Data: []byte("module example.com/x/old\n\ngo 1.19\n")},
+	}
+	names := []string{"bom.json", "go.mod", "b/go.mod", "old/go.mod"}
+	inv := read(fsys, names, names)
+	r := &findings.Report{}
+	gradeDeps(r, inv, map[string][]string{
+		"Go/stdlib@1.24.3": {"GO-a"}, "Go/stdlib@1.23.4": {"GO-b"},
+	}, nil, false, false, plugin.SurfaceCLI)
+
+	got := map[string]string{}
+	for _, f := range r.Findings {
+		if f.Status == findings.Fail || f.Unchecked {
+			got[f.File] = f.Check + ": " + f.Detail
+		}
+	}
+	for file, want := range map[string]string{
+		"go.mod":     "stdlib: 1.24.3 (Go) — the oldest the `go` line allows — ",
+		"b/go.mod":   "stdlib: 1.23.4 (Go) — from the `toolchain` line — ",
+		"old/go.mod": "standard library: old/go.mod says go 1.19 and no release of it, ",
+	} {
+		if !strings.HasPrefix(got[file], want) {
+			t.Errorf("%s: %q, want %q first", file, got[file], want)
+		}
+	}
+	if len(got) != 3 {
+		t.Errorf("%d rows, want 3: %q", len(got), got)
+	}
+	for _, c := range inv.all {
+		if cmd := whyCommand(inv, c); cmd != "go version" {
+			t.Errorf("%s %s is asked about with %q", c.name, c.version, cmd)
+		}
 	}
 }
 

@@ -119,12 +119,12 @@ func TestAPathIsWrittenFromTheRepositoryAroundIt(t *testing.T) {
 // it says the others: fixed in one, the project still has it.
 func TestAPackageInSeveralLockfilesNamesThemAll(t *testing.T) {
 	comps := dedupe([]component{
-		{"npm", "lodash", "4.17.20", "bom.json", nil},
-		{"npm", "lodash", "4.17.20", "web/package-lock.json", nil},
-		{"npm", "lodash", "4.17.20", "web/package-lock.json", nil},
-		{"npm", "lodash", "4.17.20", "admin/yarn.lock", nil},
-		{"npm", "qs", "6.5.1", "bom.json", nil},
-		{"npm", "ms", "0.7.0", "web/package-lock.json", nil},
+		{ecosystem: "npm", name: "lodash", version: "4.17.20", source: "bom.json"},
+		{ecosystem: "npm", name: "lodash", version: "4.17.20", source: "web/package-lock.json"},
+		{ecosystem: "npm", name: "lodash", version: "4.17.20", source: "web/package-lock.json"},
+		{ecosystem: "npm", name: "lodash", version: "4.17.20", source: "admin/yarn.lock"},
+		{ecosystem: "npm", name: "qs", version: "6.5.1", source: "bom.json"},
+		{ecosystem: "npm", name: "ms", version: "0.7.0", source: "web/package-lock.json"},
 	})
 	r := &findings.Report{}
 	gradeDeps(r, inventory{all: comps, queryable: comps, manifests: []string{"bom.json"}, structure: newGraph()},

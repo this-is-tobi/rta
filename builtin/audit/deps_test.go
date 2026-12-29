@@ -50,6 +50,7 @@ require(
 		"golang.org/x/crypto":    "v0.53.0",
 		"github.com/single/dep":  "v0.1.0",
 		"github.com/tight/dep":   "v0.2.0",
+		"stdlib":                 "1.26.0",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("read %d requirements, want %d: %+v", len(got), len(want), got)

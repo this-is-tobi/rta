@@ -144,7 +144,7 @@ rta audit deps -o md >> release-notes.md
 rta audit why some-package
 ```
 
-`audit deps` checks what you already declare against [OSV](../95-reference/10-glossary.md#acronyms), and each hit says whether **you** asked for that package or something else pulled it in — which is the difference between a fix you make and a fix you wait for. `audit why` draws the whole route from the lockfile, one tree for each copy of a package the project holds twice.
+`audit deps` checks what you already declare against [OSV](../95-reference/10-glossary.md#acronyms), and each hit says whether **you** asked for that package or something else pulled it in — which is the difference between a fix you make and a fix you wait for. `audit why` draws the whole route from the lockfile, one tree for each copy of a package the project holds twice. In a `go.mod`, Go's own standard library is checked like a dependency, at the release its `toolchain` line names, or its `go` line where that names one: `go 1.26.3` does, and `go 1.26` is a range, which is reported and not checked.
 
 ## Dependency findings in code scanning
 
