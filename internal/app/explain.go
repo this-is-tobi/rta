@@ -76,6 +76,11 @@ func newExplainCommand(reg *registry.Registry, opts *globalOpts) *cobra.Command 
 					}
 				}
 				ve := capabilityNotFound(reg, id)
+				if _, waits := reg.RefusedCapability(id); !waits {
+					if hint := commandHint(cmd.Root(), id); hint != "" {
+						ve = ve.WithHint(hint)
+					}
+				}
 				_ = drawError(cmd.ErrOrStderr(), ve, renderOpts)
 				// Marked, because it has just been printed. Returning it bare
 				// made `rta explain <typo>` print the same error twice, in two
@@ -649,6 +654,19 @@ func valuePlaceholder(f plugin.Field) string {
 		return "<secret>..."
 	}
 	return fmt.Sprintf("<%s>", f.Type)
+}
+
+// commandHint is where a command of rta is described, for an id that spells one: `mcp`,
+// `plugin.upgrade`. "" for every other, a plugin's own among them, whose capabilities are
+// listed before anything is said not to be found.
+func commandHint(root *cobra.Command, id string) string {
+	words := strings.Split(id, ".")
+	found, rest, err := root.Find(words)
+	if err != nil || found == root || len(rest) > 0 || !found.IsAvailableCommand() {
+		return ""
+	}
+	return "`" + found.CommandPath() + "` is a command and not a capability: `" +
+		found.CommandPath() + " --help` says what it does"
 }
 
 // capabilityNotFound returns a coded error with closest-match suggestions.
