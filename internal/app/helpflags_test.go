@@ -1,6 +1,9 @@
 package app
 
 import (
+	"context"
+	"errors"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -8,6 +11,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -152,5 +157,97 @@ func TestAnExampleTooLongForItsLineHasItsWordsAboveIt(t *testing.T) {
 		"    rta profile set staging --plugin pg \\\n        --set host=db.staging.internal   # where it is"
 	if section, _ := helpSection(plainHelp(cmd, 50), "EXAMPLES"); section != want {
 		t.Errorf("the examples are\n%s\nwant\n%s", section, want)
+	}
+}
+
+// reachesAForge is a registry with one capability that has two flags of its own among the
+// ones of its connection, as a plugin for a service has.
+func reachesAForge(t *testing.T) *cobra.Command {
+	t.Helper()
+	reg := registry.New()
+	if err := reg.Register(plugin.Plugin{Name: "forge", Summary: "a forge", Capabilities: []plugin.Capability{{
+		ID: "forge.change.list", Summary: "list the changes", Safety: plugin.Read,
+		Inputs: []plugin.Field{
+			{Name: "repo", Type: plugin.String, Config: "repo", Help: "the repository"},
+			{Name: "state", Type: plugin.String, Default: "open", Help: "which to list"},
+			{Name: "url", Type: plugin.String, Local: true, Config: "url", Endpoint: plugin.EndpointAddress, Help: "the server"},
+			{Name: "ca-file", Type: plugin.String, Local: true, Config: "ca-file", Help: "its authority"},
+			{Name: "token", Type: plugin.Secret, Local: true, EnvFallback: true, Help: "a token"},
+		},
+		Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{}, nil },
+	}, {
+		ID: "forge.status", Summary: "whether the forge answers", Safety: plugin.Read,
+		Inputs: []plugin.Field{
+			{Name: "url", Type: plugin.String, Local: true, Config: "url", Endpoint: plugin.EndpointAddress, Help: "the server"},
+			{Name: "ca-file", Type: plugin.String, Local: true, Config: "ca-file", Help: "its authority"},
+		},
+		Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{}, nil },
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	return NewRoot(reg, "test")
+}
+
+// What a question can say stood among what says where it is asked: four of the fourteen
+// flags of `rta github pr list` are about pull requests, in the order of the alphabet, with
+// the authority's file and the port-forward between them. A form has the two apart, and
+// this is its rule (inputgroup.Connection).
+func TestHelpListsTheFlagsOfAConnectionApart(t *testing.T) {
+	root := reachesAForge(t)
+	cmd, _, err := root.Find([]string{"forge", "change", "list"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	help := plainHelp(cmd, 100)
+	at := -1
+	for _, tc := range []struct {
+		heading string
+		want    []string
+	}{
+		{"FLAGS", []string{"--repo", "--state"}},
+		{"CONNECTION FLAGS", []string{"--ca-file", "--kube", "--no-profile", "--profile", "--secret",
+			"--secrets-from", "--token", "--url"}},
+		{"COMMON FLAGS", []string{"--columns", "--fail-on", "--help", "--no-color", "--no-trunc", "--output", "--wide"}},
+	} {
+		section, found := helpSection(help, tc.heading)
+		if got := flagsListed(section); !found || !slices.Equal(got, tc.want) {
+			t.Errorf("%s = %v, want %v", tc.heading, got, tc.want)
+		}
+		if next := strings.Index(help, "\n  "+tc.heading+"\n"); next < at {
+			t.Errorf("%s stands before the section it follows:\n%s", tc.heading, help)
+		} else {
+			at = next
+		}
+	}
+	walkCommands(helpTree(t), func(c *cobra.Command) {
+		if _, found := helpSection(plainHelp(c, 100), "CONNECTION FLAGS"); found && c.Annotations[annotSafety] == "" {
+			t.Errorf("`%s` reaches nothing and has a heading for how it does", c.CommandPath())
+		}
+	})
+}
+
+// The refusal of a word too many names four flags that take a value, and named them in the
+// order of the alphabet: a repository typed as an argument was told of --base, --ca-file,
+// --fail-on and --kube, with the one it belongs to behind the dots.
+func TestAWordTooManyIsToldTheFlagsOfTheQuestion(t *testing.T) {
+	for _, tc := range []struct {
+		why  string
+		args []string
+		want string
+	}{
+		{"the two flags of the question and no other", []string{"forge", "change", "list", "me/mine"},
+			"behind a flag: --repo, --state — "},
+		{"those of the connection, for a question that has none", []string{"forge", "status", "me/mine"},
+			"behind a flag: --ca-file, --kube, --profile, --secret, … — "},
+	} {
+		root := reachesAForge(t)
+		root.SetArgs(tc.args)
+		root.SetOut(io.Discard)
+		root.SetErr(io.Discard)
+		err := root.Execute()
+		var ve *view.Error
+		if !errors.As(err, &ve) || !strings.Contains(ve.Hint, tc.want) {
+			t.Errorf("%v: hint = %v, want %s", tc.args, err, tc.why)
+		}
 	}
 }

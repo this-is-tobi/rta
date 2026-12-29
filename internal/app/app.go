@@ -30,6 +30,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/hostport"
+	"github.com/this-is-tobi/rta/internal/inputgroup"
 	"github.com/this-is-tobi/rta/internal/match"
 	"github.com/this-is-tobi/rta/internal/near"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
@@ -1487,6 +1488,7 @@ func attach(parent *cobra.Command, c plugin.Capability, opts *globalOpts) {
 	if plugin.Profilable(c) && cmd.Flags().Lookup("profile") == nil {
 		cmd.Flags().String("profile", "", "run against one of the connections in your config "+
 			"(name, or name/instance when an environment holds several)")
+		_ = cmd.Flags().SetAnnotation("profile", annotConnection, []string{"true"})
 		if !hasConnection(c) {
 			_ = cmd.Flags().SetAnnotation("profile", annotUnlisted, []string{"true"})
 		}
@@ -1497,6 +1499,7 @@ func attach(parent *cobra.Command, c plugin.Capability, opts *globalOpts) {
 		if cmd.Flags().Lookup("no-profile") == nil {
 			cmd.Flags().Bool("no-profile", false, "ignore the environment that is switched on, for this call: "+
 				"it runs on the flags you type and the base configuration")
+			_ = cmd.Flags().SetAnnotation("no-profile", annotConnection, []string{"true"})
 			if !hasConnection(c) {
 				_ = cmd.Flags().SetAnnotation("no-profile", annotUnlisted, []string{"true"})
 			}
@@ -2218,6 +2221,9 @@ func declareFlags(cmd *cobra.Command, c plugin.Capability) {
 		}
 		if f.Type.Sensitive() {
 			_ = cmd.Flags().SetAnnotation(f.Name, annotCredential, []string{"true"})
+		}
+		if inputgroup.Connection(c, f) {
+			_ = cmd.Flags().SetAnnotation(f.Name, annotConnection, []string{"true"})
 		}
 		if argvRefused(f) {
 			_ = cmd.Flags().MarkHidden(f.Name)

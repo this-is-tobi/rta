@@ -167,15 +167,15 @@ func (h *helper) render(cmd *cobra.Command) string {
 		}
 	}
 	groups := h.commandRows(cmd)
-	flags, common := h.flagRows(cmd)
+	flags, connection, common := h.flagRows(cmd)
 	// One first column across the groups and the flags, so the descriptions of
 	// the whole screen start in the same place.
 	var all []row
 	for _, g := range groups {
 		all = append(all, g.rows...)
 	}
-	keyWidth := h.keyWidth(all, flags, common)
-	groups = append(groups, group{"flags", flags}, group{"common flags", common})
+	keyWidth := h.keyWidth(all, flags, connection, common)
+	groups = append(groups, group{"flags", flags}, group{"connection flags", connection}, group{"common flags", common})
 	for _, g := range groups {
 		if len(g.rows) == 0 {
 			continue
@@ -384,7 +384,7 @@ func listKey(sub *cobra.Command) string {
 // here: its own, and apart from them the ones every command has (commonFlag). Those end
 // with the help flag, which cobra adds only once a command is run and so is not in the
 // set when help is asked for by name.
-func (h *helper) flagRows(cmd *cobra.Command) (own, common []row) {
+func (h *helper) flagRows(cmd *cobra.Command) (own, connection, common []row) {
 	// Merges the root's persistent flags into the set; Flags() alone is without
 	// them until a command has been run.
 	cmd.InheritedFlags()
@@ -406,9 +406,12 @@ func (h *helper) flagRows(cmd *cobra.Command) (own, common []row) {
 		if f.DefValue != "" && f.DefValue != "false" && f.DefValue != "0" && f.DefValue != "[]" {
 			r.note = "(" + f.DefValue + ")"
 		}
-		if commonFlag(cmd, f) {
+		switch {
+		case commonFlag(cmd, f):
 			common = append(common, r)
-		} else {
+		case f.Annotations[annotConnection] != nil:
+			connection = append(connection, r)
+		default:
 			own = append(own, r)
 		}
 	})
@@ -417,7 +420,7 @@ func (h *helper) flagRows(cmd *cobra.Command) (own, common []row) {
 		common = append(common, row{key: "-v, --version", desc: "Show the version"})
 	}
 	inorder.By(common, func(a, b row) int { return strings.Compare(longName(a.key), longName(b.key)) })
-	return own, common
+	return own, connection, common
 }
 
 // commonFlag is whether f says how an answer is drawn or judged, whatever the command
@@ -471,6 +474,10 @@ const (
 	// it at. On the flag, not on the command, because `grant allow` and
 	// `dashboard add` have a --profile of their own, which is what they are for.
 	annotUnlisted = "rta.help.unlisted"
+	// annotConnection marks a flag that says where a call is asked, or as whom, and nothing
+	// of the question: an input the form puts after the call's own (inputgroup.Connection),
+	// and the flags rta adds to state a connection or to name one.
+	annotConnection = "rta.help.connection"
 	// annotCredential marks a flag that carries a credential. An error that
 	// names the flags a command takes (valueFlagsHint) leaves these out: a
 	// sentence offered to somebody who typed an extra word is no place to
