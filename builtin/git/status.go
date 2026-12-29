@@ -12,6 +12,7 @@ import (
 	"os"
 	pathpkg "path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -387,26 +388,39 @@ func isUnmerged(s *git.FileStatus) bool {
 // and either over diff.ignoreSubmodules, the later of two files over the
 // earlier, as git reads them. One that .gitmodules does not declare has no name
 // for a setting of its own to be kept under, its path or any other.
+//
+// Each is all, dirty, untracked or none, in small letters, and any other is passed over:
+// git leaves nothing out for it.
 func submoduleIgnore(configs []scopedConfig, declared declaredSubmodule) string {
 	ignore := ""
-	for _, f := range configs {
-		if opt := f.config.Raw.Section("diff"); opt.HasOption("ignoreSubmodules") {
-			ignore = strings.ToLower(strings.TrimSpace(opt.Option("ignoreSubmodules")))
+	set := func(to string) {
+		if to = strings.TrimSpace(to); slices.Contains([]string{"all", "dirty", "untracked", "none"}, to) {
+			ignore = to
 		}
 	}
-	if declared.ignore != "" {
-		ignore = declared.ignore
+	for _, f := range configs {
+		if opt := f.config.Raw.Section("diff"); opt.HasOption("ignoreSubmodules") {
+			set(opt.Option("ignoreSubmodules"))
+		}
 	}
+	set(declared.ignore)
 	for _, f := range configs {
 		sec := f.config.Raw.Section("submodule")
 		if !sec.HasSubsection(declared.name) {
 			continue
 		}
 		if sub := sec.Subsection(declared.name); sub.HasOption("ignore") {
-			ignore = strings.ToLower(strings.TrimSpace(sub.Option("ignore")))
+			set(sub.Option("ignore"))
 		}
 	}
 	return ignore
+}
+
+// namesASubmodule reports whether git takes name for a submodule's
+// (check_submodule_name): the directory of its repository is made from it, and one that
+// leads out of there is passed over, with what is set under it.
+func namesASubmodule(name string) bool {
+	return name != "" && !slices.Contains(strings.FieldsFunc(name, func(r rune) bool { return r == '/' || r == '\\' }), "..")
 }
 
 // declaredSubmodule is what the working tree's .gitmodules says of one: the
@@ -418,8 +432,15 @@ type declaredSubmodule struct{ name, ignore string }
 // it is a regular file of its own: git does not follow a .gitmodules that is a
 // link, and one that pointed elsewhere would make this read what the
 // repository does not hold. Where the working tree has none it is the staged one, the
-// index's entry for it, nil where there is none.
+// index's entry for it, nil where there is none. One a merge stopped on declares nothing,
+// on disk or not, as in git.
+//
+// A path is the submodule's own, to the letter: `lib/` or `./lib` is no name of the one at
+// lib, and what is said under it leaves nothing out.
 func readGitmodules(repo *git.Repository, tree billy.Filesystem, staged *index.Entry) map[string]declaredSubmodule {
+	if staged != nil && staged.Stage != 0 {
+		return nil
+	}
 	var f io.ReadCloser
 	info, err := tree.Lstat(gitmodules)
 	switch {
@@ -448,13 +469,10 @@ func readGitmodules(repo *git.Repository, tree billy.Filesystem, staged *index.E
 	out := map[string]declaredSubmodule{}
 	for _, sub := range raw.Section("submodule").Subsections {
 		path := strings.TrimSpace(sub.Option("path"))
-		if path == "" {
+		if path == "" || !namesASubmodule(sub.Name) {
 			continue
 		}
-		out[pathpkg.Clean(path)] = declaredSubmodule{
-			name:   sub.Name,
-			ignore: strings.ToLower(strings.TrimSpace(sub.Option("ignore"))),
-		}
+		out[path] = declaredSubmodule{name: sub.Name, ignore: sub.Option("ignore")}
 	}
 	return out
 }
