@@ -511,7 +511,7 @@ func takeShared(runs []lineRun, suspects []suspect, taken *[]suspect) []suspect 
 // finds nothing under a name that is not safe to write to disk, which nothing here does
 // (headFiles).
 func entryAt(store storer.EncodedObjectStorer, commit *object.Commit, path string) (*object.TreeEntry, error) {
-	tree, err := commit.Tree()
+	tree, err := object.GetTree(store, commit.TreeHash)
 	if err != nil {
 		return nil, lostAs(err, "the tree of "+shortHash(commit.Hash), commit.TreeHash)
 	}

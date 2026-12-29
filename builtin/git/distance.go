@@ -116,9 +116,18 @@ func atLeast(n int, more bool) string {
 	return fmt.Sprintf("%d", n)
 }
 
+// dated is when a commit was made, and how many a walk had met before it: git goes first to
+// the one it met first, of two made in the same second.
+type dated struct {
+	when  time.Time
+	order int
+}
+
+func (d dated) date() dated { return d }
+
 // walked is a commit the walk met.
 type walked struct {
-	when    time.Time
+	dated
 	parents []plumbing.Hash
 	// beyond is the parents of a commit the history ends at, which are not followed.
 	beyond []plumbing.Hash
@@ -133,7 +142,7 @@ type commitWalk struct {
 	repo  *git.Repository
 	last  map[plumbing.Hash]bool // where the history ends (commitStore)
 	met   map[plumbing.Hash]*walked
-	queue newestFirst // what was met and is not followed, but for the absent
+	queue newestFirst[*walked] // what was met and is not followed, but for the absent
 }
 
 // follow takes the commits of the queue in order, the newest first, until there is
@@ -182,6 +191,7 @@ func (w *commitWalk) reach(h plumbing.Hash, s side) {
 			if w.last[h] {
 				c.parents, c.beyond = nil, c.parents
 			}
+			c.order = len(w.met)
 			heap.Push(&w.queue, c)
 		case c.from|s != c.from:
 			c.from |= s
@@ -193,13 +203,16 @@ func (w *commitWalk) reach(h plumbing.Hash, s side) {
 }
 
 // newestFirst is a heap of commits with the newest at its head.
-type newestFirst []*walked
+type newestFirst[C interface{ date() dated }] []C
 
-func (q newestFirst) Len() int           { return len(q) }
-func (q newestFirst) Less(i, j int) bool { return q[i].when.After(q[j].when) }
-func (q newestFirst) Swap(i, j int)      { q[i], q[j] = q[j], q[i] }
-func (q *newestFirst) Push(c any)        { *q = append(*q, c.(*walked)) }
-func (q *newestFirst) Pop() any {
+func (q newestFirst[C]) Len() int { return len(q) }
+func (q newestFirst[C]) Less(i, j int) bool {
+	a, b := q[i].date(), q[j].date()
+	return a.when.After(b.when) || a.when.Equal(b.when) && a.order < b.order
+}
+func (q newestFirst[C]) Swap(i, j int) { q[i], q[j] = q[j], q[i] }
+func (q *newestFirst[C]) Push(c any)   { *q = append(*q, c.(C)) }
+func (q *newestFirst[C]) Pop() any {
 	last := len(*q) - 1
 	c := (*q)[last]
 	*q = (*q)[:last]

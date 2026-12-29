@@ -9,7 +9,6 @@ import (
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
-	"github.com/go-git/go-git/v5/plumbing/storer"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -34,7 +33,8 @@ func logCapability() plugin.Capability {
 			"the message's own first line, each a table row rather than text to parse. `file` " +
 			"narrows it to commits that touched one path — a file, or anything beneath a " +
 			"directory — the structured equivalent of `git log -- <path>`. In a shallow clone it ends " +
-			"where the clone does, and says so.",
+			"where the clone does, and says so. It reads 100000 commits at most, for ten seconds, and says " +
+			"where it stopped.",
 		Agent: "The most recent commits reaching HEAD, newest first: hash, author, date and the message's first " +
 			"line. `file` narrows it to commits that touched a file, or anything beneath a directory.",
 		Inputs: []plugin.Field{
@@ -61,15 +61,13 @@ func runLog(ctx context.Context, req plugin.Request) (view.View, error) {
 		{Name: "Date", Kind: view.KindTimestamp},
 		{Name: "Message", Role: view.RoleTitle},
 	}, Empty: "no commits yet"}
-	var touched func(string) bool
-	narrowed := ""
+	path, narrowed := "", ""
 	if file := req.String("file"); file != "" {
 		rel, verr := repoFile(repo, file, req.Surface(), req.Surface().InputName("file"))
 		if verr != nil {
 			return nil, verr.WithInput("file")
 		}
-		touched = within(rel)
-		if rel != "." {
+		if path = rel; rel != "." {
 			t.Empty = "no commit reaching HEAD touched " + rel
 			narrowed = rel
 		}
@@ -87,40 +85,54 @@ func runLog(ctx context.Context, req plugin.Request) (view.View, error) {
 	if err != nil {
 		return nil, view.Errorf("git.log.failed", "reading log: %v", err)
 	}
-	iter, commits, err := historyOf(repo, head.Hash(), touched)
+	commits, err := commitsOf(repo)
 	if err != nil {
-		return nil, stoppedBy(ctx, req, repo, err, view.Errorf("git.log.failed", "reading log: %v", unnamed(err)))
+		return nil, view.Errorf("git.log.failed", "reading where this shallow clone's history ends: %v", err)
 	}
-	defer iter.Close()
-
 	limit := req.Int("limit")
-	older := false
-	err = iter.ForEach(func(c *object.Commit) error {
-		if len(t.Rows) >= limit {
-			older = true
-			return storer.ErrStop
+	list, err := listCommits(ctx, commits, head.Hash(), path, limit)
+	for _, h := range list.commits {
+		c, unread := object.GetCommit(commits, h)
+		if err = cmp.Or(err, unread); err != nil {
+			break
 		}
 		t.Add(view.Plain(shortHash(c.Hash)), view.Plain(firstLine(c.Author.Name)),
 			view.Ago(c.Author.When), view.Plain(firstLine(c.Message)))
-		return nil
-	})
-	if err != nil {
-		return nil, stoppedBy(ctx, req, repo, err, view.Errorf("git.log.failed", "walking log: %v", unnamed(err)))
 	}
-	if older {
+	switch {
+	case ctx.Err() != nil:
+		return nil, view.Errorf("git.log.cancelled", "the log was interrupted")
+	case err != nil:
+		return nil, stoppedBy(ctx, req, repo, err, view.Errorf("git.log.failed", "walking log: %v", unnamed(err)))
+	case list.more:
 		t.More = true
 		t.Warnings = append(t.Warnings, olderCommits(req.Surface(), len(t.Rows), limit, narrowed != ""))
-		return t, nil
-	}
-	if commits.ended {
+	case list.stopped > 0:
+		if narrowed != "" {
+			t.Empty = "none of the newest " + format.CountOf(list.stopped, "commit") + " touched " + narrowed
+		}
+		t.Warnings = append(t.Warnings, stoppedLog(list.stopped))
+	case list.ended:
 		if narrowed != "" {
 			t.Empty = "no commit this shallow clone holds touched " + narrowed
 		}
 		t.Warnings = append(t.Warnings, shallowHistory())
-		return t, nil
+	default:
+		t.Total = len(t.Rows)
 	}
-	t.Total = len(t.Rows)
 	return t, nil
+}
+
+// stoppedLog says that a log read as many commits as one reads, and that there are more.
+//
+// Not advisory, and the table does not say it has more, as for a shallow clone
+// (shallowHistory): a larger limit reads no further.
+func stoppedLog(read int) view.Error {
+	return view.Error{
+		Code:    "git.log.stopped",
+		Message: "this stopped after reading " + format.CountOf(read, "commit") + ", and the history goes on past them",
+		Hint:    "`git log` itself reads on",
+	}
 }
 
 // openPatch is enter on a row that names a commit: the patch of that commit, in
@@ -204,7 +216,7 @@ const suggestCommitLimit = 20
 // is right for a run somebody asked for and wrong on a keystroke — a --path
 // naming a URL simply offers nothing rather than fetching a repository because
 // somebody pressed tab.
-func suggestCommits(_ context.Context, req plugin.Request) []string {
+func suggestCommits(ctx context.Context, req plugin.Request) []string {
 	path, file := req.String("path"), req.String("file")
 	if path == "" {
 		path = cmp.Or(file, ".")
@@ -236,19 +248,17 @@ func suggestCommits(_ context.Context, req plugin.Request) []string {
 	if err != nil {
 		return nil
 	}
-	iter, _, err := historyOf(repo, head.Hash(), nil)
+	commits, err := commitsOf(repo)
 	if err != nil {
 		return nil
 	}
-	defer iter.Close()
+	list, _ := listCommits(ctx, commits, head.Hash(), "", suggestCommitLimit)
 	var out []string
-	_ = iter.ForEach(func(c *object.Commit) error {
-		if len(out) >= suggestCommitLimit {
-			return storer.ErrStop
+	for _, h := range list.commits {
+		if c, err := object.GetCommit(commits, h); err == nil {
+			out = append(out, shortHash(c.Hash)+"\t"+firstLine(c.Message))
 		}
-		out = append(out, shortHash(c.Hash)+"\t"+firstLine(c.Message))
-		return nil
-	})
+	}
 	return out
 }
 

@@ -86,16 +86,7 @@ func runDiff(ctx context.Context, req plugin.Request) (view.View, error) {
 		if name := strings.TrimPrefix(commit, "^"); name != "" {
 			commit = name
 		}
-		v, err := diffCommit(ctx, req, repo, commit, only, gate)
-		// The way out of a name that matches nothing is to look at what does
-		// exist, and which capability does that depends on who is asking.
-		var verr *view.Error
-		if errors.As(err, &verr) && verr.Code == "git.diff.unresolved" {
-			sf := req.Surface()
-			return nil, verr.WithHint(sf.CapabilityName("git.log") + " lists the commits and " +
-				sf.CapabilityName("git.branches") + " the branches").WithInput("commit")
-		}
-		return v, err
+		return diffCommit(ctx, req, repo, commit, only, gate)
 	}
 	return diffWorktree(ctx, repo, only, gate, req)
 }
@@ -246,40 +237,10 @@ func notDiffed(large []string, skipped []withheld) string {
 	return b.String()
 }
 
-// unresolvedRevision is why spec names no commit, in words about the revision
-// and not the library's.
-//
-// **The reason was a sentinel's text.** `--commit HEAD~99` was "does not name
-// a commit: EOF", the end-of-file marker of the walk back through the
-// parents, and `--commit HEAD^2` on a commit that is not a merge the same;
-// `zzz` was "reference not found". Neither says what to try: the first two
-// count past the first commit or name a parent the commit lacks, and the
-// last is a name that no branch, tag or commit here answers to.
-func unresolvedRevision(spec string, err error) *view.Error {
-	why := err.Error()
-	switch {
-	case errors.Is(err, io.EOF):
-		why = "it counts back past the first commit, or names a parent that commit does not have"
-	case errors.Is(err, plumbing.ErrReferenceNotFound):
-		why = "no branch, tag or commit here goes by that name"
-	}
-	return view.Errorf("git.diff.unresolved", "%s does not name a commit: %s", spec, why)
-}
-
 func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, spec string, only narrowed,
 	gate func(string) *view.Error,
 ) (view.View, error) {
 	deadline := matchDeadline(ctx)
-	hash, err := repo.ResolveRevision(plumbing.Revision(spec))
-	if err != nil {
-		// Which go-git says of it as of any name that there is not.
-		if _, herr := repo.Head(); strings.HasPrefix(spec, "HEAD") || strings.HasPrefix(spec, "@") {
-			if verr := brokenHead(herr); verr != nil {
-				return nil, verr
-			}
-		}
-		return nil, unresolvedRevision(spec, err)
-	}
 	// Read through a store that holds rename detection to a budget, which
 	// the trees carry to it (renameReads): half the call's time, so that the
 	// lines of the files it pairs have the other half to be matched in. And
@@ -291,13 +252,17 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	}
 	renames := &renameReads{EncodedObjectStorer: commits, left: maxTotalDiffBytes,
 		deadline: earlier(deadline, time.Now().Add(matchTime/2))}
-	commit, err := object.GetCommit(renames, *hash)
-	if err != nil {
-		return nil, view.Errorf("git.diff.unresolved", "%s does not name a commit: %v", spec, err)
+	commit, err := revision(ctx, repo, commits, spec)
+	if err == nil {
+		commit, err = object.GetCommit(renames, commit.Hash)
 	}
-	// Asked here, before the parent of a commit that has one is read: that one
-	// may be where the history ends.
-	last := commits.ended
+	switch {
+	case ctx.Err() != nil:
+		return nil, interrupted(spec)
+	case err != nil:
+		return nil, unresolvedRevision(ctx, req, repo, "git.diff.unresolved", "commit", spec, err)
+	}
+	last := commits.last[commit.Hash]
 	toTree, err := commit.Tree()
 	if err != nil {
 		return nil, stoppedBy(ctx, req, repo, err, treeUnread(spec, commit, err))
