@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -28,6 +29,9 @@ import (
 type configKey struct {
 	Name string
 	Help string
+	// Takes is what a value is, in words, for a key with no closed set of them
+	// (Options): what `rta config set --help` lists beside the key.
+	Takes string
 	// Default is what the key does while the file states nothing, in words.
 	Default string
 	Example string
@@ -112,6 +116,7 @@ func confineKey() configKey {
 func kubeconfigKey() configKey {
 	return configKey{
 		Name: "kubeconfig", Help: "the kubeconfig files plugins read, merged in order as KUBECONFIG merges them",
+		Takes:   "file names, one argument each",
 		Default: "$KUBECONFIG where rta was started, then ~/.kube/config", Example: "~/.kube/work.yaml",
 		parse: func(values []string) (any, *view.Error) {
 			out := make([]string, 0, len(values))
@@ -189,16 +194,16 @@ func outputKey() configKey {
 // gridKey is dashboard.width and dashboard.height: one declaration of a whole
 // number in a range, since the two are the same kind of key and read the same.
 func gridKey(name, help, example, def string, lo, hi int, field func(*config.Config) *int) configKey {
+	takes := fmt.Sprintf("a whole number from %d to %d, or 0", lo, hi)
 	return configKey{
-		Name: name, Help: help, Example: example, Default: def,
+		Name: name, Help: help, Example: example, Default: def, Takes: takes,
 		parse: func(values []string) (any, *view.Error) {
 			if verr := oneValue(name, example, values); verr != nil {
 				return nil, verr
 			}
 			n, err := strconv.Atoi(values[0])
 			if err != nil || (n != 0 && (n < lo || n > hi)) {
-				return nil, view.Errorf("core.config.set.type",
-					"%s takes a whole number from %d to %d, or 0", name, lo, hi).
+				return nil, view.Errorf("core.config.set.type", "%s takes %s", name, takes).
 					WithHint("0 leaves it to each tile: write it as `rta config set " + name + " " + example + "`")
 			}
 			return n, nil
@@ -229,6 +234,7 @@ func heightKey() configKey {
 func refreshKey() configKey {
 	return configKey{
 		Name: "dashboard.refresh", Help: "how often a tile is re-run, unless its section or it says otherwise", Example: "30s",
+		Takes:   "a length of time up to " + format.FormatDuration(config.MaxRefresh) + ", such as 30s",
 		Default: "each capability's own: 30s for one that reaches a connection, 5s for the rest",
 		parse: func(values []string) (any, *view.Error) {
 			if verr := oneValue("dashboard.refresh", "30s", values); verr != nil {
@@ -256,7 +262,7 @@ func refreshKey() configKey {
 // so `336h` and `14d` are one line in the file.
 func hooksKeepKey() configKey {
 	return keptForKey("hooks.keep", "30d", "30 days", "how long rta keeps what the AI CLIs reported to their hooks",
-		config.ParseHooksKeep, func(c *config.Config) *string { return &c.Hooks.Keep })
+		config.MinHooksKeep, config.MaxHooksKeep, config.ParseHooksKeep, func(c *config.Config) *string { return &c.Hooks.Keep })
 }
 
 // hooksUsageKeepKey is `hooks.usage_keep`, how long the totals of tokens are
@@ -264,16 +270,17 @@ func hooksKeepKey() configKey {
 // totals are what is left of it.
 func hooksUsageKeepKey() configKey {
 	return keptForKey("hooks.usage_keep", "400d", "400 days", "how long rta keeps the totals of tokens the AI CLIs used",
-		config.ParseUsageKeep, func(c *config.Config) *string { return &c.Hooks.UsageKeep })
+		config.MinUsageKeep, config.MaxUsageKeep, config.ParseUsageKeep, func(c *config.Config) *string { return &c.Hooks.UsageKeep })
 }
 
 // keptForKey is a key that holds a length of time a record is kept, as
 // hooks.keep and hooks.usage_keep are: the same refusals in the same words,
 // against the bounds each one's parse names.
-func keptForKey(name, example, def, help string, parse func(string) (time.Duration, error),
+func keptForKey(name, example, def, help string, least, most time.Duration, parse func(string) (time.Duration, error),
 	field func(*config.Config) *string) configKey {
 	return configKey{
 		Name: name, Help: help, Example: example, Default: def,
+		Takes: "a length of time from " + format.FormatDuration(least) + " to " + format.FormatDuration(most),
 		parse: func(values []string) (any, *view.Error) {
 			if verr := oneValue(name, example, values); verr != nil {
 				return nil, verr
@@ -310,7 +317,7 @@ func hooksCopilotKey() configKey {
 	const name, example = "hooks.plans.copilot", "1000 credits"
 	hint := "quote it: `rta config set " + name + " " + exampleArg(example) + "`"
 	return configKey{
-		Name: name, Example: example, Default: "none: no allowance is shown",
+		Name: name, Example: example, Default: "none: no allowance is shown", Takes: "credits or requests, as 1000 credits",
 		Help: "what your Copilot plan includes each month, as 1000 credits or 300 requests",
 		parse: func(values []string) (any, *view.Error) {
 			if verr := oneValue(name, example, values); verr != nil {
@@ -339,9 +346,10 @@ func hooksCopilotKey() configKey {
 // hooksMaxMBKey is `hooks.max_mb`, the most disk that record takes.
 func hooksMaxMBKey() configKey {
 	const name, example = "hooks.max_mb", "64"
+	takes := fmt.Sprintf("1 to %d megabytes", config.MaxHooksMB)
 	return configKey{
 		Name: name, Help: "the most disk, in megabytes, that record takes; the oldest day goes first", Example: example,
-		Default: "64 MB",
+		Default: "64 MB", Takes: takes,
 		parse: func(values []string) (any, *view.Error) {
 			if verr := oneValue(name, example, values); verr != nil {
 				return nil, verr
@@ -352,7 +360,7 @@ func hooksMaxMBKey() configKey {
 					WithHint("write it as `rta config set " + name + " " + example + "`")
 			}
 			if n == 0 || config.CheckHooksMaxMB(n) != nil {
-				return nil, view.Errorf("core.config.set.range", "%s takes 1 to %d megabytes", name, config.MaxHooksMB).
+				return nil, view.Errorf("core.config.set.range", "%s takes %s", name, takes).
 					WithHint("`rta config unset " + name + "` goes back to 64 MB")
 			}
 			return n, nil
@@ -437,7 +445,7 @@ func ruleHelp(rule string) string {
 // so a typo is refused here rather than hiding or placing nothing.
 func capabilityListKey(reg *registry.Registry, name, help, def string, field func(*config.Config) *[]string) configKey {
 	return configKey{
-		Name: name, Help: help, Default: def, Example: "gen.overview",
+		Name: name, Help: help, Default: def, Example: "gen.overview", Takes: "tiles by their ID, one argument each",
 		parse: func(values []string) (any, *view.Error) {
 			out := make([]string, 0, len(values))
 			for _, v := range values {
@@ -484,7 +492,7 @@ func themeKey(slot string) configKey {
 	example := theme.Builtin(slot)
 	return configKey{
 		Name: "theme." + slot, Help: "the " + slot + " colour of the palette", Example: example,
-		Default: "the built-in colour", Honoured: !theme.IsStatus(slot),
+		Takes: "a colour as #rrggbb", Default: "the built-in colour", Honoured: !theme.IsStatus(slot),
 		parse: func(values []string) (any, *view.Error) {
 			if verr := oneValue("theme."+slot, "'"+example+"'", values); verr != nil {
 				return nil, verr
@@ -507,7 +515,7 @@ func themeStatusKey() configKey {
 	const name = "theme." + theme.GradesKey
 	read, write, drop := themeEntry(theme.GradesKey)
 	return configKey{
-		Name: name, Help: "how much of the colour that grades is drawn: all, only the alerts, or none",
+		Name: name, Help: "how much of the colour that grades is drawn: all, only the alerts, or off",
 		Default: theme.GradesAll.String(), Example: "alerts", Options: theme.GradeModes(),
 		parse: func(values []string) (any, *view.Error) {
 			if verr := oneValue(name, "alerts", values); verr != nil {

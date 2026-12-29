@@ -142,7 +142,8 @@ func (h *helper) render(cmd *cobra.Command) string {
 	var b strings.Builder
 	b.WriteString("\n")
 	root := !cmd.HasParent()
-	details, args := splitArguments(asCommands(cmd.Root(), cmd.Long))
+	details, args := splitBlock(asCommands(cmd.Root(), cmd.Long), argumentsHeading)
+	details, keys := splitBlock(details, keysHeading)
 	summary := asCommands(cmd.Root(), cmd.Short)
 	if root || summary == "" {
 		summary, details = cmp.Or(details, summary), ""
@@ -185,6 +186,10 @@ func (h *helper) render(cmd *cobra.Command) string {
 	if details != "" {
 		h.section(&b, "details")
 		h.prose(&b, details, helpIndent)
+	}
+	if keys != "" {
+		h.section(&b, "keys")
+		h.arguments(&b, keys)
 	}
 	if root {
 		// The start block is at the top, and the top is what a terminal of
@@ -258,20 +263,20 @@ func asCommands(root *cobra.Command, text string) string {
 	})
 }
 
-// splitArguments takes the Arguments block argumentsBlock put at the end of a
-// command's long text out of it, for a section of its own: it travels inside
-// Long because an agent reads it in the tool's description, and a person reads
-// it under its heading, beside the usage line it explains.
-func splitArguments(long string) (rest, args string) {
+// splitBlock takes the block argumentsBlock put at the end of a command's long
+// text out of it, or another of its shape, for a section of its own: it travels
+// inside Long because an agent reads it in the tool's description, and a person
+// reads it under its heading, the arguments beside the usage line they explain.
+func splitBlock(long, heading string) (rest, block string) {
 	var kept []string
 	for _, p := range strings.Split(strings.TrimSpace(long), "\n\n") {
-		if strings.HasPrefix(p, "Arguments:\n") {
-			args = p
+		if strings.HasPrefix(p, heading+"\n") {
+			block = p
 			continue
 		}
 		kept = append(kept, p)
 	}
-	return strings.Join(kept, "\n\n"), args
+	return strings.Join(kept, "\n\n"), block
 }
 
 // withoutSummary is a command's long text without its first paragraph when that
@@ -287,7 +292,7 @@ func withoutSummary(details, summary string) string {
 	return details
 }
 
-// arguments hangs the rows argumentsBlock wrote, under the section heading the
+// arguments hangs the rows hangingBlock wrote, under the section heading the
 // caller drew: a name, a gap, and a description that continues under itself.
 func (h *helper) arguments(b *strings.Builder, block string) {
 	lines := strings.Split(block, "\n")

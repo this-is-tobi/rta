@@ -80,7 +80,7 @@ HINT write it as `rta config set plugins.http.timeout 30s`
 
 A length of time is written with its unit everywhere rta takes one, `--timeout` and the `timeout` keys included: `30s`, `5m`, `2h`, `1d`. A bare number does not say whether it counts seconds or minutes, so a flag, a config file or a profile that holds one is refused, and `rta config check` and `rta doctor` say so before a call does.
 
-A key that takes a list takes one argument per element (`rta config set dashboard.hidden gen.overview git.overview`). Setting a key to what it already is writes nothing, so a line in a script that runs on every boot is safe. A name that is a block of keys and not one value (`plugins`, `theme`) is refused with the keys it holds, a misspelled key is answered with the nearest one, and `--dry-run` says what would be written without writing it.
+A key that takes a list takes one argument per element (`rta config set dashboard.hidden gen.overview git.overview`). Setting a key to what it already is writes nothing, so a line in a script that runs on every boot is safe. `rta config set --help` lists every key with what it takes and what it is when left out. A name that is a block of keys and not one value (`theme`, `hooks`, `plugins.http`) is refused with the keys it holds, a misspelled key is answered with the nearest one, and `--dry-run` says what would be written without writing it.
 
 **Your comments stay.** `set`, `unset`, `rta dashboard add`, `rta profile set` and the TUI all edit the file in place, so a note you wrote above a key is still above it afterwards, and a file with Windows line endings keeps them. Say the file holds this:
 

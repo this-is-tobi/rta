@@ -33,7 +33,17 @@ const argWrapWidth = 88
 // the same sentences are what a person reads under --help and what an agent
 // reads in the tool's description. The block goes at the end of Long, so it
 // renders immediately above the usage line.
-func argumentsBlock(args []argDoc) string {
+func argumentsBlock(args []argDoc) string { return hangingBlock(argumentsHeading, args) }
+
+// The blocks of a long text that help draws as sections of their own, by the line
+// each opens with.
+const (
+	argumentsHeading = "Arguments:"
+	keysHeading      = "Keys:"
+)
+
+// hangingBlock is a heading over names, each with its text hanging beside it.
+func hangingBlock(heading string, args []argDoc) string {
 	described := make([]argDoc, 0, len(args))
 	width := 0
 	for _, a := range args {
@@ -48,7 +58,7 @@ func argumentsBlock(args []argDoc) string {
 	}
 	indent := 2 + width + 2
 	var b strings.Builder
-	b.WriteString("Arguments:")
+	b.WriteString(heading)
 	for _, a := range described {
 		head := "  " + a.Name + strings.Repeat(" ", width-len(a.Name)+2)
 		for i, line := range wrapWords(a.Help, argWrapWidth-indent) {
