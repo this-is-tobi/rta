@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -88,6 +89,7 @@ func runBranches(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	tracks := configuredUpstreams(pieces)
 	elsewhere := checkedOutElsewhere(req, repo)
+	all := refsOnce(repo)
 
 	t := view.Table{Columns: []view.Column{
 		{Name: "Name"},
@@ -105,7 +107,7 @@ func runBranches(ctx context.Context, req plugin.Request) (view.View, error) {
 		case elsewhere[name]:
 			current = "worktree"
 		}
-		upstream, status := upstreamStatus(repo, tracks, name, ref.Hash())
+		upstream, status := upstreamStatus(repo, all, tracks, name, ref.Hash())
 		t.Rows = append(t.Rows, []string{name, current, upstream, status})
 	}
 	if detached {
@@ -136,8 +138,7 @@ func brokenRefs(refs []string) view.Error {
 		Code: "git.branches.broken",
 		Message: fmt.Sprintf("%d %s not listed, since no commit is written in %s: %s%s", n,
 			format.Plural(n, "branch is", "branches are"), format.Plural(n, "its file", "their files"), strings.Join(refs, ", "), more),
-		Hint: "git passes over " + format.Plural(n, "it", "them") + " too: once such a file is deleted from the git directory, " +
-			"`git branch <name> <commit>` makes the branch again, and the last line of the file of that name under logs/ has its commit",
+		Hint: refWayOut(n),
 	}
 }
 
@@ -213,14 +214,43 @@ func refsOfNothing(fs billy.Filesystem, dir string, none map[plumbing.ReferenceN
 		switch {
 		case info.IsDir():
 			refsOfNothing(fs, name, none)
-		case info.Size() < 2*int64(len(plumbing.ZeroHash)):
-			content, err := readGitDirFile(fs, name)
-			if held := strings.TrimSpace(string(content)); info.Size() == 0 ||
-				err == nil && !plumbing.IsHash(held) && !strings.HasPrefix(held, "ref:") {
-				none[plumbing.ReferenceName(name)] = true
-			}
+		case holdsNoCommit(fs, name, info):
+			none[plumbing.ReferenceName(name)] = true
 		}
 	}
+}
+
+// holdsNoCommit reports whether the file name of a ref, which info is of, is shorter than the
+// name of a commit and is not the name of another ref.
+func holdsNoCommit(fs billy.Filesystem, name string, info os.FileInfo) bool {
+	if info.Size() >= 2*int64(len(plumbing.ZeroHash)) {
+		return false
+	}
+	content, err := readGitDirFile(fs, name)
+	held := strings.TrimSpace(string(content))
+	return info.Size() == 0 || err == nil && !plumbing.IsHash(held) && !strings.HasPrefix(held, "ref:")
+}
+
+// refOfNothing is why a ref whose file holds no commit names none.
+type refOfNothing plumbing.ReferenceName
+
+func (r refOfNothing) Error() string { return "no commit is written in the file of " + string(r) }
+
+// brokenHead is the refusal of a call that asks for the commit HEAD is at, where the branch it
+// is on has none (refOfNothing), and nil for any other err.
+func brokenHead(err error) *view.Error {
+	var ref refOfNothing
+	if !errors.As(err, &ref) {
+		return nil
+	}
+	return view.Errorf("git.head.broken", "%s, which HEAD is on", ref.Error()).WithHint(refWayOut(1))
+}
+
+// refWayOut is what can be done about n such refs.
+func refWayOut(n int) string {
+	return "git does not read " + format.Plural(n, "it", "them") + " either: once such a file is deleted from the git " +
+		"directory, `git branch <name> <commit>` makes the branch again, and the last line of the file of that name under " +
+		"logs/ has its commit"
 }
 
 // upstreamStatus names what a branch tracks, as tracks holds it
@@ -233,9 +263,9 @@ func refsOfNothing(fs billy.Filesystem, dir string, none map[plumbing.ReferenceN
 // deleted remote branch into "no upstream" — the one case this column exists
 // to make visible. The counts are what `git branch -vv` prints, from the same
 // bounded walk the overview tile uses (distanceOf).
-func upstreamStatus(repo *git.Repository, tracks map[string]upstream, branch string, tip plumbing.Hash) (
-	upstream, status string,
-) {
+func upstreamStatus(repo *git.Repository, all func() []*plumbing.Reference, tracks map[string]upstream, branch string,
+	tip plumbing.Hash,
+) (upstream, status string) {
 	if u := tracks[branch]; u.configured() {
 		name, at := u.tracked()
 		if name == "" {
@@ -247,7 +277,7 @@ func upstreamStatus(repo *git.Repository, tracks map[string]upstream, branch str
 		}
 		return name, drift(repo, tip, ref.Hash())
 	}
-	name, at := upstreamOf(repo, tracks, branch)
+	name, at := upstreamOf(all, tracks, branch)
 	if name == "" {
 		return "", ""
 	}

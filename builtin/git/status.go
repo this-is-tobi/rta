@@ -541,6 +541,9 @@ func readFailed(code, what, wayOut string, err error) *view.Error {
 		}
 		return controlPathRefusal(what, name, wayOut)
 	}
+	if verr := brokenHead(err); verr != nil {
+		return verr
+	}
 	verr := view.Errorf(code, "%s: %v", what, unnamed(err))
 	if errors.Is(err, errIndexNotWhole) {
 		verr = verr.WithHint(indexWayOut)

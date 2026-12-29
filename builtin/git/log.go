@@ -81,6 +81,9 @@ func runLog(ctx context.Context, req plugin.Request) (view.View, error) {
 		t.Empty = "no commits yet"
 		return t, nil
 	}
+	if verr := brokenHead(err); verr != nil {
+		return nil, verr
+	}
 	if err != nil {
 		return nil, view.Errorf("git.log.failed", "reading log: %v", err)
 	}

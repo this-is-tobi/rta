@@ -163,3 +163,45 @@ func TestAPathThatLeadsOutOfTheWorkingTreeIsNotRead(t *testing.T) {
 		t.Errorf("the diff with a commit of such files is\n%s\nwant each of the 3 deleted", body)
 	}
 }
+
+// Where the file of the branch HEAD is on holds no commit there is no telling what the last one
+// is. Packed refs may still have where the branch was before, and go-git answered with that, or
+// that there is no commit yet.
+func TestABranchThatHoldsNoCommitIsNotReadAsItWas(t *testing.T) {
+	for _, packed := range []bool{true, false} {
+		for _, holds := range []string{"", "no commit\n", strings.Repeat("no commit ", 10)} {
+			dir := oneFile(t)
+			if packed {
+				byGit(t, dir, "pack-refs", "--all")
+				writeFile(t, dir, "a/b", "two\n")
+				byGit(t, dir, "commit", "-qam", "two")
+			}
+			writeFile(t, dir, ".git/refs/heads/main", holds)
+			for name, run := range map[string]func() (view.View, error){
+				"status": func() (view.View, error) { return runStatus(context.Background(), req(t, dir, nil)) },
+				"diff":   func() (view.View, error) { return runDiff(context.Background(), req(t, dir, nil)) },
+				"diff of it": func() (view.View, error) {
+					return runDiff(context.Background(), req(t, dir, map[string]any{"commit": "HEAD"}))
+				},
+				"log": func() (view.View, error) {
+					return runLog(context.Background(), req(t, dir, map[string]any{"limit": 5}))
+				},
+				"blame": func() (view.View, error) {
+					return runBlame(context.Background(), req(t, dir, map[string]any{"file": "a/b"}))
+				},
+			} {
+				if v, err := run(); errCode(err) != "git.head.broken" || !strings.Contains(err.Error(), "refs/heads/main") {
+					t.Errorf("packed %v, %q: the %s is %v, %v; want it refused for refs/heads/main", packed, holds, name, v, err)
+				}
+			}
+			v, err := runOverview(context.Background(), req(t, dir, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			pairs := v.(view.KeyValue).Pairs
+			if got := pairs[0].Value + "; " + pairs[2].Value; got != "fail — HEAD is broken; main — no commit is written in its file" {
+				t.Errorf("packed %v, %q: the overview says %q", packed, holds, got)
+			}
+		}
+	}
+}

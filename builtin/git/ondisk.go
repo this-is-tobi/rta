@@ -99,6 +99,22 @@ func (s onDisk) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbing.
 	return o, nil
 }
 
+// Reference is the ref name, or why there is none where its file holds no commit (refsOf).
+//
+// go-git looks for such a ref in packed-refs, which has it where it was before, or nowhere: a
+// history that ends at an older commit, or one that has none yet.
+func (s onDisk) Reference(name plumbing.ReferenceName) (*plumbing.Reference, error) {
+	fs := s.Filesystem()
+	if info, err := fs.Stat(name.String()); err == nil && !info.IsDir() && holdsNoCommit(fs, name.String(), info) {
+		return nil, refOfNothing(name)
+	}
+	ref, err := s.Storage.Reference(name)
+	if err == nil && ref.Type() == plumbing.HashReference && ref.Hash().IsZero() {
+		return nil, refOfNothing(name)
+	}
+	return ref, err
+}
+
 // Index is the index as go-git reads it, a sparse one in full (inFull), where its paths take
 // no more than this reads.
 func (s onDisk) Index() (_ *index.Index, err error) {

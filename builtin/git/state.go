@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-git/go-git/v5"
@@ -126,7 +127,7 @@ func trackingOf(repo *git.Repository, tracks map[string]upstream, head *plumbing
 		return tracking{}
 	}
 	branch := head.Name().Short()
-	name, at := upstreamOf(repo, tracks, branch)
+	name, at := upstreamOf(refsOnce(repo), tracks, branch)
 	if name == "" {
 		return tracking{}
 	}
@@ -251,6 +252,14 @@ func reflogTime(line string) time.Time {
 	return time.Unix(at, 0)
 }
 
+// refsOnce is the refs of repo, read when they are first asked for, none where they cannot be.
+func refsOnce(repo *git.Repository) func() []*plumbing.Reference {
+	return sync.OnceValue(func() []*plumbing.Reference {
+		refs, _, _ := refsOf(repo)
+		return refs
+	})
+}
+
 // upstreamOf reads branch.<name>.remote and branch.<name>.merge, as tracks
 // holds them (configuredUpstreams), falling back to a remote-tracking ref of
 // the same name: the upstream as git names it, "" where there is none, and
@@ -260,7 +269,10 @@ func reflogTime(line string) time.Time {
 // git writes the branch section on the first push, so before that `main` has
 // no configured upstream while `origin/main` sits right there. Reporting
 // nothing would be technically correct and useless.
-func upstreamOf(repo *git.Repository, tracks map[string]upstream, branch string) (name string,
+//
+// all is every ref of the repository, read on the first call that needs them (refsOnce): a
+// listing asks for each of its branches, and reads the refs once for all of them.
+func upstreamOf(all func() []*plumbing.Reference, tracks map[string]upstream, branch string) (name string,
 	ref plumbing.ReferenceName,
 ) {
 	if u := tracks[branch]; u.configured() {
@@ -271,13 +283,9 @@ func upstreamOf(repo *git.Repository, tracks map[string]upstream, branch string)
 	// actually seen the branch there, and `refs/remotes/origin/main` is that
 	// evidence. Going through the remote list would answer from configuration
 	// and then still have to check the ref.
-	refs, _, err := refsOf(repo)
-	if err != nil {
-		return "", ""
-	}
 	var found []string
 	suffix := "/" + branch
-	for _, r := range refs {
+	for _, r := range all() {
 		name := r.Name()
 		if !name.IsRemote() {
 			continue

@@ -107,7 +107,13 @@ func compactOverview(ctx context.Context, req plugin.Request, tile bool) (view.V
 		head = nil
 	}
 	// A name somebody chose, and "failover" is no failure.
-	p.line("branch", branchLine(head, op), view.GradePlain)
+	var broken refOfNothing
+	if errors.As(err, &broken) {
+		p.line("branch", plumbing.ReferenceName(broken).Short()+" — no commit is written in its file", view.GradeFail)
+		p.found.Fail("HEAD is broken")
+	} else {
+		p.line("branch", branchLine(head, op), view.GradePlain)
+	}
 
 	// **Third, because it is the first thing that changes what to do next.**
 	// A tile that says "main, clean, last commit an hour ago" and does not say
