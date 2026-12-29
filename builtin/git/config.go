@@ -514,7 +514,7 @@ func readGitDirFile(fs billy.Filesystem, name string) ([]byte, error) {
 func machineConfigs(req plugin.Request) ([]configSource, error) {
 	var out []configSource
 	for _, s := range machineConfigSources() {
-		read, where, refusal := placeOf(req, s.path)
+		read, where, refusal := placeOf(req, s.path, false)
 		switch where {
 		case refused:
 			return nil, refusal

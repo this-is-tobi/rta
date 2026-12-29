@@ -468,7 +468,7 @@ const (
 	// notRead is a file outside the roots over MCP named through a directory
 	// inside them, as it is spelled or where a link on the way leads, a link
 	// there among them: a name the caller can make lead anywhere, so what it
-	// leads to is not looked at.
+	// leads to is not looked at. So is one the caller's own config names.
 	notRead
 	// refused is a file the gate refuses for anything but lying outside the
 	// roots — rta's own state or configuration among them — which refuses
@@ -488,7 +488,12 @@ const (
 // the far end of a link the caller can remake to lead anywhere, and reading
 // what it leads to told whether any file on the machine exists and parses as
 // config, as an include of that file did.
-func placeOf(req plugin.Request, p string) (read string, where filePlace, refusal *view.Error) {
+//
+// writes is whether the caller can write the config that names p, whose word opens nothing
+// outside the roots, however it is reached. So how it is reached is not looked at: that
+// asks the gate about each part of p, and a line the caller had written of a few thousand
+// held the call for as long as it was made to be.
+func placeOf(req plugin.Request, p string, writes bool) (read string, where filePlace, refusal *view.Error) {
 	if !bounded(req) {
 		return p, readByName, nil
 	}
@@ -499,7 +504,7 @@ func placeOf(req plugin.Request, p string) (read string, where filePlace, refusa
 	case verr.Code != outsideTheRoots:
 		return p, refused, verr
 	}
-	if throughRoots(req, p) {
+	if writes || throughRoots(req, p) {
 		return p, notRead, verr
 	}
 	return p, readByName, verr

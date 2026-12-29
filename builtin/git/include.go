@@ -675,11 +675,11 @@ func (r *configReading) include(f scopedConfig, path string, depth int, forbid b
 		return nil, false, fmt.Errorf("the config includes more than %d files in all, which this does not read: %s "+
 			"includes %s past them", maxIncludes, f.place(), path)
 	}
-	read, where, refusal := placeOf(r.req, path)
-	switch {
-	case where == refused:
+	read, where, refusal := placeOf(r.req, path, f.callerWrites())
+	switch where {
+	case refused:
 		return nil, false, refusal
-	case where == notRead, refusal != nil && f.callerWrites():
+	case notRead:
 		return nil, true, nil
 	}
 	var content []byte
@@ -803,7 +803,7 @@ func configPathname(req plugin.Request, value string, writes bool) (path, why st
 	own := value == "~" || strings.HasPrefix(value, "~/")
 	if strings.HasPrefix(value, "~") && !own && writes && bounded(req) {
 		if ok {
-			_, where, _ := placeOf(req, expanded)
+			_, where, _ := placeOf(req, expanded, writes)
 			ok = where == readBeneath
 		}
 		if !ok {
