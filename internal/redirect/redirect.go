@@ -22,6 +22,7 @@ package redirect
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/textproto"
 	"net/url"
@@ -135,6 +136,39 @@ func Elsewhere(asked, last string) string {
 		return ""
 	}
 	return origin(to)
+}
+
+// Status is the status a request for asked ended with, after the host that gave
+// it when a redirect was followed to another one: an asset and a blob are served
+// from one by design, and the status read as the first host's.
+func Status(asked string, resp *http.Response) string { return sentTo(asked, resp) + resp.Status }
+
+// sentTo is the clause that names the host resp came from, "" when it is the one
+// that was asked.
+func sentTo(asked string, resp *http.Response) string {
+	if at := Elsewhere(asked, resp.Request.URL.String()); at != "" {
+		return "redirected to " + at + ": "
+	}
+	return ""
+}
+
+// Body is an answer's body, which tells a read that failed as Status tells a
+// status: the host that stopped sending is not always the one that was asked.
+func Body(asked string, resp *http.Response) io.ReadCloser {
+	return arriving{resp.Body, sentTo(asked, resp)}
+}
+
+type arriving struct {
+	io.ReadCloser
+	from string
+}
+
+func (a arriving) Read(p []byte) (int, error) {
+	n, err := a.ReadCloser.Read(p)
+	if err != nil && a.from != "" && !errors.Is(err, io.EOF) {
+		err = fmt.Errorf("%s%w", a.from, err)
+	}
+	return n, err
 }
 
 // port is the one a request for u goes to, which is its scheme's where it names none.

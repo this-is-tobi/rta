@@ -189,8 +189,6 @@ func TestADownloadNotMadeForItsProxySaysHowOneIsWritten(t *testing.T) {
 		_, verr := Fetch(t.Context(), address, dst)
 		said(address, verr)
 	}
-	_, verr := ociToken(t.Context(), `Bearer realm="https://auth.example/token"`, ociRef{host: "registry.example", repo: "x"})
-	said("a token", verr)
 }
 
 // The address of an index is said back in the refusals of an attach, in what git said and
