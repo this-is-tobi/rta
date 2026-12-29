@@ -707,7 +707,7 @@ func TestNoLookupAnsweredIsRefused(t *testing.T) {
 		{domain: "d.test", selector: "s1", apexErr: boom, dmarcErr: boom, dkimErr: boom, stsErr: boom,
 			rptErr: boom, mxErr: boom},
 	} {
-		verr := requireDomain(t.Context(), nil, f)
+		verr := requireDomain(t.Context(), nil, nil, f)
 		if verr == nil || verr.Code != "audit.mail.resolver" {
 			t.Errorf("every lookup failed and requireDomain answered %+v", verr)
 		}
@@ -715,7 +715,7 @@ func TestNoLookupAnsweredIsRefused(t *testing.T) {
 	// One answer is something read, and the report stands.
 	f := mailFacts{domain: "d.test", apexTXT: []string{"v=spf1 -all"},
 		dmarcErr: boom, stsErr: boom, rptErr: boom, mxErr: boom}
-	if verr := requireDomain(t.Context(), nil, f); verr != nil {
+	if verr := requireDomain(t.Context(), nil, nil, f); verr != nil {
 		t.Errorf("a run with one answer was refused: %v", verr)
 	}
 }
@@ -898,7 +898,7 @@ func TestTheRecordsAuditedAreNotASearchDomains(t *testing.T) {
 	if len(f.apexTXT)+len(f.dmarc)+len(f.mx) > 0 {
 		t.Errorf("records of another name: %+v", f)
 	}
-	verr := requireDomain(t.Context(), s, f)
+	verr := requireDomain(t.Context(), s, saysAbsent(true, nil), f)
 	if verr == nil || verr.Code != "audit.mail.nxdomain" {
 		t.Errorf("a domain that does not exist: %+v, want audit.mail.nxdomain", verr)
 	}
@@ -906,6 +906,50 @@ func TestTheRecordsAuditedAreNotASearchDomains(t *testing.T) {
 		"s1._domainkey.absent.test.", "absent.test.", "absent.test."}
 	if !slices.Equal(s.asked, want) {
 		t.Errorf("asked for %q, want %q", s.asked, want)
+	}
+}
+
+// Registered, with its nameservers and nothing else, a domain has none of the records
+// looked for and is there all the same: whoever likes can send as it, which is what the
+// report says. That it is not there is a nameserver's to say, and one that could not be
+// asked has not. A name the system finds, in the hosts file or over a VPN, is not asked
+// about anywhere else.
+func TestOnlyANameserverSaysThatADomainDoesNotExist(t *testing.T) {
+	for name, tc := range map[string]struct {
+		hosts map[string][]string
+		gone  bool
+		err   error
+		code  string
+		asked int
+	}{
+		"there with no record":   {asked: 1},
+		"not there":              {gone: true, code: "audit.mail.nxdomain", asked: 1},
+		"nobody to ask":          {err: errors.New("resolv.conf has no nameserver in it"), code: "audit.mail.resolver", asked: 1},
+		"in the hosts file, say": {hosts: map[string][]string{"d.test.": {"192.0.2.1"}}, gone: true},
+	} {
+		asked := 0
+		absent := func(_ context.Context, domain string) (bool, error) {
+			if asked++; domain != "d.test" {
+				t.Errorf("%s: asked about %q", name, domain)
+			}
+			return tc.gone, tc.err
+		}
+		s := &searching{hosts: tc.hosts}
+		f := lookupMail(t.Context(), s, "d.test", "")
+		verr, code := requireDomain(t.Context(), s, absent, f), ""
+		if verr != nil {
+			code = verr.Code
+		}
+		if code != tc.code || asked != tc.asked {
+			t.Errorf("%s: %+v after %d questions, want %q after %d", name, verr, asked, tc.code, tc.asked)
+		}
+		if tc.err != nil && !strings.Contains(verr.Message, tc.err.Error()) {
+			t.Errorf("%s: %q does not say why", name, verr.Message)
+		}
+	}
+	r := gradeMail(lookupMail(t.Context(), &searching{}, "d.test", ""))
+	if spf := mustFind(t, r, "spf"); spf.Status != findings.Fail {
+		t.Errorf("a domain with no record at all: spf is %+v", spf)
 	}
 }
 
@@ -923,7 +967,7 @@ func TestALookupThatFailsAloneIsNotAMissingRecord(t *testing.T) {
 		}
 		delete(s.txt, name)
 		f := lookupMail(t.Context(), s, "d.test", "s1")
-		if verr := requireDomain(t.Context(), s, f); verr != nil {
+		if verr := requireDomain(t.Context(), s, saysAbsent(true, nil), f); verr != nil {
 			t.Errorf("%s: the report was refused: %+v", check, verr)
 		}
 		got := mustFind(t, gradeMail(f), check)

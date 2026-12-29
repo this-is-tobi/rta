@@ -474,20 +474,27 @@ func serverFor(sf plugin.Surface, named, rtype string) (server, label string, ve
 	case rtype != "SOA" && rtype != "CAA" && rtype != "CNAME":
 		return "", "system", nil
 	}
-	own := readDNS()
-	if len(own.servers) == 0 {
-		why := "has no nameserver in it"
-		if own.err != nil {
-			why = "could not be read: " + errnoOf(own.err)
-		}
-		verr = view.Errorf("net.dns.noserver", "%s records are asked of this machine's first nameserver, and %s %s", rtype, resolvConf, why)
+	server, err := firstNameserver()
+	if err != nil {
+		verr = view.Errorf("net.dns.noserver", "%s records are asked of this machine's first nameserver, and %v", rtype, err)
 		if sf == plugin.SurfaceMCP {
 			return "", "", verr.WithHint("which resolver answers is the operator's to change")
 		}
 		return "", "", verr.WithHint("name one in " + sf.InputName("resolver")).WithInput("resolver")
 	}
-	server = dnsAddress(own.servers[0])
 	return server, server + ", this machine's first nameserver", nil
+}
+
+// firstNameserver is the first server this machine has, or why there is none.
+func firstNameserver() (string, error) {
+	own := readDNS()
+	switch {
+	case own.err != nil:
+		return "", fmt.Errorf("%s could not be read: %s", resolvConf, errnoOf(own.err))
+	case len(own.servers) == 0:
+		return "", fmt.Errorf("%s has no nameserver in it", resolvConf)
+	}
+	return dnsAddress(own.servers[0]), nil
 }
 
 // autoTypes picks the records that answer "where does this point": a PTR for

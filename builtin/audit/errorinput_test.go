@@ -79,7 +79,7 @@ func TestRefusalsNameTheInputTheyAreAbout(t *testing.T) {
 	}
 	domainOf := func(res *stdnet.Resolver, f mailFacts) func() error {
 		return func() error {
-			if verr := requireDomain(t.Context(), res, f); verr != nil {
+			if verr := requireDomain(t.Context(), res, saysAbsent(true, nil), f); verr != nil {
 				return verr
 			}
 			return nil
@@ -186,6 +186,11 @@ func kubectlSaying(t *testing.T, script string) {
 	orig := kubectlBin
 	kubectlBin = path
 	t.Cleanup(func() { kubectlBin = orig })
+}
+
+// saysAbsent is a nameserver that says one thing of whether a name exists.
+func saysAbsent(gone bool, err error) func(context.Context, string) (bool, error) {
+	return func(context.Context, string) (bool, error) { return gone, err }
 }
 
 // nxResolver says of every name, over a pipe rather than the network, that it does

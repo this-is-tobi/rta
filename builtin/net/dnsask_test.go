@@ -535,6 +535,38 @@ func TestSOAWithoutAResolverIsAskedOfThisMachinesNameserver(t *testing.T) {
 	}
 }
 
+// A name with no record of the type is there, and so is an alias of one that is not.
+// Whoever asks is told apart what a server says from there being none that said it.
+func TestOnlyTheServerSaysThatThereIsNoSuchName(t *testing.T) {
+	s := serveZone(t, map[string][]dnsmessage.Resource{
+		"bare.test.": {aRecord("bare.test.", 1)}, "dangling.test.": {alias("dangling.test.", "gone.test.")},
+	})
+	old := resolvConf
+	t.Cleanup(func() { resolvConf = old })
+	resolvConf = filepath.Join(t.TempDir(), "resolv.conf")
+	if _, err := NoSuchName(t.Context(), "gone.test"); err == nil || !strings.Contains(err.Error(), resolvConf) {
+		t.Errorf("no nameserver to ask: %v", err)
+	}
+	if err := os.WriteFile(resolvConf, []byte("nameserver "+s.addr+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"bare.test": false, "dangling.test": false, "gone.test": true} {
+		if gone, err := NoSuchName(t.Context(), name); gone != want || err != nil {
+			t.Errorf("%s: gone is %v, %v, want %v", name, gone, err, want)
+		}
+	}
+	refuses := serveDNS(t, func(msg dnsmessage.Message, _ bool) [][]byte {
+		msg.RCode = dnsmessage.RCodeRefused
+		return [][]byte{packed(t, msg)}
+	})
+	if err := os.WriteFile(resolvConf, []byte("nameserver "+refuses.addr+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if gone, err := NoSuchName(t.Context(), "gone.test"); gone || err == nil || !strings.Contains(err.Error(), refuses.addr) {
+		t.Errorf("a server that refuses: gone is %v, %v", gone, err)
+	}
+}
+
 // An answer that does not fit in a datagram is flagged as cut and has none of its
 // records, or some of them, and is asked for again over TCP.
 func TestAnAnswerThatWasCutIsAskedForOverTCP(t *testing.T) {
