@@ -30,6 +30,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/credname"
 	"github.com/this-is-tobi/rta/internal/headerlist"
 	"github.com/this-is-tobi/rta/internal/jsonlayout"
+	"github.com/this-is-tobi/rta/internal/publicnet"
 	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -55,11 +56,15 @@ var client = &stdhttp.Client{
 	CheckRedirect: func(*stdhttp.Request, []*stdhttp.Request) error {
 		return stdhttp.ErrUseLastResponse
 	},
-	// See ssrf.go: a grant authorizes the URL named, not wherever its DNS
-	// answer points at connection time, and guardedTransport is what checks
-	// the difference.
-	Transport: guardedTransport(),
+	// See internal/publicnet: a grant authorizes the URL named, not wherever its
+	// DNS answer points at connection time, and the guard is what checks the
+	// difference.
+	Transport: guard.Transport(),
 }
+
+// guard is where an http.* call is allowed to connect, whoever makes it. The one way
+// through is an input of the person at the terminal (local-network), never an agent's.
+var guard = &publicnet.Guard{}
 
 // Plugin returns the http plugin declaration.
 func Plugin() plugin.Plugin {
@@ -106,7 +111,7 @@ func Plugin() plugin.Plugin {
 		{Name: "basic-file", Type: plugin.Path, Local: true, Group: "credentials",
 			Help: "read user:password from this file (/dev/stdin for a pipe), which a shell does not keep and ps does not show"},
 		// Local, for the reason the two files above are: it widens what the request
-		// may reach, and only the person at the terminal may ask (withOwnNetwork).
+		// may reach, and only the person at the terminal may ask (publicnet.WithOwnNetwork).
 		{Name: "local-network", Type: plugin.Bool, Local: true,
 			Help: "allow a loopback or private address — a service of your own; never offered to agents"},
 		{Name: "timeout", Type: plugin.Duration, Config: "timeout", Default: "30s", Min: "1s", Max: "10m", Help: "request timeout"},
@@ -326,7 +331,7 @@ func requestFailed(sf plugin.Surface, method, url string, err error) *view.Error
 }
 
 // blockedRefusal is the refusal for a request err says was stopped by the
-// address guard in ssrf.go, or nil when err is some other failure. One
+// address guard (internal/publicnet), or nil when err is some other failure. One
 // place for it, since the destination is checked before a route is picked
 // and again as each connection is dialed, and the reader of either refusal
 // is owed the same account of it.
@@ -336,7 +341,7 @@ func requestFailed(sf plugin.Surface, method, url string, err error) *view.Error
 // about a grant nobody had issued, when what they need to know is that
 // the guard holds for them too.
 func blockedRefusal(sf plugin.Surface, method, url string, err error) *view.Error {
-	var blocked *blockedAddrError
+	var blocked *publicnet.Blocked
 	if !errors.As(err, &blocked) {
 		return nil
 	}
@@ -349,7 +354,7 @@ func blockedRefusal(sf plugin.Surface, method, url string, err error) *view.Erro
 	input := ""
 	if sf == plugin.SurfaceMCP {
 		hint += " — and a grant naming this URL does not change that"
-	} else if reasonFor(blocked.ip, true) == "" {
+	} else if publicnet.Reason(blocked.IP, true) == "" {
 		input = "local-network"
 		// A loopback or private address is what a service of one's own is on,
 		// which a person at the terminal may ask for by name (withOwnNetwork).
@@ -543,7 +548,7 @@ func namesOwnHost(host string) bool {
 		return false
 	}
 	addr = addr.Unmap()
-	return (addr.IsLoopback() || addr.IsPrivate()) && reasonFor(stdnet.IP(addr.AsSlice()), true) == ""
+	return (addr.IsLoopback() || addr.IsPrivate()) && publicnet.Reason(stdnet.IP(addr.AsSlice()), true) == ""
 }
 
 // setDefaultHeaders gives a request what a REST client's server expects of
@@ -653,8 +658,8 @@ func giveHost(r *stdhttp.Request, sf plugin.Surface, host string) *view.Error {
 	}
 	// Asked for a plain http URL, a proxy is written the whole address, and net/http makes
 	// it from this host: the request would go there and not to the server the URL names,
-	// past the check of where that one is (checkDestination).
-	if proxy, err := proxyFunc(r); r.URL.Scheme == "http" && err == nil && proxy != nil && strings.HasPrefix(proxy.Scheme, "http") {
+	// past the check of where that one is (publicnet.Guard.Check).
+	if proxy, err := guard.ProxyOf(r); r.URL.Scheme == "http" && err == nil && proxy != nil && strings.HasPrefix(proxy.Scheme, "http") {
 		return view.Errorf("http.header.host", "the proxy this request goes through would take it to %s and not to the server of the URL", ascii).
 			WithHint("list the server in NO_PROXY, or use https")
 	}
@@ -688,7 +693,7 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 	ctx, cancel := noanswer.WithTimeout(ctx, timeout)
 	defer cancel()
 	if own {
-		ctx = withOwnNetwork(ctx)
+		ctx = publicnet.WithOwnNetwork(ctx)
 	}
 
 	data, verr := requestBody(req)
@@ -751,18 +756,18 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 	}
 	setDefaultHeaders(httpReq.Header, data)
 
-	// Checked before anything picks a route, proxy or not — see ssrf.go's
-	// checkDestination for why a proxy makes this the only check the real
-	// destination ever gets, and withTrustedProxy for the other half: the
+	// Checked before anything picks a route, proxy or not — see Guard.Check for
+	// why a proxy makes this the only check the real destination ever gets, and
+	// Guard.ThroughProxy for the other half: the
 	// proxy itself, once, is not the caller's choice and must not be
 	// refused as if it were.
-	if err := checkDestination(ctx, httpReq.URL); err != nil {
+	if err := guard.Check(ctx, httpReq.URL); err != nil {
 		if verr := blockedRefusal(req.Surface(), method, url, err); verr != nil {
 			return nil, verr
 		}
 		return nil, requestFailed(req.Surface(), method, url, noanswer.Cause(ctx, httpReq.URL.Hostname(), err))
 	}
-	httpReq = withTrustedProxy(httpReq)
+	httpReq = guard.ThroughProxy(httpReq)
 
 	// Coarse phase timing via httptrace.
 	var dnsDone, connectDone, firstByte time.Time
@@ -925,7 +930,7 @@ func sizeOf(resp *stdhttp.Response, method string, read int, truncated bool) str
 // (internal/mcp's propose) runs before anybody has agreed to anything: a name
 // the agent chose went out with nobody's leave, and a name is enough to carry
 // what an agent wants to send somewhere. The address is held to the guard when
-// the request is sent, as it always was (checkDestination).
+// the request is sent, as it always was (publicnet.Guard.Check).
 func dryRunOf(req plugin.Request, method, url string, httpReq *stdhttp.Request, data string) (view.View, error) {
 	var from []view.Pair
 	for _, name := range []string{"bearer", "basic"} {

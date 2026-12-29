@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/publicnet"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -192,7 +193,7 @@ func TestOnlyAFailureOfTheURLAsTypedNamesIt(t *testing.T) {
 		{"10.0.0.1", plugin.SurfaceMCP, ""},
 		{"169.254.169.254", plugin.SurfaceCLI, ""},
 	} {
-		blocked := &blockedAddrError{host: "nope.example", ip: stdnet.ParseIP(c.ip)}
+		blocked := &publicnet.Blocked{Host: "nope.example", IP: stdnet.ParseIP(c.ip)}
 		if got := blockedRefusal(c.sf, "GET", target, blocked).Input; got != c.input {
 			t.Errorf("the address guard on %s, %v, names input %q, want %q", c.ip, c.sf, got, c.input)
 		}

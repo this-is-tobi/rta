@@ -1,4 +1,43 @@
-package http
+// Package publicnet is a client that connects to public addresses only, for a call whose
+// address is the caller's to choose: http.* and what reads from a server that an agent or
+// an answer names.
+//
+// A grant on such a call is checked once, against the name in it, before anything runs.
+// DNS is the other half: if that name resolves to a different address by the time the
+// request actually dials — a low-TTL record, a zone the caller doesn't control, a
+// misconfigured CDN, or simply a caller asking for "169.254.169.254" directly — the
+// grant has authorized whatever that hostname now means, not what an operator saw and
+// approved. Clouds publish instance credentials on an address meant to be unreachable
+// from outside the machine — link-local 169.254.169.254 for most, shared address space
+// 100.100.100.200 for Alibaba's — and a client that dials wherever DNS points defeats
+// that in one request.
+//
+// So the check runs inside the dialer, against the IP about to be dialed, not against
+// the hostname — parsing the name proves nothing about where the connection actually
+// lands. And once it has resolved and checked a name, it dials the exact IPs it just
+// validated rather than handing the hostname back to the network stack for a second
+// lookup: a second resolution can legitimately return a different answer than the first
+// — that is the whole attack, for a low-TTL or attacker-controlled name — so
+// re-resolving between the check and the connect would silently reopen the gap this
+// exists to close.
+//
+// There is no opt-in an agent can give. Accepting a caller-supplied "yes, this one is
+// fine" would hand exactly that decision to whoever holds the grant, which is the
+// consent a grant exists to require in the first place. The one way through is for the
+// person at the terminal, who is the operator: a Local input that lets a loopback or
+// private address by (WithOwnNetwork), for an internal service of their own, and never
+// the addresses cloud metadata lives at.
+//
+// **A configured proxy (HTTP(S)_PROXY) used to turn all of the above off.** With one
+// set, Transport dials the *proxy's* address, not the target's — the destination rides
+// inside the CONNECT line instead — so the dialer was validating the wrong address and
+// letting the real one through unexamined, while a proxy that happened to sit on
+// loopback (an mitmproxy, a corporate egress) failed every request for naming a
+// "blocked" address the caller never chose. Check and ThroughProxy are the fix, once
+// for each request before it is sent: the real destination is checked before anything
+// picks a route at all, and the proxy the environment names — never the caller — is
+// marked trusted so the dialer stops treating it as a caller-chosen address.
+package publicnet
 
 import (
 	"context"
@@ -14,66 +53,34 @@ import (
 	"github.com/this-is-tobi/rta/internal/proxyenv"
 )
 
-// Where an http.* call is allowed to connect, decided at the moment it
-// connects.
+// Guard is where a client may connect. The zero value refuses every address that is not
+// on the public internet (Reason) and goes through the proxy the environment names.
 //
-// A grant on this package's capabilities (Scope: "url") is checked once,
-// against the URL string named, before Run ever executes — see client's own
-// comment for the redirect half of this problem. DNS is the other half: if
-// the name in that URL resolves to a different address by the time the
-// request actually dials — a low-TTL record, a zone the caller doesn't
-// control, a misconfigured CDN, or simply a caller asking for
-// "169.254.169.254" directly — the grant has authorized whatever that
-// hostname now means, not what an operator saw and approved. Clouds publish
-// instance credentials on an address meant to be unreachable from outside
-// the machine — link-local 169.254.169.254 for most, shared address space
-// 100.100.100.200 for Alibaba's — and an http plugin that dials wherever DNS
-// points defeats that in one request.
-//
-// So the check below runs inside the dialer, against the IP about to be
-// dialed, not against the URL's hostname string — parsing the string proves
-// nothing about where the connection actually lands. And once it has
-// resolved and checked a name, it dials the exact IPs it just validated
-// rather than handing the hostname back to the network stack for a second
-// lookup: a second resolution can legitimately return a different answer
-// than the first — that is the whole attack, for a low-TTL or
-// attacker-controlled name — so re-resolving between the check and the
-// connect would silently reopen the gap this exists to close.
-//
-// There is no opt-in an agent can give. The guard lives in the one client every
-// http.* call shares, whoever makes it, and accepting a caller-supplied "yes,
-// this one is fine" would hand exactly that decision to whoever holds the
-// grant, which is the consent a grant exists to require in the first place.
-// The one way through is for the person at the terminal, who is the operator:
-// a Local input that lets a loopback or private address by (withOwnNetwork),
-// for an internal service of their own, and never the addresses cloud
-// metadata lives at.
-//
-// **A configured proxy (HTTP(S)_PROXY, which client's own comment already
-// says this file supports) used to turn all of the above off.** With one
-// set, Transport dials the *proxy's* address, not the target's — the
-// destination rides inside the CONNECT line instead — so dialGuarded was
-// validating the wrong address and letting the real one through
-// unexamined, while a proxy that happened to sit on loopback (an mitmproxy,
-// a corporate egress) failed every request for naming a "blocked" address
-// the caller never chose. checkDestination and withTrustedProxy below are
-// the fix, run once per request in doRequest before client.Do: the real
-// destination is checked before anything picks a route at all, and the
-// proxy the environment names — never the caller — is marked trusted so
-// dialGuarded stops treating it as a caller-chosen address.
+// The two fields are for the tests of whoever has a client: their servers are on
+// loopback, and net/http reads the proxy's variables once for a process. They are of
+// the Guard a client holds, rather than of this package, so that no other client is
+// ever opened by one.
+type Guard struct {
+	Refuses func(stdnet.IP) bool
+	Proxy   func(*stdhttp.Request) (*url.URL, error)
+}
 
-// isBlockedIP decides whether dialGuarded refuses ip. A package var holding
-// defaultBlockedIP, rather than that function called directly, so tests can
-// relax it enough to reach the loopback servers httptest binds to without
-// disabling the check this file is actually about — see http_test.go's
-// TestMain and the tests in ssrf_test.go, which restore it deliberately.
-var isBlockedIP = defaultBlockedIP
+func (g *Guard) refuses(ip stdnet.IP) bool {
+	if g.Refuses != nil {
+		return g.Refuses(ip)
+	}
+	return Reason(ip, false) != ""
+}
 
-// defaultBlockedIP refuses every address that is not on the public
-// internet — see blockedReason.
-func defaultBlockedIP(ip stdnet.IP) bool { return blockedReason(ip) != "" }
+// ProxyOf is the proxy r goes through, nil for none.
+func (g *Guard) ProxyOf(r *stdhttp.Request) (*url.URL, error) {
+	if g.Proxy != nil {
+		return g.Proxy(r)
+	}
+	return proxyenv.Proxy(r)
+}
 
-// blockedReason says why rta refuses to dial ip, as the noun phrase a
+// Reason says why rta refuses to dial ip, as the noun phrase a
 // refusal names it by, or "" when it does not.
 //
 // Go's own predicates first: loopback, RFC 1918/4193 private, link-local
@@ -95,14 +102,13 @@ func defaultBlockedIP(ip stdnet.IP) bool { return blockedReason(ip) != "" }
 // dialed directly. The local-use NAT64 prefix is refused whole instead: where
 // an operator puts the IPv4 address inside it is theirs to choose, so nothing
 // here can read it back out.
-func blockedReason(ip stdnet.IP) string { return reasonFor(ip, false) }
-
-// reasonFor is blockedReason for a call that may reach a service of its own
-// (own): a loopback or private address, which a person at a terminal asked for
-// by name (ownNetwork), is let through, and everything else stays refused —
-// link-local, where cloud metadata lives, the shared address space, the
-// reserved ranges, and an address another one is carried inside.
-func reasonFor(ip stdnet.IP, own bool) string {
+//
+// own is a call that may reach a service of its own: a loopback or private
+// address, which a person at a terminal asked for by name (WithOwnNetwork), is
+// let through, and everything else stays refused — link-local, where cloud
+// metadata lives, the shared address space, the reserved ranges, and an address
+// another one is carried inside.
+func Reason(ip stdnet.IP, own bool) string {
 	addr, ok := netip.AddrFromSlice(ip)
 	if !ok {
 		return "an address of neither family"
@@ -119,7 +125,7 @@ func reasonFor(ip stdnet.IP, own bool) string {
 	return ""
 }
 
-// reserved is the ranges blockedReason refuses that Go's predicates do not
+// reserved is the ranges Reason refuses that Go's predicates do not
 // cover. 240.0.0.0/4 takes the broadcast address with it.
 var reserved = []struct {
 	prefix netip.Prefix
@@ -217,29 +223,30 @@ func embeddedIPv4(a netip.Addr) (netip.Addr, string, bool) {
 	return netip.Addr{}, "", false
 }
 
-// blockedAddrError is dialGuarded's refusal, kept as its own type rather
-// than a plain fmt.Errorf so doRequest can tell "the destination is on the
-// blocklist" apart from "the network failed" and give each its own
-// view.Error code — telling someone to raise --timeout or check the URL is
-// reachable is the wrong advice for a request refused on purpose.
-type blockedAddrError struct {
-	host string
-	ip   stdnet.IP
-	own  bool
+// Blocked is the refusal of an address, its own type rather than a plain
+// fmt.Errorf so whoever made the call can tell "the destination is on the
+// blocklist" apart from "the network failed" and give each its own view.Error
+// code — telling someone to raise --timeout or check the address is reachable is
+// the wrong advice for a request refused on purpose.
+type Blocked struct {
+	Host string
+	IP   stdnet.IP
+	// Own is whether a loopback or private address was allowed, and this is another.
+	Own bool
 }
 
-func (e *blockedAddrError) Error() string {
-	why := reasonFor(e.ip, e.own)
+func (e *Blocked) Error() string {
+	why := Reason(e.IP, e.Own)
 	if why == "" {
-		// Only a test's relaxed or tightened isBlockedIP gets here.
+		// Only a test's Refuses gets here.
 		why = "an address"
 	}
 	// An address typed as the host resolved to nothing: "127.0.0.1 resolves to
 	// 127.0.0.1" sent a reader looking for the DNS record that was not there.
-	if e.host == e.ip.String() {
-		return fmt.Sprintf("%s is %s — rta refuses to connect there", e.host, why)
+	if e.Host == e.IP.String() {
+		return fmt.Sprintf("%s is %s — rta refuses to connect there", e.Host, why)
 	}
-	return fmt.Sprintf("%s resolves to %s, %s — rta refuses to connect there", e.host, e.ip, why)
+	return fmt.Sprintf("%s resolves to %s, %s — rta refuses to connect there", e.Host, e.IP, why)
 }
 
 // resolveAndCheck resolves host and refuses if any address it answers with
@@ -248,7 +255,7 @@ func (e *blockedAddrError) Error() string {
 // the network stack to resolve host a second time — a second resolution can
 // legitimately return a different answer than the first, which is the
 // TOCTOU this whole file exists to close.
-func resolveAndCheck(ctx context.Context, host string) ([]stdnet.IPAddr, error) {
+func (g *Guard) resolveAndCheck(ctx context.Context, host string) ([]stdnet.IPAddr, error) {
 	ips, err := stdnet.DefaultResolver.LookupIPAddr(ctx, host)
 	if err != nil {
 		return nil, err
@@ -256,20 +263,28 @@ func resolveAndCheck(ctx context.Context, host string) ([]stdnet.IPAddr, error) 
 	if len(ips) == 0 {
 		return nil, fmt.Errorf("%s: no addresses found", host)
 	}
-	own := ownNetwork(ctx)
-	for _, resolved := range ips {
-		if isBlockedIP(resolved.IP) && (!own || reasonFor(resolved.IP, true) != "") {
-			return nil, &blockedAddrError{host: host, ip: resolved.IP, own: own}
-		}
+	if err := g.judge(host, ips, ownNetwork(ctx)); err != nil {
+		return nil, err
 	}
 	return ips, nil
 }
 
+// judge refuses a host for any one of its addresses: which of them a connection ends up
+// on is not known before it is made.
+func (g *Guard) judge(host string, ips []stdnet.IPAddr, own bool) error {
+	for _, resolved := range ips {
+		if g.refuses(resolved.IP) && (!own || Reason(resolved.IP, true) != "") {
+			return &Blocked{Host: host, IP: resolved.IP, Own: own}
+		}
+	}
+	return nil
+}
+
 // ownNetworkKey marks a request context as one whose caller asked, by name,
-// to reach a service of their own: see withOwnNetwork.
+// to reach a service of their own: see WithOwnNetwork.
 type ownNetworkKey struct{}
 
-// withOwnNetwork lets the request reach a loopback or private address, the
+// WithOwnNetwork lets the request reach a loopback or private address, the
 // one thing the guard otherwise refuses at the terminal as well.
 //
 // **An opt-in, and one an agent can never give.** The guard was absolute so
@@ -282,7 +297,7 @@ type ownNetworkKey struct{}
 // would carry it to every URL a later call names. What stays refused is what
 // no service of one's own is on: link-local, where cloud metadata is, the
 // shared address space, and the reserved ranges.
-func withOwnNetwork(ctx context.Context) context.Context {
+func WithOwnNetwork(ctx context.Context) context.Context {
 	return context.WithValue(ctx, ownNetworkKey{}, true)
 }
 
@@ -292,31 +307,22 @@ func ownNetwork(ctx context.Context) bool {
 }
 
 // trustedProxyKey marks a request context as having a proxy the operator's
-// own environment named, not the caller — see withTrustedProxy.
+// own environment named, not the caller — see ThroughProxy.
 type trustedProxyKey struct{}
 
-// proxyFunc decides which proxy, if any, a request should go through. A
-// var wrapping proxyenv.Proxy rather than a direct call to
-// it, so a test can replace the decision: net/http caches its own
-// environment read behind a process-wide sync.Once, which makes setting
-// HTTP_PROXY/HTTPS_PROXY at test time unreliable the moment any earlier
-// test in the same process has already sent a request.
-var proxyFunc = proxyenv.Proxy
-
-// withTrustedProxy decides, once, whether req would be proxied under the
+// ThroughProxy decides, once, whether req would be proxied under the
 // current environment, and if so marks that proxy's own address as trusted
-// before the request is sent. dialGuarded reads the mark to tell "dialing
+// before the request is sent. dial reads the mark to tell "dialing
 // the proxy the environment named" apart from "dialing wherever the
 // caller's URL resolves", which unlike the proxy is not the operator's
 // choice and is exactly what the blocklist exists to check.
 //
-// Calling proxyFunc here rather than only leaving it to the Transport
-// changes no routing decision — guardedTransport routes through the same
-// var — it only lets the answer be known before the dial happens instead
-// of only inside it, which is what lets dialGuarded tell the two dials
-// apart at all.
-func withTrustedProxy(req *stdhttp.Request) *stdhttp.Request {
-	proxyURL, err := proxyFunc(req)
+// Asking here rather than only leaving it to the Transport changes no routing
+// decision — Transport routes through the same ProxyOf — it only lets the answer
+// be known before the dial happens instead of only inside it, which is what lets
+// dial tell the two dials apart at all.
+func (g *Guard) ThroughProxy(req *stdhttp.Request) *stdhttp.Request {
+	proxyURL, err := g.ProxyOf(req)
 	if err != nil || proxyURL == nil {
 		return req
 	}
@@ -331,7 +337,7 @@ var defaultProxyPort = map[string]string{"http": "80", "https": "443", "socks5":
 // own canonicalAddr, which is unexported, so its rule is restated here: the
 // host, and the port, the scheme's default when u names none.
 //
-// The mark used to be u.Host as written, and dialGuarded compares it with
+// The mark used to be u.Host as written, and dial compares it with
 // the address the Transport dials. "http://proxy.corp" is dialed as
 // "proxy.corp:80", so the two never met, and the operator's own proxy on a
 // private or loopback address — the ordinary corporate egress, a local
@@ -354,13 +360,13 @@ func proxyAddr(u *url.URL) string {
 	return stdnet.JoinHostPort(u.Hostname(), port)
 }
 
-// checkDestination refuses a request whose URL resolves to a blocked
+// Check refuses a request whose URL resolves to a blocked
 // address, before anything is sent and before a proxy is even chosen.
 //
 // Without this, a configured proxy turned the blocklist off entirely: the
-// address dialGuarded went on to validate was the proxy's, and the real
+// address dial went on to validate was the proxy's, and the real
 // destination — u.Host — rode inside the CONNECT line untouched by any
-// check in this file. A proxied request never reaches dialGuarded's own
+// check in this file. A proxied request never reaches dial's own
 // resolve-and-pin logic for the target at all, because the address it
 // dials is the proxy's, not the target's, so this is the only check the
 // target ever gets on that path.
@@ -372,26 +378,26 @@ func proxyAddr(u *url.URL) string {
 // routing through a forward proxy at all — rta's own guard does not hold
 // the connection past the CONNECT — and is not something a second lookup
 // here would close.
-func checkDestination(ctx context.Context, u *url.URL) error {
+func (g *Guard) Check(ctx context.Context, u *url.URL) error {
 	host := u.Hostname()
 	if host == "" {
 		return nil
 	}
-	_, err := resolveAndCheck(ctx, host)
+	_, err := g.resolveAndCheck(ctx, host)
 	return err
 }
 
-// dialGuarded is client's Transport.DialContext.
+// dial is Transport's DialContext.
 //
-// A dial to the address withTrustedProxy marked is the environment's own
-// proxy, already accounted for by checkDestination before the request was
+// A dial to the address ThroughProxy marked is the environment's own
+// proxy, already accounted for by Check before the request was
 // sent — the blocklist does not apply a second time to an address the
 // caller never chose. Every other dial is resolved here, checked against
-// isBlockedIP, and — only once none of the addresses it found are blocked —
+// the blocklist, and — only once none of the addresses it found are blocked —
 // made to the specific IP just validated. See the block comment above for
 // why that check has to live here, at dial time, rather than anywhere
 // upstream of it, for a direct (unproxied) connection.
-func dialGuarded(ctx context.Context, network, addr string) (stdnet.Conn, error) {
+func (g *Guard) dial(ctx context.Context, network, addr string) (stdnet.Conn, error) {
 	dialer := &stdnet.Dialer{}
 	// Case-blind, as a host name is: net/http keeps an ASCII host's case as
 	// the URL wrote it, and "PROXY.corp:80" is the same proxy.
@@ -402,7 +408,7 @@ func dialGuarded(ctx context.Context, network, addr string) (stdnet.Conn, error)
 	if err != nil {
 		return nil, err
 	}
-	ips, err := resolveAndCheck(ctx, host)
+	ips, err := g.resolveAndCheck(ctx, host)
 	if err != nil {
 		return nil, err
 	}
@@ -447,21 +453,35 @@ func dialValidated(ctx context.Context, dialer *stdnet.Dialer, network string, i
 	return nil, first
 }
 
-// guardedTransport clones stdhttp.DefaultTransport — keeping its proxy
-// support (rta's http plugin reaching through HTTP(S)_PROXY via
-// DefaultTransport is documented behavior; see textclean.Userinfo) and
-// its connection pooling — and swaps in dialGuarded as the one thing that
-// has to change.
+// Transport clones stdhttp.DefaultTransport — keeping its proxy support (rta's
+// http plugin reaching through HTTP(S)_PROXY via DefaultTransport is documented
+// behavior; see textclean.Userinfo) and its connection pooling — and swaps in
+// dial as the one thing that has to change.
 //
-// Proxy is routed through the proxyFunc var, indirectly, rather than left
-// as the stdhttp.ProxyFromEnvironment value Clone() would otherwise carry
-// over: the closure reads the var on every call, so a test that replaces
-// proxyFunc changes what this Transport actually does, not just what
-// withTrustedProxy computes ahead of it. In production the two are the
-// same function either way.
-func guardedTransport() *stdhttp.Transport {
+// By itself it checks no destination that a proxy is asked for: whoever uses it
+// asks Check and ThroughProxy of each request first.
+func (g *Guard) Transport() *stdhttp.Transport {
 	t := stdhttp.DefaultTransport.(*stdhttp.Transport).Clone()
-	t.DialContext = dialGuarded
-	t.Proxy = func(req *stdhttp.Request) (*url.URL, error) { return proxyFunc(req) }
+	t.DialContext = g.dial
+	// Asked at every call, so that a test that sets Proxy changes what this Transport does,
+	// and not only what ThroughProxy computes ahead of it.
+	t.Proxy = g.ProxyOf
 	return t
+}
+
+// RoundTripper is Transport with both asked of each request it is given, the hops of a
+// redirect among them: for a client that follows one, whose next address is the answer's
+// to choose.
+func (g *Guard) RoundTripper() stdhttp.RoundTripper { return guarded{g, g.Transport()} }
+
+type guarded struct {
+	*Guard
+	next *stdhttp.Transport
+}
+
+func (t guarded) RoundTrip(r *stdhttp.Request) (*stdhttp.Response, error) {
+	if err := t.Check(r.Context(), r.URL); err != nil {
+		return nil, err
+	}
+	return t.next.RoundTrip(t.ThroughProxy(r))
 }
