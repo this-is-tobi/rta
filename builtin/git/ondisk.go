@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	iofs "io/fs"
+	"strconv"
 	"strings"
 
 	"github.com/go-git/go-billy/v5"
@@ -151,7 +152,12 @@ func (s onDisk) Index() (_ *index.Index, err error) {
 	}
 	paths := 0
 	for _, e := range idx.Entries {
-		if paths += len(e.Name) * (strings.Count(e.Name, "/") + 1); paths > maxIndexPaths {
+		if noFileOf(e.Name) {
+			return nil, fmt.Errorf("the index has a path that git keeps no file by: %s", strconv.Quote(e.Name))
+		}
+		// As a comparison is given it, which may be longer.
+		given := standInPath(e.Name)
+		if paths += len(given) * (strings.Count(given, "/") + 1); paths > maxIndexPaths {
 			return nil, errors.New("the index names more directories, or longer paths, than this reads")
 		}
 	}

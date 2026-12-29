@@ -1069,13 +1069,10 @@ func (h *headFiles) tree(dir string) *object.Tree {
 		return t
 	}
 	var t *object.Tree
-	parent, base := pathpkg.Split(dir)
-	if p := h.tree(strings.TrimSuffix(parent, "/")); p != nil {
-		if e := h.find(p, base); e != nil && e.Mode == filemode.Dir {
-			var err error
-			if t, err = object.GetTree(h.store, e.Hash); err != nil {
-				h.lost[dir] = lostAs(err, "what HEAD has in it", e.Hash)
-			}
+	if e := h.at(dir); e != nil && e.Mode == filemode.Dir {
+		var err error
+		if t, err = object.GetTree(h.store, e.Hash); err != nil {
+			h.lost[dir] = lostAs(err, "what HEAD has in it", e.Hash)
 		}
 	}
 	h.dirs[dir] = t
@@ -1088,12 +1085,21 @@ func (h *headFiles) entry(path string) *object.TreeEntry {
 	if h == nil {
 		return nil
 	}
-	dir, name := pathpkg.Split(path)
-	t := h.tree(strings.TrimSuffix(dir, "/"))
-	if t == nil {
-		return nil
+	return h.at(path)
+}
+
+// at is the entry at path, by its last name in the directory before it, or by more of them in
+// one above: a tree written by hand may have an entry called a/b, which git reads as that path.
+func (h *headFiles) at(path string) *object.TreeEntry {
+	for i := len(path); i > 0; {
+		i = strings.LastIndexByte(path[:i], '/')
+		if t := h.tree(path[:max(i, 0)]); t != nil {
+			if e := h.find(t, path[i+1:]); e != nil {
+				return e
+			}
+		}
 	}
-	return h.find(t, name)
+	return nil
 }
 
 // contents is what the blob e names holds; what is how it is named where the
@@ -1482,6 +1488,13 @@ func newWorkingFiles(tree boundDir) *workingFiles {
 }
 
 func (w *workingFiles) at(path string) os.FileInfo {
+	if noFileOf(path) {
+		return nil
+	}
+	return w.look(path)
+}
+
+func (w *workingFiles) look(path string) os.FileInfo {
 	parts := strings.Split(path, "/")
 	dir := ""
 	for _, part := range parts[:len(parts)-1] {
@@ -1507,7 +1520,7 @@ func (w *workingFiles) at(path string) os.FileInfo {
 // holds a checkout of it. One that does not, as a clone leaves it until it is
 // initialised, says nothing of the commit the submodule is at, and git takes the one the
 // index records.
-func (w *workingFiles) checkedOut(path string) bool { return w.at(path+"/.git") != nil }
+func (w *workingFiles) checkedOut(path string) bool { return w.look(path+"/.git") != nil }
 
 // sideSizes is the size of each side of a changed path, 0 for a side that is
 // not there: the blob's recorded size and a stat of the entry on disk, so

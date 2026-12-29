@@ -170,7 +170,9 @@ func TestAnIndexOfLongerPathsThanAnyRealOneIsNotRead(t *testing.T) {
 		"many, their flags longer": {indexOf(4, true, name, 1400), long},
 		"a deep path":              {indexOf(4, false, strings.Repeat("a/", 2000), 1), ""},
 		"a deeper one":             {indexOf(4, false, strings.Repeat("a/", 20000), 1), deep},
-		"in an older version":      {indexOf(2, false, strings.Repeat("a/", 20000), 1), deep},
+		// Each name of it is longer as a comparison is given it (standIn).
+		"names that are not safe": {indexOf(2, false, strings.Repeat(`\/`, 8000), 0), deep},
+		"in an older version":     {indexOf(2, false, strings.Repeat("a/", 20000), 1), deep},
 	} {
 		if err := os.WriteFile(filepath.Join(dir, ".git", "index"), c.index, 0o600); err != nil {
 			t.Fatal(err)
