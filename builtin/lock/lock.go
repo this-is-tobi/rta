@@ -19,6 +19,7 @@ package lock
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -27,6 +28,7 @@ import (
 	rtagrant "github.com/this-is-tobi/rta/builtin/grant"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/lockdown"
+	"github.com/this-is-tobi/rta/internal/near"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
 	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -312,20 +314,31 @@ func runRm(ctx context.Context, req plugin.Request) (view.View, error) {
 	if verr != nil {
 		return nil, verr
 	}
+	lift := func(l lockdown.Lock) string { return "`" + l.LiftCall(req.Surface()) + "`" }
+	list := req.Surface().CapabilityName("lock.list") + " shows the locks that stand"
 	if req.DryRun {
+		locks, verr := lockdown.Load()
+		if verr != nil {
+			return nil, verr
+		}
+		if !slices.ContainsFunc(locks, func(l lockdown.Lock) bool { return l.Kind == kind && l.Name == name }) {
+			return nothingLifted(kind, name, "", stillHeld(over(kind, name, locks), lift), nearest(kind, name, locks, lift, list))
+		}
 		lock := "the lock"
 		if kind == lockdown.KindOperator {
 			lock = "every lock"
 		}
-		return view.Text{Body: fmt.Sprintf("would lift %s on %s, if one stands", lock, said(kind, name))}, nil
+		return view.Text{Body: fmt.Sprintf("would lift %s on %s", lock, said(kind, name))}, nil
 	}
 	lifted, left, verr := lockdown.Remove(kind, name)
 	if verr != nil {
 		return nil, verr
 	}
-	v := rmView(req.Surface(), kind, name, len(lifted) > 0, "", stillHeld(sameKey(lifted, left), func(l lockdown.Lock) string {
-		return "`" + l.LiftCall(req.Surface()) + "`"
-	}))
+	still := stillHeld(append(sameKey(lifted, left), over(kind, name, left)...), lift)
+	if len(lifted) == 0 {
+		return nothingLifted(kind, name, "", still, nearest(kind, name, left, lift, list))
+	}
+	v := rmView(req.Surface(), kind, name, "", still)
 	if len(lifted) > 1 {
 		// Said because one name was asked for, and the row under a cursor is one.
 		by := make([]string, len(lifted))
@@ -354,7 +367,64 @@ func sameKey(lifted, left []lockdown.Lock) []lockdown.Lock {
 	return out
 }
 
-// stillHeld names locks that hold an operator after one on it was lifted, with lift the
+// over is the lock on every agent out of locks, which holds an agent and the calls of a
+// credential whatever else is lifted, and does not reach an operator.
+func over(kind lockdown.Kind, name string, locks []lockdown.Lock) []lockdown.Lock {
+	if kind == lockdown.KindOperator || (kind == lockdown.KindAgent && name == lockdown.Everyone) {
+		return nil
+	}
+	for _, l := range locks {
+		if l.Kind == lockdown.KindAgent && l.Name == lockdown.Everyone {
+			return []lockdown.Lock{l}
+		}
+	}
+	return nil
+}
+
+// nearest is the hint for an unlock that named what is under no lock: the lock of that name
+// on another kind of principal, or the one a slip of the keyboard made it from, with the call
+// that lifts it; then list, which says where to look.
+func nearest(kind lockdown.Kind, name string, locks []lockdown.Lock, lift func(lockdown.Lock) string, list string) string {
+	if len(locks) == 0 {
+		return "no lock stands"
+	}
+	names := map[string]lockdown.Lock{}
+	for _, l := range locks {
+		switch {
+		case l.Name == name && l.Kind != kind:
+			return l.Said() + " is: " + lift(l) + " lifts it; " + list
+		case l.Kind == kind && l.Name != lockdown.Everyone:
+			names[l.Name] = l
+		}
+	}
+	if meant := near.Word(name, slices.Sorted(maps.Keys(names))); meant != "" {
+		return "did you mean " + meant + "? " + lift(names[meant]) + " lifts it; " + list
+	}
+	return list
+}
+
+// nothingLifted answers an unlock that lifted none. Naming a principal that is under no lock
+// is an error, since the lock that was meant is still refusing somebody and an exit of 0 told
+// a script that it was gone; the one on every agent, which names nobody, may simply not stand.
+func nothingLifted(kind lockdown.Kind, name, where, still, hint string) (view.View, error) {
+	if kind == lockdown.KindAgent && name == lockdown.Everyone {
+		return view.KeyValue{Pairs: []view.Pair{{Key: "nothing to lift", Value: "no lock on every agent stands" + where}}}, nil
+	}
+	return nil, notFound(kind, name, where, still, hint)
+}
+
+// notFound is the error for a principal under no lock where, with still the locks that hold it
+// all the same (stillHeld), and hint what to do where none does.
+func notFound(kind lockdown.Kind, name, where, still, hint string) *view.Error {
+	own := ""
+	if still != "" {
+		own, hint = " of its own", "still locked: "+still
+	}
+	return view.Errorf("core.lock.notfound", "%s is under no lock%s%s", said(kind, name), own, where).
+		WithHint(hint).WithInput("name")
+}
+
+// stillHeld names locks that hold a principal after one on it was lifted, with lift the
 // words for the command that lifts one, and "" for none.
 func stillHeld(locks []lockdown.Lock, lift func(lockdown.Lock) string) string {
 	said := make([]string, len(locks))
@@ -398,27 +468,16 @@ func lockedView(sf plugin.Surface, l lockdown.Lock, server, unknown string) view
 	return view.KeyValue{Pairs: pairs}
 }
 
-// rmView is the receipt of a lift; still says which other locks hold the operator after it
+// rmView is the receipt of a lift; still says which other locks hold the principal after it
 // (stillHeld), "" for none.
-func rmView(sf plugin.Surface, kind lockdown.Kind, name string, removed bool, where, still string) view.KeyValue {
+func rmView(sf plugin.Surface, kind lockdown.Kind, name, where, still string) view.KeyValue {
 	who := said(kind, name)
 	if still != "" {
-		done := view.Pair{Key: "lock lifted", Value: who + where}
-		if !removed {
-			done = view.Pair{Key: "nothing to lift", Value: who + " is under no lock placed" + where}
-		}
 		return view.KeyValue{Pairs: []view.Pair{
-			done,
-			{Key: "effect", Value: "none yet: another lock holds the operator, and its next call is still refused"},
+			{Key: "lock lifted", Value: who + where},
+			{Key: "effect", Value: "none yet: another lock holds it, and its next call is still refused"},
 			{Key: "still locked", Value: still},
 		}}
-	}
-	if !removed {
-		was := who + where + " was not locked"
-		if name == lockdown.Everyone && kind == lockdown.KindAgent {
-			was = "no lock on every agent stands" + where
-		}
-		return view.KeyValue{Pairs: []view.Pair{{Key: "nothing to lift", Value: was}}}
 	}
 	pairs := []view.Pair{
 		{Key: "unlocked", Value: who + where},
@@ -610,7 +669,12 @@ func remoteRm(ctx context.Context, req plugin.Request, server, kindRaw, name str
 	if verr := client.Call(ctx, operatorid.VerbLockRm, operatorid.LockRmSpec{Kind: kindRaw, Name: name}, &out); verr != nil {
 		return nil, verr
 	}
-	return rmView(req.Surface(), kind, name, out.Removed, " on "+server, stillHeld(out.Standing, func(l lockdown.Lock) string {
+	where, still := " on "+server, stillHeld(out.Standing, func(l lockdown.Lock) string {
 		return l.LiftOn(req.Surface(), server, client.URL)
-	})), nil
+	})
+	if !out.Removed {
+		return nothingLifted(kind, name, where, still, "`"+req.Surface().Call("lock.list", plugin.Arg{Name: "server", Value: server})+
+			"` shows the locks that stand there")
+	}
+	return rmView(req.Surface(), kind, name, where, still), nil
 }

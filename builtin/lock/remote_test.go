@@ -180,14 +180,28 @@ func TestRemoteLockAddListAndRmEndToEnd(t *testing.T) {
 	if locks, _ := lockdown.Load(); len(locks) != 0 {
 		t.Errorf("the lock survived a remote rm: %+v", locks)
 	}
-	v, err = capByID(t, "lock.rm").Run(ctx, remoteReq(map[string]any{
+	_, err = capByID(t, "lock.rm").Run(ctx, remoteReq(map[string]any{
 		"kind": "agent", "name": "claude", "server": "lab", "passphrase": "correct horse",
 	}))
-	if err != nil {
-		t.Fatal(err)
+	if verr, ok := err.(*view.Error); !ok || verr.Code != "core.lock.notfound" || verr.Message != "agent claude is under no lock on lab" ||
+		!strings.Contains(verr.Hint, "lock.list server=lab") {
+		t.Errorf("second rm = %v", err)
 	}
-	if got := pairValue(t, v, "nothing to lift"); got != "agent claude on lab was not locked" {
-		t.Errorf("second rm = %q", got)
+
+	// The lock on every agent there holds this one, whoever placed it.
+	everyone, verr := lockdown.Build("agent", lockdown.Everyone, "", "", "terminal")
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	if verr := lockdown.Add(everyone); verr != nil {
+		t.Fatal(verr)
+	}
+	_, err = capByID(t, "lock.rm").Run(ctx, remoteReq(map[string]any{
+		"kind": "agent", "name": "claude", "server": "lab", "passphrase": "correct horse",
+	}))
+	if verr, ok := err.(*view.Error); !ok || verr.Message != "agent claude is under no lock of its own on lab" ||
+		verr.Hint != "still locked: every agent (by terminal) — `rta lock rm --all` at that machine's terminal lifts it" {
+		t.Errorf("rm under the lock on every agent = %v", err)
 	}
 }
 

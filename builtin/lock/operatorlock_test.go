@@ -116,7 +116,8 @@ func TestAKeyLockedUnderAnotherNameIsSaidToBeHeldStill(t *testing.T) {
 		t.Errorf("still locked = %q, want the lock on dee alone", got)
 	}
 	// A server says the same of a key it placed no lock on.
-	if got := pairValue(t, rmView(plugin.SurfaceCLI, lockdown.KindOperator, "dee", false, " on lab", "operator dana"), "nothing to lift"); got != "operator dee is under no lock placed on lab" {
-		t.Errorf("nothing to lift = %q", got)
+	if verr := notFound(lockdown.KindOperator, "dee", " on lab", "operator dana", ""); verr.Message != "operator dee is under no lock of its own on lab" ||
+		verr.Hint != "still locked: operator dana" {
+		t.Errorf("nothing to lift = %q (%q)", verr.Message, verr.Hint)
 	}
 }
