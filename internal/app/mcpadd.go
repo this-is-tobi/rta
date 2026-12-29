@@ -78,9 +78,8 @@ func newMCPAddCommand(opts *globalOpts) *cobra.Command {
 					" --secret <key> -- <command>`")
 		},
 		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
-			// Not ArgsLenAtDash, which says nothing while a line is completed.
 			switch {
-			case slices.Contains(os.Args[:len(os.Args)-1], "--"):
+			case inCommandLine():
 				return nil, cobra.ShellCompDirectiveDefault
 			case len(args) == 0:
 				return clientCompletions(), cobra.ShellCompDirectiveNoFileComp

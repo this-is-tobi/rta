@@ -1204,6 +1204,7 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 	pf.StringSlice("columns", nil, "narrow every table to these columns, in this order, in every format (id,status)")
 	pf.BoolVarP(&opts.yes, "yes", "y", false, "skip confirmation prompts")
 	pf.BoolVar(&opts.dryRun, "dry-run", false, "report what would happen without doing it")
+	offerNoFiles(root)
 	// A closed set of five, inherited by every command in the tree — the same
 	// case Field.Options already gets for free on a plugin's own inputs, which
 	// is what makes its absence here conspicuous rather than acceptable.

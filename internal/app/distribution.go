@@ -1122,6 +1122,13 @@ func newPluginIndexCommand(opts *globalOpts) *cobra.Command {
 			"repository: it is the first-party index rta knows by name, and the\n" +
 			"name is reserved for it.",
 		Args: cobra.RangeArgs(1, 2),
+		// The repository is an address, or a clone on this machine.
+		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+			if len(args) == 1 {
+				return nil, cobra.ShellCompDirectiveFilterDirs
+			}
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			repository := ""
 			if len(args) == 2 {
@@ -1419,6 +1426,8 @@ func newPluginManifestCommand(opts *globalOpts) *cobra.Command {
 		"where the binary sits inside a .tar.gz artifact (default: rta-plugin-<name>)")
 	cmd.Flags().StringVar(&indexDir, "index", "",
 		"index directory to write index/<name>.yaml into, instead of printing")
+	completeFiles(cmd, "platform", "checksums")
+	completeDirs(cmd, "index")
 	return cmd
 }
 

@@ -970,11 +970,8 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 		"also ring this machine's desktop notification when a call is parked")
 	cmd.Flags().IntVar(&maxResultMiB, "max-result", plugin.DefaultResultLimit>>20,
 		"the most a result may be, in MiB, before it is withheld and the caller told how to ask for less")
-	// A root is a directory, and the shell has the list.
-	completeFlag(cmd, "root",
-		func(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
-			return nil, cobra.ShellCompDirectiveFilterDirs
-		})
+	completeDirs(cmd, "root")
+	completeFiles(cmd, tokenFileFlag, operatorsFlag)
 	completeFlag(cmd, "area", completeAreas(reg))
 	return cmd
 }
