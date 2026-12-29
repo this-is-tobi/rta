@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -416,6 +417,10 @@ func (c Config) TrustedDashboard() Dashboard { return c.TrustedDashboardFor("") 
 // portable setups).
 func Path() string { return paths.ConfigFile() }
 
+// writtenTwice finds the key in the parser's sentence about one that is there
+// already.
+var writtenTwice = regexp.MustCompile(`"([^"]*)" already defined`)
+
 // parseHint turns the YAML parser's own message into a next step.
 //
 // A repeated mapping key earns its own sentence because the general advice is
@@ -425,15 +430,19 @@ func Path() string { return paths.ConfigFile() }
 // It is also the one parse error rta's own writers cannot produce — a
 // profile's plugins: block is a Go map, so marshalling it can only ever emit a
 // key once. Reaching this means the file was edited by hand, and in practice
-// for one reason: a connection is keyed by plugin namespace and pin, so
-// somebody adding a second database of the same kind copies the block and gets
-// a second `pg@<digest>:` that collides with the first instead of joining it.
-// Saying so is the difference between a fix and an afternoon.
+// for one of two reasons. A key was added without seeing that it was there
+// already; or a connection, which is keyed by plugin namespace and pin, was
+// copied to add a second database of the same kind, and its `pg@<digest>:`
+// collides with the first instead of joining it. The second is told by the pin
+// in the key, and gets the name that keeps two connections apart: saying so is
+// the difference between a fix and an afternoon.
 func parseHint(err error) string {
-	if strings.Contains(err.Error(), "already defined") {
-		return "a profile holds one connection per plugin, keyed `<plugin>@<digest>`, so a " +
-			"second connection for the same plugin replaces that key rather than adding to " +
-			"it — give each one its own profile instead of repeating the key"
+	if twice := writtenTwice.FindStringSubmatch(err.Error()); twice != nil {
+		if plugin, _, pin := SplitKey(twice[1]); pin != "" {
+			return fmt.Sprintf("two connections of one plugin are told apart by a name after the plugin's own: "+
+				"write the second as `%s/<name>@%s`", plugin, pin)
+		}
+		return "a key stands once in its block: keep one of the two, or put what both hold under one"
 	}
 	return "fix it — `rta config edit` opens the file and says what is wrong when you save; `rta config schema` lists every key it reads"
 }
