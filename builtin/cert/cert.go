@@ -689,8 +689,8 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 	leaf := o.leaf()
 	sum := sha256.Sum256(leaf.Raw)
 	pairs := []view.Pair{
-		{Key: "subject", Value: orEmpty(certname.Subject(leaf))},
-		{Key: "issuer", Value: orEmpty(certname.Issuer(leaf))},
+		{Key: "subject", Value: certname.OrEmpty(certname.Subject(leaf))},
+		{Key: "issuer", Value: certname.OrEmpty(certname.Issuer(leaf))},
 		{Key: "serial", Value: serialHex(leaf.SerialNumber)},
 		{Key: "not-before", Value: leaf.NotBefore.Format(time.RFC3339)},
 		{Key: "not-after", Value: leaf.NotAfter.Format(time.RFC3339)},
@@ -1314,16 +1314,6 @@ func protocolOf(version uint16) string {
 		return tls.VersionName(version) + " — deprecated, upgrade to TLS 1.2+"
 	}
 	return tls.VersionName(version)
-}
-
-// orEmpty says an empty distinguished name is empty. A certificate may carry
-// no subject at all (its names are all in the SAN), and a row with nothing
-// after its key reads as one that failed to print.
-func orEmpty(dn string) string {
-	if dn == "" {
-		return "(empty)"
-	}
-	return dn
 }
 
 func humanUntil(t time.Time) string { return untilAt(t, time.Now()) }

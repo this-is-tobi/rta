@@ -113,3 +113,13 @@ func Subject(c *x509.Certificate) string { return dn(c.RawSubject, c.Subject) }
 
 // Issuer is c's issuer, written whole.
 func Issuer(c *x509.Certificate) string { return dn(c.RawIssuer, c.Issuer) }
+
+// OrEmpty says an empty distinguished name is empty. A certificate may carry
+// no subject at all (its names are all in the SAN), and a row with nothing
+// after its key reads as one that failed to print.
+func OrEmpty(dn string) string {
+	if dn == "" {
+		return "(empty)"
+	}
+	return dn
+}
