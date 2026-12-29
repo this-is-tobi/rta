@@ -2,11 +2,13 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/this-is-tobi/rta/internal/charset"
 	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/plugintrust"
 	"github.com/this-is-tobi/rta/internal/registry"
@@ -195,14 +197,22 @@ func runPluginUpgradeAll(cmd *cobra.Command, opts *globalOpts, index string) err
 	if _, verr := plugindist.ReadLockForChange(); verr != nil {
 		return verr
 	}
-	sweep := plugindist.UpgradeAll
+	sweep := upgradeEveryPlugin
 	if opts.dryRun {
-		sweep = plugindist.PreviewUpgradeAll
+		sweep = previewUpgradeEveryPlugin
 	}
 	outcomes := sweep(cmd.Context(), index)
 	v, verr := upgradeAllView(outcomes, sweepLeftBehind(outcomes, opts.dryRun), opts.dryRun)
 	if renderErr := renderView(cmd, opts, v); renderErr != nil {
 		return renderErr
+	}
+	// Beside the table and not in it, so the answer a script reads keeps its shape,
+	// and only for a person: "up to date" on a row is about the copy of the index
+	// that was read, which `upgrade <name>` says in its own receipt.
+	if opts.output == "pretty" && slices.ContainsFunc(outcomes, func(o plugindist.UpgradeOutcome) bool {
+		return o.Problem == nil && o.UpToDate
+	}) {
+		fmt.Fprintln(cmd.ErrOrStderr(), charset.Shown(os.Getenv, "up to date by each index "+asLastUpdated))
 	}
 	if verr != nil {
 		return verr
