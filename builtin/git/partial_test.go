@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -20,6 +21,10 @@ const fetchedFromOrigin = "this is a partial clone: git fetches the objects it l
 func historyToFilter(t *testing.T) string {
 	t.Helper()
 	src := t.TempDir()
+	// Two answers about a commit of this second are not the same once the next one begins.
+	old := time.Now().Add(-50 * time.Hour).Format(time.RFC3339)
+	t.Setenv("GIT_AUTHOR_DATE", old)
+	t.Setenv("GIT_COMMITTER_DATE", old)
 	byGit(t, src, "init", "-q", "-b", "main", ".")
 	byGit(t, src, "config", "uploadpack.allowFilter", "true")
 	for _, content := range []string{"one\n", "one\ntwo\n", "one\ntwo\nthree\n"} {
