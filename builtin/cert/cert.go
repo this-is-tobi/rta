@@ -806,15 +806,15 @@ func usagePairs(c *x509.Certificate) []view.Pair {
 func nameOf(c *x509.Certificate) string {
 	switch {
 	case c.Subject.CommonName != "":
-		return c.Subject.CommonName
+		return plugin.ListedName(c.Subject.CommonName)
 	case certname.Subject(c) != "":
 		return certname.Subject(c)
 	case len(c.DNSNames) > 0:
-		return c.DNSNames[0]
+		return plugin.ListedName(c.DNSNames[0])
 	case len(c.IPAddresses) > 0:
 		return c.IPAddresses[0].String()
 	case len(c.EmailAddresses) > 0:
-		return c.EmailAddresses[0]
+		return plugin.ListedName(c.EmailAddresses[0])
 	}
 	return "serial " + serialHex(c.SerialNumber)
 }
@@ -867,7 +867,7 @@ func namePairs(c *x509.Certificate) []view.Pair {
 	var pairs []view.Pair
 	add := func(key string, names []string) {
 		if len(names) > 0 {
-			pairs = append(pairs, view.Pair{Key: key, Value: strings.Join(names, ", ")})
+			pairs = append(pairs, view.Pair{Key: key, Value: listed(names)})
 		}
 	}
 	add("dns-names", c.DNSNames)
@@ -883,6 +883,15 @@ func namePairs(c *x509.Certificate) []view.Pair {
 	}
 	add("uris", uris)
 	return pairs
+}
+
+// listed is the names of a certificate on one line, each as a list of names writes it.
+func listed(names []string) string {
+	shown := make([]string, len(names))
+	for i, name := range names {
+		shown[i] = plugin.ListedName(name)
+	}
+	return strings.Join(shown, ", ")
 }
 
 func runChain(ctx context.Context, req plugin.Request) (view.View, error) {

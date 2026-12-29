@@ -82,7 +82,7 @@ func attribute(a pkix.AttributeTypeAndValue) string {
 		kind = strings.TrimSuffix(asPkix(a.Type, ""), "=")
 	}
 	value := strings.TrimPrefix(asPkix(asn1.ObjectIdentifier{2, 5, 4, 3}, fmt.Sprint(a.Value)), "CN=")
-	return kind + "=" + hexControls(value)
+	return kind + "=" + OneLine(value)
 }
 
 // asPkix is one attribute as pkix writes it.
@@ -90,11 +90,15 @@ func asPkix(oid asn1.ObjectIdentifier, value string) string {
 	return pkix.RDNSequence{{{Type: oid, Value: value}}}.String()
 }
 
-// hexControls writes each control character as its octets, \0A for a line break,
+// OneLine writes each control character as its octets, \0A for a line break,
 // which RFC 4514 requires of a NUL and allows of the rest. A name holds whatever
 // the maker of a certificate put in it, and a line break in one would add rows
-// of its own to what a person reads before trusting it.
-func hexControls(s string) string {
+// of its own to what a person reads before trusting it. An error that quotes
+// a name, as the check of macOS does, needs it as much.
+//
+// A name on its own, one of the SAN's or a common name in a tree, is what every
+// list of a stranger's names writes: plugin.ListedName.
+func OneLine(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		if !unicode.IsControl(r) {

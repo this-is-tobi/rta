@@ -25,7 +25,10 @@ func CertNames(cert *x509.Certificate) string {
 	if cert == nil {
 		return "another name"
 	}
-	names := slices.Clone(cert.DNSNames)
+	names := make([]string, 0, len(cert.DNSNames)+len(cert.IPAddresses))
+	for _, name := range cert.DNSNames {
+		names = append(names, ListedName(name))
+	}
 	for _, ip := range cert.IPAddresses {
 		names = append(names, ip.String())
 	}

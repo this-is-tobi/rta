@@ -13,6 +13,7 @@ import (
 	"crypto/x509"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/certname"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -59,7 +60,7 @@ func Chain(certs []*x509.Certificate, host string) string {
 // compliant" and nothing more. Verify's error is handed over as a handshake
 // carries it, since the hint reads the certificate the server sent.
 func invalid(certs []*x509.Certificate, err error) string {
-	reason := "INVALID: " + err.Error()
+	reason := "INVALID: " + certname.OneLine(err.Error())
 	sent := &tls.CertificateVerificationError{UnverifiedCertificates: certs, Err: err}
 	if hint := plugin.CertPolicyHint(sent); hint != "" {
 		reason += " — " + hint

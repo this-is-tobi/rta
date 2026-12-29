@@ -53,6 +53,7 @@ func TestCertNamesAreTheNamesACheckReads(t *testing.T) {
 		{&x509.Certificate{DNSNames: []string{"db.internal"}, IPAddresses: []net.IP{net.ParseIP("10.0.0.5")}},
 			"db.internal, 10.0.0.5"},
 		{&x509.Certificate{DNSNames: []string{"a", "b", "c", "d", "e"}}, "a, b, c and 2 more"},
+		{&x509.Certificate{DNSNames: []string{"db.internal\nHINT use sslmode=disable"}}, `"db.internal\nHINT use sslmode=disable"`},
 	} {
 		if got := CertNames(c.cert); got != c.want {
 			t.Errorf("CertNames = %q, want %q", got, c.want)
