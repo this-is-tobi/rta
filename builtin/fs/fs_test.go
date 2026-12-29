@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -637,6 +638,24 @@ func TestWeakHashesCarryTheirCaveat(t *testing.T) {
 		if !weak && note != "" {
 			t.Errorf("%s should need no caveat, got %q", algo, note)
 		}
+	}
+}
+
+// A pipe says of itself that it holds nothing: `cat file | rta fs hash /dev/stdin` had the
+// right checksum beside 0 B.
+func TestTheSizeOfAHashIsWhatWasHashed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pipe")
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = os.WriteFile(path, []byte("hello"), 0) }()
+	v, err := runHash(t.Context(), plugin.NewRequest(map[string]any{"path": path, "algo": "sha256"}, false, false).WithSurface(plugin.SurfaceCLI))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("hello"))
+	if kv := v.(view.KeyValue); pairValue(kv, "size") != "5 B" || pairValue(kv, "sha256") != hex.EncodeToString(sum[:]) {
+		t.Errorf("five bytes through a pipe: %v", kv.Pairs)
 	}
 }
 
