@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -415,11 +417,13 @@ func LoadTokenFile(path string) (tokens map[string]string, groupReadable bool, e
 // OIDCVerifier builds a verifier for the bearer tokens issuer signs, accepted
 // only for audience and only for one of subjects.
 //
-// What it verifies is a signed JWT, offline, against the keys the issuer
-// publishes: go-oidc's ID-token verifier, which checks the signature, iss,
-// aud, exp and nbf and nothing else, so a JWT access token passes exactly
-// when an ID token with the same claims would. typ, azp and scope are never
-// read. An opaque access token, or an encrypted one, does not parse and is
+// What it verifies is a signed JWT, against the keys the issuer publishes:
+// go-oidc's ID-token verifier, which checks the signature, iss, aud, exp and
+// nbf and nothing else, so a JWT access token passes exactly when an ID token
+// with the same claims would. typ, azp and scope are never read. The keys are
+// fetched for the first token and kept, and again only for one that none of
+// them signs (pacedKeys), so a token costs no round trip once its key is
+// known. An opaque access token, or an encrypted one, does not parse and is
 // refused, because nothing here does RFC 7662 introspection: that would put a
 // client secret on this server and a round trip to the issuer in front of
 // every call, for the identity providers that issue JWT access tokens anyway.
@@ -476,14 +480,8 @@ func OIDCVerifier(ctx context.Context, issuer, audience string, subjects []strin
 	fetch := secureFetch{next: oidcTransport(), plainLoopback: plain}
 	discoverCtx, cancel := context.WithTimeout(ctx, oidcDiscoveryTimeout)
 	defer cancel()
-	// The provider keeps the client it was discovered with, and every later
-	// fetch of the signing keys goes through it too (go-oidc's remote key set).
-	// It keeps the client alone, and not the context, so the bound on those is
-	// the client's own.
-	discoverCtx = oidc.ClientContext(discoverCtx, &http.Client{
-		Timeout: oidcDiscoveryTimeout, Transport: wordedFetch{&http.Client{Transport: fetch}},
-	})
-	provider, err := oidc.NewProvider(discoverCtx, issuer)
+	worded := wordedFetch{&http.Client{Transport: fetch}}
+	provider, err := oidc.NewProvider(oidc.ClientContext(discoverCtx, &http.Client{Transport: worded}), issuer)
 	if err != nil {
 		return nil, fmt.Errorf("oidc: discovery against %s: %w", issuer, err)
 	}
@@ -501,7 +499,22 @@ func OIDCVerifier(ctx context.Context, issuer, audience string, subjects []strin
 		return nil, fmt.Errorf("oidc: %s names its signing keys at %q, and they are not fetched from there: %w — "+
 			"the identity provider's discovery document has to name an https address", issuer, discovered.Keys, err)
 	}
-	verify := provider.Verifier(&oidc.Config{ClientID: audience}).Verify
+	// The client every request for the signing keys is made with. go-oidc's key set
+	// drops the deadline of the context it is given, so the bound on them is the
+	// client's own.
+	keysCtx := oidc.ClientContext(ctx, &http.Client{Timeout: oidcDiscoveryTimeout, Transport: &pacedKeys{next: worded}})
+	signed := provider.VerifierContext(keysCtx, &oidc.Config{ClientID: audience})
+	// The same checks without the signature's, made first and only to refuse: a
+	// token that says itself it is not for this server is not worth asking the
+	// issuer for a key. go-oidc's own rather than a reading of the claims here,
+	// which could come to refuse what signed accepts.
+	claims := provider.Verifier(&oidc.Config{ClientID: audience, InsecureSkipSignatureCheck: true})
+	verify := func(ctx context.Context, token string) (*oidc.IDToken, error) {
+		if _, err := claims.Verify(ctx, token); err != nil {
+			return nil, err
+		}
+		return signed.Verify(ctx, token)
+	}
 	allowed := make(map[string]bool, len(subjects))
 	for _, s := range subjects {
 		allowed[s] = true
@@ -598,6 +611,61 @@ func (f wordedFetch) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, redirect.Cause(r.URL.String(), err)
 	}
 	return resp, nil
+}
+
+// pacedKeys is the transport of the requests for the signing keys, and of nothing
+// else: one goes out every keysApart at most, and one that comes sooner is answered
+// with what the last one got.
+//
+// go-oidc asks for the keys whenever none it holds signs a token, which is how it
+// learns of a new one, and that is before anything has shown who made the token. So
+// each one somebody made up cost the identity provider a request, and a provider that
+// limits how often it is asked could then refuse the ones that matter. A new key is
+// learnt at worst keysApart late, by whichever token asks next.
+//
+// Answered again, and not refused. go-oidc looks at the keys it holds and then asks,
+// so of two tokens that are the first at once, one may ask just after the other was
+// answered, and its key is in that answer. A failure is answered again too: a provider
+// in trouble is not asked by every token.
+type pacedKeys struct {
+	next http.RoundTripper
+
+	mu     sync.Mutex
+	asked  time.Time
+	answer http.Response
+	body   []byte
+	err    error
+}
+
+// keysApart is from the start of one request for the signing keys to the next. A
+// variable, so that a test need not wait.
+var keysApart = 5 * time.Second
+
+func (p *pacedKeys) RoundTrip(r *http.Request) (*http.Response, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.asked.IsZero() || time.Since(p.asked) >= keysApart {
+		p.asked = time.Now()
+		p.ask(r)
+	}
+	if p.err != nil {
+		return nil, p.err
+	}
+	again := p.answer
+	again.Body = io.NopCloser(bytes.NewReader(p.body))
+	return &again, nil
+}
+
+// ask makes the request and keeps what it got, the body read, since a body is read once.
+func (p *pacedKeys) ask(r *http.Request) {
+	resp, err := p.next.RoundTrip(r)
+	if err != nil {
+		p.err = err
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+	p.answer = *resp
+	p.body, p.err = io.ReadAll(resp.Body)
 }
 
 // oidcTransport is what secureFetch sends through: the default transport's
