@@ -1396,6 +1396,37 @@
     }
   },
   {
+    "name": "net_domain",
+    "description": "When a domain ends, who it is registered with, its name servers and locks\n\nThe name may be any host in the domain; only the registered part is sent. `ends` is graded, and days_left in `numbers` counts down to it. A domain nobody has fails with net.domain.unregistered. Who holds it is not shown.\n\nAlso called: whois, rdap, registrar, expiry, renew.\n\nSafety: read.\n\nRequires a grant.",
+    "read_only_hint": true,
+    "idempotent_hint": true,
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "the domain, or a host in it: example.com, www.example.com",
+          "type": "string"
+        },
+        "timeout": {
+          "default": "15s",
+          "description": "how long the registry has to answer (with its unit, e.g. 30s, 5m; from 1s to 2m)",
+          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|µs|μs|ms|s|m|h|d|w))+)$",
+          "type": "string"
+        },
+        "warn-within": {
+          "default": "30d",
+          "description": "flag a domain that ends within this long, such as 30d (with its unit, e.g. 30s, 5m; from 1d to 730d)",
+          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|µs|μs|ms|s|m|h|d|w))+)$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  {
     "name": "net_ping",
     "description": "Ping a host and report latency statistics\n\nSafety: read.\n\nRequires a grant.",
     "read_only_hint": true,

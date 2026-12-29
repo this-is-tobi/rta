@@ -53,6 +53,7 @@ The words this documentation uses in one particular way, and the acronyms it ass
 - **OWASP** — the Open Worldwide Application Security Project, whose Top 10 categories (`A01:2025`) an `rta audit` finding cites.
 - **PDF** — Portable Document Format; the `pdf` plugin reads a PDF's text, shows a page as it looks and rearranges its pages, with the parser run in a WebAssembly sandbox. [Using plugins](../40-plugins/10-plugins.md)
 - **RBAC** — role-based access control; in Kubernetes, what decides who may read which resource, and what rta's `kube` plugin leaves to the cluster. [Kubernetes](../30-boundary/80-kubernetes.md)
+- **RDAP** — Registration Data Access Protocol, how the registry of a domain is asked about it, and what took the place of whois; `rta net domain` asks over it.
 - **RESP** — the REdis Serialization Protocol; the `redis` plugin speaks it itself rather than linking a client library.
 - **REST** — the style of HTTP API that names a thing by its URL and acts on it with `GET`, `POST`, `PUT` and `DELETE`; `rta http` is a client for one.
 - **RFC** — Request for Comments, the numbered series the internet's standards are published in; RFC 3339 is how a table's times with a zone are valued in `-o json`, `2026-10-31T13:02:00Z`.

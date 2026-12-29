@@ -977,7 +977,7 @@
             },
             "^net(@[0-9a-f]+)?$": {
               "additionalProperties": false,
-              "description": "Network diagnostics: ping, DNS, ports, hosts file",
+              "description": "Network diagnostics: ping, DNS, domains, ports, hosts file",
               "properties": {
                 "dns": {
                   "additionalProperties": false,
@@ -1002,6 +1002,36 @@
                 "dns.timeout": {
                   "default": "5s",
                   "description": "query timeout (a duration with its unit, such as 30s, 5m or 2h; from 1s to 2m) (read by net.dns)",
+                  "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|\u00b5s|\u03bcs|ms|s|m|h|d|w))+)$",
+                  "type": "string"
+                },
+                "domain": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "timeout": {
+                      "default": "15s",
+                      "description": "how long the registry has to answer (a duration with its unit, such as 30s, 5m or 2h; from 1s to 2m) (read by net.domain)",
+                      "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|\u00b5s|\u03bcs|ms|s|m|h|d|w))+)$",
+                      "type": "string"
+                    },
+                    "warn-within": {
+                      "default": "30d",
+                      "description": "flag a domain that ends within this long, such as 30d (a duration with its unit, such as 30s, 5m or 2h; from 1d to 730d) (read by net.domain)",
+                      "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|\u00b5s|\u03bcs|ms|s|m|h|d|w))+)$",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "domain.timeout": {
+                  "default": "15s",
+                  "description": "how long the registry has to answer (a duration with its unit, such as 30s, 5m or 2h; from 1s to 2m) (read by net.domain)",
+                  "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|\u00b5s|\u03bcs|ms|s|m|h|d|w))+)$",
+                  "type": "string"
+                },
+                "domain.warn-within": {
+                  "default": "30d",
+                  "description": "flag a domain that ends within this long, such as 30d (a duration with its unit, such as 30s, 5m or 2h; from 1d to 730d) (read by net.domain)",
                   "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|\u00b5s|\u03bcs|ms|s|m|h|d|w))+)$",
                   "type": "string"
                 },

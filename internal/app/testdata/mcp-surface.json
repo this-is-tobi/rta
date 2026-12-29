@@ -1805,6 +1805,37 @@
     }
   },
   {
+    "name": "net_domain",
+    "description": "When a domain ends, who it is registered with, its name servers and locks\n\nThe name may be any host in the domain; only the registered part is sent. `ends` is graded, and days_left in `numbers` counts down to it. A domain nobody has fails with net.domain.unregistered. Who holds it is not shown.\n\nAlso called: whois, rdap, registrar, expiry, renew.\n\nSafety: read.\n\nRequires a grant.",
+    "read_only_hint": true,
+    "idempotent_hint": true,
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "the domain, or a host in it: example.com, www.example.com",
+          "type": "string"
+        },
+        "timeout": {
+          "default": "15s",
+          "description": "how long the registry has to answer (with its unit, e.g. 30s, 5m; from 1s to 2m)",
+          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|µs|μs|ms|s|m|h|d|w))+)$",
+          "type": "string"
+        },
+        "warn-within": {
+          "default": "30d",
+          "description": "flag a domain that ends within this long, such as 30d (with its unit, e.g. 30s, 5m; from 1d to 730d)",
+          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|µs|μs|ms|s|m|h|d|w))+)$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  {
     "name": "net_hosts_add",
     "description": "Point a hostname at an address in the hosts file\n\nA name resolves to one address, so this takes the name away from any other active entry rather than leaving two that race. Everything else in the file (comments, ordering, spacing) survives untouched, and the previous version is saved before the write. Destructive rather than write: it rewrites a root-owned file that governs name resolution for every process on the machine, and a wrong entry silently reroutes traffic instead of failing.\n\nSafety: destructive.\n\nRequires a grant.",
     "destructive_hint": true,

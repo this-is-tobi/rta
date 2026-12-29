@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"golang.org/x/net/dns/dnsmessage"
 
@@ -114,11 +113,7 @@ func questionFor(sf plugin.Surface, name, rtype string) (dnsmessage.Name, *view.
 		}
 		return dnsmessage.MustNewName(reverseName(ip)), nil
 	}
-	ascii := name
-	if strings.ContainsFunc(name, func(r rune) bool { return r > unicode.MaxASCII }) {
-		ascii = textclean.ASCIIHost(name)
-	}
-	ascii = strings.TrimSuffix(ascii, ".")
+	ascii := asciiName(name)
 	if !isQueryName(ascii) && name != "." {
 		return dnsmessage.Name{}, view.Errorf("net.dns.badname", "%q is not a name DNS can be asked for", shown).
 			WithHint("a name is labels of at most 63 letters, digits, hyphens and underscores, or * for a wildcard, joined by dots — " +

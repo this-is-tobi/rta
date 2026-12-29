@@ -42,7 +42,7 @@ var (
 func Plugin() plugin.Plugin {
 	return plugin.Plugin{
 		Name:    "net",
-		Summary: "Network diagnostics: ping, DNS, ports, hosts file",
+		Summary: "Network diagnostics: ping, DNS, domains, ports, hosts file",
 		Renamed: map[string]string{"dns.server": "dns.resolver"},
 		Capabilities: []plugin.Capability{
 			{
@@ -173,6 +173,7 @@ func Plugin() plugin.Plugin {
 				},
 				Run: runDNS,
 			},
+			domainCapability(),
 			{
 				ID:         "net.trace",
 				Summary:    "Trace the route to a host, hop by hop",
