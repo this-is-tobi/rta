@@ -47,7 +47,8 @@ func statusCapability() plugin.Capability {
 			"another commit, or with a change inside it, is listed as modified, honouring its ignore setting. " +
 			"A file taken out of the index and kept on disk (`git rm --cached`) is the two rows git prints, " +
 			"the `D` that is staged and the untracked file. An untracked directory with a repository of its own, a " +
-			"clone or a worktree kept inside the checkout, is one row, `name/`, as git lists it. " +
+			"clone or a worktree kept inside the checkout, is one row, `name/`, as git lists it, and one that " +
+			"cannot be read is named in a warning. " +
 			"A file is compared as git stores it: its line endings, its `$Id$` under `ident`, and UTF-16 or UTF-32 " +
 			"as UTF-8 under `working-tree-encoding` (.gitattributes, core.attributesFile, core.autocrlf); one git " +
 			"reads through a filter first, as git-lfs has it do, is `not compared` where its bytes differ, since a filter " +
@@ -168,6 +169,15 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 			Hint:    "`git status` compares each file as git stores it",
 		})
 	}
+	if len(notes.unlisted) > 0 {
+		t.Warnings = append(t.Warnings, view.Error{
+			Code:    "git.status.unlisted",
+			Message: notes.unlisted.String(),
+			Hint: "`git status` passes over " + format.Plural(len(notes.unlisted), "it", "them") + " too: make " +
+				format.Plural(len(notes.unlisted), "it", "them") + " readable, or add an ignore rule for what is none of the repository's",
+		})
+		t.Empty = "nothing to list, and not all of the working tree could be read"
+	}
 	t.Warnings = append(t.Warnings, notComparedWarnings(notes.through)...)
 	if len(notes.lost) > 0 {
 		t.Warnings = append(t.Warnings, notes.lost.warning())
@@ -206,11 +216,13 @@ func worktreeStatus(ctx context.Context, deadline time.Time, repo *git.Repositor
 
 // statusNotes is what a status could not settle, for its reader to be told
 // beside it: the ignore files and the attribute files it did not apply, what git
-// reads each file it left not compared through (notCompared), and the directories of
-// HEAD that could not be read (takeLost). And checkouts is what each submodule's directory
+// reads each file it left not compared through (notCompared), the directories of
+// HEAD that could not be read (takeLost), and those of the working tree that could not be
+// listed (unlistedDirs). And checkouts is what each submodule's directory
 // holds, for a diff to name.
 type statusNotes struct {
 	ignores, attributes unapplied
+	unlisted            unlistedDirs
 	through             map[string]readThrough
 	lost                lostDirs
 	checkouts           map[string]checkout
@@ -254,8 +266,10 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	look := &beneathRoots{req: req}
 	defer look.close()
 	var opened, whole []string
+	unlisted := unlistedDirs{}
 	reader, err := git.Open(storer, statusFiles{Filesystem: disk, budget: budget, opened: &opened, entryOf: entryOf,
-		tracks: indexHolds(idx), ignored: read.ignored, nested: nestedRepositories{root: root, look: look}, whole: &whole})
+		tracks: indexHolds(idx), ignored: read.ignored, nested: nestedRepositories{root: root, look: look}, whole: &whole,
+		unlisted: unlisted})
 	if err != nil {
 		return nil, notes, err
 	}
@@ -316,7 +330,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	if name, found := firstControlPath(maps.Keys(status)); found {
 		return nil, notes, controlPathError{name, status[name]}
 	}
-	notes.ignores = read.unapplied()
+	notes.ignores, notes.unlisted = read.unapplied(), unlisted
 	return status, notes, nil
 }
 

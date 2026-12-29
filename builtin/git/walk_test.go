@@ -5,11 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/go-git/go-billy/v5"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // What git ignores is not walked, and the answer is git's all the same: about a file it
@@ -157,5 +159,59 @@ func TestAnIgnoredDirectoryThatMayNotBeReadIsNothingToSay(t *testing.T) {
 		if len(tbl.Rows) != 1 || tbl.Rows[0][0] != "new.txt" || len(tbl.Warnings) != 0 {
 			t.Errorf("%v: rows %v, warnings %v, want new.txt alone", r.Surface(), tbl.Rows, tbl.Warnings)
 		}
+	}
+}
+
+// git passes over one that nothing ignores, with a warning, and so does each answer about
+// the working tree here.
+func TestAnUntrackedDirectoryThatMayNotBeReadIsNamed(t *testing.T) {
+	dir, repo := testRepo(t)
+	commitFile(t, repo, dir, "a.txt", "v1\n", "initial")
+	writeFile(t, dir, "data/pg/base", "x\n")
+	closed(t, filepath.Join(dir, "data", "pg"))
+	for _, r := range []plugin.Request{
+		req(t, dir, nil).WithSurface(plugin.SurfaceCLI), guarded(t, dir, dir).WithSurface(plugin.SurfaceMCP),
+	} {
+		tbl := table(t, runStatus, r)
+		if len(tbl.Rows) != 0 || len(tbl.Warnings) != 1 || tbl.Warnings[0].Code != "git.status.unlisted" {
+			t.Fatalf("%v: rows %v, warnings %+v, want one about the directory", r.Surface(), tbl.Rows, tbl.Warnings)
+		}
+		if said := tbl.Warnings[0].Message; !strings.Contains(said, "data/pg/ (cannot read it: permission denied)") ||
+			strings.Contains(said, dir) {
+			t.Errorf("%v: the warning is %q", r.Surface(), said)
+		}
+		if strings.Contains(tbl.Empty, "clean") {
+			t.Errorf("%v: a tree not all read is called clean: %q", r.Surface(), tbl.Empty)
+		}
+		if body := text(t, runDiff, r); !strings.Contains(body, "data/pg/ (cannot read it: permission denied)") {
+			t.Errorf("%v: the diff does not name it:\n%s", r.Surface(), body)
+		}
+		// Of the part of the tree it is asked for, and of no other.
+		for part, named := range map[string]bool{"a.txt": false, "data": true, "data/pg/base": true} {
+			one := map[string]any{"path": dir, "file": filepath.Join(dir, part)}
+			if body := text(t, runDiff, r.With(one)); strings.Contains(body, "data/pg/") != named {
+				t.Errorf("%v: the diff of %s names it: %v, want %v:\n%s", r.Surface(), part, !named, named, body)
+			}
+		}
+		v, err := runOverview(context.Background(), r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := valueIn(t, v.(view.KeyValue).Pairs, "working tree"); got != "clean, 1 untracked directory not listed" {
+			t.Errorf("%v: working tree = %q", r.Surface(), got)
+		}
+		if n, counted := v.(view.KeyValue).Numbers["untracked"]; counted {
+			t.Errorf("%v: the overview counts %v untracked", r.Surface(), n)
+		}
+	}
+}
+
+// One that git tracks a file in is not passed over: whether that file changed cannot be told.
+func TestATrackedDirectoryThatMayNotBeReadFailsTheStatus(t *testing.T) {
+	dir, repo := testRepo(t)
+	commitFile(t, repo, dir, "data/a.txt", "v1\n", "initial")
+	closed(t, filepath.Join(dir, "data"))
+	if _, err := runStatus(context.Background(), req(t, dir, nil)); errCode(err) != "git.status.failed" {
+		t.Errorf("a status over a tracked directory that may not be read = %v, want git.status.failed", err)
 	}
 }

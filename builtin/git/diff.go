@@ -1179,8 +1179,8 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 		return nil, statusFailed("git.diff.failed", err)
 	}
 	paths, unseen := only.paths(changedPaths(status)), 0
-	dirs := only.lost(notes.lost)
-	if len(paths) == 0 && len(dirs) == 0 {
+	dirs, unlisted := only.lost(notes.lost), unlistedDirs(only.lost(lostDirs(notes.unlisted)))
+	if len(paths) == 0 && len(dirs) == 0 && len(unlisted) == 0 {
 		if !only.whole() {
 			if verr := only.unknown(req, repo, "HEAD", headTree(repo)); verr != nil {
 				return nil, verr
@@ -1385,6 +1385,9 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	// it. git.status names the same paths to the same caller.
 	body += notDiffed(large, skipped) + dirs.String() + filesNotCompared(unread, notes.through) + pastBudget(cut) +
 		notLookedAt(unseen) + matchedCoarsely(coarse)
+	if len(unlisted) > 0 {
+		body += unlisted.String() + "\n"
+	}
 	if n := len(notes.ignores); n > 0 {
 		body += notes.ignores.sentence("ignore file", "the untracked files "+format.Plural(n, "it reaches", "they reach")+
 			" are named rather than diffed") + "\n"
