@@ -1,5 +1,63 @@
 # Changelog
 
+## [0.91.0](https://github.com/this-is-tobi/rta/compare/v0.90.0...v0.91.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* **lock:** over the operator channel, lock rm lifts a lock on an operator only through the server that placed it, and no longer one that was placed at the terminal or through another server. An rta older than this on the same account does not take a lock file with such a lock in it for its own: a server that is running keeps to the locks it last read, and one that is started refuses every call, until it is upgraded or this version lifts the lock.
+
+### Features
+
+* **cli:** a cell with nothing in it is drawn as a dash ([9d7cc6b](https://github.com/this-is-tobi/rta/commit/9d7cc6b06c019d6bfe57cb64cd05fa0ac02f222d))
+* **net:** net.dns gives each record's TTL, and asks for SOA and CAA records ([3d4d061](https://github.com/this-is-tobi/rta/commit/3d4d06119cbfd4fcd74f53ba26193841080efd51))
+* **sdk:** the plugin tests note a dash that a source writes for nothing ([2acf0c2](https://github.com/this-is-tobi/rta/commit/2acf0c2b440c1c1fe5ae564233eb1ed14f6f1d2d))
+
+
+### Bug Fixes
+
+* an empty cell is empty to a program ([a29e462](https://github.com/this-is-tobi/rta/commit/a29e462f8117e49fb46c80a1a425ea9edecac86c))
+* **audit:** a content security policy is graded on what it lets a page do ([cf72943](https://github.com/this-is-tobi/rta/commit/cf72943e1a27b31b4e43f0cd6477da7128ba90ca))
+* **audit:** a copy of a package is attributed to what resolves to it ([e9690f7](https://github.com/this-is-tobi/rta/commit/e9690f778024f174888d315a19b727a9bf94dfad))
+* **audit:** audit.mail asks for the domain's own names, and says when a lookup failed ([6243ccf](https://github.com/this-is-tobi/rta/commit/6243ccfa91ae0e1be9af538ff7e00ca89fd4fbd6))
+* **cert:** a name is shown whole, and a kind of key Go does not parse by its name ([881e75f](https://github.com/this-is-tobi/rta/commit/881e75f26cc5e535edd4b88877963ba327fc95f4))
+* **cert:** a PEM file that starts with a byte order mark is read ([b9fa275](https://github.com/this-is-tobi/rta/commit/b9fa27588b4afb7e72e6bb5ea4301621ed0aa191))
+* **cert:** the leaf of a file is found by its certificates and not by its place ([b47b5e6](https://github.com/this-is-tobi/rta/commit/b47b5e66beaf410e3ea8e40ffdb0c00a35de45eb))
+* **cli:** a dash given for the pipe is refused, and never taken for the value ([85cc180](https://github.com/this-is-tobi/rta/commit/85cc18046f10a06b4d2880bbedc8dd5d7628e4e3))
+* **cli:** a refusal asks what was meant in its hint, and a missing file is said in one sentence ([533d687](https://github.com/this-is-tobi/rta/commit/533d687a166ad56055f531bcdcf13d94b69a27f0))
+* **cli:** a secret is not written to a file called - ([646979f](https://github.com/this-is-tobi/rta/commit/646979fe56b55a0521f84b8a739dd165bfb9bdc3))
+* **cli:** a time or a due date a flag cannot take exits 2 and says what it takes ([465a0ff](https://github.com/this-is-tobi/rta/commit/465a0fff50845e5c4c4f05e72b9eb5e8e7013e83))
+* **cli:** completion offers file names only where a path is taken ([bdc5d8e](https://github.com/this-is-tobi/rta/commit/bdc5d8e735fd7df649f9d0cd0faf4ab9c42abf06))
+* **codec:** the name of a file is not converted in place of the file ([d32fff3](https://github.com/this-is-tobi/rta/commit/d32fff382a269a6de639d540bbd99cb0d9da9fea))
+* **config:** a key written twice is told what to do for the key it is ([9a202f0](https://github.com/this-is-tobi/rta/commit/9a202f05cad7670f1a20470d1102636b3f2645ab))
+* **config:** a value of the wrong kind is said by its key and what the key takes ([8256079](https://github.com/this-is-tobi/rta/commit/825607912663153ffa3abbdfaee65a70b99adf49))
+* **config:** the help of `config set` lists every key, and a block is refused with its own ([e8941a6](https://github.com/this-is-tobi/rta/commit/e8941a65f8aedaea72fcc7b6679efc284726044c))
+* **grant:** a grant issued over a standing one says what it replaces ([bf86262](https://github.com/this-is-tobi/rta/commit/bf86262fe09c9e4d5fdbd02d2a6aee95a1c9b174))
+* **grant:** a revoke or a renewal of what nobody holds is a failure ([b8cc5b2](https://github.com/this-is-tobi/rta/commit/b8cc5b2b68c3d92ab7edceb8bff5c3133703edb8))
+* **grant:** a revoke that matches nothing says what still stands ([f75f977](https://github.com/this-is-tobi/rta/commit/f75f977323bda480220e6f8e231b2e55c495f4ab))
+* **http:** the status card names a code as RFC 9110 does ([3e55149](https://github.com/this-is-tobi/rta/commit/3e55149e06740070b8bddaa914b983c2dd6ffed3))
+* **kv:** a removed key is named as removed wherever it is looked for ([3fadee6](https://github.com/this-is-tobi/rta/commit/3fadee6c9265d4a97280fc6a1a95b042da5dc763))
+* **kv:** the receipt of kv rm says that the key is kept, and what --purge does now ([3450b7b](https://github.com/this-is-tobi/rta/commit/3450b7b6d90bd79fb6361e2f9866816253ff54f0))
+* **lock:** a key that is locked while its call waits changes no lock ([e2b11e5](https://github.com/this-is-tobi/rta/commit/e2b11e5fc40795edf5d0248137875b9b4c3c37fb))
+* **lock:** a lock placed on an operator through a server holds the key ([554aae3](https://github.com/this-is-tobi/rta/commit/554aae36c1f7074f498a1855498cef17c019acd6))
+* **lock:** a lock stands against an operator of another server ([f1afaae](https://github.com/this-is-tobi/rta/commit/f1afaae7b34a2d737ba53cbe62707356fd4e818b))
+* **lock:** an unlock of what is not locked is a failure ([e3a2536](https://github.com/this-is-tobi/rta/commit/e3a2536cd11dcf50adef73fd4b537b156d3a5963))
+* **lock:** locks on credentials cannot fill the lock file ([a5615e7](https://github.com/this-is-tobi/rta/commit/a5615e74c81a8a2ac1eb7084678f43c6adf55a0c))
+* **mcp:** a client that never says it is ready is recorded at its first call ([cd6654c](https://github.com/this-is-tobi/rta/commit/cd6654c41c9dd922ea60cddbaa6f2f26eb260c65))
+* **mcp:** a refused caller writes no more than a line of the log ([44a365f](https://github.com/this-is-tobi/rta/commit/44a365f90b0d43b1f165503258178f97ca4e03c8))
+* **mcp:** a rejected token writes one line of the log ([eec3e49](https://github.com/this-is-tobi/rta/commit/eec3e49c37de3696691eff20234f607bfc9540db))
+* **mcp:** a request for the identity provider's keys ends ([ed6f785](https://github.com/this-is-tobi/rta/commit/ed6f785e75f7ccc25f643e9fda43c93bc7eace3a))
+* **mcp:** an agent is given the end of a log and not its beginning ([354af3f](https://github.com/this-is-tobi/rta/commit/354af3fcb6ed6ddad18c83f0bfe7046d7679dd2e))
+* **mcp:** made-up tokens do not each cost the identity provider a request ([2706c21](https://github.com/this-is-tobi/rta/commit/2706c213d2fb5a4bf3a9e8d5bf9cb05bfc1bf26f))
+* **mcp:** the verb an operator called is one short, quoted word of the log ([4fe40b8](https://github.com/this-is-tobi/rta/commit/4fe40b8cf988905853666072b94a3eb93cdc0f7d))
+* **net:** net.dns asks the resolver that is named, and nothing else ([63b373f](https://github.com/this-is-tobi/rta/commit/63b373fd6885d2150df33674441374732f214f66))
+* **time:** the short ISO spelling with an offset and git's own dates are read ([1d27ec6](https://github.com/this-is-tobi/rta/commit/1d27ec61df01f0ded4ce05256c873442a1cd423f))
+* **tui:** an empty Grants or Secrets tile says which key begins ([e1004a8](https://github.com/this-is-tobi/rta/commit/e1004a899cb5377e8928900a2d87eca496e4dce9))
+* **tui:** an empty list of keys names its key, and a box for a number says so ([c5cef6e](https://github.com/this-is-tobi/rta/commit/c5cef6e6ff65f4b32a3b69411c4c3e08e92cd20c))
+* **tui:** every word of a call typed on one line is read, or refused ([dccc1e0](https://github.com/this-is-tobi/rta/commit/dccc1e0279779a1997b10a323923f6b86dcfba6b))
+* **yaml:** a document is read as it is written ([356d469](https://github.com/this-is-tobi/rta/commit/356d469d4ae6fcfd6106ffb78d6c989ffc1e35c4))
+* **yaml:** what is written reads the same to every program ([0fcce01](https://github.com/this-is-tobi/rta/commit/0fcce011cf860d969a50effd733f46a2078b51bd))
+
 ## [0.90.0](https://github.com/this-is-tobi/rta/compare/v0.89.0...v0.90.0) (2026-12-29)
 
 
