@@ -211,3 +211,48 @@ func TestNothingIsReadInTheClearNorWithoutAnEnd(t *testing.T) {
 		t.Errorf("a manifest over the cap: %v", verr)
 	}
 }
+
+// What a registry refuses is said of the input that names it, and of an image alone where
+// no tag was asked for.
+func TestARefusalIsAboutWhatWasAsked(t *testing.T) {
+	status, after := http.StatusNotFound, ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", after)
+		w.WriteHeader(status)
+	}))
+	defer srv.Close()
+	host := strings.TrimPrefix(srv.URL, "http://")
+	c := &Client{Code: "x", Scheme: "http", Input: "ref"}
+	for _, tc := range []struct {
+		status       int
+		after, name  string
+		says, advice string
+		input        string
+	}{
+		{http.StatusNotFound, "", "1.2", host + " has no app at 1.2", "a wrong reference", "ref"},
+		{http.StatusNotFound, "", "", host + " has no app", "a wrong reference", "ref"},
+		{http.StatusForbidden, "", "1.2", host + " will not serve app anonymously", "nothing is published under", "ref"},
+		{http.StatusTooManyRequests, "", "1.2", host + " answers no more anonymous reads of app for now", "answers again later", ""},
+		{http.StatusTooManyRequests, "120", "1.2", host + " answers no more anonymous reads of app for now", "it says in 2m", ""},
+		{http.StatusTooManyRequests, "soon", "1.2", host + " answers no more anonymous reads of app for now", "answers again later", ""},
+	} {
+		status, after = tc.status, tc.after
+		_, verr := c.Get(t.Context(), Ref{Host: host, Repo: "app", Name: tc.name}, "/x", "*/*")
+		if verr == nil || verr.Message != tc.says || !strings.Contains(verr.Hint, tc.advice) || verr.Input != tc.input {
+			t.Errorf("%d %q: %+v, want %q", tc.status, tc.after, verr, tc.says)
+		}
+	}
+}
+
+// The repository of the distribution spec, whose separators are one or two underscores
+// and any number of dashes.
+func TestARepositoryIsWhatTheSpecAllows(t *testing.T) {
+	for repo, want := range map[string]bool{
+		"app": true, "org/app": true, "a.b_c-d/e": true, "a__b": true, "a--b": true, "a---b/c": true,
+		"": false, "/app": false, "app/": false, "a//b": false, "A": false, "a..b": false, "a/../b": false, "a___b": false, "-a": false, "a?b": false, "a b": false,
+	} {
+		if IsRepo(repo) != want {
+			t.Errorf("IsRepo(%q) is %v", repo, !want)
+		}
+	}
+}
