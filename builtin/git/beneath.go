@@ -574,11 +574,11 @@ type repoFiles struct {
 }
 
 // at is judged, a directory of the repository the gate put back, as go-git
-// reads it: through an *os.Root over MCP (rootFiles), and go-billy's osfs
-// anywhere else, as it always was.
+// reads it: through an *os.Root over MCP (rootFiles), and by name anywhere else
+// (hostFiles).
 func (o *repoFiles) at(judged string) (billy.Filesystem, error) {
 	if !bounded(o.req) {
-		return osfs.New(judged), nil
+		return hostFilesAt(judged), nil
 	}
 	d, err := openBoundDir(o.req, judged)
 	if err != nil {
@@ -602,6 +602,59 @@ func (o *repoFiles) close() {
 		d.Close()
 	}
 	o.opened = nil
+}
+
+// hostFiles is go-billy's osfs, but for a listing that something goes from while it is
+// made.
+//
+// **osfs answers that the whole directory is not there.** It asks for each entry's
+// information once it has the names, and one that has gone by then fails the listing with
+// the error a directory that is missing has. go-git reads that as a directory with nothing in
+// it: beside a build, whose temporary files come and go, git.status said that every file of
+// the project was deleted, and a branch or a pack may be missed in the same way while git
+// writes the lock file next to it. What is still there is listed, as git lists it.
+type hostFiles struct{ billy.Filesystem }
+
+func hostFilesAt(dir string) hostFiles { return hostFiles{osfs.New(dir)} }
+
+func (f hostFiles) ReadDir(name string) ([]os.FileInfo, error) {
+	infos, err := f.Filesystem.ReadDir(name)
+	if !errors.Is(err, iofs.ErrNotExist) {
+		return infos, err
+	}
+	// By name, a link and all: osfs refuses one that leads out of the directory it was opened
+	// on before it lists anything, and not as one that is not there.
+	entries, err := boundDir{path: f.Root()}.ReadDir(name)
+	if err != nil {
+		return nil, err
+	}
+	return infosOf(entries)
+}
+
+// Chroot is the directory name under f, listed as f is.
+func (f hostFiles) Chroot(name string) (billy.Filesystem, error) {
+	below, err := f.Filesystem.Chroot(name)
+	if err != nil {
+		return nil, err
+	}
+	return hostFiles{below}, nil
+}
+
+// infosOf is the information of each of entries, but for what has gone since they were
+// listed.
+func infosOf(entries []os.DirEntry) ([]os.FileInfo, error) {
+	infos := make([]os.FileInfo, 0, len(entries))
+	for _, e := range entries {
+		info, err := e.Info()
+		switch {
+		case errors.Is(err, iofs.ErrNotExist):
+			continue
+		case err != nil:
+			return nil, err
+		}
+		infos = append(infos, info)
+	}
+	return infos, nil
 }
 
 // rootFiles is a go-billy filesystem over a boundDir read through an
@@ -639,15 +692,7 @@ func (f rootFiles) ReadDir(name string) ([]os.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	infos := make([]os.FileInfo, 0, len(entries))
-	for _, e := range entries {
-		info, err := e.Info()
-		if err != nil {
-			return nil, err
-		}
-		infos = append(infos, info)
-	}
-	return infos, nil
+	return infosOf(entries)
 }
 
 // Chroot is the directory name under f, opened from f's own: a git
