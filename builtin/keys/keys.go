@@ -307,7 +307,7 @@ func runAdd(_ context.Context, req plugin.Request) (view.View, error) {
 	if verr := checkComment(req.String("comment")); verr != nil {
 		return nil, verr.WithInput("comment")
 	}
-	if verr := checkOutDir("add", out); verr != nil {
+	if verr := checkOut("add", out); verr != nil {
 		return nil, verr.WithInput("out")
 	}
 	// Both checked before anything is generated, and the message says what is
@@ -353,7 +353,7 @@ func runRestore(_ context.Context, req plugin.Request) (view.View, error) {
 	if verr := checkComment(req.String("comment")); verr != nil {
 		return nil, verr.WithInput("comment")
 	}
-	if verr := checkOutDir("restore", out); verr != nil {
+	if verr := checkOut("restore", out); verr != nil {
 		return nil, verr.WithInput("out")
 	}
 	if fileExists(out) {

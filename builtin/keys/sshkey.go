@@ -31,8 +31,9 @@ func fileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// checkOutDir refuses a key path whose directory is missing, before anything
-// is asked or generated.
+// checkOut refuses a key path that cannot be written as asked, before anything
+// is asked or generated: the dash that other programs take for standard output,
+// and one whose directory is missing.
 //
 // Found at the write otherwise, which is the last step: `keys restore` had
 // read twenty-four words from a masked prompt by then, and the error that came
@@ -43,7 +44,11 @@ func fileExists(path string) bool {
 //
 // A directory that merely cannot be read is left to the write, which says what
 // the operating system says about it.
-func checkOutDir(verb, out string) *view.Error {
+func checkOut(verb, out string) *view.Error {
+	if out == "-" {
+		return view.Errorf("keys."+verb+".dash", "- is not a path for a key: a key pair is not written to standard output").
+			WithHint("a key pair is two files: name the private key's, and the public key is written beside it as .pub")
+	}
 	dir := filepath.Dir(out)
 	info, err := os.Stat(dir)
 	switch {
