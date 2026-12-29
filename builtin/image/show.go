@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -23,6 +24,9 @@ const maxPlatforms = 100
 // maxSaid is how much is shown of a text the image's author wrote: a label holds a whole
 // README as easily as a title.
 const maxSaid = 300
+
+// maxName is how much is shown of a platform's name, a stranger's text as well.
+const maxName = 60
 
 type descriptor struct {
 	MediaType   string            `json:"mediaType"`
@@ -49,13 +53,17 @@ func (p platform) String() string {
 	return out
 }
 
-// is reports whether p is what want names: all of it, or all but a variant that want
-// leaves out, linux/arm64 for linux/arm64/v8.
-func (p platform) is(want string) bool {
-	full := strings.ToLower(p.String())
-	want = strings.ToLower(want)
-	return full == want || p.Variant != "" && strings.TrimSuffix(full, "/"+strings.ToLower(p.Variant)) == want
-}
+// name is p as it is shown, which is what a stranger's document calls it.
+func (p platform) name() string { return format.Clip(p.String(), maxName) }
+
+// said reports whether p says what an image is for.
+func (p platform) said() bool { return p.OS != "" && p.Architecture != "" }
+
+// base is p without its variant.
+func (p platform) base() platform { return platform{OS: p.OS, Architecture: p.Architecture} }
+
+// is reports whether p is the platform want names, whatever the case.
+func (p platform) is(want string) bool { return strings.EqualFold(p.String(), want) }
 
 // manifest is the two documents a reference may name, an index of manifests or one of
 // them, and what tells which.
@@ -95,7 +103,9 @@ type found struct {
 	// them it holds a build's attestation about.
 	platforms []descriptor
 	attested  int
-	manifest  manifest
+	// listed is the platform the index has the image under, and nil without an index.
+	listed   *platform
+	manifest manifest
 	// config is nil for an artifact that is no image.
 	config *config
 	notes  []map[string]string
@@ -127,9 +137,9 @@ func runShow(ctx context.Context, req plugin.Request, src source) (view.View, er
 			return nil, verr
 		}
 		if !oci.IsDigest(one.Digest) {
-			return nil, view.Errorf(codeManifest, "%s: the registry gives %s a digest rta cannot read: %q", full, one.Platform, one.Digest)
+			return nil, view.Errorf(codeManifest, "%s: the registry gives %s a digest rta cannot read: %q", full, one.Platform.name(), format.Clip(one.Digest, 80))
 		}
-		at.Name, own = one.Digest, one.Digest
+		at.Name, own, out.listed = one.Digest, one.Digest, one.Platform
 		if doc, _, verr = client.Manifest(ctx, at); verr != nil {
 			return nil, verr
 		}
@@ -137,7 +147,7 @@ func runShow(ctx context.Context, req plugin.Request, src source) (view.View, er
 			return nil, verr
 		}
 		if len(m.Manifests) > 0 {
-			return nil, view.Errorf(codeManifest, "%s: what it holds for %s is an index again, and not an image", full, one.Platform)
+			return nil, view.Errorf(codeManifest, "%s: what it holds for %s is an index again, and not an image", full, one.Platform.name())
 		}
 	}
 	out.manifest = m
@@ -153,11 +163,16 @@ func runShow(ctx context.Context, req plugin.Request, src source) (view.View, er
 		out.notes = append([]map[string]string{out.config.Config.Labels, m.Annotations}, out.notes...)
 		// An image for one platform is held to the one asked for as well: shown for
 		// linux/amd64, it was the answer to a question about linux/arm64.
-		if len(out.platforms) == 0 && out.config.OS != "" {
+		switch {
+		case out.listed != nil:
+		case out.config.said():
 			out.platforms = []descriptor{{Digest: own, Platform: &out.config.platform}}
 			if _, verr := pick(req.Surface(), full, out.platforms, want); verr != nil {
 				return nil, verr
 			}
+		case want != "":
+			return nil, view.Errorf(codePlatform, "%s does not say which platform it is for", full).WithInput("platform").
+				WithHint("without " + req.Surface().InputName("platform") + " it is shown as what it is")
 		}
 	} else {
 		out.notes = append([]map[string]string{m.Annotations}, out.notes...)
@@ -199,24 +214,30 @@ func pick(sf plugin.Surface, full string, platforms []descriptor, want string) (
 		return descriptor{}, view.Errorf(codeManifest, "%s is an index that names no platform", full).
 			WithHint("what it holds is no image; its publisher says how it is read")
 	}
-	for _, d := range platforms {
-		if d.Platform.is(cmp.Or(want, "linux/amd64")) {
-			return d, nil
+	// The one of that very name before a variant of it: linux/arm64 is linux/arm64/v8 where
+	// that is all there is, and linux/amd64/v3 does not start on every amd64 machine.
+	asked := cmp.Or(want, "linux/amd64")
+	for _, name := range []func(platform) platform{func(p platform) platform { return p }, platform.base} {
+		for _, d := range platforms {
+			if name(*d.Platform).is(asked) {
+				return d, nil
+			}
 		}
 	}
 	if want == "" {
 		return platforms[0], nil
 	}
-	names := make([]string, 0, len(platforms))
+	const most = 20
+	seen, names, more := map[string]bool{}, make([]string, 0, most), ""
 	for _, d := range platforms {
-		if name := d.Platform.String(); !slices.Contains(names, name) {
+		name := d.Platform.name()
+		if !seen[name] && len(names) < most {
 			names = append(names, name)
 		}
+		seen[name] = true
 	}
-	const most = 20
-	more := ""
-	if len(names) > most {
-		names, more = names[:most], fmt.Sprintf(" and %d more", len(names)-most)
+	if len(seen) > most {
+		more = fmt.Sprintf(" and %d more", len(seen)-most)
 	}
 	return descriptor{}, view.Errorf(codePlatform, "%s is not published for %s", full, want).
 		WithHint(sf.InputName("platform") + " takes one it is published for: " + strings.Join(names, ", ") + more).
@@ -232,7 +253,7 @@ func (f found) view() view.View {
 
 	var size int64
 	for _, l := range f.manifest.Layers {
-		size += max(l.Size, 0)
+		size += min(max(l.Size, 0), math.MaxInt64-size)
 	}
 	sized := view.Pair{Key: "size", Figure: "size_bytes", Value: format.Bytes(size)}
 	kv.Numbers["size_bytes"] = float64(size)
@@ -240,17 +261,19 @@ func (f found) view() view.View {
 		add(said("type", cmp.Or(f.manifest.ArtifactType, f.manifest.Config.MediaType, "not said")))
 		add(sized)
 	} else {
-		if c.OS != "" {
-			add(said("platform", c.String()))
-		}
+		add(f.platform(&kv))
 		add(view.Pair{Key: "created", Value: created(c.Created)})
 		sized.Value += " compressed, in " + format.CountOf(len(f.manifest.Layers), "layer")
 		kv.Numbers["layers"] = float64(len(f.manifest.Layers))
 		add(sized)
-		if c.Config.User == "" {
-			add(view.Pair{Key: "user", Value: "root (the image names none)"})
-		} else {
+		switch {
+		case c.Config.User != "":
 			add(said("user", c.Config.User))
+		case strings.EqualFold(cmp.Or(c.OS, "linux"), "linux"):
+			add(view.Pair{Key: "user", Value: "root (the image names none)"})
+		default:
+			// Windows runs one as the user its base image is made for.
+			add(view.Pair{Key: "user", Value: "not named by the image"})
 		}
 		for _, l := range []struct {
 			key string
@@ -282,13 +305,37 @@ func (f found) view() view.View {
 	t := view.Table{Columns: []view.Column{{Name: "Platform", Kind: view.KindName}, {Name: "Digest"}},
 		Empty: "an artifact is published for no platform", Total: len(f.platforms)}
 	for _, d := range f.platforms[:min(len(f.platforms), maxPlatforms)] {
-		name := view.Name(d.Platform.String())
+		name, digest := view.Name(d.Platform.name()), d.Digest
+		if !oci.IsDigest(digest) {
+			digest = "not a digest"
+		}
 		if v := d.Platform.OSVersion; v != "" {
 			name.Text += " (" + format.Clip(v, 40) + ")"
 		}
-		t.Add(name, view.Plain(d.Digest))
+		t.Add(name, view.Plain(digest))
 	}
 	return view.Sections{Items: []view.Section{{ID: "image", Title: "Image", View: kv}, {ID: "platforms", Title: "Platforms", View: t}}}
+}
+
+// platform is what the image is for, by its own configuration, which is what a machine
+// that runs it goes by. One listed for another platform is an image that was built for the
+// wrong one, and what is seen of that where it runs is an exec format error.
+func (f found) platform(kv *view.KeyValue) view.Pair {
+	out := view.Pair{Key: "platform", Value: "not said by the image", Status: view.GradePlain}
+	own := f.config.platform
+	switch {
+	case own.said():
+		out.Value = own.name()
+		if f.listed != nil && !own.base().is(f.listed.base().String()) {
+			warn := view.Errorf("image.platform.mismatch", "the registry lists this image for %s, and the image itself says it is for %s",
+				f.listed.name(), own.name()).WithHint("it was likely built for the wrong platform: rebuild it for the one it is listed for")
+			warn.Advisory = true
+			kv.Warnings = append(kv.Warnings, *warn)
+		}
+	case f.listed != nil:
+		out.Value = f.listed.name()
+	}
+	return out
 }
 
 // note is what the image says of itself under key, on the first of the documents that

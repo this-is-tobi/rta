@@ -11,6 +11,7 @@ import (
 	"context"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -230,17 +231,30 @@ func parse(raw string) (ref oci.Ref, full string, verr *view.Error) {
 	return ref, full + ":" + ref.Name, nil
 }
 
-// next is the query of the page after this one, from a Link header, and "" when there is
-// none. Its address is not followed: a registry says where a list goes on, and that is
-// further down the same list or nowhere.
-func next(link string) string {
-	target, params, ok := strings.Cut(strings.TrimPrefix(strings.TrimSpace(link), "<"), ">")
-	if !ok || !strings.Contains(strings.ReplaceAll(params, `"`, ""), "rel=next") {
-		return ""
+// linkRe is one link of a Link header: its address, and the parameters up to the comma
+// before the next one. A comma inside quotes ends none.
+var linkRe = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`<([^>]*)>((?:[^,"]|"[^"]*")*)`) })
+
+// paramRe is one parameter of a link, its value in quotes or not.
+var paramRe = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`;\s*([^\s=;"]+)\s*=\s*("[^"]*"|[^\s;"]*)`)
+})
+
+// next is whether a page names one after it, and the query to ask for that by, which is ""
+// where it cannot be read. Its address is not followed: a registry says where a list goes
+// on, and that is further down the same list or nowhere.
+func next(links []string) (query string, more bool) {
+	for _, link := range linkRe().FindAllStringSubmatch(strings.Join(links, ", "), -1) {
+		if !slices.ContainsFunc(paramRe().FindAllStringSubmatch(link[2], -1), func(p []string) bool {
+			return strings.EqualFold(p[1], "rel") && slices.Contains(strings.Fields(strings.ToLower(strings.Trim(p[2], `"`))), "next")
+		}) {
+			continue
+		}
+		u, err := url.Parse(link[1])
+		if err != nil {
+			return "", true
+		}
+		return u.RawQuery, true
 	}
-	u, err := url.Parse(target)
-	if err != nil {
-		return ""
-	}
-	return u.RawQuery
+	return "", false
 }

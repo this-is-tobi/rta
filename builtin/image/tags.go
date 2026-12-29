@@ -51,7 +51,7 @@ func runTags(ctx context.Context, req plugin.Request, src source) (view.View, er
 		t.Empty = "no tag contains " + strconv.Quote(match) + " — " + req.Surface().CapabilityName("image.tags") + " without a match lists them all"
 		tags = slices.DeleteFunc(tags, func(tag string) bool { return !strings.Contains(strings.ToLower(tag), strings.ToLower(match)) })
 	}
-	inorder.By(tags, newestFirst)
+	tags = newestFirst(tags)
 	t.Total = len(tags)
 	for _, tag := range tags[:min(len(tags), req.Int("limit"))] {
 		t.Add(view.Name(tag))
@@ -65,8 +65,8 @@ func runTags(ctx context.Context, req plugin.Request, src source) (view.View, er
 }
 
 // allTags is every tag of the repository, once each, and whether the list was read to its
-// end. What is no tag by the registry's own grammar is not listed: it could be neither
-// asked for nor written after a colon.
+// end. What is no tag by the registry's own grammar is dropped as it comes: it could be
+// neither asked for nor written after a colon, and a page of it is megabytes to hold.
 func allTags(ctx context.Context, client *oci.Client, ref oci.Ref) (tags []string, whole bool, verr *view.Error) {
 	query := "n=" + strconv.Itoa(pageSize)
 	for range maxPages {
@@ -78,18 +78,21 @@ func allTags(ctx context.Context, client *oci.Client, ref oci.Ref) (tags []strin
 		if err != nil {
 			return nil, false, view.Errorf(codeRegistry, "reading the tags of %s/%s: %v", ref.Host, ref.Repo, err)
 		}
-		tags = append(tags, page...)
-		on := next(resp.Header.Get("Link"))
-		if on == "" || on == query {
-			whole = true
+		for _, tag := range page {
+			if oci.IsTag(tag) {
+				tags = append(tags, tag)
+			}
+		}
+		on, more := next(resp.Header.Values("Link"))
+		if len(tags) > maxTags {
+			tags = tags[:maxTags]
 			break
 		}
-		if len(tags) > maxTags {
+		if whole = !more; whole || on == "" || on == query {
 			break
 		}
 		query = on
 	}
-	tags = slices.DeleteFunc(tags, func(tag string) bool { return !oci.IsTag(tag) })
 	slices.Sort(tags)
 	return slices.Compact(tags), whole, nil
 }
@@ -117,24 +120,39 @@ func readPage(resp *http.Response) ([]string, error) {
 // follow at once only where a dot has shown them to be one: a commit's hash begins with a
 // digit as often as not, and 21172b3 is no beta of version 21172.
 var releaseRe = sync.OnceValue(func() *regexp.Regexp {
-	return regexp.MustCompile(`^v?([0-9]+(?:\.[0-9]+)+(?:[-.]?(?:alpha|beta|preview|pre|rc|dev|a|b|c)[-.]?[0-9]*)?|[0-9]+(?:-(?:alpha|beta|preview|pre|rc|dev)[-.]?[0-9]*)?)(?:$|[-_.+])`)
+	return regexp.MustCompile(`^v?([0-9]+(?:\.[0-9]+)+(?i:[-.]?(?:alpha|beta|preview|pre|rc|dev|snapshot|canary|nightly|next|a|b|c)[-.]?[0-9]*)?|[0-9]+(?i:-(?:alpha|beta|preview|pre|rc|dev|snapshot|canary|nightly|next)[-.]?[0-9]*)?)(?:$|[-_.+])`)
 })
 
-// newestFirst is the order of a list of tags: versions, the newest at the top; then the
-// ones that are a date or a build's number, since 20250108 is no version above 3.21; then
-// every other by name. Of one version, the plain tag is before its variants.
-func newestFirst(a, b string) int {
-	ka, va := kind(a)
-	kb, vb := kind(b)
-	switch {
-	case ka != kb:
-		return cmp.Compare(ka, kb)
-	case ka != word && versions.Less(vb, va):
-		return -1
-	case ka != word && versions.Less(va, vb):
-		return 1
+// newestFirst puts a list of tags in order: versions, the newest at the top; then the ones
+// that are a date or a build's number, since 20250108 is no version above 3.21; then every
+// other by name, and at the end what is attached to an image. Of one version, the plain tag
+// is before its variants.
+//
+// Each tag is read once and not at every comparison, which a list of the longest there may
+// be spent seconds on, past the time the call has.
+func newestFirst(tags []string) []string {
+	read, leads := make([]ranked, len(tags)), map[string]bool{}
+	for i, tag := range tags {
+		read[i] = rank(tag)
+		if first := read[i].first; read[i].kind == release && !read[i].alone {
+			leads[first] = true
+		}
 	}
-	return strings.Compare(a, b)
+	// A number of its own is a version where a longer one begins with it, 22 beside 22.4.1.
+	// Where the others are longer and none does, one of three digits is a pipeline's.
+	for i, r := range read {
+		if r.kind == release && r.alone && len(leads) > 0 && len(r.first) > 2 && !leads[r.first] {
+			read[i].kind = numbered
+		}
+	}
+	inorder.By(read, func(a, b ranked) int {
+		return cmp.Or(cmp.Compare(a.kind, b.kind), b.version.Compare(a.version), a.suffix.Newest(b.suffix), strings.Compare(a.tag, b.tag))
+	})
+	out := make([]string, len(read))
+	for i, r := range read {
+		out[i] = r.tag
+	}
+	return out
 }
 
 type tagKind int
@@ -143,15 +161,40 @@ const (
 	release tagKind = iota
 	numbered
 	word
+	attached
 )
 
-func kind(tag string) (tagKind, string) {
-	m := releaseRe().FindStringSubmatch(tag)
-	if m == nil {
-		return word, ""
+// attachedRe is a tag that holds what somebody says of another image, by that one's digest:
+// a signature or an attestation, which cosign keeps beside the images. A repository may
+// have more of these than of the others, and its images were not on the page for them.
+var attachedRe = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^sha256-[0-9a-f]{64}`) })
+
+// ranked is a tag and what it is put in order by.
+type ranked struct {
+	tag  string
+	kind tagKind
+	// first is the number its version begins with, and alone is whether that is all of it.
+	first   string
+	alone   bool
+	version versions.Version
+	suffix  versions.Suffix
+}
+
+func rank(tag string) ranked {
+	m := releaseRe().FindStringSubmatchIndex(tag)
+	switch {
+	case m == nil && attachedRe().MatchString(tag):
+		return ranked{tag: tag, kind: attached}
+	case m == nil:
+		return ranked{tag: tag, kind: word}
 	}
-	if first, _, _ := strings.Cut(m[1], "."); len(strings.TrimLeft(first, "0")) > 5 {
-		return numbered, m[1]
+	version := tag[m[2]:m[3]]
+	first, _, dotted := strings.Cut(version, ".")
+	first, _, _ = strings.Cut(first, "-")
+	r := ranked{tag: tag, first: strings.TrimLeft(first, "0"), alone: !dotted,
+		version: versions.Parse(version), suffix: versions.SuffixOf(tag[m[3]:])}
+	if len(r.first) > 5 {
+		r.kind = numbered
 	}
-	return release, m[1]
+	return r
 }
