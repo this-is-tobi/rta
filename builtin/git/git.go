@@ -527,6 +527,11 @@ func borrowsNone(repo *git.Repository, root string) *view.Error {
 	})
 }
 
+// maxAlternates is how many entries of objects/info/alternates are judged, where a
+// repository that borrows has one or two: each is a look at the filesystem, and the
+// caller may write as many as the disk holds.
+const maxAlternates = 100
+
 // eachAlternate is what refuse says of the entries of the objects/info/alternates in fs,
 // up to the first it refuses.
 func eachAlternate(fs billy.Filesystem, refuse func(entry string) *view.Error) *view.Error {
@@ -542,10 +547,13 @@ func eachAlternate(fs billy.Filesystem, refuse func(entry string) *view.Error) *
 	}
 	defer func() { _ = f.Close() }()
 	lines := bufio.NewScanner(f)
-	for lines.Scan() {
+	for entries := 0; lines.Scan(); {
 		entry := strings.TrimSpace(lines.Text())
 		if entry == "" || strings.HasPrefix(entry, "#") {
 			continue
+		}
+		if entries++; entries > maxAlternates {
+			return unreadable(fmt.Errorf("it names more than %d directories", maxAlternates))
 		}
 		if verr := refuse(entry); verr != nil {
 			return verr

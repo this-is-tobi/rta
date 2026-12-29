@@ -63,3 +63,19 @@ func TestAPathInAConfigIsNotAskedOfTheGateAtEachOfItsParts(t *testing.T) {
 		}
 	}
 }
+
+// Each entry of the alternates is a look at the disk, and a caller may write any number.
+func TestAlternatesPastAnyRealNumberAreNotJudged(t *testing.T) {
+	root := realPath(t.TempDir())
+	dir := filepath.Join(root, "repo")
+	writeFile(t, dir, "a.txt", "one\n")
+	byGit(t, dir, "init", "-q")
+	for entries, refused := range map[int]bool{maxAlternates: false, maxAlternates + 1: true, 20000: true} {
+		writeFile(t, dir, ".git/objects/info/alternates", "# borrowed\n"+strings.Repeat(dir+"\n", entries))
+		r, times := asked(t, root, dir)
+		_, err := runConfig(context.Background(), r)
+		if said := err != nil && strings.Contains(err.Error(), "names more than 100 directories"); said != refused || *times > 4*maxAlternates {
+			t.Errorf("%d entries: %v, the gate asked %d times; want it refused: %v", entries, err, *times, refused)
+		}
+	}
+}
