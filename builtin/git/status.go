@@ -535,7 +535,11 @@ func readFailed(code, what, wayOut string, err error) *view.Error {
 		}
 		return controlPathRefusal(what, name, wayOut)
 	}
-	return view.Errorf(code, "%s: %v", what, err)
+	verr := view.Errorf(code, "%s: %v", what, err)
+	if errors.Is(err, errIndexNotWhole) {
+		verr = verr.WithHint(indexWayOut)
+	}
+	return verr
 }
 
 // controlPathRefusal is the refusal of a repository with a path in it that
