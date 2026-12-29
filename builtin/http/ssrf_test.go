@@ -225,7 +225,7 @@ func TestAProxyNamedWithoutAPortIsTrustedAtItsDefaultPort(t *testing.T) {
 func TestTheBlockedHintIsWordedForWhoAsked(t *testing.T) {
 	useRealBlocklist(t)
 	for sf, want := range map[plugin.Surface]string{
-		plugin.SurfaceMCP: "a grant naming this URL",
+		plugin.SurfaceMCP: "a grant naming this address",
 		plugin.SurfaceCLI: "at the terminal too",
 		plugin.SurfaceTUI: "at the terminal too",
 	} {

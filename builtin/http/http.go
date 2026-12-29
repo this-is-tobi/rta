@@ -6,7 +6,6 @@ package http
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,7 +25,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
-	"github.com/this-is-tobi/rta/builtin/internal/viaproxy"
+	"github.com/this-is-tobi/rta/builtin/internal/unanswered"
 	"github.com/this-is-tobi/rta/internal/credname"
 	"github.com/this-is-tobi/rta/internal/headerlist"
 	"github.com/this-is-tobi/rta/internal/jsonlayout"
@@ -110,10 +109,7 @@ func Plugin() plugin.Plugin {
 			Help: "read the bearer token from this file (/dev/stdin for a pipe), which a shell does not keep and ps does not show"},
 		{Name: "basic-file", Type: plugin.Path, Local: true, Group: "credentials",
 			Help: "read user:password from this file (/dev/stdin for a pipe), which a shell does not keep and ps does not show"},
-		// Local, for the reason the two files above are: it widens what the request
-		// may reach, and only the person at the terminal may ask (publicnet.WithOwnNetwork).
-		{Name: "local-network", Type: plugin.Bool, Local: true,
-			Help: "allow a loopback or private address — a service of your own; never offered to agents"},
+		unanswered.LocalNetwork(),
 		{Name: "timeout", Type: plugin.Duration, Config: "timeout", Default: "30s", Min: "1s", Max: "10m", Help: "request timeout"},
 	}
 	common := slices.Concat(target, options)
@@ -248,86 +244,26 @@ func Plugin() plugin.Plugin {
 }
 
 // requestFailed is the refusal for a request that failed for any other
-// reason than the address guard. A certificate Apple's verifier refused by a
-// rule of its own gets that rule and its fix for a hint (plugin.
-// CertPolicyHint): a ten-year certificate, the usual one for a lab, was
-// "not standards compliant", and the reader was told to check the URL was
-// reachable, which it was.
+// reason than the address guard, and what to do about it (unanswered.Hint).
 func requestFailed(sf plugin.Surface, method, url string, err error) *view.Error {
 	verr := view.Errorf("http.request.failed", "%s %s: %v", method, textclean.Address(url), redirect.Cause(url, err))
-	// Before every reader below, each of which answers for the host the URL
-	// names: a certificate, a name and a refused port are the proxy's when the
-	// request stopped there, and the host is not the one to ask about them.
-	if hint := viaproxy.Hint(sf, url, err); hint != "" {
-		return verr.WithHint(hint)
-	}
-	if hint := plugin.CertPolicyHint(err); hint != "" {
-		return verr.WithHint(hint)
-	}
 	// The server answered, in plain http, to a request that spoke TLS: it was
 	// reached, so reachability is not the question, and the scheme is the fix. A
 	// name that might be private keeps the https a URL without a scheme gets
-	// (withScheme), which is how a service of one's own on http lands here.
-	if strings.Contains(err.Error(), "server gave HTTP response to HTTPS client") {
+	// (withScheme), which is how a service of one's own on http lands here. A proxy
+	// that did it is asked after by its own name, below.
+	if strings.Contains(err.Error(), "server gave HTTP response to HTTPS client") && !plugin.AtProxy(err) {
 		hint := "the server answered in plain http; write the URL with http://"
 		if parsed, perr := neturl.Parse(url); perr == nil && parsed.Host != "" {
 			hint = "the server answered in plain http; write the URL as " + textclean.Address("http://"+parsed.Host+parsed.RequestURI())
 		}
 		return verr.WithHint(hint).WithInput("url")
 	}
-	// The handshake got an answer, and the certificate in it did not pass: the
-	// host is reachable and a longer deadline would change nothing. This client
-	// has no way round a certificate (it is the point of it), so the way
-	// forward is to see what the server presented — a tool of this binary's own.
-	//
-	// Over MCP cert.chain reads a file under the roots and dials no host, so
-	// the call it was pointed at answered cert.file.notfound for "<server
-	// cwd>/host:8443": two calls spent and a refusal that read as a missing
-	// file. There the chain is the operator's to read, and the tool an agent
-	// may call, with a grant, is the probe, which names the certificate and
-	// its end but not who signed it.
-	var unverified *tls.CertificateVerificationError
-	if errors.As(err, &unverified) {
-		hint := "the server answered, but its certificate did not pass this machine's checks"
-		if parsed, perr := neturl.Parse(url); perr == nil && parsed.Host != "" {
-			chain := plugin.Arg{Name: "target", Value: parsed.Host, Positional: true}
-			if sf == plugin.SurfaceMCP {
-				hint += " — " + plugin.AskOperator(strings.TrimPrefix(plugin.SurfaceCLI.Call("cert.chain", chain), "rta ")) +
-					", which shows what it presented; " + sf.CapabilityWith("net.probe", "tls") +
-					" names the certificate and when it ends, with a grant"
-			} else {
-				hint += " — `" + sf.Call("cert.chain", chain) + "` shows what it presented"
-			}
-		}
-		return verr.WithHint(hint)
+	hint, mistyped := unanswered.Hint(sf, url, err)
+	if mistyped {
+		verr = verr.WithInput("url")
 	}
-	// A name the resolver could not answer for sent nothing: a longer deadline
-	// cannot make a mistyped host exist, and the tool that says whether the name
-	// or the lookup failed is this binary's own.
-	var dnsErr *stdnet.DNSError
-	if errors.As(err, &dnsErr) {
-		hint := "the name did not resolve, so nothing was sent"
-		if parsed, perr := neturl.Parse(url); perr == nil && parsed.Hostname() != "" {
-			hint += " — `" + sf.Call("net.dns", plugin.Arg{Name: "name", Value: parsed.Hostname(), Positional: true}) +
-				"` asks the resolver for it directly"
-			// The URL is the input to change only when the resolver answered that
-			// its host does not exist, which is what a mistyped name gets. A
-			// resolver that did not answer names none, since the URL may be right
-			// and the network is what failed; and nor does a name that is not the
-			// URL's, which the proxy the environment names can be, looked up on
-			// the way to the host.
-			if dnsErr.IsNotFound && strings.EqualFold(dnsErr.Name, parsed.Hostname()) {
-				verr = verr.WithInput("url")
-			}
-		}
-		return verr.WithHint(hint)
-	}
-	// The deadline is only what a request that ran out of time can change; a
-	// refused or reset connection answered at once.
-	if noanswer.Is(err) {
-		return verr.WithHint("check the URL is reachable; " + sf.InputName("timeout") + " extends the deadline")
-	}
-	return verr.WithHint("check the URL is reachable")
+	return verr.WithHint(hint)
 }
 
 // blockedRefusal is the refusal for a request err says was stopped by the
@@ -335,34 +271,10 @@ func requestFailed(sf plugin.Surface, method, url string, err error) *view.Error
 // place for it, since the destination is checked before a route is picked
 // and again as each connection is dialed, and the reader of either refusal
 // is owed the same account of it.
-//
-// Worded for who asked. An agent is told a grant does not move it, so it
-// does not go asking for one; a person at the terminal was told the same
-// about a grant nobody had issued, when what they need to know is that
-// the guard holds for them too.
 func blockedRefusal(sf plugin.Surface, method, url string, err error) *view.Error {
-	var blocked *publicnet.Blocked
-	if !errors.As(err, &blocked) {
+	hint, input, blocked := unanswered.Blocked(sf, err)
+	if !blocked {
 		return nil
-	}
-	hint := "rta's http client connects only to public addresses — never loopback, private, " +
-		"link-local, shared (100.64.0.0/10) or reserved ones, where cloud metadata endpoints live"
-	// The box that would let the call through, where there is one, so a form
-	// opens again on it: the switch that allows a loopback or private address.
-	// None otherwise. The URL is not mistyped — what its host is, is refused —
-	// and an agent is never told of local-network, which is the operator's.
-	input := ""
-	if sf == plugin.SurfaceMCP {
-		hint += " — and a grant naming this URL does not change that"
-	} else if publicnet.Reason(blocked.IP, true) == "" {
-		input = "local-network"
-		// A loopback or private address is what a service of one's own is on,
-		// which a person at the terminal may ask for by name (withOwnNetwork).
-		hint += " — at the terminal too, unless you ask for it: " + sf.InputName("local-network") +
-			" allows a loopback or private address, a service of your own, and never an address cloud " +
-			"metadata lives at"
-	} else {
-		hint += " — at the terminal too, with no way round it: nothing of your own is at an address like that"
 	}
 	return view.Errorf("http.request.blocked", "%s %s: %v", method, textclean.Address(url), redirect.Cause(url, err)).WithHint(hint).WithInput(input)
 }
