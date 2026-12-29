@@ -13,6 +13,7 @@ import (
 
 	"github.com/goccy/go-yaml/token"
 
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/yamlguard"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -233,6 +234,8 @@ func writeData(s *sink, v any, to string, compact, keepFormulas bool) error {
 		return writeCSV(s, v, to, ',', keepFormulas)
 	case "tsv":
 		return writeCSV(s, v, to, '\t', keepFormulas)
+	case toText:
+		return writeText(s, v)
 	default:
 		return fmt.Errorf("%q is not one of %s", to, strings.Join(dataFormats, ", "))
 	}
@@ -508,6 +511,67 @@ func notYAML(r rune) bool {
 		return true
 	}
 	return false
+}
+
+// writeText writes one value as it is, and a list of them one a line. What a line
+// cannot hold is refused and not written as something else: this is what a script
+// takes for the value itself.
+func writeText(s *sink, v any) error {
+	items, list := v.([]any)
+	if !list {
+		text, err := asItIs(v)
+		if err != nil {
+			return err
+		}
+		s.text(text)
+		return s.err
+	}
+	for i, item := range items {
+		if s.stopped() {
+			break
+		}
+		text, err := asItIs(item)
+		if err == nil && strings.ContainsAny(text, "\r\n") {
+			err = view.Errorf("codec.data.shape", "it is a text of several lines, and text has one item a line").
+				WithHint(orJSON).WithInput("to")
+		}
+		if err != nil {
+			err.Message = fmt.Sprintf("item [%d] of the list: %s", i, err.Message)
+			return err
+		}
+		s.text(text)
+		s.text("\n")
+	}
+	return s.err
+}
+
+const orJSON = "write it as json, or give the path to one value in it"
+
+// asItIs is a single value with nothing around it.
+//
+// A text the terminal would be given another way than it is, for a control
+// character or a character that reorders the line, is refused: what is printed and
+// piped has those taken out, and looks like the value.
+func asItIs(v any) (string, *view.Error) {
+	text := ""
+	switch t := v.(type) {
+	case string:
+		text = t
+	case json.Number:
+		return string(t), nil
+	case notFinite:
+		return string(t), nil
+	case bool:
+		return strconv.FormatBool(t), nil
+	default:
+		return "", view.Errorf("codec.data.shape", "a %s is no single text, number or truth value, which is all that text holds", kindOf(v)).
+			WithHint(orJSON).WithInput("to")
+	}
+	if shown := strings.ReplaceAll(text, "\r\n", "\n"); textclean.Terminal(shown) != shown {
+		return "", view.Errorf("codec.data.shape", "it holds a control character, which does not print as it is").
+			WithHint("write it as json, which spells it out").WithInput("to")
+	}
+	return text, nil
 }
 
 func writeCSV(s *sink, v any, to string, comma rune, keepFormulas bool) error {

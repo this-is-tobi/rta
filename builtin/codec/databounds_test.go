@@ -166,18 +166,19 @@ func TestACancelledConversionStops(t *testing.T) {
 	list := listOf(values, "1")
 	rows := listOf(values, `{"a":1}`)
 	for name, c := range map[string]struct {
-		value, from, to string
+		value, from, to, path string
 	}{
-		"json":          {list, "json", "json"},
-		"yaml":          {list, "yaml", "yaml"},
-		"ndjson":        {strings.Repeat("1\n", values), "ndjson", "ndjson"},
-		"csv":           {"a\n" + strings.Repeat("1\n", values), "csv", "csv"},
-		"objects":       {rows, "json", "tsv"},
-		"yaml mappings": {rows, "yaml", "json"},
+		"json":          {list, "json", "json", ""},
+		"yaml":          {list, "yaml", "yaml", ""},
+		"ndjson":        {strings.Repeat("1\n", values), "ndjson", "ndjson", ""},
+		"csv":           {"a\n" + strings.Repeat("1\n", values), "csv", "csv", ""},
+		"objects":       {rows, "json", "tsv", ""},
+		"yaml mappings": {rows, "yaml", "json", ""},
+		"a path":        {rows, "json", "text", "[*].a"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			run := func(ctx context.Context) error {
-				_, err := runData(ctx, req(map[string]any{"value": c.value, "from": c.from, "to": c.to}))
+				_, err := runData(ctx, req(map[string]any{"value": c.value, "from": c.from, "to": c.to, "pick": c.path}))
 				return err
 			}
 			whole := &countedContext{Context: context.Background(), left: 1 << 40}
@@ -198,6 +199,20 @@ func TestACancelledConversionStops(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// And neither the path nor the text it is written as goes on by itself.
+func TestACancelledPathStops(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	o := &ordered{}
+	o.set("a", "b")
+	if _, _, err := (looking{ctx: ctx, looked: newLookups()}).Get(o, "a"); dataCode(err) != "codec.data.cancelled" {
+		t.Errorf("a key was looked up: %v", err)
+	}
+	if _, err := render(ctx, maxData, nil, newLookups(), func(s *sink) error { return writeText(s, []any{"a"}) }); dataCode(err) != "codec.data.cancelled" {
+		t.Errorf("a list was written: %v", err)
 	}
 }
 

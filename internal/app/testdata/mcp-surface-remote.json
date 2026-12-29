@@ -367,6 +367,10 @@
           "description": "leave CSV cells starting with = + - @ as they are",
           "type": "boolean"
         },
+        "pick": {
+          "description": "only this part: spec.containers[0].image, [*] for every item, [\"a.b/c\"] for a key with dots",
+          "type": "string"
+        },
         "to": {
           "default": "json",
           "description": "the format to write",
@@ -375,7 +379,8 @@
             "yaml",
             "ndjson",
             "csv",
-            "tsv"
+            "tsv",
+            "text"
           ],
           "type": "string"
         },

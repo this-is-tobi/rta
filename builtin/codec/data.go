@@ -3,6 +3,7 @@ package codec
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/this-is-tobi/rta/builtin/internal/turn"
 	"github.com/this-is-tobi/rta/internal/yamlguard"
@@ -38,6 +39,9 @@ import (
 //     the caller keeps formulas, which is the usual defence against CSV
 //     injection: data that passed through a converter should not execute
 //     when someone opens it.
+//   - What a path names and is not there is refused, and so is a value that does
+//     not print as it is where it was asked for bare. To a script that takes what
+//     is printed for the value, nothing and a cleaned text are both one.
 
 const (
 	// maxData is the most codec.data writes: as much as a pipe may hand it
@@ -71,6 +75,10 @@ var dataTurn = turn.New()
 
 var dataFormats = []string{"json", "yaml", "ndjson", "csv", "tsv"}
 
+// toText is a value written bare, which a path to one makes worth having. It is
+// written and not read: what is read as text is text.
+const toText = "text"
+
 func dataCapability(valueField plugin.Field) plugin.Capability {
 	return plugin.Capability{
 		ID:       "codec.data",
@@ -79,6 +87,7 @@ func dataCapability(valueField plugin.Field) plugin.Capability {
 		Examples: []plugin.Example{
 			{Title: "YAML to JSON", Inputs: map[string]any{"value": "replicas: 3", "to": "json"}},
 			{Title: "a JSON array to CSV", Inputs: map[string]any{"value": `[{"id":1,"name":"a"},{"id":2,"name":"b"}]`, "to": "csv"}},
+			{Title: "one value of it", Inputs: map[string]any{"value": "spec: {replicas: 3}", "pick": "spec.replicas", "to": "text"}},
 		},
 		Description: "Reads JSON, YAML (every document of a stream, as a list when there are several), NDJSON " +
 			"(one JSON value a line), CSV or TSV (the first row names the columns, and every cell is text), and " +
@@ -97,7 +106,10 @@ func dataCapability(valueField plugin.Field) plugin.Capability {
 		Inputs: []plugin.Field{valueField,
 			{Name: "from", Type: plugin.String, Default: "auto", Options: append([]string{"auto"}, dataFormats...),
 				Help: "what the value is"},
-			{Name: "to", Type: plugin.String, Default: "json", Options: dataFormats, Help: "the format to write"},
+			{Name: "to", Type: plugin.String, Default: "json", Options: append(slices.Clone(dataFormats), toText), Help: "the format to write"},
+			// Not "path", which is what an agent is told names a file.
+			{Name: "pick", Type: plugin.String,
+				Help: `only this part: spec.containers[0].image, [*] for every item, ["a.b/c"] for a key with dots`},
 			{Name: "compact", Type: plugin.Bool, Help: "JSON on one line"},
 			{Name: "keep-formulas", Type: plugin.Bool,
 				Help: "leave CSV cells starting with = + - @ as they are"},
@@ -111,6 +123,11 @@ func runData(ctx context.Context, req plugin.Request) (view.View, error) {
 	if verr != nil {
 		return nil, verr
 	}
+	from, to := req.String("from"), req.String("to")
+	path, verr := readPath(req.String("pick"))
+	if verr != nil {
+		return nil, verr
+	}
 	if len(text) > ownTurn {
 		release, err := dataTurn.Take(ctx)
 		if err != nil {
@@ -118,7 +135,6 @@ func runData(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		defer release()
 	}
-	from, to := req.String("from"), req.String("to")
 	tokens := maxYAMLTokens
 	if req.ResultLimit() > 0 {
 		tokens = maxAgentYAMLTokens
@@ -131,8 +147,12 @@ func runData(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		return nil, view.Errorf("codec.data.invalid", "not valid %s: %v", used, err).WithInput("value")
 	}
+	looked := newLookups()
+	if v, err = partOf(ctx, path, v, looked); err != nil {
+		return nil, err
+	}
 	most, tooLong := mostWritten(req, to)
-	out, err := render(ctx, most, tooLong, newLookups(), func(s *sink) error {
+	out, err := render(ctx, most, tooLong, looked, func(s *sink) error {
 		return writeData(s, v, to, req.Bool("compact"), req.Bool("keep-formulas"))
 	})
 	if err != nil {
@@ -142,7 +162,11 @@ func runData(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		return nil, view.Errorf("codec.data.unwritable", "%v", err).WithInput("to")
 	}
-	return view.Text{Body: out, Syntax: syntaxOf[to]}, nil
+	answer := view.Text{Body: out, Syntax: syntaxOf[to]}
+	if to == toText {
+		answer.Empty = "the value is empty"
+	}
+	return answer, nil
 }
 
 // syntaxOf is the word for each format that is a language. A CSV is its values.
