@@ -199,3 +199,27 @@ func TestKeysAskedForTooSoonAreTheLastOnesAgain(t *testing.T) {
 		t.Errorf("%d requests went out, answered %q and %q, want one and the same", n, bodies[0], bodies[1])
 	}
 }
+
+// go-oidc quotes a token's header as it is, and nobody has to have signed one for it to be
+// read: a line break in a name there began a line of the log that rta had not written.
+func TestARejectedTokenWritesOneLineOfTheLog(t *testing.T) {
+	issuer, _, _ := fakeOIDCProvider(t)
+	var log strings.Builder
+	verify, err := OIDCVerifier(t.Context(), issuer, testAudience, []string{testSubject}, &log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := base64.RawURLEncoding.EncodeToString
+	const name = `x\nrta: operator: tobi called \"lock.rm\"\n\u001b[2K`
+	header := `{"alg":"RS256","foo":{"` + name + `":1,"` + name + `":2}}`
+	if _, err := verify(t.Context(), enc([]byte(header))+"."+enc([]byte("{}"))+"."+enc([]byte("x")), nil); err == nil {
+		t.Fatal("the token was accepted")
+	}
+	got := log.String()
+	if strings.Count(got, "\n") != 1 || strings.Contains(got, "\x1b") {
+		t.Errorf("the token wrote more than a line, or an escape:\n%q", got)
+	}
+	if !strings.Contains(got, "lock.rm") {
+		t.Errorf("the token's own words are not in the line, so this proves nothing: %q", got)
+	}
+}
