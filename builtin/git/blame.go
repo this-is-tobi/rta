@@ -62,6 +62,9 @@ func runBlame(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	defer done()
 	head, err := repo.Head()
+	if verr := brokenHead(err); verr != nil {
+		return nil, verr
+	}
 	if err != nil {
 		return nil, view.Errorf("git.blame.nohead", "no commit to blame from: %v", err).
 			WithHint("an empty repository has no history yet")

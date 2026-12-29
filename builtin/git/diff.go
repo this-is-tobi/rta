@@ -272,6 +272,12 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	deadline := matchDeadline(ctx)
 	hash, err := repo.ResolveRevision(plumbing.Revision(spec))
 	if err != nil {
+		// Which go-git says of it as of any name that there is not.
+		if _, herr := repo.Head(); strings.HasPrefix(spec, "HEAD") || strings.HasPrefix(spec, "@") {
+			if verr := brokenHead(herr); verr != nil {
+				return nil, verr
+			}
+		}
 		return nil, unresolvedRevision(spec, err)
 	}
 	// Read through a store that holds rename detection to a budget, which

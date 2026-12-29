@@ -373,3 +373,22 @@ func TestAWorkingTreeNamedOnTwoLinesIsTheOneGitHas(t *testing.T) {
 		done()
 	}
 }
+
+// A listing asks for the refs of its repository for each branch that tracks nothing, and with
+// a few hundred of those spent seconds on reading the same files again.
+func TestTheRefsAreReadOnceForAListing(t *testing.T) {
+	dir, repo := testRepo(t)
+	at := commitFile(t, repo, dir, "a.txt", "v1\n", "initial").String()
+	writeFile(t, dir, ".git/refs/remotes/origin/one", at)
+	all := refsOnce(repo)
+	if name, _ := upstreamOf(all, nil, "one"); name != "origin/one" {
+		t.Errorf("the branch one tracks %q, want origin/one", name)
+	}
+	writeFile(t, dir, ".git/refs/remotes/origin/two", at)
+	if name, _ := upstreamOf(all, nil, "two"); name != "" {
+		t.Errorf("the refs were read again: the branch two tracks %q", name)
+	}
+	if name, _ := upstreamOf(refsOnce(repo), nil, "two"); name != "origin/two" {
+		t.Errorf("read anew, the branch two tracks %q, want origin/two", name)
+	}
+}
