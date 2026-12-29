@@ -1,0 +1,115 @@
+// Package certname writes what a certificate is named by, for the built-ins that
+// show one, which have to say the same of the same certificate.
+package certname
+
+import (
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode"
+)
+
+// attributeSET is one element of a distinguished name. The name of the type is
+// what tells encoding/asn1 to read a SET.
+type attributeSET []asn1.RawValue
+
+// attributeNames are the attributes pkix.Name has no field for, by the short
+// names that RFC 4514 and openssl give them. pkix writes each of them as its
+// number.
+var attributeNames = map[string]string{
+	"0.9.2342.19200300.100.1.1":  "UID",
+	"0.9.2342.19200300.100.1.25": "DC",
+	"1.2.840.113549.1.9.1":       "emailAddress",
+	"1.2.840.113549.1.9.2":       "unstructuredName",
+	"1.2.840.113549.1.9.8":       "unstructuredAddress",
+	"2.5.4.4":                    "SN",
+	"2.5.4.12":                   "title",
+	"2.5.4.13":                   "description",
+	"2.5.4.15":                   "businessCategory",
+	"2.5.4.41":                   "name",
+	"2.5.4.42":                   "GN",
+	"2.5.4.43":                   "initials",
+	"2.5.4.44":                   "generationQualifier",
+	"2.5.4.46":                   "dnQualifier",
+	"2.5.4.65":                   "pseudonym",
+	"2.5.4.97":                   "organizationIdentifier",
+	"1.3.6.1.4.1.311.60.2.1.1":   "jurisdictionL",
+	"1.3.6.1.4.1.311.60.2.1.2":   "jurisdictionST",
+	"1.3.6.1.4.1.311.60.2.1.3":   "jurisdictionC",
+}
+
+// dn is a subject or an issuer as the certificate has it: every attribute, in
+// the order of its encoding, which RFC 4514 writes last to first. pkix.Name
+// prints itself from one field for each kind of attribute, so of two common
+// names, which is what Active Directory gives a user, it keeps the last, and two
+// organisational units come out as one element that has both.
+//
+// raw gives the elements and name their values: the parser reads the older string
+// types of a private CA, which encoding/asn1 returns as bytes that are no text.
+func dn(raw []byte, name pkix.Name) string {
+	var sets []attributeSET
+	if _, err := asn1.Unmarshal(raw, &sets); err != nil {
+		return name.String()
+	}
+	var elements []string
+	left := name.Names
+	for _, set := range sets {
+		if len(set) > len(left) {
+			return name.String()
+		}
+		if len(set) == 0 {
+			continue
+		}
+		attributes := make([]string, len(set))
+		for i, a := range left[:len(set)] {
+			attributes[i] = attribute(a)
+		}
+		elements = append(elements, strings.Join(attributes, "+"))
+		left = left[len(set):]
+	}
+	slices.Reverse(elements)
+	return strings.Join(elements, ",")
+}
+
+// attribute is one type=value of a distinguished name. The escaping is pkix's,
+// asked of it by writing the value as a common name's.
+func attribute(a pkix.AttributeTypeAndValue) string {
+	kind, known := attributeNames[a.Type.String()]
+	if !known {
+		kind = strings.TrimSuffix(asPkix(a.Type, ""), "=")
+	}
+	value := strings.TrimPrefix(asPkix(asn1.ObjectIdentifier{2, 5, 4, 3}, fmt.Sprint(a.Value)), "CN=")
+	return kind + "=" + hexControls(value)
+}
+
+// asPkix is one attribute as pkix writes it.
+func asPkix(oid asn1.ObjectIdentifier, value string) string {
+	return pkix.RDNSequence{{{Type: oid, Value: value}}}.String()
+}
+
+// hexControls writes each control character as its octets, \0A for a line break,
+// which RFC 4514 requires of a NUL and allows of the rest. A name holds whatever
+// the maker of a certificate put in it, and a line break in one would add rows
+// of its own to what a person reads before trusting it.
+func hexControls(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if !unicode.IsControl(r) {
+			b.WriteRune(r)
+			continue
+		}
+		for _, octet := range []byte(string(r)) {
+			fmt.Fprintf(&b, `\%02X`, octet)
+		}
+	}
+	return b.String()
+}
+
+// Subject is c's subject, written whole.
+func Subject(c *x509.Certificate) string { return dn(c.RawSubject, c.Subject) }
+
+// Issuer is c's issuer, written whole.
+func Issuer(c *x509.Certificate) string { return dn(c.RawIssuer, c.Issuer) }

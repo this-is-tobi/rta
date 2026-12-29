@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/certname"
 	"github.com/this-is-tobi/rta/internal/tlstrust"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -320,7 +321,7 @@ func rowOf(ns, server, state string, seen tlstrust.Seen, at time.Time) []view.Ce
 	}
 	subject, ends := "", view.Plain("")
 	if leaf := seen.Leaf(); leaf != nil {
-		subject = subjectOf(leaf)
+		subject = certname.Subject(leaf)
 		text := leaf.NotAfter.Local().Format("2006-01-02")
 		if leaf.NotAfter.Before(at) {
 			text += " (ended)"
@@ -393,15 +394,15 @@ func described(seen tlstrust.Seen) []string {
 	if leaf == nil {
 		return []string{"  sha256   " + seen.Fingerprint()}
 	}
-	issuer := issuerOf(leaf)
-	if issuer == subjectOf(leaf) {
+	issuer := certname.Issuer(leaf)
+	if issuer == certname.Subject(leaf) {
 		issuer += " (self-signed)"
 	}
 	valid := leaf.NotBefore.Local().Format("2006-01-02") + " to " + leaf.NotAfter.Local().Format("2006-01-02")
 	if leaf.NotAfter.Before(time.Now()) {
 		valid += " — ended"
 	}
-	out := []string{"  subject  " + subjectOf(leaf), "  issuer   " + issuer, "  valid    " + valid}
+	out := []string{"  subject  " + certname.Subject(leaf), "  issuer   " + issuer, "  valid    " + valid}
 	if names := namesOf(leaf); names != "" {
 		out = append(out, "  names    "+names)
 	}

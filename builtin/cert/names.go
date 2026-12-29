@@ -7,41 +7,6 @@ import (
 	"fmt"
 )
 
-// attributeSET is one element of a distinguished name. The name of the type is
-// what tells encoding/asn1 to read a SET.
-type attributeSET []asn1.RawValue
-
-// dnOf is a subject or an issuer as the certificate has it: every attribute, in
-// the order of its encoding, which RFC 4514 writes last to first. pkix.Name
-// prints itself from one field for each kind of attribute, so of two common
-// names, which is what Active Directory gives a user, it keeps the last, and two
-// organisational units come out as one element that has both.
-//
-// raw gives the elements and name their values: the parser reads the older string
-// types of a private CA, which encoding/asn1 returns as bytes that are no text.
-func dnOf(raw []byte, name pkix.Name) string {
-	var sets []attributeSET
-	if _, err := asn1.Unmarshal(raw, &sets); err != nil {
-		return name.String()
-	}
-	var dn pkix.RDNSequence
-	left := name.Names
-	for _, set := range sets {
-		if len(set) > len(left) {
-			return name.String()
-		}
-		if len(set) > 0 {
-			dn = append(dn, left[:len(set)])
-			left = left[len(set):]
-		}
-	}
-	return dn.String()
-}
-
-func subjectOf(c *x509.Certificate) string { return dnOf(c.RawSubject, c.Subject) }
-
-func issuerOf(c *x509.Certificate) string { return dnOf(c.RawIssuer, c.Issuer) }
-
 var oidRSAPSS = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 10}
 
 // kindNames are the kinds of key and of signature that crypto/x509 reads a
