@@ -12,6 +12,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/goccy/go-yaml"
+
+	"github.com/this-is-tobi/rta/internal/yamlguard"
 )
 
 // ordinary are pieces of the text people put in data, with what means something
@@ -147,9 +149,22 @@ func TestYAMLWrittenReadsBack(t *testing.T) {
 // a text, which end the document where nothing is before them, and a text of
 // nothing but line breaks.
 var (
-	blank  = regexp.MustCompile(`(?m)^ +$`)
-	quoted = regexp.MustCompile(`"(\.\.\.|(\\n)+")`)
+	blank    = regexp.MustCompile(`(?m)^ +$`)
+	inQuotes = regexp.MustCompile(`(?m)(^| )("(?:[^"\\\n]|\\.)*")(:|$)`)
+	quoted   = regexp.MustCompile(`"(\.\.\.|(\\n)+")`)
 )
+
+// bare is out with no quotes around what has them only for the sake of another
+// reader than ours.
+func bare(out string) string {
+	return inQuotes.ReplaceAllStringFunc(out, func(q string) string {
+		parts := inQuotes.FindStringSubmatch(q)
+		if text, err := strconv.Unquote(parts[2]); err == nil && yamlguard.TakenForAnother(text) {
+			return parts[1] + text + parts[3]
+		}
+		return q
+	})
+}
 
 // Ordinary data is written as the library's encoder writes it, wherever that
 // reads back, so that a file is laid out as other tools lay it out.
@@ -162,7 +177,7 @@ func TestYAMLIsWrittenAsTheEncoderWritesIt(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := write(t, v, "yaml")
-		if blank.ReplaceAllString(out, "") == blank.ReplaceAllString(string(encoded), "") || quoted.MatchString(out) {
+		if bare(blank.ReplaceAllString(out, "")) == bare(blank.ReplaceAllString(string(encoded), "")) || quoted.MatchString(out) {
 			alike++
 		} else if back, err := readBack(string(encoded)); err == nil && same(back, v) {
 			t.Fatalf("seed %d: written\n%s\nand by the encoder, which reads back too,\n%s", seed, out, encoded)
@@ -242,7 +257,7 @@ func TestDataNumbersKeepTheirDigits(t *testing.T) {
 	const numbers = `[1.10,0.1234567890123456789,123456789012345678901234567890,-0,1.50e3]`
 	for to, want := range map[string]string{
 		"json": numbers + "\n",
-		"yaml": "  - 1.10\n  - 0.1234567890123456789\n  - 123456789012345678901234567890\n  - -0\n  - 1500.0\n",
+		"yaml": "  - 1.10\n  - 0.1234567890123456789\n  - 123456789012345678901234567890\n  - -0\n  - 1.50e+3\n",
 		"csv":  "1.10,0.1234567890123456789,123456789012345678901234567890,-0,1.50e3\n",
 	} {
 		value := numbers

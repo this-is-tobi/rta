@@ -3,8 +3,10 @@ package yamlguard
 import (
 	"fmt"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/goccy/go-yaml"
 )
@@ -30,6 +32,55 @@ import (
 // `*`, a flow bracket, a reserved word, a number — the encoder already quotes.
 func NeedsQuotes(s string) bool {
 	return strings.ContainsRune(s, '\t') || strings.HasPrefix(s, "? ")
+}
+
+// TakenForAnother reports a string that the encoder writes with no quotes and
+// some reader of YAML takes for something else: a commit called 83532e6 and an
+// image tagged 1234e56 were numbers to whatever read them next.
+//
+// The encoder asks its own library what is a number. Others go by the core schema
+// of YAML 1.2, to which an exponent needs no point before it, or by YAML 1.1, as
+// most tools written in Python and Ruby do: to those 12:30:45 is 45045, 1,000 is a
+// thousand, 0b1 is one and :new a symbol, and `=` and `<<` alone are no text at all. This is for
+// what rta hands to other programs. Its own files it reads itself, and Marshal
+// leaves them to the encoder.
+func TakenForAnother(s string) bool {
+	if s == "=" || s == "<<" || strings.HasPrefix(s, ":") && !strings.Contains(s, "\n") {
+		return true
+	}
+	if s == "" || !strings.ContainsRune("+-.0123456789", rune(s[0])) || !strings.ContainsAny(s, "0123456789iInN") {
+		return false
+	}
+	return numeral().MatchString(s)
+}
+
+var numeral = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^(?:[-+]?(?:` + strings.Join([]string{
+		`[0-9][0-9_,]*(?:\.[0-9_]*)?(?:[eE][-+]?[0-9_]+)?`,
+		`\.[0-9_]+(?:[eE][-+]?[0-9_]+)?`,
+		`0[xob][0-9a-fA-F_,]+`,
+		`[0-9][0-9_]*(?::[0-5]?[0-9])+(?:\.[0-9_]*)?`,
+		`\.(?:inf|Inf|INF)`,
+	}, "|") + `)|\.(?:nan|NaN|NAN)` +
+		`|[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:(?:[Tt]|[ \t]+)[0-9]{1,2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]*)?(?:[ \t]*(?:Z|[-+][0-9]{1,2}(?::?[0-9]{2})?))?)?)$`)
+})
+
+// Number is a decimal number, as JSON writes one, in the digits it has and in the
+// form that every reader of YAML takes for a number: with an exponent it needs a
+// point before that, and a sign after it.
+func Number(n string) string {
+	at := strings.IndexAny(n, "eE")
+	if at < 0 {
+		return n
+	}
+	digits, power := n[:at], n[at+1:]
+	if !strings.Contains(digits, ".") {
+		digits += ".0"
+	}
+	if !strings.HasPrefix(power, "-") && !strings.HasPrefix(power, "+") {
+		power = "+" + power
+	}
+	return digits + n[at:at+1] + power
 }
 
 // Marshal is yaml.MarshalWithOptions writing every string so that it reads back
