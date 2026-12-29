@@ -455,7 +455,10 @@ func LoadTokenFile(path string) (tokens map[string]string, groupReadable bool, e
 // Discovery is bounded by oidcDiscoveryTimeout rather than running on ctx
 // alone: ctx here is the command's own context, cancelled only by
 // SIGINT/SIGTERM, so an --oidc-issuer host that never answers would
-// otherwise hang `rta mcp serve --http` at startup indefinitely.
+// otherwise hang `rta mcp serve --http` at startup indefinitely. Each later
+// request for the signing keys is held to the same bound, for a worse reason:
+// go-oidc makes one at a time and every token that needs a key waits for it, so
+// one that hung refused every sign-in for as long as it did.
 func OIDCVerifier(ctx context.Context, issuer, audience string, subjects []string, stderr io.Writer) (auth.TokenVerifier, error) {
 	if len(subjects) == 0 {
 		return nil, errors.New("oidc: at least one --oidc-subject is required — " +
@@ -475,7 +478,11 @@ func OIDCVerifier(ctx context.Context, issuer, audience string, subjects []strin
 	defer cancel()
 	// The provider keeps the client it was discovered with, and every later
 	// fetch of the signing keys goes through it too (go-oidc's remote key set).
-	discoverCtx = oidc.ClientContext(discoverCtx, &http.Client{Transport: wordedFetch{&http.Client{Transport: fetch}}})
+	// It keeps the client alone, and not the context, so the bound on those is
+	// the client's own.
+	discoverCtx = oidc.ClientContext(discoverCtx, &http.Client{
+		Timeout: oidcDiscoveryTimeout, Transport: wordedFetch{&http.Client{Transport: fetch}},
+	})
 	provider, err := oidc.NewProvider(discoverCtx, issuer)
 	if err != nil {
 		return nil, fmt.Errorf("oidc: discovery against %s: %w", issuer, err)
@@ -526,9 +533,10 @@ const maxRejection = 512
 // allows, so that a real one can be copied into --oidc-subject from the line.
 const maxSubject = 255
 
-// oidcDiscoveryTimeout bounds the one-time discovery/JWKS fetch OIDCVerifier
-// performs at startup. See the timeout paragraph on OIDCVerifier's doc
-// comment for why this cannot simply be left to the caller's context.
+// oidcDiscoveryTimeout bounds the discovery OIDCVerifier performs at startup, and
+// each request for the signing keys after it. See the timeout paragraph on
+// OIDCVerifier's doc comment for why neither can simply be left to the caller's
+// context.
 const oidcDiscoveryTimeout = 15 * time.Second
 
 // secureFetch is the transport discovery and every fetch of the signing keys
