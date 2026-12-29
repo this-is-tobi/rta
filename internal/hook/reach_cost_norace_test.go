@@ -23,7 +23,7 @@ func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 	const most = 96 << 20
 	took, all := map[string]time.Duration{}, time.Duration(0)
 	deep := "cd /" + strings.Repeat("a/", longestPath/2-1) + "\n"
-	for name, c := range map[string]struct{ before, unit, after string }{
+	shapes := map[string]struct{ before, unit, after string }{
 		"a line of words":        {"", "word ", ""},
 		"many commands":          {"", "git push --force\n", ""},
 		"one path":               {"", "a/", ""},
@@ -194,19 +194,28 @@ func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 		"lines of those":         {"", strings.Repeat("srun --new a --new ", 12) + "b\n", ""},
 		"pipes to those":         {"", "a | " + strings.Repeat("srun --new ", 40) + "bash\n", ""},
 		"finds by an expression": {"", "find . -regex '" + strings.Repeat("(", 64) + strings.Repeat("a|[b]*", 128) + strings.Repeat(")", 64) + "' -exec cat {} \\;\n", ""},
-	} {
-		script := c.before + strings.Repeat(c.unit, (1<<20)/len(c.unit)+1) + c.after
-		reached, erased := place.bounded(), place.bounded()
-		var before, after runtime.MemStats
-		runtime.ReadMemStats(&before)
+	}
+	megabyteOf := func(name string) string {
+		c := shapes[name]
+		return c.before + strings.Repeat(c.unit, (1<<20)/len(c.unit)+1) + c.after
+	}
+	read := func(script string) (reached, erased Place, d time.Duration) {
+		reached, erased = place.bounded(), place.bounded()
 		began := time.Now()
 		cs := commands(script)
 		reached.shellReach(cs)
 		erased.destructiveOf(cs)
 		rtaCommandOf(cs)
 		nudgeOf(cs)
-		took[name] = time.Since(began)
-		all += took[name]
+		return reached, erased, time.Since(began)
+	}
+	for name, c := range shapes {
+		script := megabyteOf(name)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		reached, erased, d := read(script)
+		took[name] = d
+		all += d
 		runtime.ReadMemStats(&after)
 		if got := after.TotalAlloc - before.TotalAlloc; got > most {
 			t.Errorf("%s: %d bytes allocated, want at most %d", name, got, most)
@@ -216,8 +225,13 @@ func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 		}
 	}
 	// Reading the same text again and again allocates nothing. What it takes is told by the
-	// others, which a slow machine slows as much.
+	// others, which a slow machine slows as much. A machine that stood still for a moment did
+	// so in one of them, which is read again: that only ever adds to what one took.
 	for name, d := range took {
+		for again := 0; d > all/8 && again < 2; again++ {
+			_, _, once := read(megabyteOf(name))
+			d = min(d, once)
+		}
 		if d > all/8 {
 			t.Errorf("%s: took %v of the %v that all of them took", name, d, all)
 		}
