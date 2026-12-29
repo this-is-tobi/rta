@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -64,6 +65,23 @@ var layouts = []string{
 	day,
 }
 
+// otherOffsets are stamps of layouts with the offset written as `date +%z`,
+// PostgreSQL and many logs write it: without its colon or as hours alone, and
+// after a space, straight after the time. Read, and not among the Examples, which
+// show one spelling of a stamp.
+var otherOffsets = []string{
+	"2006-01-02T15:04:05Z0700",
+	"2006-01-02T15:04:05Z07",
+	"2006-01-02T15:04Z0700",
+	"2006-01-02T15:04Z07",
+	"2006-01-02 15:04:05Z07:00",
+	"2006-01-02 15:04:05Z0700",
+	"2006-01-02 15:04:05Z07",
+}
+
+// readable is every spelling read. One with no offset is in layouts.
+var readable = slices.Concat(layouts, otherOffsets)
+
 // day is the spelling that names a day and no time in it, which is read as its start.
 const day = "2006-01-02"
 
@@ -106,7 +124,7 @@ func ParseInstant(raw string, loc *time.Location) (time.Time, bool) {
 	if raw == "" {
 		return time.Time{}, false
 	}
-	for _, l := range layouts {
+	for _, l := range readable {
 		if t, err := time.ParseInLocation(l, raw, loc); err == nil {
 			if carriesOffset(l) && offsetOutOfRange(raw) != "" {
 				return time.Time{}, false
@@ -238,7 +256,7 @@ func AmbiguousWallClock(raw string, loc *time.Location) (first, second time.Time
 
 // offsetOutOfRange names the part of an offset no zone has: an hour of 24 or
 // more, or a minute of 60 or more. raw must already have parsed in a layout that
-// carries one, which leaves it ending in `Z`, in `±hh:mm` or in `±hhmm`.
+// carries one, which leaves it ending in `Z`, in `±hh:mm`, in `±hhmm` or in `±hh`.
 //
 // Stricter than Go, deliberately. Its parser refuses only an hour past 24 or
 // a minute past 60, "as some people do write offsets of 24 hours or 60
@@ -248,6 +266,9 @@ func AmbiguousWallClock(raw string, loc *time.Location) (first, second time.Time
 // further from UTC than 14 hours, so the hint's rule is the one applied.
 func offsetOutOfRange(raw string) string {
 	digits := strings.Replace(raw[strings.LastIndexAny(raw, "+-")+1:], ":", "", 1)
+	if len(digits) == len("00") {
+		digits += "00"
+	}
 	if len(digits) != len("0000") {
 		return ""
 	}
@@ -284,7 +305,7 @@ func offsetOutOfRange(raw string) string {
 // only when raw also has the layout's shape.
 func OutOfRange(raw string, loc *time.Location) string {
 	raw = strings.TrimSpace(raw)
-	for _, l := range layouts {
+	for _, l := range readable {
 		_, err := time.ParseInLocation(l, raw, loc)
 		if err == nil && carriesOffset(l) {
 			return offsetOutOfRange(raw)

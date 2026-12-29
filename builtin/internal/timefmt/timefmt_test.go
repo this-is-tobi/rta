@@ -179,6 +179,18 @@ func TestAShortSpellingKeepsTheOffsetItCarries(t *testing.T) {
 		"2026-03-29 02:30:00 +0100": "2026-03-29T01:30:00Z",
 		"2026-10-25T02:30+01:00":    "2026-10-25T01:30:00Z",
 		"2026-10-25 02:30:00 +0200": "2026-10-25T00:30:00Z",
+		// The offset without a colon, or as hours alone: `date +%z`, ISO 8601's
+		// basic spelling and what PostgreSQL prints.
+		"2026-09-04T12:00:00+0200":    "2026-09-04T10:00:00Z",
+		"2026-09-04T12:00:00.25-0530": "2026-09-04T17:30:00.25Z",
+		"2026-09-04T12:00+0200":       "2026-09-04T10:00:00Z",
+		"2026-09-04T12:00:00+02":      "2026-09-04T10:00:00Z",
+		"2026-09-04T12:00-05":         "2026-09-04T17:00:00Z",
+		"2026-09-04 12:00:00+02":      "2026-09-04T10:00:00Z",
+		"2026-09-04 12:00:00.5-03":    "2026-09-04T15:00:00.5Z",
+		"2026-09-04 12:00:00+05:30":   "2026-09-04T06:30:00Z",
+		"2026-09-04 12:00:00+0530":    "2026-09-04T06:30:00Z",
+		"2026-03-29T02:30:00+01":      "2026-03-29T01:30:00Z",
 	} {
 		got, ok := ParseInstant(in, paris)
 		if !ok || got.UTC().Format(time.RFC3339Nano) != want {
@@ -224,6 +236,12 @@ func TestOutOfRangeNamesTheFieldThatDoesNotExist(t *testing.T) {
 		"2026-02-30 10:00:00 +0200":     "day",
 		"2026-09-24 9:00:61 -0500":      "second",
 		"2026-13-24 10:00:00 +2":        "", // not an offset of any layout
+		"2026-09-24T10:00:00+25":        "time zone offset hour",
+		"2026-09-24T10:00:00+24":        "time zone offset hour",
+		"2026-09-24 10:00:00-99":        "time zone offset hour",
+		"2026-09-24T10:00:00+0260":      "time zone offset minute",
+		"2026-09-24T10:00+2500":         "time zone offset hour",
+		"2026-13-24T10:00:00+02":        "month",
 		"2026-09-24 9:61.5":             "",
 		"2026-09-24 123:00":             "",
 		"2026-13-01 garbage":            "", // not the shape of any layout
@@ -285,5 +303,18 @@ func TestStampCarriesBothTheExactTimeAndTheDistance(t *testing.T) {
 	}
 	if !strings.Contains(got, "2h ago") {
 		t.Errorf("Stamp = %q, want it to say how long ago", got)
+	}
+}
+
+// Half an offset is not guessed at.
+func TestAnOffsetThatCouldBeTwoIsRefused(t *testing.T) {
+	for _, in := range []string{
+		"2026-09-04T12:00:00+2", "2026-09-04T12:00:00+200", "2026-09-04T12:00:00+02:0",
+		"2026-09-04T12:00:00 02", "2026-09-04T12+02", "2026-09-04+02",
+		"2026-09-04T12:00:00+24", "2026-09-04T12:00:00+0199",
+	} {
+		if got, ok := ParseInstant(in, time.UTC); ok {
+			t.Errorf("ParseInstant(%q) = %s, want it refused", in, got.UTC().Format(time.RFC3339))
+		}
 	}
 }
