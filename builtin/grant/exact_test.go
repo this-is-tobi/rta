@@ -2,6 +2,7 @@ package grant
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -111,23 +112,23 @@ func TestAnExactRevokeTakesBackTheOneGrantNamed(t *testing.T) {
 		!slices.Contains(got, "kv.get||staging|claude") || !slices.Contains(got, "kv.get|||cursor") {
 		t.Errorf("an exact revoke of the grant naming no record left %q", got)
 	}
-	body = run(t, revokeH, map[string]any{"target": "kv.get", "agent": "claude", "exact": true}).(view.Text).Body
-	if want := "No active grant is exactly kv.get on no record, on the base connection, for claude."; strings.Split(body, "\n")[0] != want {
-		t.Errorf("revoking it again said %q, want %q", body, want)
+	verr := refusedAs(t, revokeH, req(map[string]any{"target": "kv.get", "agent": "claude", "exact": true}), "grant.notfound")
+	if want := "no active grant is exactly kv.get on no record, on the base connection, for claude"; verr.Message != want {
+		t.Errorf("revoking it again said %q, want %q", verr.Message, want)
 	}
-	body = run(t, renewH, map[string]any{"target": "kv.get", "scope": "prod", "profile": "staging", "exact": true}).(view.Text).Body
-	if want := "Nothing to renew — no active grant is exactly kv.get on prod, via profile staging, for no named agent."; body != want {
-		t.Errorf("an exact renew of nothing said %q, want %q", body, want)
+	verr = refusedAs(t, renewH, req(map[string]any{"target": "kv.get", "scope": "prod", "profile": "staging", "exact": true}), "grant.notfound")
+	if want := "no active grant is exactly kv.get on prod, via profile staging, for no named agent"; verr.Message != want {
+		t.Errorf("an exact renew of nothing said %q, want %q", verr.Message, want)
 	}
 	// A role still narrows, so it is part of what was not found: the grant
 	// on db-password stands, under no role, and "no active grant is exactly
 	// kv.get on db-password" beside it on the roster read as a revoke that
 	// could not see it.
-	body = run(t, revokeH, map[string]any{"target": "kv.get", "scope": "db-password", "agent": "claude",
-		"role": "dev", "exact": true}).(view.Text).Body
-	if want := "No active grant is exactly kv.get on db-password, on the base connection, for claude, " +
-		"under role dev."; !strings.HasPrefix(body, want) {
-		t.Errorf("an exact revoke under a role that matched nothing said %q, want %q", body, want)
+	verr = refusedAs(t, revokeH, req(map[string]any{"target": "kv.get", "scope": "db-password", "agent": "claude",
+		"role": "dev", "exact": true}), "grant.notfound")
+	if want := "no active grant is exactly kv.get on db-password, on the base connection, for claude, " +
+		"under role dev"; verr.Message != want {
+		t.Errorf("an exact revoke under a role that matched nothing said %q, want %q", verr.Message, want)
 	}
 	if got := standingNames(t); !slices.Contains(got, "kv.get|db-password||claude") {
 		t.Errorf("an exact revoke under a role the grant does not have took it back: %q", got)
@@ -179,6 +180,48 @@ func TestARemoteRevokeNamesTheGrantStillCoveringOnItsServer(t *testing.T) {
 		if body := v.(view.Text).Body; !strings.HasSuffix(body, c.want) {
 			t.Errorf("exact=%v: a remote revoke said %q, want it to end %q", c.exact, body, c.want)
 		}
+	}
+}
+
+// The operator channel answers with a count, and a count of none fails here as it does at
+// home: in a preview, for exact, and with nothing at all allowed on that server.
+func TestARemoteRevokeThatNamesWhatNobodyHoldsIsAFailure(t *testing.T) {
+	setup(t)
+	remoteLab(t, "claude")
+	h := guardCap(t, "grant.revoke").Run
+	ask := func(dry bool, more map[string]any) plugin.Request {
+		values := map[string]any{"server": "lab", "passphrase": "correct horse"}
+		maps.Copy(values, more)
+		return plugin.NewRequest(values, dry, true).WithSurface(plugin.SurfaceTUI)
+	}
+	for _, dry := range []bool{true, false} {
+		if verr := refusedAs(t, h, ask(dry, map[string]any{"target": "kv.get"}), "grant.notfound"); verr.Message != "no active grant for kv.get, for agent claude" ||
+			verr.Hint != "no grant is active there" {
+			t.Errorf("dry run %v, with nothing allowed there: %q (%q)", dry, verr.Message, verr.Hint)
+		}
+		// Everything was asked for, which names nothing.
+		if v, err := h(context.Background(), ask(dry, map[string]any{"all": true})); err != nil || !strings.HasPrefix(v.(view.Text).Body, "Nothing to revoke") {
+			t.Errorf("dry run %v, everything: %+v, %v", dry, v, err)
+		}
+	}
+	neighbours(t)
+	before := standingNames(t)
+	for _, dry := range []bool{true, false} {
+		for _, c := range []struct {
+			values  map[string]any
+			message string
+		}{
+			{map[string]any{"target": "kv.env", "profile": "prod"}, "no active grant for kv.env, for agent claude via profile prod"},
+			{map[string]any{"target": "kv.get", "scope": "nothing", "agent": "claude", "exact": true}, "no active grant is exactly kv.get on nothing, on the base connection, for claude"},
+		} {
+			verr := refusedAs(t, h, ask(dry, c.values), "grant.notfound")
+			if verr.Message != c.message {
+				t.Errorf("dry run %v, %v: %q, want %q", dry, c.values, verr.Message, c.message)
+			}
+		}
+	}
+	if got := standingNames(t); !slices.Equal(got, before) {
+		t.Errorf("revokes that matched nothing left %q of %q", got, before)
 	}
 }
 

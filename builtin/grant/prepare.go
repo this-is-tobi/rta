@@ -688,16 +688,16 @@ func stillCovering(live []core.Grant, spec operatorid.RevokeSpec) *core.Grant {
 // because the name it was given is not one anything answers to.
 //
 // "No active grant for kv.gett." is true, and reads as all clear: a transposed
-// letter left a destructive grant standing while the operator, and any script
-// (the exit was 0), took it for gone. `grant allow` refuses the same name for
+// letter left a destructive grant standing while the operator, and any script,
+// took it for gone. `grant allow` refuses the same name for
 // the same reason (a typo is a grant that authorizes nothing, shown as one
 // that does), and revoke, which is what is reached for in a hurry, is the
 // command that least can afford to say less.
 //
 // Only a name that also matched no grant is refused. A grant for a capability
 // that has since left the catalogue — a plugin that was removed — is still the
-// operator's to take back, and a real name with no grant is a plain "no grant",
-// said as before; so is any name when nothing at all is allowed, since the
+// operator's to take back, and a real name with no grant is told that it has
+// none (noneRevoked); so is any name when nothing at all is allowed, since the
 // belief the operator holds then is true.
 //
 // **Held is asked of the name alone, past the other selectors.** A revoke that
@@ -1719,61 +1719,117 @@ func revokeDetailed(spec operatorid.RevokeSpec, write bool, within string) (_ op
 // roster, and the line then says which command shows it.
 const maxStanding = 3
 
-// missed is what a revoke that matched no grant says next, a line each: what still stands
-// for what it named, out of left, and the record or the agent that a slip of the keyboard
-// made its own from.
+// changing is what a command does to the grants a selector matches, for the sentence that
+// offers it again: the command's name, and what it does to the grant it is run on.
+type changing struct{ capability, effect string }
+
+var (
+	revoking = changing{"grant.revoke", "takes it back"}
+	renewing = changing{"grant.renew", "extends it"}
+)
+
+// names reports whether s says which grants it is for, rather than asking for whatever stands.
+func (s selector) names() bool {
+	return s.target != "" || s.scope != "" || s.profile != "" || s.agent != "" || s.role != ""
+}
+
+// notFound is the refusal of a revoke or a renewal that named a grant nobody holds. covered is
+// that a wider one stands over what it named, and hints say what does, and what to do.
+//
+// **It is an error, and not an answer.** What the person at the terminal believes after a revoke
+// is that the access is gone, and a script goes by the exit code alone: the one that took back a
+// grant under a misspelled agent was told 0, and went on beside the grant that stood. `kv rm` of
+// a key that is not there has always failed for that reason. Only a revoke or a renewal of
+// everything can find nothing and have done what it was asked.
+func (s selector) notFound(covered bool, hints ...string) *view.Error {
+	said := "no active grant for " + s.target
+	switch {
+	case s.exact:
+		// Every part named: the ones left out are what exact reads as
+		// none, and "no active grant for kv.get" beside a roster of
+		// kv.get grants read as a revoke that failed.
+		said = "no active grant is exactly " + s.described()
+	case s.target == "":
+		// Narrowed by who or where alone: "no active grant for ." is the
+		// sentence for a target, without the target it did not have.
+		said = "no active grant " + s.narrowed()
+	case covered:
+		// "No active grant" would be a flat lie here: nothing named this
+		// target exactly, but something else still authorizes it.
+		said = "no grant named exactly " + s.target + " to remove"
+	default:
+		// Said with what it was narrowed to. "No active grant for
+		// cert.expiry" after `--agent other` read as no grant on
+		// cert.expiry at all, beside the one another agent holds: a
+		// mistyped agent name, and an operator told access is gone that
+		// is not.
+		if narrowed := s.narrowed(); narrowed != "" {
+			said += ", " + narrowed
+		}
+	}
+	return view.Errorf("grant.notfound", "%s", said).
+		WithHint(strings.Join(slices.DeleteFunc(hints, func(h string) bool { return h == "" }), "; "))
+}
+
+// missed is the hint for a selector that matched none of the grants in left: the record or the
+// agent that a slip of the keyboard made its own from, with the call that names it, more given
+// to it, and what still stands for what it named.
 //
 // "No active grant for kv.get, on tokk" is true, and reads as all clear beside the grant on
-// tok: the words of the one who typed them are the last place they see the slip in. A
-// misspelled capability is refused for the same reason (unknownRevokeTarget). A record and
-// an agent are names nobody declares, so whether one is misspelled cannot be known, only
+// tok: the words of the one who typed them are the last place they see the slip in. A record
+// and an agent are names nobody declares, so whether one is misspelled cannot be known, only
 // what stands beside it.
-func missed(sf plugin.Surface, spec operatorid.RevokeSpec, left []core.Grant) []string {
-	on := selector{target: spec.Target}
+func (s selector) missed(sf plugin.Surface, to changing, left []core.Grant, more ...plugin.Arg) string {
+	on := selector{target: s.target}
 	var standing []string
-	more := 0
+	over := 0
 	for _, g := range left {
 		switch {
 		case !on.matches(g):
 		case len(standing) == maxStanding:
-			more++
+			over++
 		default:
 			standing = append(standing, fmt.Sprintf("%s for %s (%s left)", g.Named(), subject(g), format.Left(time.Until(g.Expires))))
 		}
 	}
+	list := sf.CapabilityName("grant.list")
 	if len(standing) == 0 {
-		return nil
+		return list + " shows what is currently allowed"
 	}
 	line := "still standing: " + strings.Join(standing, ", ")
-	if more > 0 {
-		line += fmt.Sprintf(" and %d more — %s shows them", more, sf.CapabilityName("grant.list"))
+	if over > 0 {
+		line += fmt.Sprintf(" and %d more — %s shows them", over, list)
 	}
-	lines := []string{line}
-	if name, meant := nearestSelector(spec, left); name != "" {
-		lines = append(lines, "did you mean "+name+"? `"+sf.Call("grant.revoke", specArgs(meant)...)+"` takes it back")
+	if name, meant := s.nearest(left); name != "" {
+		line = to.offer(sf, name, meant, more...) + "; " + line
 	}
-	return lines
+	return line
 }
 
-// nearestSelector is the record or the agent of a grant in left that spec was most likely
-// meant to name, as a person is shown it, and spec naming it: one that, put in the place of
-// what was typed, has the revoke match.
-func nearestSelector(spec operatorid.RevokeSpec, left []core.Grant) (string, operatorid.RevokeSpec) {
+// offer is the call again with the name it was most likely meant to have.
+func (c changing) offer(sf plugin.Surface, name string, meant selector, more ...plugin.Arg) string {
+	return "did you mean " + name + "? `" + sf.Call(c.capability, slices.Concat(meant.args(), more)...) + "` " + c.effect
+}
+
+// nearest is the record or the agent of a grant in left that s was most likely meant to name,
+// as a person is shown it, and s naming it: one that, put in the place of what was typed, has s
+// match.
+func (s selector) nearest(left []core.Grant) (string, selector) {
 	for _, named := range []struct {
-		in func(*operatorid.RevokeSpec) *string
+		in func(*selector) *string
 		of func(core.Grant) string
 	}{
-		{func(s *operatorid.RevokeSpec) *string { return &s.Scope }, func(g core.Grant) string { return g.Scope }},
-		{func(s *operatorid.RevokeSpec) *string { return &s.Agent }, func(g core.Grant) string { return g.Agent }},
+		{func(s *selector) *string { return &s.scope }, func(g core.Grant) string { return g.Scope }},
+		{func(s *selector) *string { return &s.agent }, func(g core.Grant) string { return g.Agent }},
 	} {
-		meant := spec
-		typed, box := *named.in(&spec), named.in(&meant)
+		meant := s
+		typed, box := *named.in(&s), named.in(&meant)
 		if typed == "" {
 			continue
 		}
 		var names []string
 		for _, g := range left {
-			if *box = named.of(g); *box != "" && *box != typed && revokeSelector(meant).matches(g) {
+			if *box = named.of(g); *box != "" && *box != typed && meant.matches(g) {
 				names = append(names, *box)
 			}
 		}
@@ -1781,16 +1837,16 @@ func nearestSelector(spec operatorid.RevokeSpec, left []core.Grant) (string, ope
 			return textclean.Record(*box), meant
 		}
 	}
-	return "", spec
+	return "", s
 }
 
-// specArgs is spec as the command that makes the revoke again.
-func specArgs(spec operatorid.RevokeSpec) []plugin.Arg {
+// args is s as the command that names the same grants again.
+func (s selector) args() []plugin.Arg {
 	var args []plugin.Arg
 	for _, a := range []plugin.Arg{
-		{Name: "target", Value: spec.Target, Positional: true}, {Name: "scope", Value: spec.Scope, Positional: true},
-		{Name: "profile", Value: spec.Profile}, {Name: "agent", Value: spec.Agent}, {Name: "role", Value: spec.Role},
-		{Name: "all", Value: spec.All}, {Name: "exact", Value: spec.Exact},
+		{Name: "target", Value: s.target, Positional: true}, {Name: "scope", Value: s.scope, Positional: true},
+		{Name: "profile", Value: s.profile}, {Name: "agent", Value: s.agent}, {Name: "role", Value: s.role},
+		{Name: "all", Value: s.all}, {Name: "exact", Value: s.exact},
 	} {
 		if a.Value != "" && a.Value != false {
 			args = append(args, a)
@@ -1799,56 +1855,76 @@ func specArgs(spec operatorid.RevokeSpec) []plugin.Arg {
 	return args
 }
 
+// noneRevoked is the refusal of a revoke that named a grant and took none, for the local flow
+// and the remote one alike. sent is what was asked and spec what was looked for, which the
+// server narrows to its own agent; left is what stands on this machine, and nil for a remote
+// server, whose answer is a count. Nil when there is nothing to refuse: a grant was taken, or
+// everything was asked for.
+func noneRevoked(sf plugin.Surface, sent, spec operatorid.RevokeSpec, server string, out operatorid.RevokeOutcome, left []core.Grant) *view.Error {
+	sel := revokeSelector(spec)
+	if out.Revoked > 0 || !revokeSelector(sent).names() {
+		return nil
+	}
+	switch {
+	case out.NoneActive && server != "":
+		return sel.notFound(false, "no grant is active there")
+	case out.NoneActive:
+		return sel.notFound(false, "no grant is active", stillConnected(sf))
+	case out.Still != nil:
+		return sel.notFound(true, stillCovered(sf, spec, server, *out.Still))
+	case server != "":
+		return sel.notFound(false, "`"+sf.Call("grant.list", plugin.Arg{Name: "server", Value: server})+"` shows what is currently allowed there")
+	}
+	return sel.notFound(false, sel.missed(sf, revoking, left))
+}
+
+// noneRenewed is the refusal of a renewal that named a grant and matched none of the active
+// ones. A misspelled capability is answered here with the nearest that has a grant, where a
+// revoke asks the catalogue first (unknownRevokeTarget).
+func noneRenewed(req plugin.Request, sel selector, active []core.Grant) *view.Error {
+	if len(active) == 0 {
+		return sel.notFound(false, "no grant is active")
+	}
+	sf := req.Surface()
+	var more []plugin.Arg
+	if ttl := strings.TrimSpace(req.String("ttl")); ttl != "" {
+		more = []plugin.Arg{{Name: "ttl", Value: ttl}}
+	}
+	offer, meant := "", sel
+	var targets []string
+	for _, g := range active {
+		if meant.target = g.Target; meant.matches(g) {
+			targets = append(targets, g.Target)
+		}
+	}
+	if meant.target = near.Word(sel.target, targets); meant.target != "" {
+		offer = renewing.offer(sf, meant.target, meant, more...)
+	}
+	return sel.notFound(false, offer, sel.missed(sf, renewing, active, more...))
+}
+
+// stillCovered names the grant that still authorizes what a revoke named, and the revoke that
+// takes it.
+func stillCovered(sf plugin.Surface, spec operatorid.RevokeSpec, server string, still core.Grant) string {
+	return fmt.Sprintf("still covered by an active grant on %s (record: %s) — revoke that too: `%s`",
+		still.Target, core.ShownRecord(still.Scope, "any"), sf.Call("grant.revoke", stillArgs(spec, server, still)...))
+}
+
 // revokeBody words one outcome, for the local flow and the remote one
 // alike — the sentences an operator acts on must not depend on which
 // machine computed them. sf is the surface asking, which is this machine's
 // either way, for the call a leftover grant is named with, and server the
-// remote server the outcome came from, empty for this machine's own.
+// remote server the outcome came from, empty for this machine's own. An
+// outcome that took nothing is one for everything (noneRevoked).
 func revokeBody(sf plugin.Surface, spec operatorid.RevokeSpec, server string, out operatorid.RevokeOutcome,
 	gone []core.Grant, bundle string, dry bool,
 ) string {
-	target := spec.Target
-	if out.NoneActive {
+	if out.Revoked == 0 {
 		return "Nothing to revoke — no grant is active."
 	}
-	stillCovered := func(line string) string {
-		if out.Still == nil {
-			return line
-		}
-		record := core.ShownRecord(out.Still.Scope, "any")
-		return line + fmt.Sprintf("\nstill covered by an active grant on %s (record: %s) — revoke that too: `%s`",
-			out.Still.Target, record, sf.Call("grant.revoke", stillArgs(spec, server, *out.Still)...))
-	}
-	if out.Revoked == 0 {
-		msg := fmt.Sprintf("No active grant for %s.", target)
-		switch {
-		case spec.Exact:
-			// Every part named: the ones left out are what exact reads as
-			// none, and "no active grant for kv.get" beside a roster of
-			// kv.get grants read as a revoke that failed.
-			msg = "No active grant is exactly " + revokeSelector(spec).described() + "."
-		case target == "":
-			// A revoke by who or where alone — --agent, --profile, --role —
-			// said "No active grant for ." with the target it did not have.
-			msg = "No active grant matches."
-			if named := revokeSelector(spec).narrowed(); named != "" {
-				msg = "No active grant " + named + "."
-			}
-		case out.Still != nil:
-			// "No active grant" would be a flat lie here: nothing named this
-			// target exactly, but something else still authorizes it.
-			msg = fmt.Sprintf("No grant named exactly %s to remove.", target)
-		default:
-			// Said with what it was narrowed to. "No active grant for
-			// cert.expiry" after `--agent other` read as no grant on
-			// cert.expiry at all, beside the one another agent holds: a
-			// mistyped agent name, and an operator told access is gone that
-			// is not.
-			if named := revokeSelector(spec).narrowed(); named != "" {
-				msg = fmt.Sprintf("No active grant for %s, %s.", target, named)
-			}
-		}
-		return stillCovered(msg)
+	covered := ""
+	if out.Still != nil {
+		covered = "\n" + stillCovered(sf, spec, server, *out.Still)
 	}
 	// A server's outcome lists nothing (goneLines), so its count says whose
 	// grants they were: its own agent's, the only ones it takes back.
@@ -1857,13 +1933,13 @@ func revokeBody(sf plugin.Surface, spec operatorid.RevokeSpec, server string, ou
 		count += " for agent " + spec.Agent
 	}
 	if dry {
-		return stillCovered("would revoke " + count + goneLines(sf, gone, true))
+		return "would revoke " + count + goneLines(sf, gone, true) + covered
 	}
 	taken := "revoked " + count + goneLines(sf, gone, false)
 	if bundle != "" {
 		taken += "\nall of them are what `" + bundle + "` issues: one call puts the set back, for a new window"
 	}
-	return stillCovered(taken)
+	return taken + covered
 }
 
 // goneLines is the grants a revoke took back, or would, each in the sentence

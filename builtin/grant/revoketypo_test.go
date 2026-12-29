@@ -60,18 +60,32 @@ func TestAGrantForACapabilityThatIsNoLongerRegisteredCanStillBeRevoked(t *testin
 	}
 }
 
-// What was already true stays true: a name that exists and has no grant is
-// told so (as before), and so is any name when nothing at all is allowed.
-func TestARevokeOfARealNameWithNoGrantAndOfAnyNameWithNoGrantsAtAllIsToldAsBefore(t *testing.T) {
+// **A revoke that names a grant nobody holds fails**, as `kv rm` of a key that is not there
+// does: it exited 0, so a script that took back a grant under the wrong name went on as if it
+// had. A name that exists is told that it has no grant and never that it is unknown, and so is
+// any name when nothing at all is allowed.
+func TestARevokeThatNamesWhatNobodyHoldsIsAFailure(t *testing.T) {
 	setup(t)
-	body := run(t, revokeH, map[string]any{"target": "kv.gett"}).(view.Text).Body
-	if first, _, _ := strings.Cut(body, "\n"); first != "Nothing to revoke — no grant is active." {
-		t.Errorf("with nothing allowed, a typo said %q", body)
+	verr := refusedAs(t, revokeH, req(map[string]any{"target": "kv.gett"}), "grant.notfound")
+	// Who is still connected is said too: a second revoke is as likely in an incident as the
+	// first, and it stops nobody.
+	if want := "no grant is active; test is still connected (reads stay open): `rta lock add test`"; verr.Message != "no active grant for kv.gett" || verr.Hint != want {
+		t.Errorf("with nothing allowed, a typo said %q (%q), want the hint %q", verr.Message, verr.Hint, want)
 	}
 	run(t, allowH, map[string]any{"target": "kv.get", "agent": "claude"})
-	body = run(t, revokeH, map[string]any{"target": "kv.env"}).(view.Text).Body
-	if first, _, _ := strings.Cut(body, "\n"); first != "No active grant for kv.env." {
-		t.Errorf("a real name with no grant said %q", body)
+	verr = refusedAs(t, revokeH, req(map[string]any{"target": "kv.env"}), "grant.notfound")
+	if want := "`rta grant list` shows what is currently allowed"; verr.Message != "no active grant for kv.env" || verr.Hint != want {
+		t.Errorf("a real name with no grant said %q (%q), want the hint %q", verr.Message, verr.Hint, want)
+	}
+}
+
+// Taking back everything is asked of whatever there is, and there may be nothing.
+func TestARevokeOfEverythingWithNothingToTakeBackIsNoFailure(t *testing.T) {
+	setup(t)
+	for _, dry := range []bool{true, false} {
+		if body := revokeAt(t, map[string]any{"all": true}, dry); !strings.HasPrefix(body, "Nothing to revoke — no grant is active.") {
+			t.Errorf("dry run %v: said %q", dry, body)
+		}
 	}
 }
 
@@ -105,9 +119,8 @@ func TestARevokeNarrowedPastAGrantForAnUnregisteredNameIsNotToldNoGrantIsHeld(t 
 		"another agent":          {"target": "gone.thing", "agent": "codex"},
 		"exact, naming no agent": {"target": "gone.thing", "exact": true},
 	} {
-		body := run(t, revokeH, values).(view.Text).Body
-		if !strings.HasPrefix(body, "No active grant") {
-			t.Errorf("%s: body = %q, want the plain no-grant sentence", name, body)
+		if verr := refusedAs(t, revokeH, req(values), "grant.notfound"); !strings.HasPrefix(verr.Message, "no active grant") {
+			t.Errorf("%s: said %q, want the plain no-grant sentence", name, verr.Message)
 		}
 	}
 	if grants, _ := core.Load(); len(grants) != 1 {

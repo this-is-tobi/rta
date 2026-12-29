@@ -541,9 +541,9 @@ func TestRevokeSaysWhenAWiderGrantStillCoversTheTarget(t *testing.T) {
 	setup(t)
 	run(t, allowH, map[string]any{"target": "kv"})
 
-	body := run(t, revokeH, map[string]any{"target": "kv.get"}).(view.Text).Body
-	if !strings.Contains(body, "still covered") || !strings.Contains(body, "kv") {
-		t.Errorf("no warning about the surviving namespace grant: %q", body)
+	verr := refusedAs(t, revokeH, req(map[string]any{"target": "kv.get"}), "grant.notfound")
+	if want := "still covered by an active grant on kv (record: any) — revoke that too: `rta grant revoke kv`"; verr.Message != "no grant named exactly kv.get to remove" || verr.Hint != want {
+		t.Errorf("no warning about the surviving namespace grant: %q (%q)", verr.Message, verr.Hint)
 	}
 	// And it must be telling the truth: the namespace grant is untouched.
 	grants, _ := core.Load()
@@ -553,13 +553,12 @@ func TestRevokeSaysWhenAWiderGrantStillCoversTheTarget(t *testing.T) {
 
 	// Take the namespace grant too, and the warning must go away — kv.get is
 	// genuinely uncovered now.
-	body = run(t, revokeH, map[string]any{"target": "kv"}).(view.Text).Body
+	body := run(t, revokeH, map[string]any{"target": "kv"}).(view.Text).Body
 	if strings.Contains(body, "still covered") {
 		t.Errorf("warned about coverage after removing the only covering grant: %q", body)
 	}
-	body = run(t, revokeH, map[string]any{"target": "kv.get"}).(view.Text).Body
-	if strings.Contains(body, "still covered") {
-		t.Errorf("false warning with nothing left to cover it: %q", body)
+	if verr := refusedAs(t, revokeH, req(map[string]any{"target": "kv.get"}), "grant.notfound"); strings.Contains(verr.Hint, "still covered") {
+		t.Errorf("false warning with nothing left to cover it: %q", verr.Hint)
 	}
 }
 
@@ -569,18 +568,25 @@ func TestRevokeDryRunAlsoWarnsAboutCoverage(t *testing.T) {
 	setup(t)
 	run(t, allowH, map[string]any{"target": "kv"})
 
-	dry, err := revokeH(context.Background(),
-		plugin.NewRequest(map[string]any{"target": "kv.get"}, true, true).WithSurface(plugin.SurfaceCLI))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(dry.(view.Text).Body, "still covered") {
-		t.Errorf("dry-run did not warn about the surviving namespace grant: %q", dry.(view.Text).Body)
+	dry := refusedAs(t, revokeH, plugin.NewRequest(map[string]any{"target": "kv.get"}, true, true).WithSurface(plugin.SurfaceCLI), "grant.notfound")
+	if !strings.Contains(dry.Hint, "still covered") {
+		t.Errorf("dry-run did not warn about the surviving namespace grant: %q", dry.Hint)
 	}
 	// And it must actually have changed nothing.
 	if grants, _ := core.Load(); len(grants) != 1 {
 		t.Errorf("dry-run revoke changed state: %+v", grants)
 	}
+}
+
+// refusedAs is the error of a call that has to fail with code.
+func refusedAs(t *testing.T, h plugin.Handler, r plugin.Request, code string) *view.Error {
+	t.Helper()
+	v, err := h(context.Background(), r)
+	var verr *view.Error
+	if !asError(err, &verr) || verr.Code != code {
+		t.Fatalf("answered %+v, %v, want the error %s", v, err, code)
+	}
+	return verr
 }
 
 // A revoke naming no target, only who or where, that matches nothing says
@@ -593,14 +599,12 @@ func TestARevokeWithNoTargetThatMatchesNothingSaysWhatItNamed(t *testing.T) {
 		values map[string]any
 		want   string
 	}{
-		{map[string]any{"agent": "nobody"}, "No active grant for agent nobody."},
-		{map[string]any{"agent": "claude", "role": "dev"}, "No active grant for agent claude under role dev."},
-		{map[string]any{"all": true, "profile": "prod"}, "No active grant via profile prod."},
+		{map[string]any{"agent": "nobody"}, "no active grant for agent nobody"},
+		{map[string]any{"agent": "claude", "role": "dev"}, "no active grant for agent claude under role dev"},
+		{map[string]any{"all": true, "profile": "prod"}, "no active grant via profile prod"},
 	} {
-		// The first line: a revoke by role goes on to say what still stands.
-		body := run(t, revokeH, c.values).(view.Text).Body
-		if first, _, _ := strings.Cut(body, "\n"); first != c.want {
-			t.Errorf("%v: said %q, want %q", c.values, body, c.want)
+		if verr := refusedAs(t, revokeH, req(c.values), "grant.notfound"); verr.Message != c.want {
+			t.Errorf("%v: said %q, want %q", c.values, verr.Message, c.want)
 		}
 	}
 	if grants, _ := core.Load(); len(grants) != 1 {
@@ -620,14 +624,13 @@ func TestARevokeOfATargetNarrowedToSomethingThatMatchesNothingSaysWhatItWasNarro
 		values map[string]any
 		want   string
 	}{
-		{map[string]any{"target": "kv.get", "agent": "nobody"}, "No active grant for kv.get, for agent nobody."},
-		{map[string]any{"target": "kv.get", "agent": "nobody", "profile": "prod"}, "No active grant for kv.get, for agent nobody via profile prod."},
-		{map[string]any{"target": "kv.env", "agent": "claude"}, "No active grant for kv.env, for agent claude."},
-		{map[string]any{"target": "kv.env"}, "No active grant for kv.env."},
+		{map[string]any{"target": "kv.get", "agent": "nobody"}, "no active grant for kv.get, for agent nobody"},
+		{map[string]any{"target": "kv.get", "agent": "nobody", "profile": "prod"}, "no active grant for kv.get, for agent nobody via profile prod"},
+		{map[string]any{"target": "kv.env", "agent": "claude"}, "no active grant for kv.env, for agent claude"},
+		{map[string]any{"target": "kv.env"}, "no active grant for kv.env"},
 	} {
-		body := run(t, revokeH, c.values).(view.Text).Body
-		if first, _, _ := strings.Cut(body, "\n"); first != c.want {
-			t.Errorf("%v: said %q, want %q", c.values, body, c.want)
+		if verr := refusedAs(t, revokeH, req(c.values), "grant.notfound"); verr.Message != c.want {
+			t.Errorf("%v: said %q, want %q", c.values, verr.Message, c.want)
 		}
 	}
 	if grants, _ := core.Load(); len(grants) != 1 {
