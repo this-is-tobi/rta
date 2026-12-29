@@ -617,12 +617,12 @@ func TestTheRootIgnoreFileIsHashedNoFurtherPastTheTime(t *testing.T) {
 	}
 	status := modified()
 	budget := &statusBudget{ctx: context.Background(), deadline: time.Now().Add(time.Hour)}
-	if restoreRootIgnore(osfs.New(dir), idx, status, budget); len(status) != 0 {
+	if restoreHanded(osfs.New(dir), idx, status, budget); len(status) != 0 {
 		t.Errorf("within the time, status = %v, want the .gitignore git records put right", status)
 	}
 	status = modified()
 	budget.deadline = time.Now().Add(-time.Second)
-	if restoreRootIgnore(osfs.New(dir), idx, status, budget); status.File(".gitignore").Worktree != git.Modified {
+	if restoreHanded(osfs.New(dir), idx, status, budget); status.File(".gitignore").Worktree != git.Modified {
 		t.Errorf("past the time, status = %v, want the .gitignore left as the comparison saw it", status)
 	}
 	if verr := budget.refusal(dir); verr == nil || verr.Code != "git.status.timeout" {

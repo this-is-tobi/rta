@@ -143,7 +143,7 @@ func (s submodules) read(e *index.Entry, ignore string) (checkout, error) {
 		c.unread.repository = fmt.Sprintf("submodules are followed %d deep, and one is deeper than that", submoduleDepth)
 		return c, nil
 	}
-	wt, err := sub.Worktree()
+	wt, err := worktreeOf(sub)
 	if err != nil {
 		c.unread.repository = err.Error()
 		return c, nil

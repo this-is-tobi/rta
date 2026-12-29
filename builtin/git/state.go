@@ -271,22 +271,21 @@ func upstreamOf(repo *git.Repository, tracks map[string]upstream, branch string)
 	// actually seen the branch there, and `refs/remotes/origin/main` is that
 	// evidence. Going through the remote list would answer from configuration
 	// and then still have to check the ref.
-	refs, err := repo.References()
+	refs, _, err := refsOf(repo)
 	if err != nil {
 		return "", ""
 	}
 	var found []string
 	suffix := "/" + branch
-	_ = refs.ForEach(func(r *plumbing.Reference) error {
+	for _, r := range refs {
 		name := r.Name()
 		if !name.IsRemote() {
-			return nil
+			continue
 		}
 		if short := name.Short(); strings.HasSuffix(short, suffix) {
 			found = append(found, strings.TrimSuffix(short, suffix))
 		}
-		return nil
-	})
+	}
 	if len(found) == 0 {
 		return "", ""
 	}

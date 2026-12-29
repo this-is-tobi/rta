@@ -243,25 +243,25 @@ func TestStatusReadsTheStagedGitmodulesWhereNoneIsOnDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	staged := indexLookup(idx)(".gitmodules")
-	if got := readGitmodules(repo, wt.Filesystem, staged)["lib"].ignore; got != "all" {
+	if got, err := readGitmodules(repo, wt.Filesystem, staged); err != nil || got["lib"].ignore != "all" {
 		t.Errorf("the staged one says to ignore %q, want all", got)
 	}
 	writeFile(t, parent, "large", string(body)+strings.Repeat("#", maxConfigBytes))
 	large := &index.Entry{Hash: plumbing.NewHash(strings.TrimSpace(byGit(t, parent, "hash-object", "-w", "large")))}
-	if got := readGitmodules(repo, wt.Filesystem, large); got != nil {
+	if got, err := readGitmodules(repo, wt.Filesystem, large); got != nil || err != nil {
 		t.Errorf("%v is read of one past what a config may hold", got)
 	}
 	// Nor is one read that costs more than a config on disk may.
 	writeFile(t, parent, "sections", string(body)+strings.Repeat("[a]\nb = c\n", 10_001))
 	costly := &index.Entry{Hash: plumbing.NewHash(strings.TrimSpace(byGit(t, parent, "hash-object", "-w", "sections")))}
-	if got := readGitmodules(repo, wt.Filesystem, costly); got != nil {
+	if got, err := readGitmodules(repo, wt.Filesystem, costly); got != nil || err != nil {
 		t.Errorf("%v is read of one of more sections than a config may have", got)
 	}
 	if err := os.Symlink("elsewhere", modules); err != nil {
 		t.Fatal(err)
 	}
-	if got := readGitmodules(repo, wt.Filesystem, staged); got != nil {
-		t.Errorf("%v is read past a link, which git does not", got)
+	if got, err := readGitmodules(repo, wt.Filesystem, staged); got != nil || err != nil {
+		t.Errorf("%v is read past a link, which may lead out of the repository", got)
 	}
 }
 

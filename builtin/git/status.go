@@ -1,7 +1,6 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -22,7 +21,6 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
-	gitformat "github.com/go-git/go-git/v5/plumbing/format/config"
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
 	"github.com/go-git/go-git/v5/plumbing/format/index"
 	"github.com/go-git/go-git/v5/plumbing/object"
@@ -125,7 +123,7 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr
 	}
 	defer done()
-	wt, err := repo.Worktree()
+	wt, err := worktreeOf(repo)
 	if err != nil {
 		return nil, view.Errorf("git.status.worktree", "no working tree here: %v", err).
 			WithHint("a bare repository has no working tree to report on").WithInput("path")
@@ -267,9 +265,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	defer look.close()
 	var opened, whole []string
 	unlisted := unlistedDirs{}
-	reader, err := git.Open(storer, statusFiles{Filesystem: disk, budget: budget, opened: &opened, entryOf: entryOf,
-		tracks: indexHolds(idx), ignored: read.ignored, nested: nestedRepositories{root: root, look: look}, whole: &whole,
-		unlisted: unlisted})
+	reader, err := git.Open(storer, disk)
 	if err != nil {
 		return nil, notes, err
 	}
@@ -277,6 +273,9 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	if err != nil {
 		return nil, notes, err
 	}
+	bounded.Filesystem = standInFiles{statusFiles{Filesystem: disk, budget: budget, opened: &opened, entryOf: entryOf,
+		tracks: indexHolds(idx), ignored: read.ignored, nested: nestedRepositories{root: root, look: look}, whole: &whole,
+		unlisted: unlisted}}
 	bounded.Excludes = []gitignore.Pattern{keepEverything{}}
 	status, err := bounded.Status()
 	// Looked at before go-git's own error, which a read refused for the
@@ -292,6 +291,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	if err != nil {
 		return nil, notes, err
 	}
+	trueNames(status)
 	markTakenOut(repo, status, budget)
 	for _, dir := range whole {
 		status[dir] = &git.FileStatus{Staging: git.Untracked, Worktree: git.Untracked}
@@ -304,12 +304,17 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 		}
 	}
 	if idx != nil {
-		restoreRootIgnore(disk, idx, status, budget)
+		restoreHanded(disk, idx, status, budget)
 		markUnmerged(idx, status)
 		markIntentToAdd(idx, status)
 		if onDisk {
 			in := submodules{budget: budget, req: req, files: files, configs: configs, root: root, disk: newWorkingFiles(tree), depth: depth}
-			if notes, err = in.compare(idx, status, readGitmodules(repo, wt.Filesystem, entryOf(gitmodules))); err != nil {
+			declared, err := readGitmodules(repo, wt.Filesystem, entryOf(gitmodules))
+			if err != nil && slices.ContainsFunc(idx.Entries, func(e *index.Entry) bool { return e.Mode == filemode.Submodule }) {
+				// git looks into it once there is a submodule, and fails.
+				return nil, notes, err
+			}
+			if notes, err = in.compare(idx, status, declared); err != nil {
 				return nil, notes, err
 			}
 		}
@@ -423,7 +428,7 @@ func submoduleIgnore(configs []scopedConfig, declared declaredSubmodule) string 
 	set(declared.ignore)
 	for _, f := range configs {
 		sec := f.config.Raw.Section("submodule")
-		if !sec.HasSubsection(declared.name) {
+		if declared.name == "" || !sec.HasSubsection(declared.name) {
 			continue
 		}
 		if sub := sec.Subsection(declared.name); sub.HasOption("ignore") {
@@ -445,18 +450,19 @@ func namesASubmodule(name string) bool {
 type declaredSubmodule struct{ name, ignore string }
 
 // readGitmodules is the submodules the working tree's .gitmodules declares, by
-// path. Read as git reads it for a status, from the working tree, and only if
-// it is a regular file of its own: git does not follow a .gitmodules that is a
-// link, and one that pointed elsewhere would make this read what the
-// repository does not hold. Where the working tree has none it is the staged one, the
-// index's entry for it, nil where there is none. One a merge stopped on declares nothing,
-// on disk or not, as in git.
+// path. Read as git reads it for a status, from the working tree, but only if
+// it is a regular file of its own. git's status follows one that is a link, which
+// git itself never writes, and one that pointed elsewhere would make this read
+// what the repository does not hold: what such a one says to leave out is
+// listed. Where the working tree has none it is the staged one, the index's
+// entry for it, nil where there is none. One a merge stopped on declares nothing,
+// on disk or not, as in git. The error is that of a file that is no config.
 //
 // A path is the submodule's own, to the letter: `lib/` or `./lib` is no name of the one at
 // lib, and what is said under it leaves nothing out.
-func readGitmodules(repo *git.Repository, tree billy.Filesystem, staged *index.Entry) map[string]declaredSubmodule {
+func readGitmodules(repo *git.Repository, tree billy.Filesystem, staged *index.Entry) (map[string]declaredSubmodule, error) {
 	if staged != nil && staged.Stage != 0 {
-		return nil
+		return nil, nil
 	}
 	var f io.ReadCloser
 	info, err := tree.Lstat(gitmodules)
@@ -470,28 +476,28 @@ func readGitmodules(repo *git.Repository, tree billy.Filesystem, staged *index.E
 		}
 	}
 	if err != nil || f == nil {
-		return nil
+		return nil, nil //nolint:nilerr // one that cannot be read declares nothing, as in git
 	}
 	defer func() { _ = f.Close() }()
 	// The one on disk was held to maxConfigWork when the repository was opened, and the
 	// staged one is by nothing yet.
 	content, err := io.ReadAll(io.LimitReader(f, maxConfigBytes))
 	if err != nil || new(configWork).add(content) != nil {
-		return nil
+		return nil, nil //nolint:nilerr // as above
 	}
-	raw := gitformat.New()
-	if err := gitformat.NewDecoder(bytes.NewReader(content)).Decode(raw); err != nil {
-		return nil
+	lines, err := fileLines(content)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", gitmodules, err)
 	}
 	out := map[string]declaredSubmodule{}
-	for _, sub := range raw.Section("submodule").Subsections {
+	for _, sub := range rawOf(lines).Section("submodule").Subsections {
 		path := strings.TrimSpace(sub.Option("path"))
 		if path == "" || !namesASubmodule(sub.Name) {
 			continue
 		}
 		out[path] = declaredSubmodule{name: sub.Name, ignore: sub.Option("ignore")}
 	}
-	return out
+	return out, nil
 }
 
 // statusFailed is why a status could not be read, as a capability reports it:

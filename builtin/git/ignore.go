@@ -80,7 +80,7 @@ var (
 // **One open serves go-git's patterns and its comparison.** The status reads
 // a tracked file again, to hash it, when its timestamp no longer matches the
 // index's, through the same filesystem: the .gitignore it is handed `*` for
-// is hashed as `*`, and called modified. restoreRootIgnore puts that right
+// is hashed as `*`, and called modified. restoreHanded puts that right
 // from the disk.
 //
 // **And nothing is read of it once the call's time has run out** (budget):
@@ -94,9 +94,9 @@ var (
 // listed: it is the submodule's, and git lists none of it (submodules).
 //
 // Nor is an untracked directory that holds a repository of its own (nestedRepositories),
-// nor one go-git would refuse to list for the control character in its name, and fail the
-// status for (controlPathRefusal). Each is noted in whole, with a slash after its name, as
-// one thing that is untracked. tracks says that the index has something in a directory.
+// nor one with a control character in its name (controlPathRefusal). Each is noted in whole,
+// with a slash after its name, as one thing that is untracked. tracks says that the index has
+// something in a directory.
 //
 // **Nor is one that git ignores, where the index has nothing in it.** go-git was given every
 // file under it, each to be dropped afterwards: a checkout with its dependencies installed,
@@ -127,6 +127,12 @@ func (f statusFiles) ReadDir(path string) ([]os.FileInfo, error) {
 		if e := f.entryOf(path); e != nil && e.Mode == filemode.Submodule {
 			return nil, nil
 		}
+	}
+	if hasControlByte(pathpkg.Base(path)) {
+		// One git tracks something in, since any other is not listed below. HEAD is given with
+		// a file in its place (shutIn), which would read as deleted. In go-git's words for it,
+		// since it hands on no more of an error than those (readFailed).
+		return nil, fmt.Errorf("invalid path %q: contains control character", path)
 	}
 	untracked := f.tracks != nil && pathpkg.Clean(path) != "." && !f.tracks(path)
 	if untracked && f.ignored(path+"/") {
@@ -177,7 +183,12 @@ func (f statusFiles) Lstat(name string) (os.FileInfo, error) {
 	if f.budget.past() {
 		return nil, f.budget.refuse("lstat", name)
 	}
-	return f.Filesystem.Lstat(name)
+	info, err := f.Filesystem.Lstat(name)
+	if err == nil && name == gitmodules && info.Mode()&os.ModeSymlink != 0 {
+		// Which go-git asks before it opens it, and refuses. It walks the tree by ReadDir.
+		return nil, &iofs.PathError{Op: "lstat", Path: name, Err: iofs.ErrNotExist}
+	}
+	return info, err
 }
 
 func (f statusFiles) Stat(name string) (os.FileInfo, error) {
@@ -198,8 +209,15 @@ func (f statusFiles) Readlink(name string) (string, error) {
 // go-git reads and the one it is handed `*` for.
 const rootIgnore = ".gitignore"
 
-// everything is the one pattern go-git's status is handed to read.
-var everything = []byte("*\n")
+// handed is what go-git's status is given to read in place of a file of the working tree's
+// root. One pattern for everything (statusFiles), and no submodule: each one the index has is
+// compared afterwards, whoever names it (submodules), and go-git failed the status for a
+// .gitmodules that is a link or a directory, or that it cannot parse, where git's passes over
+// it.
+var handed = map[string][]byte{
+	rootIgnore: []byte("*\n"),
+	gitmodules: nil,
+}
 
 func (f statusFiles) Open(name string) (billy.File, error) {
 	return f.OpenFile(name, os.O_RDONLY, 0)
@@ -210,16 +228,16 @@ func (f statusFiles) OpenFile(name string, flag int, perm os.FileMode) (billy.Fi
 		return nil, f.budget.refuse("open", name)
 	}
 	if flag == os.O_RDONLY {
-		switch filepath.ToSlash(filepath.Clean(name)) {
-		case rootIgnore:
-			return &readIgnoreFile{Reader: bytes.NewReader(everything), name: name}, nil
-		case ".git/info/exclude":
+		name := filepath.ToSlash(filepath.Clean(name))
+		if content, ok := handed[name]; ok {
+			return &readIgnoreFile{Reader: bytes.NewReader(content), name: name}, nil
+		}
+		if name == ".git/info/exclude" {
 			return nil, &iofs.PathError{Op: "open", Path: name, Err: iofs.ErrNotExist}
 		}
 	}
 	f.budget.files++
-	// .gitmodules is opened to be read, whatever its timestamp.
-	if f.opened != nil && name != gitmodules {
+	if f.opened != nil {
 		*f.opened = append(*f.opened, name)
 	}
 	file, err := f.Filesystem.OpenFile(name, flag, perm)
@@ -742,8 +760,7 @@ func (l *patternsLeft) pastBytes(size int64) string {
 		format.Bytes(size), format.Bytes(maxIgnoreBytes), l.kind)
 }
 
-// readIgnoreFile is an ignore file as go-git reads it, the content this hands
-// it (statusFiles).
+// readIgnoreFile is a file as go-git reads it, the content this hands it (handed).
 type readIgnoreFile struct {
 	*bytes.Reader
 	name string
@@ -756,23 +773,22 @@ func (f *readIgnoreFile) Unlock() error             { return nil }
 func (f *readIgnoreFile) Write([]byte) (int, error) { return 0, errReadOnly }
 func (f *readIgnoreFile) Truncate(int64) error      { return errReadOnly }
 
-// restoreRootIgnore marks unmodified the working tree's own .gitignore where
-// the status marked it modified and what is on disk is what the index
-// records: the status's comparison was handed `*` in its place
-// (statusFiles), not shown a change. fs is the working tree, read as the
-// comparison reads it, and the file is hashed only where its size is the
-// index's, and only for as long as budget lasts, as the comparison's own
-// reads are (budgetedFile): a tracked .gitignore of 4 GB, touched, held a
-// status 2 s past its time, hashing it here.
-func restoreRootIgnore(fs billy.Filesystem, idx *index.Index, status git.Status, budget *statusBudget) {
-	fst, listed := status[rootIgnore]
-	if !listed || fst.Worktree != git.Modified {
-		return
-	}
-	if entry := indexLookup(idx)(rootIgnore); entry != nil && sameAsIndexed(fs, rootIgnore, entry, budget) {
-		fst.Worktree = git.Unmodified
-		if fst.Staging == git.Unmodified {
-			delete(status, rootIgnore)
+// restoreHanded marks unmodified each file the status's comparison was handed
+// something else for (handed), where it marked it modified and what is on disk
+// is what the index records. fs is the working tree, read as the comparison
+// reads it, and the file is hashed only where its size is the index's, and only
+// for as long as budget lasts, as the comparison's own reads are (budgetedFile):
+// a tracked .gitignore of 4 GB, touched, held a status 2 s past its time,
+// hashing it here.
+func restoreHanded(fs billy.Filesystem, idx *index.Index, status git.Status, budget *statusBudget) {
+	entryOf := indexLookup(idx)
+	for name := range handed {
+		fst, listed := status[name]
+		if !listed || fst.Worktree != git.Modified {
+			continue
+		}
+		if entry := entryOf(name); entry != nil && sameAsIndexed(fs, name, entry, budget) {
+			unmodified(status, name)
 		}
 	}
 }

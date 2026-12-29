@@ -34,13 +34,16 @@ import (
 type onDisk struct {
 	*filesystem.Storage
 	packs *packsSeen
+	// tree is the working tree, nil for a bare repository (worktreeOf).
+	tree billy.Filesystem
 }
 
 // storageAt is the storage of the repository whose git directory is dot, and whose common
-// directory is common: an untyped nil where it has none, which is how dotgit is told so.
-func storageAt(dot, common billy.Filesystem) onDisk {
+// directory is common: an untyped nil where it has none, which is how dotgit is told so, as
+// tree, its working tree, is for a bare one.
+func storageAt(dot, common, tree billy.Filesystem) onDisk {
 	s := onDisk{filesystem.NewStorageWithOptions(dotgit.NewRepositoryFilesystem(dot, common), cache.NewObjectLRUDefault(),
-		filesystem.Options{MaxOpenDescriptors: keptPacks, LargeObjectThreshold: maxTreeBytes}), &packsSeen{}}
+		filesystem.Options{MaxOpenDescriptors: keptPacks, LargeObjectThreshold: maxTreeBytes}), &packsSeen{}, tree}
 	s.packs.look(s.Filesystem())
 	return s
 }

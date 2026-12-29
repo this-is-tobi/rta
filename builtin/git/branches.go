@@ -2,16 +2,21 @@ package git
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
+	pathpkg "path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
 
+	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -67,7 +72,7 @@ func runBranches(ctx context.Context, req plugin.Request) (view.View, error) {
 		detached = true
 	}
 
-	locals, remotes, err := branchRefs(repo)
+	locals, remotes, broken, err := branchRefs(repo)
 	if err != nil {
 		return nil, view.Errorf("git.branches.failed", "listing branches: %v", err)
 	}
@@ -111,42 +116,111 @@ func runBranches(ctx context.Context, req plugin.Request) (view.View, error) {
 			t.Rows = append(t.Rows, []string{"remotes/" + ref.Name().Short(), "", "", ""})
 		}
 	}
+	if !req.Bool("all") {
+		broken = slices.DeleteFunc(broken, func(ref string) bool { return !plumbing.ReferenceName(ref).IsBranch() })
+	}
+	if len(broken) > 0 {
+		t.Warnings = append(t.Warnings, brokenRefs(broken))
+	}
 	t.Total = len(t.Rows)
 	return t, nil
 }
 
+// brokenRefs is the warning for refs, which hold no commit and are not listed.
+func brokenRefs(refs []string) view.Error {
+	n, more := len(refs), ""
+	if n > 5 {
+		refs, more = refs[:5], fmt.Sprintf(" and %d more", n-5)
+	}
+	return view.Error{
+		Code: "git.branches.broken",
+		Message: fmt.Sprintf("%d %s not listed, since no commit is written in %s: %s%s", n,
+			format.Plural(n, "branch is", "branches are"), format.Plural(n, "its file", "their files"), strings.Join(refs, ", "), more),
+		Hint: "git passes over " + format.Plural(n, "it", "them") + " too: once such a file is deleted from the git directory, " +
+			"`git branch <name> <commit>` makes the branch again, and the last line of the file of that name under logs/ has its commit",
+	}
+}
+
 // branchRefs returns the local and the remote-tracking branches, each sorted
-// by name.
+// by name, and the refs of either that hold no commit (refsOf).
 //
 // One pass over every reference rather than repo.Branches() plus a second
 // walk: the two lists come from the same namespace and the remote-tracking
 // side needs a filter Branches() does not offer anyway. `origin/HEAD` is the
 // one remote ref skipped — it is a pointer at another branch, not a branch,
 // and `git branch -a` shows it only as an arrow.
-func branchRefs(repo *git.Repository) (locals, remotes []*plumbing.Reference, err error) {
-	refs, err := repo.References()
+func branchRefs(repo *git.Repository) (locals, remotes []*plumbing.Reference, broken []string, err error) {
+	refs, none, err := refsOf(repo)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	defer refs.Close()
-	err = refs.ForEach(func(r *plumbing.Reference) error {
+	for _, r := range refs {
 		switch {
 		case r.Name().IsBranch():
 			locals = append(locals, r)
 		case r.Name().IsRemote() && r.Type() == plumbing.HashReference:
 			remotes = append(remotes, r)
 		}
-		return nil
-	})
-	if err != nil {
-		return nil, nil, err
 	}
+	for name := range none {
+		if name.IsBranch() || name.IsRemote() {
+			broken = append(broken, name.String())
+		}
+	}
+	sort.Strings(broken)
 	byName := func(refs []*plumbing.Reference) {
 		sort.Slice(refs, func(i, j int) bool { return refs[i].Name() < refs[j].Name() })
 	}
 	byName(locals)
 	byName(remotes)
-	return locals, remotes, nil
+	return locals, remotes, broken, nil
+}
+
+// refsOf is the references of repo, and the names of those whose file holds neither a commit
+// nor the name of another one.
+//
+// **A machine that stopped while git wrote one leaves it empty.** git passes over each with a
+// warning, and one of them failed the listing of all the others. Where packed-refs still has
+// the name, what it says is where the ref was before, which git does not answer with.
+func refsOf(repo *git.Repository) (refs []*plumbing.Reference, none map[plumbing.ReferenceName]bool, err error) {
+	none = map[plumbing.ReferenceName]bool{}
+	if store, ok := storageOf(repo); ok {
+		refsOfNothing(store.Filesystem(), "refs", none)
+	}
+	all, err := repo.References()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer all.Close()
+	err = all.ForEach(func(r *plumbing.Reference) error {
+		if r.Type() == plumbing.HashReference && r.Hash().IsZero() {
+			none[r.Name()] = true
+		}
+		if !none[r.Name()] {
+			refs = append(refs, r)
+		}
+		return nil
+	})
+	return refs, none, err
+}
+
+// refsOfNothing gives none each ref under dir whose file is shorter than the name of a commit
+// and is not the name of another ref. A directory that cannot be listed is go-git's to say.
+func refsOfNothing(fs billy.Filesystem, dir string, none map[plumbing.ReferenceName]bool) {
+	infos, _ := fs.ReadDir(dir)
+	for _, info := range infos {
+		name := pathpkg.Join(dir, info.Name())
+		switch {
+		case info.IsDir():
+			refsOfNothing(fs, name, none)
+		case info.Size() < 2*int64(len(plumbing.ZeroHash)):
+			content, err := readGitDirFile(fs, name)
+			if held := strings.TrimSpace(string(content)); info.Size() == 0 ||
+				err == nil && !plumbing.IsHash(held) && !strings.HasPrefix(held, "ref:") {
+				none[plumbing.ReferenceName(name)] = true
+			}
+		}
+	}
 }
 
 // upstreamStatus names what a branch tracks, as tracks holds it

@@ -85,7 +85,7 @@ func (n narrowed) unknown(req plugin.Request, repo *git.Repository, where string
 
 // onDisk reports whether the working tree of repo has what n names.
 func (n narrowed) onDisk(req plugin.Request, repo *git.Repository) bool {
-	wt, err := repo.Worktree()
+	wt, err := worktreeOf(repo)
 	if err != nil {
 		return false
 	}
