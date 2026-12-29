@@ -311,3 +311,45 @@ func TestAQuestionIsAskedOfFewerWordsThanASearchLists(t *testing.T) {
 		}
 	}
 }
+
+// A name that is nearly one there is, is that one, and a name that went is answered by the
+// words it shares with what does its work now: `event` is as many letters from `deployment`
+// as a long name forgives, and says nothing of one.
+func TestAnOfferIsTheNameASlipAwayAndOtherwiseWhatTheWordsFind(t *testing.T) {
+	items := []Item{
+		{ID: "agent"},
+		{ID: "agent.log", Summary: "What agents called"},
+		{ID: "agent.session.call", Summary: "One call of a session"},
+		{ID: "agent.session.list", Summary: "The sessions there were"},
+		{ID: "agent.session.show", Summary: "One session"},
+		{ID: "agent.show", Summary: "One agent"},
+		{ID: "kube.event.list", Summary: "What the cluster said lately"},
+		{ID: "kube.workload.list", Summary: "Deployments, StatefulSets and Jobs, and what is ready"},
+		{ID: "kv.get", Summary: "Read a stored value"},
+		{ID: "note"},
+	}
+	for typed, want := range map[string]string{
+		"kube.deployment.list": "kube.workload.list",
+		"agent.session.lixt":   "agent.session.list",
+		"aagent.show":          "agent.show",
+		"agent.lg":             "agent.log",
+		"agentlog":             "agent.log",
+		"kv_get":               "kv.get",
+		"kv.gte":               "kv.get",
+		"Kv.Gett":              "kv.get",
+		"noet":                 "note",
+		"zzzzzzzz":             "",
+		"":                     "",
+	} {
+		got := ""
+		if at := Offer(typed, items, 1); len(at) > 0 {
+			got = items[at[0]].ID
+		}
+		if got != want {
+			t.Errorf("%q is offered %q, want %q", typed, got, want)
+		}
+	}
+	if at := Offer("agent.session", items, 2); len(at) != 2 {
+		t.Errorf("two were asked for and %d came", len(at))
+	}
+}

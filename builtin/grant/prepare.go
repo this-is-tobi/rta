@@ -14,6 +14,7 @@ import (
 	core "github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/lockdown"
+	"github.com/this-is-tobi/rta/internal/match"
 	"github.com/this-is-tobi/rta/internal/near"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
 	"github.com/this-is-tobi/rta/internal/plugindist"
@@ -754,19 +755,27 @@ func holdsUnder(target, within string) bool {
 }
 
 // nearestTarget is the capability ID or plugin name a target that names
-// neither was most likely meant for, or "" when none is close enough.
+// neither was most likely meant for, or "" when none is close enough. By the
+// rule `rta explain` answers the same name by, so that a role line and a tile
+// of one capability that went are not told two things.
 func nearestTarget(catalog func() []plugin.Capability, typed string) string {
-	var names []string
+	var items []match.Item
 	seen := map[string]bool{typed: true}
-	for _, c := range catalog() {
-		for _, n := range []string{c.ID, core.Namespace(c.ID)} {
-			if !seen[n] {
-				seen[n] = true
-				names = append(names, n)
-			}
+	offer := func(it match.Item) {
+		if !seen[it.ID] {
+			seen[it.ID] = true
+			items = append(items, it)
 		}
 	}
-	return near.Word(typed, names)
+	for _, c := range catalog() {
+		// The plugin before what it has, which is the order equals keep.
+		offer(match.Item{ID: core.Namespace(c.ID)})
+		offer(match.Item{ID: c.ID, Summary: c.Summary, Keywords: c.Keywords})
+	}
+	for _, at := range match.Offer(typed, items, 1) {
+		return items[at].ID
+	}
+	return ""
 }
 
 // nearestStandingTarget is the target of an active grant that a mistyped name
