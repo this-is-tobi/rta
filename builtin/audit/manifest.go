@@ -534,9 +534,28 @@ type npmLock struct {
 // under it: a version that conflicts with the hoisted one is installed beside
 // whatever needed it, and recorded there — often the older copy, and the one
 // an advisory names.
+//
+// Requires is left as it stands: only the graph reads it, and one of a shape
+// nobody expected must not cost the inventory the file.
 type npmV1Dependency struct {
 	Version      string                     `json:"version"`
+	Requires     json.RawMessage            `json:"requires"`
 	Dependencies map[string]npmV1Dependency `json:"dependencies"`
+}
+
+// installed is the package an entry installs and its version, given the name it
+// is under: v1 writes an alias's version as the alias itself.
+func (d npmV1Dependency) installed(name string) (string, string) {
+	if real, version, ok := npmAlias(d.Version); ok {
+		return real, version
+	}
+	return name, d.Version
+}
+
+// node is that copy's key in the graph.
+func (d npmV1Dependency) node(name string) string {
+	name, version := d.installed(name)
+	return at(ref("npm", name), version)
 }
 
 func parsePackageLock(data []byte, source string) ([]component, error) {
@@ -590,11 +609,7 @@ func npmV1Components(deps map[string]npmV1Dependency, source string) []component
 			if name == "" || pkg.Version == "" {
 				continue
 			}
-			// v1 writes an alias's version as the alias itself.
-			version := pkg.Version
-			if real, v, ok := npmAlias(version); ok {
-				name, version = real, v
-			}
+			name, version := pkg.installed(name)
 			c := component{ecosystem: "npm", name: name, version: version, source: source}
 			if !seen[c.key()] {
 				seen[c.key()] = true
