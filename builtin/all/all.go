@@ -23,6 +23,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/gitignore"
 	"github.com/this-is-tobi/rta/builtin/grant"
 	rtahttp "github.com/this-is-tobi/rta/builtin/http"
+	"github.com/this-is-tobi/rta/builtin/image"
 	"github.com/this-is-tobi/rta/builtin/keys"
 	"github.com/this-is-tobi/rta/builtin/kv"
 	rtalock "github.com/this-is-tobi/rta/builtin/lock"
@@ -111,6 +112,7 @@ func apart() []plugin.Plugin {
 		rtafs.Plugin(),
 		rtagit.Plugin(),
 		gitignore.Plugin(),
+		image.Plugin(),
 		note.Plugin(),
 		kv.Plugin(),
 		gen.Plugin(),

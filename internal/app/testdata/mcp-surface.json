@@ -1351,6 +1351,71 @@
     }
   },
   {
+    "name": "image_show",
+    "description": "What an image is, from its registry: digest, platforms, size, user, command, source\n\nNothing is pulled. `digest` is what the reference means now, to pin it by: name:tag@sha256:…. Also when it was built, its ports, and the labels that say its version and commit. Public images over https only; no signature is checked.\n\nAlso called: docker, container, manifest, inspect, pin, sha256, oci, helm.\n\nSafety: read.\n\nRequires a grant.",
+    "read_only_hint": true,
+    "idempotent_hint": true,
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "platform": {
+          "description": "describe the image for this platform, as os/arch: linux/arm64 (default linux/amd64 where there is one)",
+          "type": "string"
+        },
+        "ref": {
+          "description": "image reference, as docker pull takes it: nginx, ghcr.io/org/app:1.2, app@sha256:…",
+          "type": "string"
+        },
+        "timeout": {
+          "default": "30s",
+          "description": "how long the registry has to answer (with its unit, e.g. 30s, 5m; from 1s to 10m)",
+          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|µs|μs|ms|s|m|h|d|w))+)$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "image_tags",
+    "description": "The tags of an image in its registry, newest version first\n\nTags that are no version come last. `image_show` gives a tag's digest and date.\n\nAlso called: docker, container, latest, release, oci.\n\nSafety: read.\n\nRequires a grant.",
+    "read_only_hint": true,
+    "idempotent_hint": true,
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "default": 30,
+          "description": "how many tags to list",
+          "maximum": 10000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "match": {
+          "description": "only tags that contain this: 1.29, alpine",
+          "type": "string"
+        },
+        "ref": {
+          "description": "the image, as docker pull takes it: nginx, ghcr.io/org/app; a tag on it is not looked at",
+          "type": "string"
+        },
+        "timeout": {
+          "default": "30s",
+          "description": "how long the registry has to answer (with its unit, e.g. 30s, 5m; from 1s to 10m)",
+          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|µs|μs|ms|s|m|h|d|w))+)$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref"
+      ],
+      "type": "object"
+    }
+  },
+  {
     "name": "keys_list",
     "description": "List the SSH private keys in ~/.ssh, how protected each is, and whether it can be backed up\n\nKeys are found by their PEM preamble, not an id_* name, so a key under any name is listed. Only public data is read: the .pub sibling for type, fingerprint and comment, and whether the private key is passphrase-protected, checked without a passphrase. Nothing is decrypted. Backup-eligible means ed25519, the one type with a single seed to encode as words. An Exposed column appears only when another account on this machine can read a key.\n\nSafety: read.",
     "read_only_hint": true,

@@ -340,7 +340,7 @@ func TestMoreRowsOfAListDoNotSayThatARowLeft(t *testing.T) {
 func TestOnlyTheRowsOfAWholeTableFillAPane(t *testing.T) {
 	want := map[string]bool{
 		"agent.log": true, "agent.session.list": true, "eol.products": true, "git.log": true,
-		"gitignore.list": true, "sys.ps": true,
+		"gitignore.list": true, "image.tags": true, "sys.ps": true,
 		"agent.session.show": false, "fs.tree": false, "fs.usage": false, "git.blame": false,
 	}
 	reg := realRegistry(t)
