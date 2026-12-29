@@ -74,7 +74,7 @@ rta config set plugins.http.timeout 10
 ```
 
 ```
-ERROR core.config.set.type plugins.http.timeout is declared duration, and takes a duration from 1s to 10m
+ERROR core.config.set.type plugins.http.timeout takes a duration from 1s to 10m, with its unit, and the number given has none
 HINT write it as `rta config set plugins.http.timeout 30s`
 ```
 

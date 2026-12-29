@@ -820,7 +820,7 @@ func runAdd(_ context.Context, req plugin.Request) (view.View, error) {
 	}
 	due, err := itemstore.ParseDue(req.String("due"), time.Now())
 	if err != nil {
-		return nil, view.Errorf("note.add.baddue", "%v", err).WithInput("due")
+		return nil, view.Errorf("note.add.baddue", "%v", err).WithHint("a due date is " + itemstore.DueForms).WithInput("due")
 	}
 	item := itemstore.Item{
 		ID: s.NextID, Title: title, Body: req.String("body"),
@@ -945,7 +945,8 @@ func runEdit(_ context.Context, req plugin.Request) (view.View, error) {
 	} else if rawDue != "" {
 		due, err = itemstore.ParseDue(rawDue, time.Now())
 		if err != nil {
-			return nil, view.Errorf("note.edit.baddue", "%v", err).WithInput("due")
+			return nil, view.Errorf("note.edit.baddue", "%v", err).
+				WithHint("a due date is " + itemstore.DueForms + ", and `none` clears it").WithInput("due")
 		}
 		dueChanged = true
 	}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -458,8 +459,12 @@ func useWindow(cmd *cobra.Command) (time.Duration, *view.Error) {
 	}
 	window, err := format.ParseWindow(raw)
 	if err != nil {
-		return 0, &view.Error{Code: CodeUsage, Message: fmt.Sprintf("--for %q is not a length of time", raw),
-			Hint: "give one — `30m`, `2h`, `1d`"}
+		wrong := "is not a length of time"
+		if errors.Is(err, format.ErrNoUnit) {
+			wrong = "has no unit"
+		}
+		return 0, &view.Error{Code: CodeUsage, Message: fmt.Sprintf("--for %q %s", raw, wrong),
+			Hint: "give a length of time — `30m`, `2h`, `1d`"}
 	}
 	return window, nil
 }

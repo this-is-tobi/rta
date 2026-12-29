@@ -77,7 +77,7 @@ func ExitCode(err error) int {
 			return 3
 		case ve.Code == codeFound:
 			return 4
-		case ve.Code == CodeUsage, ve.Code == CodeOutputInvalid, strings.HasPrefix(ve.Code, codeInputFamily):
+		case ve.Code == CodeUsage, ve.Code == CodeOutputInvalid, strings.HasPrefix(ve.Code, codeInputFamily), refusesValue[ve.Code]:
 			return 2
 		}
 		return 1
@@ -93,6 +93,15 @@ func ExitCode(err error) int {
 // (CodeOutputInvalid): nothing ran, and it is the arguments, or the values
 // that fill them, that are to be fixed.
 const codeInputFamily = "core.input."
+
+// refusesValue are the codes of a capability's own refusal of a value its flag
+// cannot take. A moment to list from and a due date have more spellings than a type
+// says, so the handler is what reads them; nothing ran for one it cannot, and a
+// script tells `--since 3x` from a record that would not open as it does `--limit x`.
+var refusesValue = map[string]bool{
+	"agent.log.since": true, "agent.session.since": true, "agent.usage.since": true,
+	"note.add.baddue": true, "note.edit.baddue": true,
+}
 
 // CodeUsage is the refusal of a command line rta could not use: an unknown
 // command or flag, a missing or extra argument, a value the flag cannot take,
@@ -1741,6 +1750,11 @@ func refuseFlagValue(cmd *cobra.Command, err error, c *plugin.Capability) *view.
 		// The one mistake a switch invites: `--cores yes`, or `--cores=yes`, as
 		// though it were a setting with a value to choose.
 		hint = "a switch needs no value: `--" + name + "` alone turns it on, `--" + name + "=false` off"
+	}
+	if given, err := strconv.Unquote(quoted); err == nil && flag.Value.Type() == "duration" {
+		if _, err := format.ParseDuration(given); errors.Is(err, format.ErrNoUnit) {
+			quoted += ", which has no unit"
+		}
 	}
 	return &view.Error{Code: CodeUsage,
 		Message: fmt.Sprintf("`%s` takes %s for --%s, not %s", cmd.CommandPath(), want, name, quoted),

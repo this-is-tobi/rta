@@ -501,7 +501,7 @@ func TestSetHintsAValueTheKeyTakesAndNamesTheKeyTyped(t *testing.T) {
 	}
 	for _, tc := range []struct{ pair, code, want string }{
 		{"ping.count=101", "core.profile.set.range", "ping.count takes a value from 1 to 100"},
-		{"ping.timeout=abc", "core.profile.set.type", "ping.timeout is declared duration, and takes a duration from 1s to 5m"},
+		{"ping.timeout=abc", "core.profile.set.type", "ping.timeout takes a duration from 1s to 5m, with its unit\n"},
 		{"ping.timeout=30", "core.profile.set.type", "write it as `--set ping.timeout=1s`"},
 		{"ping.count=9223372036854775808", "core.profile.set.type", "from 1 to 100"},
 	} {
@@ -512,7 +512,7 @@ func TestSetHintsAValueTheKeyTakesAndNamesTheKeyTyped(t *testing.T) {
 	}
 	// A tile's key is an input name, which need not be a config key at all.
 	_, errOut, _ := runWith(t, reg, "", "dashboard", "add", "gen.token", "--with", "length=abc", "--dry-run")
-	if !strings.Contains(errOut, "core.dashboard.with.type length is declared int") {
+	if !strings.Contains(errOut, "core.dashboard.with.type length takes a whole number from 1 to 4096") {
 		t.Errorf("dashboard add: %q", errOut)
 	}
 	// Past what an integer holds, on a key with no range and on either side

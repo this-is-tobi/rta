@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -70,7 +71,7 @@ func typedSetValue(f plugin.Field, key string, values []string) (any, *view.Erro
 				// "takes a whole number" is what the person already wrote.
 				want += " from " + strconv.Itoa(math.MinInt) + " to " + strconv.Itoa(math.MaxInt)
 			}
-			return nil, badSetValue(f, key, want, setExample(f, "1"))
+			return nil, badSetValue(key, want, setExample(f, "1"))
 		}
 		return n, nil
 	case plugin.Float:
@@ -80,7 +81,7 @@ func typedSetValue(f plugin.Field, key string, values []string) (any, *view.Erro
 			if bounds := f.Bounds(); bounds != "" {
 				want += " " + bounds
 			}
-			return nil, badSetValue(f, key, want, setExample(f, "1.5"))
+			return nil, badSetValue(key, want, setExample(f, "1.5"))
 		}
 		return n, nil
 	case plugin.Duration:
@@ -89,7 +90,11 @@ func typedSetValue(f plugin.Field, key string, values []string) (any, *view.Erro
 			if bounds := f.Bounds(); bounds != "" {
 				want += " " + bounds
 			}
-			return nil, badSetValue(f, key, want, setExample(f, "30s"))
+			want += ", with its unit"
+			if errors.Is(err, format.ErrNoUnit) {
+				want += ", and the number given has none"
+			}
+			return nil, badSetValue(key, want, setExample(f, "30s"))
 		}
 		return raw, nil
 	case plugin.Bool:
@@ -99,7 +104,7 @@ func typedSetValue(f plugin.Field, key string, values []string) (any, *view.Erro
 			// somebody writes when they mean true, and YAML 1.2 reads both as
 			// text — so the file spelling of this mistake silently disables
 			// whatever the field turns on.
-			return nil, badSetValue(f, key, "`true` or `false`", "true")
+			return nil, badSetValue(key, "`true` or `false`", "true")
 		}
 		return b, nil
 	case plugin.Secret:
@@ -117,9 +122,8 @@ func typedSetValue(f plugin.Field, key string, values []string) (any, *view.Erro
 // badSetValue reports a value the declared type cannot hold, without ever
 // repeating the value: this runs over something somebody typed on a command
 // line, and the reason it did not parse is not a reason to print it again.
-func badSetValue(f plugin.Field, key, want, example string) *view.Error {
-	return view.Errorf("core.profile.set.type",
-		"%s is declared %s, and takes %s", key, f.Type, want).
+func badSetValue(key, want, example string) *view.Error {
+	return view.Errorf("core.profile.set.type", "%s takes %s", key, want).
 		WithHint("write it as `--set " + key + "=" + example + "`")
 }
 
