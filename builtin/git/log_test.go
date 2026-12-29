@@ -184,3 +184,15 @@ func TestAnEmptyAnswerSaysWhatItMeans(t *testing.T) {
 		t.Errorf("git.log of a file no commit touched: rows %v, empty %q, want it named", tbl.Rows, tbl.Empty)
 	}
 }
+
+// A part of a string keeps the whole of it: a log of a thousand commits held every message
+// for the line it shows of each.
+func TestALogKeepsNoMoreOfAMessageThanItShows(t *testing.T) {
+	message := strings.Repeat("a line of a message\n", 1<<16)
+	if copies := testing.AllocsPerRun(10, func() { firstLine(message) }); copies != 1 {
+		t.Errorf("the line is copied %v times, want once", copies)
+	}
+	if line := firstLine(strings.Repeat("é", 1<<20)); len([]rune(line)) != maxLine || !strings.HasSuffix(line, "é…") {
+		t.Errorf("a line of a megabyte is %d characters, %.20q", len([]rune(line)), line)
+	}
+}
