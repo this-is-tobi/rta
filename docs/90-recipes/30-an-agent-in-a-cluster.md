@@ -30,7 +30,7 @@ rta profile set payments-staging --note "payments, staging" \
 
 ```bash
 rta kube serviceaccount provision agent-payments --profile payments-staging \
-    --grant kube.pod.list --grant kube.event.list --grant kube.deployment.list \
+    --grant kube.pod.list --grant kube.event.list --grant kube.workload.list \
     --ttl 24h --dry-run
 ```
 
@@ -40,7 +40,8 @@ The dry run creates nothing, and prints the Role it would bind:
 would create ServiceAccount/Role/RoleBinding agent-payments in namespace payments, mint a token valid for 24h, and return the assembled kubeconfig.
 
 Role rules:
-  apps/deployments: get,list
+  batch/cronjobs,jobs: get,list
+  apps/deployments,statefulsets,daemonsets: get,list
   /events: get,list
   /pods: get,list
 ```
@@ -49,7 +50,7 @@ Then the same line without `--dry-run`, and with a file to write:
 
 ```bash
 rta kube serviceaccount provision agent-payments --profile payments-staging \
-    --grant kube.pod.list --grant kube.event.list --grant kube.deployment.list \
+    --grant kube.pod.list --grant kube.event.list --grant kube.workload.list \
     --ttl 24h --out ~/minted/agent-payments.kubeconfig
 ```
 
@@ -153,7 +154,7 @@ The minted token stops working at its expiry, whatever rta does, so the instance
 ```bash
 rta kube serviceaccount list --profile payments-staging --namespace payments
 rta kube serviceaccount provision agent-payments-2 --profile payments-staging \
-    --grant kube.pod.list --grant kube.event.list --grant kube.deployment.list \
+    --grant kube.pod.list --grant kube.event.list --grant kube.workload.list \
     --ttl 24h --out ~/minted/agent-payments-2.kubeconfig
 kubectl -n rta create secret generic agent-payments-kubeconfig \
     --from-file=config="$HOME/minted/agent-payments-2.kubeconfig" --dry-run=client -o yaml \
