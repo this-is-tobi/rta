@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -15,14 +16,14 @@ import (
 	"github.com/go-git/go-git/v5/storage"
 
 	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// lostObject is an object this repository names and does not hold, where it is no
-// part of what a clone leaves out on purpose: a shallow clone's history ends before
-// what it lacks (commitStore), and a partial clone, of which git fetches the rest as
-// it needs it, is refused before anything of it is read (notPartial), as is one that
-// borrows what it lacks from another repository (borrowsNone).
+// lostObject is an object this repository names and does not hold: one it has lost, or
+// one a partial clone left with its remote, which missingWayOut tells apart. A shallow
+// clone's history ends before what it lacks (commitStore), and a repository that borrows
+// what it lacks from another one is refused before anything of it is read (borrowsNone).
 //
 // **What is lost is not what was never there.** A missing object was read as a path
 // HEAD has nothing at, and a repository that had lost the content of one file showed
@@ -42,9 +43,47 @@ func lostAs(err error, what string, h plumbing.Hash) error {
 	return err
 }
 
-// lostWayOut is what can be done about one. A plain fetch does not bring it back:
-// it asks for what is newer than the branches here, which name what is lost.
+// lostWayOut is what can be done about one that is lost. A plain fetch does not bring it
+// back: it asks for what is newer than the branches here, which name what is lost.
 const lostWayOut = "`git fsck` lists what this repository has lost, and `git fetch --refetch` may bring it back"
+
+// missingWayOut is what can be done about an object repo names and does not hold.
+//
+// **In a partial clone it is not lost, and `git fsck` lists nothing.** git left it with a
+// remote, and fetches it for whatever command needs it, and what git fetched is here from
+// then on. It is asked only once an object is missing, since most answers need none that is.
+func missingWayOut(ctx context.Context, req plugin.Request, repo *git.Repository) string {
+	remotes, err := promisorsOf(ctx, req, repo)
+	if err != nil || len(remotes) == 0 {
+		return lostWayOut
+	}
+	return "this is " + partialClone(remotes) + "; asking git the same brings them here, and " +
+		"`git fetch --refetch --no-filter` brings every one"
+}
+
+// partialClone is what a repository is that git fetches what it lacks for from remotes.
+func partialClone(remotes []string) string {
+	return "a partial clone: git fetches the objects it lacks from " + strings.Join(remotes, ", ") +
+		" as it needs them, and this reader fetches nothing"
+}
+
+// stoppedBy is verr, which says that err stopped a read of repo, with what can be done about
+// it where err is that an object is missing.
+func stoppedBy(ctx context.Context, req plugin.Request, repo *git.Repository, err error, verr *view.Error) *view.Error {
+	if errors.Is(err, plumbing.ErrObjectNotFound) {
+		return verr.WithHint(missingWayOut(ctx, req, repo))
+	}
+	return verr
+}
+
+// unnamed is err, met reading objects without a word of which, in this reader's words where
+// it is go-git's that one is missing.
+func unnamed(err error) error {
+	if lost := (*lostObject)(nil); errors.Is(err, plumbing.ErrObjectNotFound) && !errors.As(err, &lost) {
+		return &lostObject{"an object it needs"}
+	}
+	return err
+}
 
 // lostMark is the one entry a tree that cannot be read is given (lostTrees), under a
 // name git gives none.
@@ -279,8 +318,8 @@ func (l lostDirs) String() string {
 	return b.String()
 }
 
-// warning is a status's for them.
-func (l lostDirs) warning() view.Error {
+// warning is a status's for them, wayOut being what can be done about them.
+func (l lostDirs) warning(wayOut string) view.Error {
 	var named []string
 	for _, dir := range slices.Sorted(maps.Keys(l)) {
 		named = append(named, dir+"/ ("+unreadable(l[dir])+")")
@@ -293,6 +332,6 @@ func (l lostDirs) warning() view.Error {
 		Code: "git.status.lost",
 		Message: fmt.Sprintf("%s not compared with HEAD, so what is staged in %s is not listed: %s%s",
 			format.CountOf(len(l), "directory"), format.Plural(len(l), "it", "them"), strings.Join(named, ", "), more),
-		Hint: lostWayOut,
+		Hint: wayOut,
 	}
 }

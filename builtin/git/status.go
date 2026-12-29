@@ -132,7 +132,7 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	status, notes, err := worktreeStatus(ctx, statusDeadline(ctx), repo, wt, req)
 	if err != nil {
-		return nil, statusFailed("git.status.failed", err)
+		return nil, stoppedBy(ctx, req, repo, err, statusFailed("git.status.failed", err))
 	}
 	pairRenames(repo, status)
 
@@ -180,7 +180,7 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	t.Warnings = append(t.Warnings, notComparedWarnings(notes.through)...)
 	if len(notes.lost) > 0 {
-		t.Warnings = append(t.Warnings, notes.lost.warning())
+		t.Warnings = append(t.Warnings, notes.lost.warning(missingWayOut(ctx, req, repo)))
 		t.Empty = "nothing to list, and not all of HEAD could be compared"
 	}
 	return t, nil
@@ -535,7 +535,7 @@ func readFailed(code, what, wayOut string, err error) *view.Error {
 		}
 		return controlPathRefusal(what, name, wayOut)
 	}
-	verr := view.Errorf(code, "%s: %v", what, err)
+	verr := view.Errorf(code, "%s: %v", what, unnamed(err))
 	if errors.Is(err, errIndexNotWhole) {
 		verr = verr.WithHint(indexWayOut)
 	}

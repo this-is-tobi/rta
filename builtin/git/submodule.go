@@ -155,13 +155,17 @@ func (s submodules) read(e *index.Entry, ignore string) (checkout, error) {
 	}
 	// What is missing may be where git finds it and this does not look, and is then
 	// not lost.
-	var elsewhere *view.Error
+	elsewhere := ""
 	if len(notes.lost) > 0 || errors.Is(err, plumbing.ErrObjectNotFound) {
-		elsewhere = objectsAllHere(s.budget.ctx, s.req, sub, at)
+		if verr := objectsAllHere(sub, at); verr != nil {
+			elsewhere = notReadHere(at, verr)
+		} else if remotes, err := promisorsOf(s.budget.ctx, s.req, sub); err == nil && len(remotes) > 0 {
+			elsewhere = "it is " + partialClone(remotes)
+		}
 	}
 	switch {
-	case elsewhere != nil:
-		c.unread.repository = notReadHere(at, elsewhere)
+	case elsewhere != "":
+		c.unread.repository = elsewhere
 	case err != nil:
 		c.unread.repository = statusFailed("git.status.failed", err).Message
 	default:

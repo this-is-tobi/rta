@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -433,123 +432,107 @@ func passOverGoGitsRefusals(raw *format.Config) {
 	}
 }
 
-// partialClone refuses the repository root holds to a capability that reads
-// its objects where git reads it as a partial clone (notPartial), by every
-// file of config git reads for it (gitConfigs). One of them that cannot be
-// read is refused too: whether the repository is a partial clone may be set
-// there, and git itself stops at a file of config it cannot parse, or that
-// is not a file.
-func partialClone(ctx context.Context, req plugin.Request, repo *git.Repository, root string) *view.Error {
+// promisorsOf is each remote git fetches what repo lacks from (promisors), none where it
+// is no partial clone, by every file of config git reads for it (gitConfigs). The error is
+// that one of them cannot be read.
+func promisorsOf(ctx context.Context, req plugin.Request, repo *git.Repository) ([]string, error) {
 	own, err := repoConfig(repo)
-	var files []scopedConfig
-	if err == nil {
-		files, err = gitConfigs(ctx, req, repo)
+	if err != nil {
+		return nil, err
 	}
+	files, err := gitConfigs(ctx, req, repo)
+	if err != nil {
+		return nil, err
+	}
+	return promisors(files, own), nil
+}
+
+// configReadable refuses the repository root holds to a capability that reads its objects
+// where a file of config git reads for it cannot be read. git itself stops at one it cannot
+// parse, or that is not a file, and what is set there may change the answer: which files
+// are ignored, or whether what is missing is lost or with a remote.
+func configReadable(ctx context.Context, req plugin.Request, repo *git.Repository, root string) *view.Error {
+	_, err := promisorsOf(ctx, req, repo)
 	if verr := refusedByTheGate(err); verr != nil {
 		return verr
 	}
 	if err != nil {
-		return view.Errorf("git.config.unreadable", "%s: reading the config git reads for it, which says whether "+
-			"it is a partial clone: %v", root, err).
+		return view.Errorf("git.config.unreadable", "%s: reading the config git reads for it: %v", root, err).
 			WithHint("git reads the same files for every repository; `git config --list --show-origin` names them")
 	}
-	return notPartial(files, own, root)
+	return nil
 }
 
-// notPartial refuses a partial clone, which root holds and files are the
-// config git reads for (gitConfigs), to a capability that reads its objects;
-// own is the whole of the repository's own config, which its format is read
-// from.
+// promisors is each remote git fetches the objects a repository lacks from, as a reader is
+// shown it, files being the config git reads for the repository (gitConfigs) and own the
+// whole of its own, which its format is read from.
 //
 // **A partial clone lacks objects on purpose.** `git clone --filter=blob:none`
-// fetches the history and leaves each file's content on the server until git
-// needs it, and git fetches it then; this reader fetches nothing, and failed
-// at the first object the clone did not hold, as whatever capability was
-// running, or read a tree it lacked as an empty one. git marks the remote it
-// fetches from as a promisor, remote.<name>.promisor, and an older git named
-// it in extensions.partialClone too, which git reads only where the config
-// sets a format version (unsetVersion); either is refused here up front, naming
-// why. A
-// promisor set with no value at all, `promisor` alone on its line, is one git
-// reads as true, and go-git as nothing (valuelessKeys).
+// fetches the history and leaves each file's older content on the server until
+// git needs it, and git fetches it then; this reader fetches nothing. git marks
+// the remote it fetches from as a promisor, remote.<name>.promisor, and an older
+// git named it in extensions.partialClone too, which git reads only where the
+// config sets a format version (unsetVersion). A promisor set with no value at
+// all, `promisor` alone on its line, is one git reads as true, and go-git as
+// nothing (valuelessKeys).
+//
+// Such a clone was once refused whole. What it lacks is what its older commits
+// held: git writes every file of the commit it checks out, so a status, a
+// history, the branches and what is uncommitted have all they are read from, and
+// were refused for what they do not read. What does need an object that is not
+// here says so where it does, and where git gets it (missingWayOut).
 //
 // **extensions.partialClone set to nothing names a remote too**, the one
 // named nothing: git takes the empty value as a name, reads the repository as
 // a partial clone, and fetches what it lacks by running git fetch with the
-// empty name, where this read it as none. The refusal names it as "". Set
-// with no value at all, it is a value git refuses to open the repository
-// with, and so is it here, before this is asked (repositoryFormat).
+// empty name, where this read it as none. It is shown as "". Set with no value
+// at all, it is a value git refuses to open the repository with, and so is it
+// here, before this is asked (repositoryFormat).
 //
 // **Any line that makes a remote a promisor makes it one.** git's
 // promisor_remote_config adds the remote at each such line and takes none
 // away, so `promisor = true` then `promisor = false` is a promisor git
-// fetches from: reading the last value alone let such a clone through, to
-// fail at the first object it lacked.
+// fetches from.
 //
 // **A filter makes a promisor too.** promisor_remote_config makes a promisor
 // of each remote a remote.<name>.partialCloneFilter line names, set to
 // anything, nothing included, whatever the remote's promisor line says or
-// where it has none: git fetches what the repository lacks from it. This
-// read the promisor line alone. A filter with no value at all is one git
-// refuses to fetch with ("missing value"), and a reader that fetches nothing
-// is refused it all the same.
+// where it has none. A filter with no value at all is one git refuses to fetch
+// with ("missing value"), and to a reader that fetches nothing it is one all
+// the same.
 //
 // **In every file git reads, not the repository's alone.** git reads
 // remote.<name>.promisor through repo_config, the system, global,
 // repository, worktree and command scopes at once, so a line in ~/.gitconfig
 // or `git -c remote.origin.promisor=true` makes git fetch what it lacks from
-// origin in a repository whose own config says nothing of it; this read the
-// repository's own config alone, and let such a clone through. What the
-// refusal names of the operator's files is the file, as git.hooks names one,
-// and the remote, masked as git.config masks a key. A file one of them
-// includes is read where git reads it, and named as they are.
-// extensions.partialClone is part of the repository's format, which git reads
-// from the repository's own config alone, following no include, as this does.
-func notPartial(files []scopedConfig, own *gitconfig.Config, root string) *view.Error {
-	var promisors, elsewhere []string
-	mark := func(name string) {
-		if !slices.Contains(promisors, name) {
-			promisors = append(promisors, name)
-		}
-	}
+// origin in a repository whose own config says nothing of it. The remote is
+// masked as git.config masks a key. extensions.partialClone is part of the
+// repository's format, which git reads from the repository's own config alone,
+// following no include, as this does.
+func promisors(files []scopedConfig, own *gitconfig.Config) []string {
+	var remotes []string
 	if extensionsInEffect(own) && own.Raw.HasSection("extensions") {
 		if ext := own.Raw.Section("extensions"); ext.HasOption("partialClone") {
-			mark(ext.Option("partialClone"))
+			remotes = append(remotes, ext.Option("partialClone"))
 		}
 	}
 	for _, f := range files {
-		cfg := f.config
-		if !cfg.Raw.HasSection("remote") {
+		if !f.config.Raw.HasSection("remote") {
 			continue
 		}
-		for _, sub := range cfg.Raw.Section("remote").Subsections {
-			if !f.blank[configKey("remote", sub.Name, "promisor")].any &&
-				!slices.ContainsFunc(sub.Options.GetAll("promisor"), gitBool) && !sub.HasOption("partialCloneFilter") {
-				continue
-			}
-			mark(sub.Name)
-			if (f.included || f.scope != "local" && f.scope != "worktree") && !slices.Contains(elsewhere, f.place()) {
-				elsewhere = append(elsewhere, f.place())
+		for _, sub := range f.config.Raw.Section("remote").Subsections {
+			if f.blank[configKey("remote", sub.Name, "promisor")].any ||
+				slices.ContainsFunc(sub.Options.GetAll("promisor"), gitBool) || sub.HasOption("partialCloneFilter") {
+				remotes = append(remotes, sub.Name)
 			}
 		}
 	}
-	if len(promisors) == 0 {
-		return nil
-	}
-	sort.Strings(promisors)
-	for i, name := range promisors {
-		promisors[i] = maskURLCredentials(name)
-		if name == "" {
-			promisors[i] = `""`
+	slices.Sort(remotes)
+	remotes = slices.Compact(remotes)
+	for i, name := range remotes {
+		if remotes[i] = maskURLCredentials(name); name == "" {
+			remotes[i] = `""`
 		}
 	}
-	hint := "git.config, git.hooks and git.remotes answer here; for history and files, run this on a clone made " +
-		"without --filter, which holds every object"
-	if len(elsewhere) > 0 {
-		hint = "a remote is made a promisor in " + strings.Join(elsewhere, ", ") + ", which git reads for every " +
-			"repository: where this one is no partial clone, unset it there; git.config, git.hooks and " +
-			"git.remotes answer here either way"
-	}
-	return view.Errorf("git.objects.partial", "%s is a partial clone: git fetches the objects it lacks from %s as "+
-		"it needs them, and this reader fetches nothing", root, strings.Join(promisors, ", ")).WithHint(hint)
+	return remotes
 }

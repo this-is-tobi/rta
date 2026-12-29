@@ -528,8 +528,8 @@ func TestASubmoduleWhoseHEADCannotBeReadIsNotCompared(t *testing.T) {
 		is    func(t *testing.T, lib, store string)
 		why   string
 	}{
-		"its commit is lost": {"HEAD", nil, "reading status: object not found"},
-		"its tree is lost":   {"HEAD^{tree}", nil, "reading status: object not found"},
+		"its commit is lost": {"HEAD", nil, "reading status: an object it needs is missing from this repository"},
+		"its tree is lost":   {"HEAD^{tree}", nil, "reading status: an object it needs is missing from this repository"},
 		"its commit is with the remote": {"HEAD", func(t *testing.T, lib, _ string) {
 			byGit(t, lib, "config", "remote.origin.promisor", "true")
 		}, "it is a partial clone"},
