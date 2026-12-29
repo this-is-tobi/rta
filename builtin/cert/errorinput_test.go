@@ -105,6 +105,8 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			plugin.SurfaceCLI, "cert.include.invalid", "include"},
 		{"out naming a directory", "cert.pem", map[string]any{"target": leaf, "out": certs},
 			plugin.SurfaceTUI, "cert.out.isdir", "out"},
+		{"out as a dash", "cert.pem", map[string]any{"target": leaf, "out": "-"},
+			plugin.SurfaceCLI, "cert.out.dash", "out"},
 		{"out under a file", "cert.pem", map[string]any{"target": leaf, "out": filepath.Join(leaf, "chain.pem")},
 			plugin.SurfaceCLI, "cert.out.unwritable", "out"},
 		{"a host that refuses the connection", "cert.inspect", map[string]any{"target": "127.0.0.1:1", "timeout": "2s"},

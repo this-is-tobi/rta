@@ -223,7 +223,13 @@ func runShow(ctx context.Context, req plugin.Request) (view.View, error) {
 }
 
 func runGet(ctx context.Context, req plugin.Request) (view.View, error) {
-	key := req.String("key")
+	key, out := req.String("key"), req.String("out")
+	// `rta kv get tok --out - | …` left the secret in a file of that name, and the receipt
+	// went down the pipe in its place. Said before the store is opened.
+	if out == "-" {
+		return nil, view.Errorf("kv.out.dash", "%q is not written to standard output, and nothing was written", out).
+			WithHint("leave " + req.Surface().InputName("out") + " out to print it").WithInput("out")
+	}
 	s, verr := loadKeys(ctx, req, key)
 	if verr != nil {
 		return nil, verr
@@ -232,7 +238,6 @@ func runGet(ctx context.Context, req plugin.Request) (view.View, error) {
 	if !ok {
 		return nil, notFound(req.Surface(), s, key, callOn(req.Surface(), "kv.get"))
 	}
-	out := req.String("out")
 	if out == "" {
 		value := string(e.Value)
 		answer := view.Text{Body: value, Syntax: view.SyntaxIn(value)}

@@ -138,4 +138,12 @@ func TestEveryBuiltInThatReadsAPathTellsADashTheSpelling(t *testing.T) {
 			t.Errorf("%q: %+v, want the spelling of a pipe", args, verr)
 		}
 	}
+	// What these write is no pipe that is read.
+	for _, args := range [][]string{{"kv", "get", "tok", "--out", "-"}, {"cert", "pem", "example.invalid", "--out", "-"}} {
+		_, _, err := line(t, args...)
+		var verr *view.Error
+		if !errors.As(err, &verr) || verr.Hint != "leave --out out to print it" {
+			t.Errorf("%q: %+v, want to be told to leave --out out", args, verr)
+		}
+	}
 }
