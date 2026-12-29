@@ -272,7 +272,7 @@ dashboard:
 
 ### Dates that run out
 
-For a look once a week, at what goes wrong because nobody did anything: certificates, versions and backups. It is a cheap screen, since nothing on it moves fast and every tile runs once an hour, the versions every two.
+For a look once a week, at what goes wrong because nobody did anything: certificates, domains, versions and backups. It is a cheap screen, since nothing on it moves fast and every tile runs once an hour, the versions every two and the domain every six.
 
 ```yaml
 dashboard:
@@ -283,6 +283,7 @@ dashboard:
       tiles:
         - {id: cert.expiry, with: {targets: [example.com, shop.example.com, "mail.example.com:993"], warn-within: 45d}}
         - {id: kube.cert.list, profile: shop-prod, with: {namespace: [shop-web, shop-billing]}}
+        - {id: net.domain, with: {name: example.com, warn-within: 60d}}
         - {id: eol.watch}                        # the products under `plugins: eol:`
         - {id: pkg.overview}                     # what is outdated on this machine
         - {id: s3.overview, profile: shop-prod, with: {bucket: [shop-backups], stale-after: 36h}}   # amber when nothing was written for 36 hours

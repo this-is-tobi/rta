@@ -103,7 +103,7 @@ Ask Claude Code to add a note and rta asks you first — `rta agent pending` sho
 
 ## What is in it
 
-**22 built-in plugins, 147 capabilities** in the default build, and `rta plugin list` is the inventory:
+**22 built-in plugins, 148 capabilities** in the default build, and `rta plugin list` is the inventory:
 
 `sys` · `net` · `http` · `cert` · `fs` · `kv` · `note` · `gen` · `codec` · `time` · `audit` · `grant` · `agent` · `operator` · `lock` · `pkg` · `debug` · `keys` · `git` · `eol` · `gitignore` · `image`
 

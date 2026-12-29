@@ -42,7 +42,7 @@ What is built in, with a first command for each. `rta plugin list` is the same i
 | Plugin | What it is for | A first command |
 | --- | --- | --- |
 | `sys` | Host telemetry: CPU, memory, disk, load, processes | `rta sys overview` |
-| `net` | Network diagnostics: ping, DNS, ports, hosts file | `rta net dns github.com` |
+| `net` | Network diagnostics: ping, DNS, domains, ports, hosts file | `rta net dns github.com` |
 | `http` | Request any endpoint and inspect the response — a REST client | `rta http get https://example.com` |
 | `cert` | X.509 and TLS inspection: certificates, chains, expiry, and the servers trusted on first use | `rta cert expiry example.com` |
 | `fs` | Filesystem answers: what is using space, what is here, what is this file | `rta fs usage ~/Downloads` |
