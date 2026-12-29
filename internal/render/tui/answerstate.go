@@ -9,7 +9,7 @@ import (
 
 // answerState is what a person has of one answer: the answer, how it was asked for, how
 // they have it in view and where in it they are. A Model holds the one whose keys are
-// pressed by embedding it.
+// pressed by embedding it, and the one beside it as this too (beside.go).
 //
 // Together and apart from the rest of a Model, so that an answer is put aside and taken
 // up again whole: a field that belongs to the answer and is not here would be the next
@@ -45,6 +45,12 @@ type answerState struct {
 	// inspect is the record of the cursor's row, beside the list or over it
 	// (inspect.go). Open for the session and never written, as wrap is.
 	inspect inspector
+	// of is the row of the list this was opened from, for a page beside that list
+	// (withoutGone); outdated says that a call that may have changed something has
+	// answered since this did (afterWrite); and idle that the other side has the keys, and
+	// nothing reads this again meanwhile (fitted).
+	of             rowHold
+	outdated, idle bool
 
 	// heads are the lines of the result on the pane that the pane keeps over
 	// its top while what they head scrolls under them (pinned), found each

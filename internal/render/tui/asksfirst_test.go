@@ -433,7 +433,9 @@ func TestTrustingACertificateAsksAboutTheOneOnTheRow(t *testing.T) {
 	first, second := presents(true), presents(false)
 
 	page := builtinPage(t, "cert.trusted", 160)
-	onTheOld := pressing(t, pressing(t, page, "t"), "enter")
+	// What it answers stands beside the list, and a sentence of it is read off the whole width.
+	yes := func(m Model) Model { return pressing(t, pressing(t, m, "enter"), "|") }
+	onTheOld := yes(pressing(t, page, "t"))
 	if trusted() != first || onTheOld.mode != modeResult || !strings.Contains(plain(onTheOld.resultView()), "already trusted for "+server) {
 		t.Errorf("t on the row of the certificate that is trusted already:\n%s", plain(onTheOld.resultView()))
 	}
@@ -443,7 +445,7 @@ func TestTrustingACertificateAsksAboutTheOneOnTheRow(t *testing.T) {
 		t.Fatalf("the footer asks %q", got)
 	}
 	third := presents(false)
-	late := pressing(t, asked, "enter")
+	late := yes(asked)
 	if trusted() != first || !strings.Contains(plain(late.resultView()), "is another certificate than that") {
 		t.Errorf("a yes to the one trusted what came after it (%v):\n%s", trusted() == third, plain(late.resultView()))
 	}

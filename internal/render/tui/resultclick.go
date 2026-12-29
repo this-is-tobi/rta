@@ -28,16 +28,32 @@ import (
 // resultClick answers a click on a result. It leaves the bar's message behind,
 // as a key does. One over an armed answer never gets here: it is spent on the
 // answer before any screen reads it (update).
-func (m Model) resultClick(msg tea.MouseClickMsg) Model {
+//
+// On the side that does not have the keys it gives it them, and does there what it does on
+// any answer but open the record of the row the cursor is on: the first click on a side is
+// to be on it.
+func (m Model) resultClick(msg tea.MouseClickMsg) (Model, tea.Cmd) {
 	if msg.Button != tea.MouseLeft {
-		return m
+		return m, nil
 	}
 	// The pane's lines as they are drawn, under the panel's top border and above
 	// its bottom one, with the message that lengthened the bar still on it.
 	line, room := msg.Y-m.banner-1, m.height-lipgloss.Height(m.footerFor(modeResult))-2
 	m.flash = ""
 	if line < -1 || line > room {
-		return m
+		return m, nil
+	}
+	if m.overOther(msg.X) {
+		if m.filter.open {
+			m = m.closeFilter()
+		}
+		m, cmd := m.across()
+		if row, ok := m.rowAt(line, room); ok {
+			m = m.pointTo(row)
+		} else if section, ok := m.headingOn(line, room); ok {
+			m = m.clickHeading(section)
+		}
+		return m, cmd
 	}
 	// Read before the box closes, which it does on a click as on enter: an empty
 	// one gives its line back to the pane, and the line clicked is the one drawn.
@@ -48,23 +64,26 @@ func (m Model) resultClick(msg tea.MouseClickMsg) Model {
 	}
 	shape, listW, recordW := m.inspectLayout()
 	if shape == inspectSheet || shape == inspectSplit && msg.X >= listW {
-		return m.clickRecord(line, recordW, room)
+		return m.clickRecord(line, recordW, room), nil
 	}
 	m.inspect.focus = false
 	switch {
 	case onRow:
-		return m.clickRow(row)
+		return m.clickRow(row), nil
 	case onHeading:
-		return m.clickHeading(section)
+		return m.clickHeading(section), nil
 	}
-	return m
+	return m, nil
 }
 
 // clickRow puts the cursor on row, or opens the record of the row it is on. A
 // record that is open stays: closing it is for a key, or the third click of a
-// quick hand would close what the second opened.
+// quick hand would close what the second opened. So does a page beside the list.
 func (m Model) clickRow(row int) Model {
 	if m.standsOn(row) {
+		if m.split() && !m.beside.list {
+			return m
+		}
 		return m.openRecord()
 	}
 	return m.pointTo(row)

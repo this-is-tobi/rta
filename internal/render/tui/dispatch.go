@@ -2,6 +2,7 @@ package tui
 
 import (
 	"cmp"
+	"maps"
 	"time"
 
 	"charm.land/bubbles/v2/list"
@@ -651,6 +652,9 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	if nm, ok := m.pageFoldKeys(msg.String()); ok {
 		return nm, nil, true
 	}
+	if nm, cmd, ok := m.besideKeys(msg.String()); ok {
+		return nm, cmd, true
+	}
 	// The record of the cursor's row first: with the keys, it has the arrows
 	// the list would walk by (inspect.go).
 	if nm, ok := m.inspectKeys(msg.String()); ok {
@@ -784,6 +788,9 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if m.filtered() {
 			return m.clearFilters(), nil, true
 		}
+		if nm, cmd, ok := m.backToList(); ok {
+			return nm, cmd, true
+		}
 		if leaf := !m.atTop() && len(m.trail) > 0; leaf || len(m.trail) > 1 {
 			// A leaf result: back to the view it was opened from. A level of the
 			// trail: up to the one above it. The page left is let go of first,
@@ -910,6 +917,11 @@ func (m Model) runningKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.said = ""
 		m.previewing = false
 		m.flash = "cancelled"
+		if m.keepsPage() {
+			m.mode, m.lastValues = modeResult, maps.Clone(m.asked)
+			nm, cmd := m.takenUp()
+			return nm, cmd, true
+		}
 		if len(m.trail) > 0 {
 			nm, cmd := m.reopenTop()
 			return nm, cmd, true
@@ -945,15 +957,22 @@ func (m Model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case modeResult, modeConfirm:
-		if nm, ok := m.wheelRecord(msg); ok {
-			return nm, nil
-		}
 		step := 0
 		switch msg.Button {
 		case tea.MouseWheelUp:
 			step = -wheelStep
 		case tea.MouseWheelDown:
 			step = wheelStep
+		}
+		// The side under the pointer, whichever has the keys, and it keeps them.
+		if m.overOther(msg.X) {
+			if step != 0 {
+				m = m.swapped().turn(step).swapped()
+			}
+			return m, nil
+		}
+		if nm, ok := m.wheelRecord(msg); ok {
+			return nm, nil
 		}
 		if m.mode == modeResult && step != 0 {
 			return m.turn(step), nil

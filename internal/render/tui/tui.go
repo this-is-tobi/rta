@@ -36,7 +36,6 @@ import (
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/measure"
-	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -153,8 +152,20 @@ type Model struct {
 	// which heading. nil means nothing is configured, which is the ordinary
 	// state.
 	pluginCfg PluginConfig
-	// answerState is the answer on screen, or the last one there was (answerstate.go).
+	// answerState is the answer on screen that has the keys, or the last one there was
+	// (answerstate.go), and beside the one on the other side of the screen, nil while there
+	// is none (beside.go).
 	answerState
+	beside *otherSide
+	// full is `|`: what was opened beside a list has the screen to itself, on a terminal
+	// with the room for both. The session's and never written, as the record's being open
+	// is.
+	full bool
+	// opening says a key of the answer on screen opened the call under way, for the row or
+	// the record it is of, so that its answer stands beside that one (staysBeside); and
+	// aside is that one as it is drawn until the answer is here (fitBeside).
+	opening bool
+	aside   *otherSide
 	// list is the catalogue's, and never changed in place (changedList).
 	//
 	// Behind a pointer because it is four fifths of a Model by its size, and a Model is
@@ -716,10 +727,17 @@ func (m *Model) enterTrail(c plugin.Capability, values map[string]any, rows pane
 // capability gets its level all the same (below), or the list would be read as
 // that page: r would keep the refusal's state over the list's, and esc would
 // leave the list with it.
+//
+// Beside the list where the page would have stood, and with no row of the list's in it.
 func (m *Model) refusedInPlace(c plugin.Capability, values map[string]any) {
+	stood := m.standAside()
 	m.keepOnTrail()
 	if m.below {
 		m.enterTrail(c, values, paneRows{})
+	}
+	if stood {
+		m.inspect, m.outdated, m.asked = inspector{}, false, maps.Clone(values)
+		m.toFirstRow()
 	}
 }
 
@@ -751,7 +769,7 @@ func (m *Model) releaseRun() {
 // reopenTop re-runs the actionable view the trail points at, so it reflects
 // whatever the action that just ran changed.
 func (m Model) reopenTop() (tea.Model, tea.Cmd) {
-	m.below = false
+	m.below, m.opening = false, false
 	t := m.trail[len(m.trail)-1]
 	m.current = t.cap
 	m.lastValues, m.lastYes = t.values, false
@@ -767,7 +785,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		nm.keyDown = nm.keyDown.after(keysClock().Sub(came))
 		nm.settleBoxes(m)
 		nm, watch := nm.watchGate(m.mode)
-		fitted, fit := nm.seesRow(m).forgetLeft().forgetFilterBox().fitBanner().fitCatalogue().fitResult().fitInspect().sayGoesOn(msg).fitForms()
+		fitted, fit := nm.seesRow(m).forgetLeft().forgetFilterBox().settleBeside().fitBanner().fitCatalogue().fitResult().fitInspect().fitBeside().sayGoesOn(msg).fitForms()
 		return fitted, tea.Batch(cmd, watch, fit, m.lookOnceAnswered(msg))
 	}
 	return next, cmd
@@ -809,10 +827,16 @@ func (m Model) fitResult() Model {
 	}
 	quiet := m
 	quiet.flash = ""
-	room := max(m.height-2-lipgloss.Height(quiet.footerFor(m.mode)), 1)
+	m.fitPane(max(m.height-2-lipgloss.Height(quiet.footerFor(m.mode)), 1))
+	return m
+}
+
+// fitPane sizes the pane to room lines and the width the layout gives it, and reports
+// whether that was another size.
+func (m *Model) fitPane(room int) bool {
 	_, listW, _ := m.inspectLayout()
-	if m.viewport.Height() == room && m.drawnW == listW-4 {
-		return m
+	if m.viewport.Height() == room && m.drawnW == listW-4 && m.viewport.Width() == listW-4 {
+		return false
 	}
 	// A page shorter than its pane is at both its ends, and one that rests at
 	// its top is at that one.
@@ -822,7 +846,7 @@ func (m Model) fitResult() Model {
 		m.viewport.GotoBottom()
 	}
 	m.renderResult()
-	return m
+	return true
 }
 
 // fitCatalogue sizes the catalogue's list to what is left of the window once
@@ -889,6 +913,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.queueMoved = m.queueMoved || !sameQueue(m.waiting, msg.calls)
 		m.waiting = msg.calls
 		m.retell()
+		if m.split() {
+			o := m.swapped()
+			o.retell()
+			m = o.swapped()
+		}
 		follow := m.followQueue()
 		if msg.once {
 			return m, follow
@@ -942,7 +971,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.dialogClick(msg)
 		}
 		if m.mode == modeResult {
-			return m.resultClick(msg), nil
+			return m.resultClick(msg)
 		}
 		if l := m.boxesOnScreen(); l != nil {
 			return m.formClick(l, msg)
@@ -1120,6 +1149,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			staleAfter(m.tiles, msg.cap)
 		}
+		if changes(msg.cap) {
+			m = m.afterWrite()
+		}
 		// The form this run was sent from, taken off the model with the answer
 		// to it, whatever that answer is and whichever branch below takes it:
 		// it holds what the form sent, a credential typed into it included.
@@ -1188,6 +1220,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// stay with it, as a web table keeps its sort when it reloads, and so
 		// does the row the cursor was on (heldState).
 		m.below = m.below && m.isTop(msg.cap)
+		stood := m.standAside()
 		again := !m.below && m.result.again(msg.cap.ID)
 		said, own := m.left, m.ownWrite
 		refresh := sameInputs(m.asked, m.lastValues) && m.result.rowsAsked == msg.rowsAsked
@@ -1214,7 +1247,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			msg = msg.inLens(was.lens)
 		}
-		m.result = msg
+		m.result, m.outdated = msg, false
 		// The page that was left, and neither one that is opened nor another question of it,
 		// whose rows are all as new and were asked for.
 		same := m.levelOf(msg.cap.ID) >= 0 && (back || again && refresh)
@@ -1295,7 +1328,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case again && said.text != "" && walkedRowCount(tables) > 0:
 			m.left = leftNotice{text: said.text, row: m.row}
 		}
+		if stood {
+			m.inspect = inspector{} // the list's, and kept with it
+		}
 		m.inspect = m.inspect.landed(was.inspect, m.onRow())
+		if own {
+			m = m.withoutGone()
+		}
 		// An answer opens at its top, and one read again or come back to is left
 		// where the reader had it. A live list was drawn from its top at every tick
 		// and scrolled down to the cursor's row, which put the row on the pane's
@@ -1555,14 +1594,7 @@ func (m Model) screen() tea.View {
 		v = tea.NewView(m.formView())
 		v.MouseMode = tea.MouseModeCellMotion // a box can be clicked, and the wheel scrolls
 	case modeRunning:
-		verb := "running"
-		if m.previewing {
-			verb = "previewing"
-		}
-		body := measure.Center(m.width, m.height,
-			fmt.Sprintf("%s %s %s …\n\n%s",
-				m.spinner.View(), verb, theme.Key.Render(m.current.ID), m.footerFor(modeRunning)))
-		v = tea.NewView(body)
+		v = tea.NewView(m.runningView())
 	case modePlugins:
 		v = tea.NewView(m.pluginsView())
 	case modeProfiles:

@@ -774,14 +774,18 @@ func (m Model) findItems() []hintItem {
 }
 
 // matchHint is the entry for a step from match to match, while there is one to go to, on
-// the keys that nothing else on the page answers to. tab and shift+tab always are such: no
-// action may bind them.
+// the keys that nothing else on the page answers to. tab and shift+tab are such on a screen
+// with one answer, since no action may bind them. Where there are two they go from one to the
+// other, and the step has its letters or no key: ↑↓ in the line of the search are left.
 func (m Model) matchHint(others []hintItem) (hintItem, bool) {
 	if _, of := m.foundAt(); of == 0 {
 		return hintItem{}, false
 	}
 	hint := leads(without(item(bindMatch), m.keysTaken(others)))
-	if len(hint.keys) < len(bindMatch.keys) {
+	switch {
+	case !slices.Contains(hint.keys, "tab"):
+		return hint, len(hint.keys) == 2
+	case len(hint.keys) < len(bindMatch.keys):
 		hint.display = "tab"
 	}
 	return hint, true

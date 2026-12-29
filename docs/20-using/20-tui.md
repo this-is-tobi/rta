@@ -350,12 +350,13 @@ A destructive capability never runs from its form. What opens instead is its own
 
 | Key | What it does |
 | --- | --- |
-| `enter` | Open the row: its own page where the list has one, the inspector otherwise. On the heading of a [section](#folding-the-sections-of-a-page), fold it or unfold it (`space` does the same there) |
+| `enter` | Open the row: its own page where the list has one, [beside the list](#a-page-beside-its-list) on a terminal of 120 columns or more, and the inspector otherwise. On the heading of a [section](#folding-the-sections-of-a-page), fold it or unfold it (`space` does the same there) |
 | `space` | Open the row in the [inspector](#reading-a-row-whole), every field of it whole, and close it again |
-| `tab` or `shift+tab` | With the inspector beside the list: move into its fields, and back to the list |
+| `tab` or `shift+tab` | With a page or the inspector beside the list: move into it, and back to the list |
+| `\|` | On a terminal of 120 columns or more: give what stands beside the list the whole screen, and put it back beside the list |
 | `←→` | In the inspector: the previous row and the next one, where `↑↓` go from field to field |
 | `/` | [Filter the rows](#filtering-the-rows) as you type, by any of their cells, or the nodes of a tree by their names. `enter` keeps the filter and `esc` clears it. `tab` in that line [searches the whole page](#searching-a-page) instead, where the page has more on it than the list, and so does `/` on a page with no list, a text or fields: `enter` goes to the first match and `esc` ends the search |
-| `n` or `N` | While a page is searched: the next match and the one before, and round past either end. `tab` and `shift+tab` do the same, and are the keys of it on a page that has an action of its own on `n` |
+| `n` or `N` | While a page is searched: the next match and the one before, and round past either end. `tab` and `shift+tab` do the same, and are the keys of it on a page that has an action of its own on `n`; with a page [beside its list](#a-page-beside-its-list) they go from one side to the other instead |
 | `e` | Edit inputs and run again, starting on the box an error names when it names one; `esc` on that form comes back to this result, an error included |
 | `r` | Re-run: refresh a read, retry a failure. A write that succeeded is not run again by it, nor is a grant issued for the number of a refused call: there it opens the boxes as `e` does, and sending them does it again |
 | `y` | Copy what the result shows. A text, such as a patch or a manifest, is copied as it is. Anything else is copied as JSON: its rows in the order they are drawn, every value whole and a masked one masked, and the folded sections of a page with the open ones. With a filter on (`/`), only the rows it leaves go, and with columns turned off (`C`), only the others, and the footer says how much: `copied 8 of 64 rows, 5 of 8 columns as JSON`. The JSON of a filtered table keeps the `total` it was filtered from, and that of a filtered tree says in its `warnings` how many nodes the filter hides. A column hidden only because the pane is narrow is copied. With the keys in the inspector it asks which part of the row: the record as JSON, or one field, with the exact figure or time under each rounded one |
@@ -372,7 +373,7 @@ A destructive capability never runs from its form. What opens instead is its own
 | `pgup/pgdn` | A page up or down an answer taller than the pane: `f` pages down and `b` up, and `space` pages down an answer that has no row to open, such as a text. In the inspector, a page of the record. On a list the cursor goes with the page, and with the mouse wheel, so the row an action acts on is the one on screen. What stands between two lists, or before and after them, turns as any other text, and the cursor is in the next list as soon as a row of it is on screen; an action pressed with its row off screen brings the row back, and the next press acts. A row on any line of the pane is on screen, its last line included |
 | `ctrl+u` or `ctrl+d` | Half a page up or down, as `u` and `d` do where the view has no key of its own on them |
 | `home` or `end` | The top of the answer and the bottom — on a list, the first row and the last, with the cursor, and in the inspector the first field and the last |
-| `esc` | Stop a run that is still going; on a result, close the inspector, then clear a filter that is on, and then go back |
+| `esc` | Stop a run that is still going; on a result, close the inspector or the page beside the list, then clear a filter that is on, and then go back |
 | `q` or `ctrl+c` | Quit |
 | `ctrl+k` or `:` | The [command list](#the-command-list): every key this result answers, the row's actions with the row they act on, the panes and every capability |
 | `?` | Every key the screen answers, in its groups and scrolling where the terminal is short — on any screen where a key is a command rather than text |
@@ -465,13 +466,29 @@ In the line, the keys are those of a filter: every letter is text, `↑` and `�
 
 A list gives a row one line, so a long value is cut and a column with no room is left off. `space` opens the row under the cursor in the inspector, which has every field of it: a value on as many lines as it takes, a size with its bytes beside it, a time with what its cell leaves out (`6m ago · 2026-10-31 14:02:05`), and the fields that hold nothing named together on one line. A field the list left off is marked `+` and one it cut `…`; a masked field is as masked as it is in the list. `enter` opens it too, on a list that gives its rows no page of their own.
 
-From 120 columns up the inspector stands beside the list and follows the cursor, so `↑` and `↓` go on walking the rows. `tab` moves into it: `↑` and `↓` then go from field to field and `←` and `→` from row to row, and `tab` again goes back to the list. On a narrower terminal it covers the list and has the keys from the start. Its border is lit while it has them, the mouse wheel scrolls the side it is over, and its last line names the fields still below.
+From 120 columns up the inspector stands beside the list and follows the cursor, so `↑` and `↓` go on walking the rows. `tab` moves into it: `↑` and `↓` then go from field to field and `←` and `→` from row to row, and `tab` again goes back to the list. `|` gives it the whole screen, and `|` again puts it back beside the list. On a narrower terminal it covers the list and has the keys from the start. Its border is lit while it has them, the mouse wheel scrolls the side it is over, and its last line names the fields still below.
 
 A click puts the cursor on the row under the pointer, and a click on the row the cursor is on already opens it, as `space` does. On the heading of a section it folds the section or unfolds it, and the page stays where it is under the pointer. In the inspector a click goes to the field under the pointer. The side clicked has the keys. A click never runs anything: what a row's keys do takes the key.
 
 What the row's keys do is written at its top, and they act on the row from there as they do from the list. Nothing else runs anything: the inspector shows what the list returned, and opening it, moving in it and closing it make no call. `space` or `esc` closes it. Left open it is there on the next list too, until you quit, and it is never saved.
 
 With the keys in it, `c` copies the field under the cursor and `y` asks what of the row to copy. Both copy what the list returned and not how it is drawn, and neither copies a masked field: `c` on one says so, with the page's own `reveal` command where it gives one. On an answer that reveals secrets, or makes one as `gen password` does, what they copy goes to the machine's clipboard program and never through the terminal.
+
+### A page beside its list
+
+On a terminal of 120 columns or more, what a key of a row opens, its page or its log, stands beside the list it was opened from. The list keeps two fifths of the width, never fewer than 48 columns nor more than 80, and names under it the columns it has no room for. What went wrong with the call is shown there too, beside the row it was about. A narrower terminal shows one of the two at a time, the one that has the keys, and both once the window is wide enough again.
+
+The page has the keys as it opens, and `tab` gives them to the list and back. The side that has them has the lit border, and the footer, `?` and `ctrl+k` name its keys. A click gives the keys to the side under the pointer, and the wheel scrolls the side it is over.
+
+With the keys in the list, `↑` and `↓` walk the rows and the page stays the one you opened, whose title says what it is of. `enter` on another row opens that row's page in its place. Nothing runs because the cursor moved, the keys changed sides or the window was made larger or smaller, and a page or a list that refreshes itself does it while it has the keys.
+
+`|` gives the page the whole screen, and the pages you open after it have the whole screen as well, until `|` puts them back beside their list. The [inspector](#reading-a-row-whole) goes by the same choice, which lasts until you quit and is never saved.
+
+`esc` closes the page from either side: the list has the width again, with the cursor on the row it was on, and the next `esc` goes back. In a page with a search or a filter on, it ends that first. `space` on a row of the list shows the inspector in the page's place, and `enter` opens the page in the inspector's.
+
+A page opened from a page stands beside that one where it has a list to walk, and has the screen to itself where it has none, and `esc` goes back to the two you had. What a tile, the catalogue or the command list opens has the screen to itself, and so has a form, a question or a preview.
+
+After a call that may have changed something, an answer that was read before it says so in its border, `before the last write`. `r` reads it again, and so does closing a page onto such a list. An answer that reveals a secret is kept only while it is on the screen, so one that `|` or a narrower window takes off it is not there when you come back.
 
 ## Profiles
 

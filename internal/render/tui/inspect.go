@@ -128,13 +128,20 @@ const (
 // the list and of the record. A split narrowed below splitFrom hides its record
 // while its list has the keys, and is the sheet while its record has them; open
 // is kept, so widening the terminal brings the split back.
+//
+// No record stands beside a list that has a page beside it (beside.go), where listW is the
+// width of whichever of the two has the keys. With `|` the record is the sheet on a wide
+// terminal too.
 func (m Model) inspectLayout() (shape inspectShape, listW, recordW int) {
+	alone := m.full || m.width < splitFrom
 	switch {
+	case m.split():
+		return inspectClosed, m.ownWidth(), 0
 	case !m.walked():
-	case m.inspect.open && m.width >= splitFrom:
+	case m.inspect.open && !alone:
 		recordW = min(max(m.width*2/5, recordMin), recordMost)
 		return inspectSplit, m.width - recordW, recordW
-	case m.inspect.focus && m.width < splitFrom && m.onRow():
+	case m.inspect.focus && alone && m.onRow():
 		return inspectSheet, m.width, m.width
 	}
 	return inspectClosed, m.width, 0
@@ -150,9 +157,11 @@ func (m Model) inspecting() bool {
 func (m Model) recordKeyed() bool { return m.inspecting() && m.inspect.focus && m.onRow() }
 
 // openRecord shows the record of the cursor's row: beside the list, which keeps
-// the keys, or over it with the keys in it where there is no room beside.
+// the keys, or over it with the keys in it where there is no room beside. In the place of
+// a page that was beside the list, whose place is the one there is.
 func (m Model) openRecord() Model {
-	if m.width < splitFrom {
+	m = m.withoutPage()
+	if m.full || m.width < splitFrom {
 		return m.takeKeys()
 	}
 	m.follow()
@@ -164,6 +173,7 @@ func (m Model) openRecord() Model {
 // starts over on the first field the list left out, which is what a person
 // steps into the record for.
 func (m Model) takeKeys() Model {
+	m = m.withoutPage()
 	m.follow()
 	m.inspect.open, m.inspect.focus, m.inspect.field = true, true, fieldRef{}
 	return m
@@ -401,7 +411,7 @@ func (m Model) inspectHint() hintItem {
 func (m Model) inspectFooterItems() []hintItem {
 	shape, _, _ := m.inspectLayout()
 	alone := m
-	alone.inspect = inspector{}
+	alone.inspect, alone.beside = inspector{}, nil
 	offered, listed := m.offeredActions(), alone.resultFooterItems()
 	rest := make([]hintItem, 0, len(listed))
 	// What the record copies, in the place of the list's own two copies: a `c`
@@ -448,6 +458,9 @@ func (m Model) inspectFooterItems() []hintItem {
 			keys = append(keys, fields)
 		}
 		keys = append(keys, rest...)
+		if m.fills() {
+			keys = append(keys, m.fullHint())
+		}
 		closes := inGroup(groupNavigate, alias(labelled(bindInspect, "close"), "esc"))
 		closes.rank = rankLeave
 		if m.scrolls() {
@@ -459,6 +472,9 @@ func (m Model) inspectFooterItems() []hintItem {
 	keys = append(append(keys, steps...), rest...)
 	if shape == inspectSplit {
 		keys = append(keys, labelled(bindFields, "list"))
+	}
+	if m.fills() {
+		keys = append(keys, m.fullHint())
 	}
 	closes := alias(labelled(bindBack, "close"), "space", " ")
 	if m.recordScrolls() {

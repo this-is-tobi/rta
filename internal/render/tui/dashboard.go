@@ -1398,15 +1398,11 @@ func resetDue(tiles []tile, profile string) {
 // yet" until its thirty seconds were up, beside the result page that said the
 // note was added.
 //
-// A change is a call that is not a read and is either declared Flash (a
-// mutation that answers with a confirmation) or reveals nothing: kv.get is a
-// write for what it discloses and changes nothing, so the store's tile is not
-// opened again for it, and kv.edit, which reveals and then writes, is a change.
 // Every tile of the plugin and not only the one the action was pressed on,
 // since a note added from the search bar is the notes tile's news too. A tile
 // that is paused, deferred or waiting for an answer keeps its reason.
 func staleAfter(tiles []tile, c plugin.Capability) {
-	if c.Safety == plugin.Read || (c.Reveals && !c.Flash) {
+	if !changes(c) {
 		return
 	}
 	ns := plugin.Namespace(c.ID)
@@ -1418,6 +1414,15 @@ func staleAfter(tiles []tile, c plugin.Capability) {
 		}
 		t.lastFired = time.Time{}
 	}
+}
+
+// changes reports whether a call of c may have changed something: it is not a read, and
+// is either declared Flash (a mutation that answers with a confirmation) or reveals
+// nothing. kv.get is a write for what it discloses and changes nothing, so neither the
+// store's tile nor the list it was opened from is read again for it, and kv.edit, which
+// reveals and then writes, is a change.
+func changes(c plugin.Capability) bool {
+	return c.Safety != plugin.Read && (c.Flash || !c.Reveals)
 }
 
 // tileConn is what a tile runs against: the connection its pinned profile
