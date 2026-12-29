@@ -19,7 +19,6 @@ import (
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
-	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // The command list: ctrl+k, or `:` wherever letters are commands, opens one box
@@ -130,7 +129,7 @@ type commandList struct {
 	closest bool
 	// given are the inputs a query typed as a call states (searchCall); with
 	// any, the list holds the capabilities alone, as the search bar does.
-	given     [][2]string
+	given     []typedWord
 	highlight int
 	scroll    int
 	stamp     screenStamp
@@ -471,6 +470,15 @@ func (l *commandList) narrow() {
 	l.label, l.keyWidth = l.widest(l.shown)
 }
 
+// capability is the capability in the list by that ID.
+func (l *commandList) capability(id string) (plugin.Capability, bool) {
+	i := slices.IndexFunc(l.entries, func(c command) bool { return c.kind == commandCapability && c.cap.ID == id })
+	if i < 0 {
+		return plugin.Capability{}, false
+	}
+	return l.entries[i].cap, true
+}
+
 // widest is the cells the longest name among the entries takes, its safety mark
 // included, and the longest key, up to the ten the column of the keys has.
 func (l *commandList) widest(entries []int) (label, key int) {
@@ -506,7 +514,7 @@ func (l *commandList) choose() {
 		}
 		return
 	}
-	find, given := searchCall(query)
+	find, given := searchCall(query, l.capability)
 	var pool []int
 	for i, c := range l.entries {
 		if len(given) == 0 || c.kind == commandCapability {
@@ -938,21 +946,6 @@ func (m Model) commandDetail(c command, by match.Result, room int) string {
 	}
 	marks := marksOn(by, whole, cmp.Or(clean(c.searched), whole))
 	return drawMatched(cutWords(cut, room), whole, marks, theme.Subtle)
-}
-
-// givenText is the inputs a call typed into the line states, as the detail of
-// the capability it finds. A secret's value is masked: the form asks for it,
-// and the line it was typed on is the one place it shows.
-func givenText(c plugin.Capability, given [][2]string) string {
-	parts := make([]string, 0, len(given))
-	for _, kv := range given {
-		value := kv[1]
-		if i := slices.IndexFunc(c.Inputs, func(f plugin.Field) bool { return f.Name == kv[0] }); i >= 0 && c.Inputs[i].Type.Sensitive() {
-			value = view.Mask
-		}
-		parts = append(parts, kv[0]+"="+value)
-	}
-	return strings.Join(parts, " · ")
 }
 
 // commandsView draws the list over base, the screen under it: the screen dimmed

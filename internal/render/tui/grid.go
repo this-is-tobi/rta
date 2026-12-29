@@ -529,7 +529,7 @@ func (m Model) searchFound() ([]plugin.Capability, []match.Result) {
 	for i, c := range caps {
 		items[i] = itemOf(c)
 	}
-	find, _ := searchCall(m.query)
+	find, _ := searchCall(m.query, m.reg.Capability)
 	found := rankItems(find, items)
 	out := make([]plugin.Capability, len(found))
 	for n, r := range found {

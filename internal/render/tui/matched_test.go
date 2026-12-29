@@ -304,7 +304,7 @@ func TestTheSearchBoxMarksWhatItFound(t *testing.T) {
 // assertSearchMarked holds each row the search box draws to the matcher.
 func assertSearchMarked(t *testing.T, m Model, width int) {
 	t.Helper()
-	find, _ := searchCall(m.query)
+	find, _ := searchCall(m.query, m.reg.Capability)
 	window, _ := m.searchWindow(m.searchResults())
 	lines := strings.Split(m.renderSearchTile(width, true), "\n")
 	for i, c := range window {
@@ -497,12 +497,12 @@ func TestWhatNoWordOfTheQueryFoundIsNotMarkedInTheCommandList(t *testing.T) {
 		t.Errorf("an entry found by its key is marked:\n%s", row)
 	}
 
-	call := typed(t, openList(t, m), "gen gen=1")
+	call := typed(t, openList(t, m), "note add title=note")
 	entries, lines = commandRowsDrawn(call)
 	if len(entries) == 0 {
-		t.Fatal("premise: the call finds the capabilities of gen")
+		t.Fatal("premise: the call finds note.add")
 	}
-	if row := bracketed(drawnRunes(lines[0])); !strings.Contains(row, "[gen].") || !strings.Contains(row, " gen=1 ") {
+	if row := bracketed(drawnRunes(lines[0])); !strings.Contains(row, "[note].[add]") || !strings.Contains(row, " title=note ") {
 		t.Errorf("the row of a call is\n%s\nwant its ID marked and what was typed for it not", row)
 	}
 

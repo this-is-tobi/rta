@@ -151,13 +151,13 @@ func (m Model) recentCommands() []command {
 // line cut short loses the port and not what was asked for.
 func runText(c plugin.Capability, values map[string]any) string {
 	fields, _ := blocked(c, c.Inputs)
-	var given [][2]string
+	var given []typedInput
 	for _, f := range fields {
 		if v, ok := values[f.Name]; ok {
-			given = append(given, [2]string{f.Name, seedString(v)})
+			given = append(given, typedInput{field: f, text: seedString(v)})
 		}
 	}
-	return givenText(c, given)
+	return inputsText(given)
 }
 
 // runWhere is the end of a run's detail, the connection it went to, and nothing
