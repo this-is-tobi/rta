@@ -3,6 +3,7 @@ package operator
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
@@ -179,6 +180,31 @@ func TestVerifyRefusesWhatTheRosterNeverEnrolled(t *testing.T) {
 	forged.Fingerprint = env.Fingerprint
 	if _, ok := roster.Verify(forged, at); ok {
 		t.Fatal("an un-enrolled key verified")
+	}
+}
+
+// A lock on an operator is matched by the key Verify answers, so of two that share a
+// fingerprint it has to be the one that signed.
+func TestVerifySaysWhichOfTwoKeysOfOneFingerprintSigned(t *testing.T) {
+	const at, shared = "https://a.example", "0a1b2c3d"
+	roster := Roster{keys: map[string][]rosterEntry{}}
+	signers := map[string]Signer{}
+	for _, label := range []string{"tobi", "dee"} {
+		pub, priv, err := ed25519.GenerateKey(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roster.keys[shared] = append(roster.keys[shared], rosterEntry{label: label, key: pub})
+		signers[label] = Signer{priv: priv, fingerprint: shared}
+	}
+	for label, s := range signers {
+		id, ok := roster.Verify(s.Sign(at, "nonce-1", VerbGrantList, nil), at)
+		if line := id.Label + " " + id.Key; !ok || line != s.RosterLine(label) {
+			t.Errorf("signed by %q, verified as %q (%v)", s.RosterLine(label), line, ok)
+		}
+		if roster.Keys()[label] != id.Key {
+			t.Errorf("the roster has %q for %s, whose key is %q", roster.Keys()[label], label, id.Key)
+		}
 	}
 }
 

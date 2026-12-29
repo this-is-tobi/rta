@@ -477,7 +477,7 @@ func TestTheCursorFollowsTheRecordAndNotItsName(t *testing.T) {
 			t.Fatal(verr)
 		}
 		for _, l := range held {
-			if _, verr := lockdown.Remove(l.Kind, l.Name); verr != nil {
+			if _, _, verr := lockdown.Remove(l.Kind, l.Name); verr != nil {
 				t.Fatal(verr)
 			}
 		}

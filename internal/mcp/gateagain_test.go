@@ -311,7 +311,7 @@ func TestALockHoldsACallThatAGrantCovers(t *testing.T) {
 	}
 	issue(t, grant.Grant{Target: "demo.item.reveal", Agent: "claude", MaxUses: 1})
 	stillWaits(t, question)
-	if _, verr := lockdown.Remove(lockdown.KindAgent, "claude"); verr != nil {
+	if _, _, verr := lockdown.Remove(lockdown.KindAgent, "claude"); verr != nil {
 		t.Fatal(verr)
 	}
 	if results := answered(); holding(results, itRan) != 1 {

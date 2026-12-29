@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,8 +27,8 @@ import (
 // against its own store directly, since locks are core state with no
 // capability behind them, so the handler takes a roster and a URL and
 // nothing else. RTA_DATA_DIR must already be set: the operator key and the
-// server's lock store both land there.
-func lockServer(t *testing.T) {
+// server's lock store both land there. more is roster lines beside tobi's.
+func lockServer(t *testing.T, more ...string) {
 	t.Helper()
 	operatorid.ScryptWorkFactor = 10
 	if _, verr := operatorid.Init("correct horse"); verr != nil {
@@ -38,7 +39,7 @@ func lockServer(t *testing.T) {
 		t.Fatal(verr)
 	}
 	rosterPath := filepath.Join(t.TempDir(), "operators")
-	if err := os.WriteFile(rosterPath, []byte(line+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(rosterPath, []byte(strings.Join(append(more, line), "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	roster, _, err := operatorid.LoadRoster(rosterPath)
@@ -163,7 +164,7 @@ func TestRemoteLockAddListAndRmEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	table, ok := v.(view.Table)
-	if !ok || len(table.Rows) != 1 || table.Rows[0][1] != "claude" || table.Rows[0][3] != grant.FromOperatorPrefix+"tobi" {
+	if !ok || len(table.Rows) != 1 || table.Rows[0][1] != "claude" || table.Rows[0][3] != grant.FromOperatorPrefix+"tobi through "+locks[0].Via {
 		t.Fatalf("remote list = %+v", v)
 	}
 

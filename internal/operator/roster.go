@@ -43,10 +43,13 @@ type rosterEntry struct {
 }
 
 // Identity is what a verified signature proved: which enrolled row made it.
-// The handler gates on all three — the role decides which verbs, the expiry
-// decides whether any verb at all is still owed to this key.
+// The handler gates on all of it — the role decides which verbs, the expiry
+// decides whether any verb at all is still owed to this key, and a lock on the
+// key itself refuses all of them.
 type Identity struct {
-	Label   string
+	Label string
+	// Key is the public key that made the signature, as the roster file has it.
+	Key     string
 	Role    Role
 	Expires time.Time
 }
@@ -156,6 +159,21 @@ func (r Roster) Operators() []OperatorInfo {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Label < out[j].Label })
+	return out
+}
+
+// public is the key as the roster file has it: LoadRoster reads the one spelling this is.
+func (e rosterEntry) public() string { return base64.StdEncoding.EncodeToString(e.key) }
+
+// Keys is each enrolled public key by its label, as the file has it: one key a label,
+// which LoadRoster holds the file to.
+func (r Roster) Keys() map[string]string {
+	out := make(map[string]string, len(r.keys))
+	for _, es := range r.keys {
+		for _, e := range es {
+			out[e.label] = e.public()
+		}
+	}
 	return out
 }
 

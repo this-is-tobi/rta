@@ -53,11 +53,11 @@ func TestALockRoundTripsAndReplacesOnRelock(t *testing.T) {
 	if len(locks) != 1 || locks[0].Note != "still crashlooping" {
 		t.Fatalf("relock did not replace: %+v", locks)
 	}
-	removed, verr := Remove(KindAgent, "claude")
-	if verr != nil || !removed {
+	removed, _, verr := Remove(KindAgent, "claude")
+	if verr != nil || len(removed) == 0 {
 		t.Fatalf("Remove = %v, %v", removed, verr)
 	}
-	if removed, _ := Remove(KindAgent, "claude"); removed {
+	if removed, _, _ := Remove(KindAgent, "claude"); len(removed) != 0 {
 		t.Fatal("a second remove claims something was there")
 	}
 	if locks, _ := Load(); len(locks) != 0 {
@@ -155,37 +155,37 @@ func TestDeletingTheFileIsNotAnUnlock(t *testing.T) {
 	fresh(t)
 	mustAdd(t, "agent", "claude", "", "")
 	p := NewPin()
-	if l, _ := p.Frozen(KindAgent, "claude"); l == nil {
+	if l, _ := p.Frozen(KindAgent, "claude", ""); l == nil {
 		t.Fatal("the lock did not take")
 	}
 	if err := os.Remove(Path()); err != nil {
 		t.Fatal(err)
 	}
-	l, alarm := p.Frozen(KindAgent, "claude")
+	l, alarm := p.Frozen(KindAgent, "claude", "")
 	if l == nil {
 		t.Fatal("rm'ing the file unlocked the agent for a process that saw the lock")
 	}
 	if alarm == "" {
 		t.Fatal("the vanished file raised no alarm")
 	}
-	if _, again := p.Frozen(KindAgent, "claude"); again != "" {
+	if _, again := p.Frozen(KindAgent, "claude", ""); again != "" {
 		t.Fatal("the alarm repeats every call instead of once per incident")
 	}
 	// A fresh process is the documented detection limit: on-disk absence
 	// wins across restarts.
-	if l, _ := NewPin().Frozen(KindAgent, "claude"); l != nil {
+	if l, _ := NewPin().Frozen(KindAgent, "claude", ""); l != nil {
 		t.Fatal("a fresh process invented a lock from nothing")
 	}
 	// The legitimate direction: Remove rewrites the sealed file, and the
 	// surviving pin honours it.
 	mustAdd(t, "agent", "claude", "", "")
-	if l, _ := p.Frozen(KindAgent, "claude"); l == nil {
+	if l, _ := p.Frozen(KindAgent, "claude", ""); l == nil {
 		t.Fatal("the re-added lock did not take")
 	}
-	if _, verr := Remove(KindAgent, "claude"); verr != nil {
+	if _, _, verr := Remove(KindAgent, "claude"); verr != nil {
 		t.Fatal(verr)
 	}
-	if l, _ := p.Frozen(KindAgent, "claude"); l != nil {
+	if l, _ := p.Frozen(KindAgent, "claude", ""); l != nil {
 		t.Fatal("a legitimate unlock did not propagate to the running pin")
 	}
 }
@@ -214,7 +214,7 @@ func TestATamperedFileFailsClosedAndIsNotBuiltUpon(t *testing.T) {
 	// A fresh process that never saw the good file has nothing to hold, and
 	// the corrupt bytes must not become locks; the corruption is an alarm,
 	// and it holds everybody (TestAProcessWithNothingVerifiedHoldsEveryone).
-	if l, alarm := NewPin().Frozen(KindAgent, "claude"); !held(l) || alarm == "" {
+	if l, alarm := NewPin().Frozen(KindAgent, "claude", ""); !held(l) || alarm == "" {
 		t.Fatalf("a fresh pin over a corrupt file: lock=%+v alarm=%q — want it held, with an alarm", l, alarm)
 	}
 }
@@ -253,7 +253,7 @@ func TestAProcessWithNothingVerifiedHoldsEveryone(t *testing.T) {
 			t.Errorf("%q says a lock was placed, and none was", verr.Message)
 		}
 	}
-	if l, _ := p.Frozen(KindOperator, "dash"); !held(l) {
+	if l, _ := p.Frozen(KindOperator, "dash", ""); !held(l) {
 		t.Errorf("an operator was let through: %+v", l)
 	}
 	if l, _ := p.Check("claude", "some-token"); l == nil {
@@ -422,8 +422,8 @@ func TestAKeyLeftWithoutItsFileIsTheTraceDeletionLeaves(t *testing.T) {
 // repository avoids.
 func TestRemovingNothingWritesNothing(t *testing.T) {
 	fresh(t)
-	removed, verr := Remove(KindAgent, "nobody")
-	if verr != nil || removed {
+	removed, _, verr := Remove(KindAgent, "nobody")
+	if verr != nil || len(removed) != 0 {
 		t.Fatalf("Remove of nothing = %v, %v", removed, verr)
 	}
 	for _, f := range []string{Path(), keyPath()} {
@@ -444,8 +444,8 @@ func TestRemoveLiftsOnlyTheNamedLock(t *testing.T) {
 	mustAdd(t, "agent", "claude", "crashlooping", "")
 	mustAdd(t, "agent", "codex", "flooding", "")
 	mustAdd(t, "credential", "claude", "leaked", "")
-	removed, verr := Remove(KindAgent, "claude")
-	if verr != nil || !removed {
+	removed, _, verr := Remove(KindAgent, "claude")
+	if verr != nil || len(removed) == 0 {
 		t.Fatalf("Remove = %v, %v", removed, verr)
 	}
 	locks, _ := Load()
@@ -487,7 +487,7 @@ func TestAnUnreadableLockFileIsNotAnUnlock(t *testing.T) {
 	fresh(t)
 	mustAdd(t, "agent", "claude", "", "")
 	p := NewPin()
-	if l, _ := p.Frozen(KindAgent, "claude"); l == nil {
+	if l, _ := p.Frozen(KindAgent, "claude", ""); l == nil {
 		t.Fatal("the lock did not take")
 	}
 	if err := os.Chmod(Path(), 0); err != nil {
@@ -497,11 +497,11 @@ func TestAnUnreadableLockFileIsNotAnUnlock(t *testing.T) {
 	if _, verr := Load(); verr == nil || verr.Code != "core.lock.read" {
 		t.Fatalf("an unreadable file: %v, want core.lock.read", verr)
 	}
-	l, alarm := p.Frozen(KindAgent, "claude")
+	l, alarm := p.Frozen(KindAgent, "claude", "")
 	if l == nil || alarm == "" {
 		t.Fatalf("an unreadable file unlocked the agent for a process that saw the lock (lock=%+v alarm=%q)", l, alarm)
 	}
-	if _, again := p.Frozen(KindAgent, "claude"); again != "" {
+	if _, again := p.Frozen(KindAgent, "claude", ""); again != "" {
 		t.Fatal("the alarm repeats every call instead of once per incident")
 	}
 }
@@ -566,14 +566,14 @@ func TestAnExpiredLockInAHeldSetIsNotALock(t *testing.T) {
 		t.Fatal(verr)
 	}
 	p := NewPin()
-	if held, _ := p.Frozen(KindAgent, "claude"); held == nil {
+	if held, _ := p.Frozen(KindAgent, "claude", ""); held == nil {
 		t.Fatal("the lock did not take")
 	}
 	if err := os.Remove(Path()); err != nil {
 		t.Fatal(err)
 	}
 	stopClock(t, at.Add(2*time.Minute))
-	if held, _ := p.Frozen(KindAgent, "claude"); held != nil {
+	if held, _ := p.Frozen(KindAgent, "claude", ""); held != nil {
 		t.Fatal("an expired lock in the held set still freezes")
 	}
 }
@@ -698,7 +698,7 @@ func TestALockThatMayNotBeReplacedStands(t *testing.T) {
 		t.Fatalf("an allowed replacement answered %+v, %v", kept, verr)
 	}
 	locks, _ := Load()
-	if len(locks) != 2 || match(locks, KindCredential, "ci-token").By != "operator:contractor" || match(locks, KindAgent, "claude") == nil {
+	if len(locks) != 2 || match(locks, KindCredential, "ci-token", "").By != "operator:contractor" || match(locks, KindAgent, "claude", "") == nil {
 		t.Errorf("the locks are now %+v", locks)
 	}
 }

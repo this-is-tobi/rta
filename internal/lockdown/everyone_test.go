@@ -23,10 +23,10 @@ func TestALockOnEveryAgentFreezesWhicheverAgentAsks(t *testing.T) {
 			t.Errorf("agent %q read %q, want the note the operator wrote", agent, l.Note)
 		}
 	}
-	if l, _ := pin.Frozen(KindCredential, "ci-token"); l != nil {
+	if l, _ := pin.Frozen(KindCredential, "ci-token", ""); l != nil {
 		t.Error("a lock on every agent froze a credential")
 	}
-	if l, _ := pin.Frozen(KindOperator, "alice"); l != nil {
+	if l, _ := pin.Frozen(KindOperator, "alice", ""); l != nil {
 		t.Error("a lock on every agent froze an operator, who is the one person who can lift it from afar")
 	}
 }
@@ -51,10 +51,10 @@ func TestALockOnTheNameBeatsTheOneOnEveryAgent(t *testing.T) {
 func TestOnlyAnAgentLockCanBeAWildcard(t *testing.T) {
 	fresh(t)
 	mustAdd(t, "credential", "*", "", "")
-	if l, _ := NewPin().Frozen(KindCredential, "someone-else"); l != nil {
+	if l, _ := NewPin().Frozen(KindCredential, "someone-else", ""); l != nil {
 		t.Errorf("a credential lock named * froze another credential: %+v", l)
 	}
-	if l, _ := NewPin().Frozen(KindCredential, "*"); l == nil {
+	if l, _ := NewPin().Frozen(KindCredential, "*", ""); l == nil {
 		t.Error("a credential lock named * did not freeze the credential of that name")
 	}
 	if _, verr := Build("operator", "*", "", "", "terminal"); verr == nil {
@@ -70,7 +70,7 @@ func TestLiftingTheLockOnEveryAgentLeavesTheOnesOnSingleAgents(t *testing.T) {
 	fresh(t)
 	mustAdd(t, "agent", Everyone, "", "")
 	mustAdd(t, "agent", "claude", "", "")
-	if removed, verr := Remove(KindAgent, Everyone); verr != nil || !removed {
+	if removed, _, verr := Remove(KindAgent, Everyone); verr != nil || len(removed) == 0 {
 		t.Fatalf("Remove = %v, %v", removed, verr)
 	}
 	pin := NewPin()
