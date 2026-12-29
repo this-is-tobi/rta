@@ -70,6 +70,16 @@ type Inputs struct {
 	// Resolve; a surface that checks a finished call leaves it empty.
 	Unfinished string
 
+	// Login is another program's login, for the one input LoginProgram says it
+	// fills. A layer of its own under the environment, which a person sets for one
+	// shell and means, and over the configuration, which never holds a credential.
+	//
+	// Only what a person runs carries one (internal/ownlogin). It is left out of a
+	// call a profile is in play for, which carries its own credential or none, and
+	// of one HoldAmbient is set on, wherever that goes: the login was agreed for
+	// the installed artifact and not for a build run in its place.
+	Login Login
+
 	// Config is the operator's plugins:<ns@pin> section, keyed by Field.Config.
 	Config map[string]any
 
@@ -88,6 +98,15 @@ type Inputs struct {
 	// the credential was exported for the destination that section names, and
 	// without it the call goes to the plugin's own default.
 	HoldAmbient bool
+}
+
+// Login is a program's login as a layer of a call: whose it is, and the token it
+// gave for that call. A Token that is empty is a login that would be asked for and
+// was not, which fills nothing and is still where the value would come from
+// (Sources): what a form says of it before the call.
+type Login struct {
+	Program string
+	Token   string
 }
 
 // Resolve turns the values a surface collected into the values a handler
@@ -124,9 +143,10 @@ type Inputs struct {
 // declared or defaulted.
 //
 // Precedence is caller, then profile, then the namespace-wide environment
-// fallback, then the checkout rta works in for an input that declares it
-// (Field.Checkout), then config, then Default. A handler reads
-// req.String("host") and cannot tell which of the six it got, which is the
+// fallback, then another program's login for the credential it fills, then the
+// checkout rta works in for an input that declares it (Field.Checkout), then
+// config, then Default. A handler reads
+// req.String("host") and cannot tell which of the seven it got, which is the
 // point: a config-backed input is an ordinary input, and so is a
 // profile-backed one.
 func Resolve(c Capability, in Inputs) map[string]any {
@@ -143,12 +163,14 @@ const (
 	LayerProfile
 	LayerCheckout
 	LayerEnvironment
+	LayerLogin
 	LayerConfig
 	LayerDefault
 )
 
 // Source is the layer a resolved value came from, and that layer's own name for
-// itself where it has one: the profile, or the environment variable.
+// itself where it has one: the profile, the environment variable, or the program
+// whose login it is.
 type Source struct {
 	Layer Layer
 	Name  string
@@ -168,9 +190,10 @@ type Source struct {
 func Sources(c Capability, in Inputs) map[string]Source {
 	values, from := resolve(c, in)
 	exported, fenced := exportedInputs(c, in), fencedInputs(c, in)
+	login := loginInput(c, in)
 	out := make(map[string]Source, len(values))
 	for _, f := range c.Inputs {
-		if _, held := values[f.Name]; !held {
+		if _, held := values[f.Name]; !held && f.Name != login {
 			continue
 		}
 		o, stated := from[f.Name]
@@ -187,6 +210,8 @@ func Sources(c Capability, in Inputs) map[string]Source {
 			out[f.Name] = Source{Layer: LayerProfile, Name: o.profile}
 		case ambient:
 			out[f.Name] = Source{Layer: LayerEnvironment, Name: LocalEnvVar(c.ID, f.Name)}
+		case f.Name == login:
+			out[f.Name] = Source{Layer: LayerLogin, Name: in.Login.Program}
 		case allowed:
 			out[f.Name] = Source{Layer: LayerProfile, Name: in.ProfileName}
 		default:
@@ -266,6 +291,25 @@ func exportedInputs(c Capability, in Inputs) map[string]string {
 	return out
 }
 
+// loginInput is the input of c that in's login fills, "" for none: the one the
+// table names for the program, held to what the environment may fill, which is the
+// channel an author offered for a credential of the host's.
+func loginInput(c Capability, in Inputs) string {
+	if in.Login.Program == "" || in.ProfileName != "" || in.HoldAmbient {
+		return ""
+	}
+	program, input := LoginProgram(Namespace(c.ID))
+	if program != in.Login.Program {
+		return ""
+	}
+	for _, f := range c.Inputs {
+		if f.Name == input && f.Type == Secret && f.Local && f.EnvFallback {
+			return input
+		}
+	}
+	return ""
+}
+
 func resolve(c Capability, in Inputs) (map[string]any, map[string]origin) {
 	out := make(map[string]any, len(c.Inputs)+len(in.Caller))
 	for _, f := range c.Inputs {
@@ -318,6 +362,10 @@ func resolve(c Capability, in Inputs) (map[string]any, map[string]origin) {
 			out[f.Name] = v
 			from[f.Name] = origin{key: f.Config, section: in.ConfigSection}
 		}
+	}
+	if name := loginInput(c, in); name != "" && in.Login.Token != "" {
+		out[name] = in.Login.Token
+		delete(from, name)
 	}
 	// Local inputs that opted into it (EnvFallback), from the host's own
 	// environment, under a name derived from the plugin's namespace:

@@ -153,6 +153,16 @@ func configTable(reg *registry.Registry, file config.Config) view.Table {
 			add("plugins."+h+"."+leaf.Key, value, source)
 		}
 	}
+	for _, h := range slices.Sorted(maps.Keys(file.Logins)) {
+		ns := config.PluginNamespace(h)
+		source := from("logins", h)
+		if program, _ := plugin.LoginProgram(ns); program == "" {
+			source += " (rta knows no program for " + ns + ")"
+		} else if _, registered := reg.Origin(ns); !registered {
+			source += " (no plugin named " + ns + " is registered)"
+		}
+		add("logins."+h, strings.Join(file.Logins[h], ", "), source)
+	}
 	if names := file.ProfileNames(); len(names) > 0 {
 		add("profiles", strings.Join(names, ", ")+" — `rta profile list`", fromAll(from, "profiles", names))
 	}
@@ -282,6 +292,16 @@ func withoutCredentials(reg *registry.Registry, cfg config.Config) config.Config
 			sections[heading] = shownSection(ns, reg.DeclaredBy(ns), section)
 		}
 		cfg.Plugins = sections
+	}
+	if cfg.Logins != nil {
+		// Servers, and shown as a setting is: a token pasted where one goes is not.
+		logins := make(map[string][]string, len(cfg.Logins))
+		for heading, servers := range cfg.Logins {
+			for _, server := range servers {
+				logins[heading] = append(logins[heading], textclean.Setting(server))
+			}
+		}
+		cfg.Logins = logins
 	}
 	cfg.Dashboard = shownDashboard(reg, cfg.Dashboard)
 	return cfg

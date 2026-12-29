@@ -1,6 +1,8 @@
 package app
 
 import (
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -19,7 +21,8 @@ import (
 // (pluginconf.Resolver.Withheld). `rta config set plugins.<ns>.<key>` writes
 // under the installed pin already, one key at a time, and left the old heading
 // and the rest of its keys behind it; this moves the whole section in one
-// command, every key under it as it was.
+// command, every key under it as it was, and the line of `logins:` pinned to the
+// same build with it: what was agreed of one build is what an upgrade leaves behind.
 func configRepinCommand(render renderFn, opts *globalOpts) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "repin",
@@ -30,7 +33,8 @@ func configRepinCommand(render renderFn, opts *globalOpts) *cobra.Command {
 			"plugin's calls until it names the installed one rather than run them without it.\n\n" +
 			"This rewrites the section's heading to the digest that is installed right now and\n" +
 			"keeps every key under it, in the file it is in. A heading with no pin, or one too\n" +
-			"short to trust, is pinned the same way.",
+			"short to trust, is pinned the same way. So is the plugin's line of logins:, with the\n" +
+			"servers it names.",
 		Example: "  rta plugin upgrade pg\n" +
 			"  rta config repin --plugin pg",
 		Args:              cobra.NoArgs,
@@ -76,63 +80,98 @@ func runConfigRepin(ns string, dryRun bool) (view.View, *view.Error) {
 	heading := ns + "@" + o.Short()
 
 	var (
-		from string
-		verr *view.Error
+		moves []repinned
+		stuck []*view.Error
 	)
 	if err := config.Mutate(func(cfg config.Config) (config.Config, bool) {
-		from, verr = "", nil
-		var named []string
-		for section := range cfg.Plugins {
-			if sectionNS, _, _ := strings.Cut(section, "@"); sectionNS == ns {
-				named = append(named, section)
+		moves, stuck = nil, nil
+		for _, block := range []repinned{
+			{block: "plugins", headings: slices.Collect(maps.Keys(cfg.Plugins))},
+			{block: "logins", headings: slices.Collect(maps.Keys(cfg.Logins))},
+		} {
+			named := slices.DeleteFunc(block.headings, func(h string) bool { return config.PluginNamespace(h) != ns })
+			sort.Strings(named)
+			if len(named) > 1 {
+				// Which section's keys survive is the operator's answer to give, as
+				// profile repin's collision says of two entries under one label: the
+				// rename would put one heading on top of the other, and the old pin an
+				// upgrade left beside a new one is the usual way to have both. Two
+				// lines of a login are the same question: which servers were agreed to.
+				kind, its := "sections", "keys"
+				if block.block == "logins" {
+					kind, its = "lines", "servers"
+				}
+				// The other block is moved all the same: the hint of a login names this
+				// command, and a leftover section is no part of what it is about.
+				stuck = append(stuck, view.Errorf("core.config.repin.collision",
+					"%s: holds %d %s for %q — %s — and repinning would fold one onto another",
+					block.block, len(named), kind, ns, strings.Join(named, ", ")).
+					WithHint("keep the one whose "+its+" you want by removing the others from "+
+						config.Where(block.block, named[0])+", then repin"))
+				continue
+			}
+			if len(named) == 1 {
+				moves = append(moves, repinned{block: block.block, from: named[0]})
 			}
 		}
-		sort.Strings(named)
-		switch {
-		case len(named) == 0:
-			return cfg, false
-		case len(named) > 1:
-			// Which section's keys survive is the operator's answer to give, as
-			// profile repin's collision says of two entries under one label: the
-			// rename would put one heading on top of the other, and the old pin an
-			// upgrade left beside a new one is the usual way to have both.
-			verr = view.Errorf("core.config.repin.collision",
-				"plugins: holds %d sections for %q — %s — and repinning would fold one onto another",
-				len(named), ns, strings.Join(named, ", ")).
-				WithHint("keep the one whose keys you want by removing the others from " +
-					config.Where("plugins", named[0]) + ", then repin — nothing was written")
-			return cfg, false
+		changed := false
+		for _, m := range moves {
+			if m.from == heading || dryRun {
+				continue
+			}
+			changed = true
+			if m.block == "logins" {
+				cfg.Logins[heading] = cfg.Logins[m.from]
+				delete(cfg.Logins, m.from)
+				continue
+			}
+			cfg.Plugins[heading] = cfg.Plugins[m.from]
+			delete(cfg.Plugins, m.from)
 		}
-		from = named[0]
-		if from == heading || dryRun {
-			return cfg, false
-		}
-		cfg.Plugins[heading] = cfg.Plugins[from]
-		delete(cfg.Plugins, from)
-		return cfg, true
+		return cfg, changed
 	}); err != nil {
 		return nil, view.AsError(err, "core.config.write")
 	}
-	if verr != nil {
-		return nil, verr
+	// A refusal where nothing else is left to move, which is where the command does not do
+	// what it was asked for.
+	if len(stuck) > 0 && !slices.ContainsFunc(moves, func(m repinned) bool { return m.from != heading }) {
+		return nil, stuck[0].WithHint(stuck[0].Hint + " — nothing was written")
 	}
-	file := config.Where("plugins", heading)
-	switch {
-	case from == "":
+	if len(moves) == 0 {
 		return view.KeyValue{Pairs: []view.Pair{{Key: "unchanged",
-			Value: ns + " has no plugins: section — nothing written"}}}, nil
-	case from == heading:
-		return view.KeyValue{Pairs: append([]view.Pair{{Key: "unchanged",
-			Value: "plugins." + heading + " names the installed build — nothing written to " + file}},
-			repinUnreadPairs(ns, heading, heading)...)}, nil
-	case dryRun:
-		return view.KeyValue{Pairs: append([]view.Pair{{Key: "would write",
-			Value: "plugins." + from + " repinned to " + heading + " in " + config.Where("plugins", from)}},
-			repinUnreadPairs(ns, from, heading)...)}, nil
+			Value: ns + " has no plugins: section and no line of logins: — nothing written"}}}, nil
 	}
-	return view.KeyValue{Pairs: append([]view.Pair{{Key: "wrote",
-		Value: "plugins." + from + " repinned to " + heading + " in " + file}},
-		repinUnreadPairs(ns, heading, heading)...)}, nil
+	var pairs []view.Pair
+	for _, m := range moves {
+		stated := heading
+		switch {
+		case m.from == heading:
+			pairs = append(pairs, view.Pair{Key: "unchanged", Value: m.block + "." + heading +
+				" names the installed build — nothing written to " + config.Where(m.block, heading)})
+		case dryRun:
+			stated = m.from
+			pairs = append(pairs, view.Pair{Key: "would write",
+				Value: m.block + "." + m.from + " repinned to " + heading + " in " + config.Where(m.block, m.from)})
+		default:
+			pairs = append(pairs, view.Pair{Key: "wrote",
+				Value: m.block + "." + m.from + " repinned to " + heading + " in " + config.Where(m.block, heading)})
+		}
+		if m.block == "plugins" {
+			pairs = append(pairs, repinUnreadPairs(ns, stated, heading)...)
+		}
+	}
+	for _, s := range stuck {
+		pairs = append(pairs, view.Pair{Key: "not moved", Value: s.Message + "; " + s.Hint, Status: view.GradeWarn})
+	}
+	return view.KeyValue{Pairs: pairs}, nil
+}
+
+// repinned is a block of the file that names a plugin by its artifact, and the
+// heading in it that a repin moves.
+type repinned struct {
+	block    string
+	from     string
+	headings []string
 }
 
 // repinUnreadPairs is what a repin says of the keys the section stated under

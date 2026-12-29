@@ -210,7 +210,7 @@ func (s *stack) index() error {
 			if first, taken := s.owner[unit]; taken {
 				return view.Errorf("config.duplicate", "%s is stated in both %s and %s",
 					describeUnit(unit), s.layers[first].path, l.path).
-					WithHint("a profile, a role, a plugin's settings and each of the blocks lives in one " +
+					WithHint("a profile, a role, a plugin's settings, its login and each of the blocks lives in one " +
 						"file: keep it in whichever you like and take it out of the other")
 			}
 			s.owner[unit] = i
@@ -253,6 +253,12 @@ func (s *stack) merged() Config {
 			}
 			out.Plugins[k] = v
 		}
+		for k, v := range c.Logins {
+			if out.Logins == nil {
+				out.Logins = map[string][]string{}
+			}
+			out.Logins[k] = v
+		}
 		for k, v := range c.Profiles {
 			if out.Profiles == nil {
 				out.Profiles = map[string]Profile{}
@@ -288,21 +294,21 @@ func (s *stack) split(next Config) []Config {
 		}
 		return 0
 	}
-	// A plugin's section under a heading no file states yet goes to the file
-	// that states another heading of the same plugin, the first in reading
-	// order. That is a repin — the pin moved to the installed build, by `rta
-	// config repin` or the TUI's config editor — and the section staying where
-	// it was kept is the move the person made. Placed by heading alone it went
+	// A plugin's section, or the line of its login, under a heading no file states
+	// yet goes to the file that states another heading of the same plugin, the
+	// first in reading order. That is a repin — the pin moved to the installed
+	// build, by `rta config repin` or the TUI's config editor — and the section
+	// staying where it was kept is the move the person made. Placed by heading alone it went
 	// to the config file, so repinning a section kept in a drop-in moved it out
 	// of that drop-in.
-	placePlugin := func(heading string) int {
-		if i, ok := s.owner["plugins/"+heading]; ok {
+	placePinned := func(block, heading string) int {
+		if i, ok := s.owner[block+"/"+heading]; ok {
 			return i
 		}
-		ns, _, _ := strings.Cut(heading, "@")
 		for i, l := range s.layers {
-			for stated := range l.cfg.Plugins {
-				if statedNS, _, _ := strings.Cut(stated, "@"); statedNS == ns {
+			for _, unit := range unitsOf(l.cfg) {
+				if kind, stated, named := strings.Cut(unit, "/"); named && kind == block &&
+					PluginNamespace(stated) == PluginNamespace(heading) {
 					return i
 				}
 			}
@@ -337,11 +343,18 @@ func (s *stack) split(next Config) []Config {
 		parts[place("theme")].Theme = next.Theme
 	}
 	for k, v := range next.Plugins {
-		p := &parts[placePlugin(k)]
+		p := &parts[placePinned("plugins", k)]
 		if p.Plugins == nil {
 			p.Plugins = map[string]map[string]any{}
 		}
 		p.Plugins[k] = v
+	}
+	for k, v := range next.Logins {
+		p := &parts[placePinned("logins", k)]
+		if p.Logins == nil {
+			p.Logins = map[string][]string{}
+		}
+		p.Logins[k] = v
 	}
 	for k, v := range next.Profiles {
 		p := &parts[place("profiles/"+k)]
@@ -413,7 +426,8 @@ func dashboardSet(d Dashboard) bool {
 }
 
 // unitsOf is what a configuration states, one name per unit: `output`,
-// `dashboard`, `theme`, `profiles/<name>`, `roles/<name>`, `plugins/<key>`.
+// `dashboard`, `theme`, `profiles/<name>`, `roles/<name>`, `plugins/<key>`,
+// `logins/<key>`.
 func unitsOf(c Config) []string {
 	var units []string
 	if c.Output != "" {
@@ -436,6 +450,9 @@ func unitsOf(c Config) []string {
 	}
 	for k := range c.Plugins {
 		units = append(units, "plugins/"+k)
+	}
+	for k := range c.Logins {
+		units = append(units, "logins/"+k)
 	}
 	for k := range c.Profiles {
 		units = append(units, "profiles/"+k)
@@ -468,6 +485,8 @@ func describeUnit(unit string) string {
 		return "role " + name
 	case "views":
 		return "dashboard view " + name
+	case "logins":
+		return "the login of plugin " + name
 	default:
 		return fmt.Sprintf("the settings of plugin %s", name)
 	}

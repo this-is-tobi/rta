@@ -459,7 +459,7 @@ func shortAll(digests []string) string {
 // the one with forty profile entries to find the command in the docs after
 // each of them refused at its next --profile.
 func stalePinPairs(name, from, to string, dryRun bool, move string) []view.Pair {
-	profiles, section := pinnedTo(name, from)
+	profiles, section, agreed := pinnedTo(name, from)
 	newPin := name + "@" + registry.ShortDigest(to)
 	var pairs []view.Pair
 	if n := len(profiles); n > 0 {
@@ -488,15 +488,26 @@ func stalePinPairs(name, from, to string, dryRun bool, move string) []view.Pair 
 		}
 		pairs = append(pairs, view.Pair{Key: "your pin", Value: note})
 	}
+	if len(agreed) > 0 {
+		pin := "logins." + name + "@" + registry.ShortDigest(from)
+		calls := "your calls to " + strings.Join(agreed, ", ")
+		repin := "`rta config repin --plugin " + name + "` points it at " + newPin
+		note := pin + " no longer applies, and " + calls + " are refused until " + repin
+		if dryRun {
+			note = pin + " still applies — after the " + move + " " + calls + " are refused until " + repin
+		}
+		pairs = append(pairs, view.Pair{Key: "your login", Value: note})
+	}
 	return pairs
 }
 
 // pinnedTo is which profiles, sorted, and whether the plugins: section pin the
-// build with this digest. Nothing when the config does not read.
-func pinnedTo(name, digest string) (profiles []string, section bool) {
+// build with this digest, and the servers a line of logins: that pins it agrees to.
+// Nothing when the config does not read.
+func pinnedTo(name, digest string) (profiles []string, section bool, agreed []string) {
 	cfg, err := config.Load()
 	if err != nil {
-		return nil, false
+		return nil, false, nil
 	}
 	pins := func(key string) bool {
 		ns, _, pin := config.SplitKey(key)
@@ -514,7 +525,13 @@ func pinnedTo(name, digest string) (profiles []string, section bool) {
 	for key := range cfg.Plugins {
 		section = section || pins(key)
 	}
-	return profiles, section
+	for key, servers := range cfg.Logins {
+		if pins(key) {
+			agreed = append(agreed, servers...)
+		}
+	}
+	sort.Strings(agreed)
+	return profiles, section, agreed
 }
 
 // regainedPairs says what applies again when a move lands on a build that ran
@@ -581,7 +598,7 @@ func regainedPairs(up plugindist.Upgraded, dryRun bool) []view.Pair {
 				"` takes back every grant on " + up.Name})
 		}
 	}
-	if profiles, section := pinnedTo(up.Name, up.Digest); len(profiles) > 0 || section {
+	if profiles, section, agreed := pinnedTo(up.Name, up.Digest); len(profiles) > 0 || section || len(agreed) > 0 {
 		if n := len(profiles); n > 0 {
 			pairs = append(pairs, view.Pair{Key: "your profiles", Value: format.Count(n, "profile", "profiles") +
 				" (" + strings.Join(profiles, ", ") + ") " + format.Plural(n, "pins", "pin") + " " + to + " and " +
@@ -590,6 +607,12 @@ func regainedPairs(up plugindist.Upgraded, dryRun bool) []view.Pair {
 		if section {
 			pairs = append(pairs, view.Pair{Key: "your pin", Value: "plugins." + to + " " +
 				will("applies again", "will apply again")})
+		}
+		if len(agreed) > 0 {
+			program, _ := plugin.LoginProgram(up.Name)
+			pairs = append(pairs, view.Pair{Key: "your login", Value: "logins." + to + " " +
+				will("applies again", "will apply again") + ": your calls to " + strings.Join(agreed, ", ") + " " +
+				will("act", "will act") + " with " + program + "'s login"})
 		}
 	}
 	return pairs

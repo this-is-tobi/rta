@@ -40,6 +40,9 @@ var (
 	// the grammar ParseAllowance reads, which also bounds the number.
 	schemaAllowance = `^[0-9]+ (credits?|requests?)$`
 	schemaColor     = `^#[0-9a-fA-F]{6}$`
+	// schemaServer is logins.<plugin>[]: the name a program signs in to a server
+	// under, a host in lower case and a port where it is not the usual one.
+	schemaServer = `^[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]+)?$`
 )
 
 // themeKeys are the palette slots a theme: block may name, in the order the
@@ -198,6 +201,20 @@ func Schema() map[string]any {
 				"type":                 "object",
 				"propertyNames":        map[string]any{"pattern": schemaPluginKey},
 				"additionalProperties": map[string]any{"type": "object"},
+			},
+			"logins": map[string]any{
+				"description": "The servers your own calls of a plugin act on with the login " +
+					"another program holds: gh's for github, glab's for gitlab. The key is " +
+					"namespace@digest, the value the servers agreed to; the program is rta's " +
+					"to know and is not stated. Never used for an agent, and counts only in " +
+					"your own config file: a working-directory .rta.yaml may not state one.",
+				"type":          "object",
+				"propertyNames": map[string]any{"pattern": schemaPluginKey},
+				"additionalProperties": map[string]any{
+					"type":     "array",
+					"minItems": 1,
+					"items":    map[string]any{"type": "string", "pattern": schemaServer},
+				},
 			},
 			"profiles": map[string]any{
 				"description": "Named environments switched between with `rta use` or " +

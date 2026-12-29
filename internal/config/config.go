@@ -276,6 +276,17 @@ type Config struct {
 	// a key means is decided by the capability that declared it, and rta must
 	// not need to know a plugin's schema in order to hand it its own file.
 	Plugins map[string]map[string]any `yaml:"plugins,omitempty" json:"plugins,omitempty"`
+	// Logins is the servers a person agreed their own calls of a plugin act with
+	// another program's login on: gh's for github, glab's for gitlab. The key is
+	// the plugin's as Plugins spells it, artifact pin and all, and the value is
+	// the servers by the name the program signs in to them under.
+	//
+	// The program is not in it. There is one for each plugin, in a table of
+	// rta's (plugin.LoginProgram), so that no file can choose what rta runs; the
+	// server is, because it is what the person said yes to. Honoured only from a
+	// file somebody named, and for what a person runs and never an agent
+	// (internal/ownlogin).
+	Logins map[string][]string `yaml:"logins,omitempty" json:"logins,omitempty"`
 	// Profiles are named connections an operator switches between with
 	// --profile and issues agent grants against, keyed by profile name.
 	//
