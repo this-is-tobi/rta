@@ -138,6 +138,14 @@ func TestEveryBuiltInThatReadsAPathTellsADashTheSpelling(t *testing.T) {
 			t.Errorf("%q: %+v, want the spelling of a pipe", args, verr)
 		}
 	}
+	// A key pair is written, and is two files.
+	for _, args := range [][]string{{"keys", "add", "-"}, {"keys", "restore", "-"}} {
+		_, _, err := line(t, args...)
+		var verr *view.Error
+		if !errors.As(err, &verr) || !strings.HasPrefix(verr.Hint, "a key pair is two files") {
+			t.Errorf("%q: %+v, want to be told a key pair is two files", args, verr)
+		}
+	}
 	// What these write is no pipe that is read.
 	for _, args := range [][]string{{"kv", "get", "tok", "--out", "-"}, {"cert", "pem", "example.invalid", "--out", "-"}} {
 		_, _, err := line(t, args...)

@@ -1765,3 +1765,27 @@ func isLocked(err error) bool {
 	var locked *ssh.PassphraseMissingError
 	return errors.As(err, &locked)
 }
+
+// A dash is standard output to most programs. Here it named a private key file
+// "-" and a public one "-.pub" in whatever directory the command ran in.
+func TestADashIsNotAKeyFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	words := freshWords(t)
+	for verb, run := range map[string]plugin.Handler{"add": runAdd, "restore": runRestore} {
+		for _, dry := range []bool{false, true} {
+			_, err := run(context.Background(), plugin.NewRequest(map[string]any{"out": "-", "words": words}, dry, true))
+			verr := view.AsError(err, "x")
+			if err == nil || verr.Code != "keys."+verb+".dash" || verr.Input != "out" ||
+				!strings.Contains(verr.Hint, "two files") {
+				t.Errorf("keys.%s, dry run %v: %v, want it refused as two files", verb, dry, err)
+			}
+			if left, _ := os.ReadDir("."); len(left) != 0 {
+				t.Fatalf("keys.%s, dry run %v: wrote %v", verb, dry, left)
+			}
+		}
+	}
+	// A file that is meant to be called so is still written.
+	if _, err := runAdd(context.Background(), req(map[string]any{"out": "./-"})); err != nil {
+		t.Errorf("./- is a path to a file: %v", err)
+	}
+}
