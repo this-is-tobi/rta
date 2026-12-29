@@ -11,6 +11,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/shellquote"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -30,7 +31,7 @@ func resolveConfigKey(reg *registry.Registry, raw string) (configKey, *view.Erro
 		}
 	}
 	if raw == "theme" {
-		return blockKey("theme", "the palette overrides", func(c *config.Config) bool {
+		return blockKey(reg, "theme", "the palette overrides", func(c *config.Config) bool {
 			had := len(c.Theme) > 0
 			c.Theme = nil
 			return had
@@ -40,7 +41,7 @@ func resolveConfigKey(reg *registry.Registry, raw string) (configKey, *view.Erro
 		return resolvePluginKey(reg, rest)
 	}
 	if raw == "plugins" {
-		return blockKey("plugins", "every plugin's settings", func(c *config.Config) bool {
+		return blockKey(reg, "plugins", "every plugin's settings", func(c *config.Config) bool {
 			had := len(c.Plugins) > 0
 			c.Plugins = nil
 			return had
@@ -51,17 +52,50 @@ func resolveConfigKey(reg *registry.Registry, raw string) (configKey, *view.Erro
 
 // blockKey is a whole block the file holds, which can be taken out and not
 // stated in one value.
-func blockKey(name, help string, drop func(*config.Config) bool) configKey {
+func blockKey(reg *registry.Registry, name, help string, drop func(*config.Config) bool) configKey {
 	return configKey{
 		Name: name, Help: help, Honoured: name == "theme",
 		parse: func([]string) (any, *view.Error) {
 			return nil, view.Errorf("core.config.set.block", "%s is a block of keys, not one value", name).
-				WithHint("name one key in it, or `rta config edit` opens the file")
+				WithHint(blockHint(reg, name))
 		},
 		read:  func(config.Config) (any, bool) { return nil, false },
 		write: func(*config.Config, any) {},
 		drop:  drop,
 	}
+}
+
+// blockHint names the keys of a block, which whoever named the block instead of one
+// of them has to choose from, and a line that sets one.
+func blockHint(reg *registry.Registry, block string) string {
+	if block == "plugins" {
+		return "each plugin has keys of its own under it, as `plugins.http.timeout`, and `rta explain <capability>` " +
+			"lists the ones it reads"
+	}
+	block = unpinned(block)
+	keys := keysUnder(reg, block)
+	if len(keys) == 0 {
+		return strings.TrimPrefix(block, "plugins.") + " reads no config keys at all"
+	}
+	return "it holds " + format.And(keys) + ": `" + configSetLine(reg, block+"."+keys[0]) + "` sets one"
+}
+
+// unpinned is a plugin's block without the pin its section in the file carries,
+// which is how its keys are named (configKeyNames).
+func unpinned(block string) string {
+	name, _, _ := strings.Cut(block, "@")
+	return name
+}
+
+// keysUnder are the keys that `config set` takes in a block, without its name.
+func keysUnder(reg *registry.Registry, block string) []string {
+	var keys []string
+	for _, name := range configKeyNames(reg) {
+		if key, in := strings.CutPrefix(name, block+"."); in {
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }
 
 func resolvePluginKey(reg *registry.Registry, rest string) (configKey, *view.Error) {
@@ -107,7 +141,7 @@ func resolvePluginKey(reg *registry.Registry, rest string) (configKey, *view.Err
 			WithHint("write it as `plugins." + ns + "." + key + "`")
 	}
 	if key == "" {
-		return blockKey("plugins."+heading, ns+"'s settings", func(c *config.Config) bool {
+		return blockKey(reg, "plugins."+heading, ns+"'s settings", func(c *config.Config) bool {
 			_, had := c.Plugins[heading]
 			delete(c.Plugins, heading)
 			if len(c.Plugins) == 0 {
@@ -285,7 +319,8 @@ func unknownPluginKey(reg *registry.Registry, ns, key string, readers map[string
 
 // unknownConfigKey answers a name that is no key. Three blocks of the file are
 // written by a command of their own, or by hand, and are named as that rather
-// than guessed at; anything else gets the nearest key.
+// than guessed at, and so is a block that is no key; anything else gets the nearest
+// key.
 func unknownConfigKey(reg *registry.Registry, raw string) *view.Error {
 	head, rest, _ := strings.Cut(raw, ".")
 	switch {
@@ -306,6 +341,9 @@ func unknownConfigKey(reg *registry.Registry, raw string) *view.Error {
 	case head == "hooks" && (rest == "prices" || strings.HasPrefix(rest, "prices.")):
 		return view.Errorf("core.config.key.managed", "prices are written in the file, not by key").
 			WithHint("`rta config edit` opens it and checks what you wrote when you save")
+	}
+	if len(keysUnder(reg, raw)) > 0 {
+		return view.Errorf("core.config.key.block", "%s is a block of keys, not one value", raw).WithHint(blockHint(reg, raw))
 	}
 	verr := view.Errorf("core.config.key.unknown", "no config key named %q", raw)
 	names := configKeyNames(reg)

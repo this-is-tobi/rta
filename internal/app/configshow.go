@@ -38,7 +38,8 @@ func runConfigShow(reg *registry.Registry) (view.View, *view.Error) {
 	}
 	ignored, _ := config.Check()
 
-	state := "no — every key is at its default; `rta config set <key> <value>` or `rta config edit` writes it"
+	state := "no — every key is at its default; `rta config set <key> <value>` or `rta config edit` writes it, " +
+		"and `rta config set --help` lists the keys"
 	if text != nil {
 		state = "yes, " + format.Count(strings.Count(string(text), "\n"), "line", "lines")
 	}
@@ -164,7 +165,8 @@ func configTable(reg *registry.Registry, file config.Config) view.Table {
 		add("roles", strings.Join(roles, ", ")+" — `rta grant roles`", fromAll(from, "roles", roles))
 	}
 	t.Total = len(t.Rows)
-	t.Empty = "Nothing is set, so every key is at its default. `rta config set <key> <value>` states one."
+	t.Empty = "Nothing is set, so every key is at its default. `rta config set <key> <value>` states one, and " +
+		"`rta config set --help` lists them."
 	return t
 }
 
@@ -183,6 +185,10 @@ func configValueLines(v any) []string {
 	}
 	return []string{fmt.Sprint(v)}
 }
+
+// unsetBlock opens what `config get` says of a block that is not there, whose
+// message says that it is not set and not that it is a block.
+const unsetBlock = "it is a block of keys, and "
 
 // runConfigGet is `rta config get`: the value alone, so it can be captured.
 // A key the file does not state is an error that says what it is instead,
@@ -220,12 +226,15 @@ func runConfigGet(reg *registry.Registry, raw string) (view.View, *view.Error) {
 		}
 		return view.Text{Body: strings.TrimRight(string(out), "\n"), Syntax: "yaml"}, nil
 	}
+	if verr != nil && verr.Code == "core.config.key.block" {
+		return nil, view.Errorf("core.config.unset", "%s is not set", name).WithHint(unsetBlock + verr.Hint)
+	}
 	if verr != nil {
 		return nil, verr
 	}
 	hint := "`rta config set " + key.Name + " " + exampleArg(key.Example) + "` states it"
 	if key.Example == "" {
-		hint = key.Name + " is a block of keys: `rta config set --help` lists the ones it holds"
+		hint = unsetBlock + blockHint(reg, key.Name)
 	}
 	if key.Default != "" {
 		hint = "it is " + key.Default + " until then — " + hint

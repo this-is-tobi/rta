@@ -5,6 +5,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -123,12 +124,9 @@ func configSetCommand(reg *registry.Registry, render renderFn, opts *globalOpts)
 			"number of twelfths for `dashboard.width`, and for a plugin's key whatever that plugin\n" +
 			"declares, so a value no call would accept is refused here instead of written and\n" +
 			"then refused on every call.\n\n" +
-			"The keys are `output`, `dashboard.width`, `dashboard.height`, `dashboard.refresh`,\n" +
-			"`dashboard.hidden`, `dashboard.order`, `theme.<slot>`, `theme.status` and\n" +
-			"`plugins.<plugin>.<key>`. `rta explain` prints a plugin's keys in that form, and ends\n" +
-			"the card with the line that sets one. A key that takes a list takes its elements as\n" +
-			"further arguments. Setting a key to what it already is writes nothing, so it is safe\n" +
-			"in a script that runs on every boot.",
+			"A key that takes a list takes its elements as further arguments. Setting a key to what\n" +
+			"it already is writes nothing, so it is safe in a script that runs on every boot.\n\n" +
+			keysBlock(settingKeys(reg)),
 		Example: "  rta config set output json\n" +
 			"  rta config set dashboard.width 6\n" +
 			"  rta config set theme.status alerts\n" +
@@ -144,6 +142,24 @@ func configSetCommand(reg *registry.Registry, render renderFn, opts *globalOpts)
 	documentArgs(cmd, configKeyDoc, argDoc{"value", "what to set it to; a key that takes a list takes one " +
 		"argument per element, and a value with spaces or a # is quoted for the shell"})
 	return cmd
+}
+
+// keysBlock is the section that lists the keys `config set` takes, with what each
+// takes and what it is without one, for the end of the command's long text: a block as
+// argumentsBlock's is, so that help hangs its rows at the terminal's width. From the
+// keys that are resolved and completed, so none is missing from it.
+func keysBlock(keys []configKey) string {
+	rows := make([]argDoc, 0, len(keys)+1)
+	for _, k := range keys {
+		takes := k.Takes
+		if len(k.Options) > 0 {
+			takes = format.Or(k.Options)
+		}
+		rows = append(rows, argDoc{k.Name, takes + "; left out, " + k.Default})
+	}
+	rows = append(rows, argDoc{"plugins.<plugin>.<key>", "what the plugin declares: `rta explain <capability>` lists the " +
+		"keys it reads, and ends with the line that sets one"})
+	return hangingBlock(keysHeading, rows)
 }
 
 func configUnsetCommand(reg *registry.Registry, render renderFn, opts *globalOpts) *cobra.Command {
