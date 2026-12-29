@@ -3,6 +3,7 @@ package net
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"io"
 	stdnet "net"
 	"os"
@@ -470,6 +471,63 @@ func TestEachRecordIsWrittenAsAZoneFileWritesItWithItsTTL(t *testing.T) {
 	}
 }
 
+// raw is a record as its bytes, for what dnsmessage has no way to write.
+func raw(name string, code dnsmessage.Type, data string) dnsmessage.Resource {
+	return rr(name, code, &dnsmessage.UnknownResource{Type: code, Data: []byte(data)})
+}
+
+// The mailbox of a zone is an address with its @ written as a dot, so jane.doe@z.test is
+// the label "jane.doe" before the name z.test, and a service on a network is named in
+// words. Go's own reader refuses both, and one such mailbox had the zone's whole SOA
+// answered with "the server's answer cannot be read".
+func TestADotInsideALabelIsWrittenAsAZoneFileWritesIt(t *testing.T) {
+	const jane, times = "\x08jane.doe", "\x00\x00\x00\x07\x00\x00\x00\x01\x00\x00\x00\x02\x00\x00\x00\x03\xff\xff\xff\xff"
+	// 0xc00c points at the question, which is z.test.
+	const zone = "\xc0\x0c"
+	s := serveZone(t, map[string][]dnsmessage.Resource{"z.test.": {
+		raw("z.test.", dnsmessage.TypeSOA, "\x02ns"+zone+jane+zone+times),
+		raw("z.test.", dnsmessage.TypePTR, "\x0bPrinter 2.0\x04_ipp\x04_tcp"+zone),
+		raw("z.test.", dnsmessage.TypeMX, "\x00\x14"+jane+"\x00"),
+		raw("z.test.", dnsmessage.TypeMX, "\x00\x05\x00"),
+		raw("z.test.", dnsmessage.TypeSRV, "\x00\x02\x00\x01\x00\x50"+zone),
+		raw("z.test.", dnsmessage.TypeSRV, "\x00\x01\x00\x02\x01\xbb"+jane+zone),
+		raw("z.test.", dnsmessage.TypeNS, "\x03a\\.\x00"),
+	}})
+	for rtype, want := range map[string][]string{
+		"SOA": {`SOA ns.z.test. jane\.doe.z.test. 7 1 2 3 4294967295 5m`},
+		"PTR": {`PTR Printer\0322\.0._ipp._tcp.z.test. 5m`},
+		"MX":  {`MX 5 . 5m`, `MX 20 jane\.doe. 5m`},
+		"SRV": {`SRV 1 2 443 jane\.doe.z.test. 5m`, `SRV 2 1 80 z.test. 5m`},
+		"NS":  {`NS a\\\.. 5m`},
+	} {
+		v, verr := ask(t, s, "z.test", rtype, nil)
+		if got := answerRows(t, v, verr); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", rtype, got, want)
+		}
+	}
+}
+
+// What a server says a name is, is followed no further than a name goes.
+func TestANameThatEndsNowhereCannotBeRead(t *testing.T) {
+	long := strings.Repeat("\x3f"+strings.Repeat("a", 63), 4)
+	for what, data := range map[string]string{
+		"nothing":                     "",
+		"a label without its end":     "\x05ab",
+		"no root at the end":          "\x02ab",
+		"half a pointer":              "\x02ab\xc0",
+		"a pointer to itself":         "\xc0\x24",
+		"a pointer past the end":      "\xff\xff",
+		"a kind of label nobody uses": "\x41" + strings.Repeat("a", 65) + "\x00",
+		"more than a name can hold":   long + "\x00",
+		"bytes after it":              "\x02ab\x00\x00",
+	} {
+		s := serveZone(t, map[string][]dnsmessage.Resource{"z.test.": {raw("z.test.", dnsmessage.TypeNS, data)}})
+		if v, verr := ask(t, s, "z.test", "NS", nil); verr == nil || verr.Code != "net.dns.failed" || !strings.Contains(verr.Message, "cannot be read") {
+			t.Errorf("%s: %+v, %+v, want an answer that cannot be read", what, v, verr)
+		}
+	}
+}
+
 // Mail goes to the lowest preference first, and that is the order they are read in,
 // whichever a server sends first. Records of no rank stay as they were sent.
 func TestMailExchangersComeInTheOrderTheyAreTried(t *testing.T) {
@@ -748,6 +806,7 @@ func FuzzADNSAnswer(f *testing.F) {
 		f.Add(seed, uint16(code))
 	}
 	f.Fuzz(func(t *testing.T, msg []byte, code uint16) {
+		sameAsDnsmessage(t, msg)
 		ex := dnsExchange{id: 1, question: dnsmessage.Question{Name: name, Type: dnsmessage.Type(code), Class: dnsmessage.ClassINET}}
 		got, err := ex.read(msg)
 		if err != nil && (len(got.records) > 0 || got.alias != "") {
@@ -762,4 +821,51 @@ func FuzzADNSAnswer(f *testing.F) {
 			t.Errorf("a name a terminal acts on: %q", got.alias)
 		}
 	})
+}
+
+// sameAsDnsmessage compares what is made of each record with a name in it with what
+// dnsmessage reads there, for every one that it reads.
+func sameAsDnsmessage(t *testing.T, msg []byte) {
+	t.Helper()
+	var p dnsmessage.Parser
+	if _, err := p.Start(msg); err != nil || p.SkipAllQuestions() != nil {
+		return
+	}
+	for {
+		theirs := p
+		rh, err := p.AnswerHeader()
+		if err != nil {
+			return
+		}
+		data, err := p.UnknownResource()
+		if err != nil {
+			return
+		}
+		r, err := theirs.Answer()
+		if err != nil {
+			continue
+		}
+		want := ""
+		switch r := r.Body.(type) {
+		case *dnsmessage.CNAMEResource:
+			want = nameText(r.CNAME)
+		case *dnsmessage.NSResource:
+			want = nameText(r.NS)
+		case *dnsmessage.PTRResource:
+			want = nameText(r.PTR)
+		case *dnsmessage.MXResource:
+			want = fmt.Sprintf("%d %s", r.Pref, nameText(r.MX))
+		case *dnsmessage.SRVResource:
+			want = fmt.Sprintf("%d %d %d %s", r.Priority, r.Weight, r.Port, nameText(r.Target))
+		case *dnsmessage.SOAResource:
+			want = fmt.Sprintf("%s %s %d %d %d %d %d", nameText(r.NS), nameText(r.MBox), r.Serial, r.Refresh, r.Retry, r.Expire, r.MinTTL)
+		default:
+			continue
+		}
+		// dnsmessage reads past the end of a record into the next, and passes over what a
+		// record has after its last field. Neither is a record a server means to send.
+		if got, _, ok := namedValue(msg, data.Data, rh.Type); ok && got != want {
+			t.Errorf("%v is %q, and dnsmessage reads %q", rh.Type, got, want)
+		}
+	}
 }
