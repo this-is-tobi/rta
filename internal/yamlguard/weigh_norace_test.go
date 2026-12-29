@@ -96,6 +96,8 @@ func TestWhatIsLeftOutIsReadForLittle(t *testing.T) {
 		"mappings of blanks":        distinctKeys(size, "k%d:\n  a:\n  b:\n  c:\n"),
 		"blanks with a comment":     distinctKeys(size, "k%d: # why\n"),
 		"anchors with no value":     distinctKeys(size, "k%d: &x\n") + "z: 1\n",
+		"tags with no value":        distinctKeys(size, "k%d: !a\n") + "z: 1\n",
+		"lists that end in a blank": distinctKeys(size, "k%d:\n- 1\n-\n") + "z: 1\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			var err error
@@ -200,7 +202,9 @@ func TestEachLimitIsTheNumberItsRefusalNames(t *testing.T) {
 		"keys after a ? map": {func(n int) string { return "? !!map a\n" + distinctKeys(1<<40, "k%d: 1\n", n+1) },
 			maxLeft, maxLeft + 1, ErrLeft, fmt.Sprintf("has a ? key that is no single value "+
 				"and rta reads one only with up to %d keys and blank values after it; make the key a word", maxLeft)},
-		"keys after a !!seq": {func(n int) string { return "o:\n  a: !\nb:\nc: !!seq\n  d:\n" + distinctKeys(1<<40, "k%d: 1\n", n-1) },
+		"keys after a !!seq": {func(n int) string {
+			return "[\no:\n  a: !\nb:\nc: !!seq\n  d:\n" + distinctKeys(1<<40, "k%d: 1\n", n-1) + "]"
+		},
 			maxLeft, maxLeft + 1, ErrLeft, fmt.Sprintf("has a !!seq before what is no list "+
 				"and rta reads one only with up to %d keys and blank values after it; leave the tag out", maxLeft)},
 		"keys after a lone *": {func(n int) string { return "a: *|\n" + distinctKeys(1<<40, "k%d: 1\n", n+1) },

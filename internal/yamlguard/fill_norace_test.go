@@ -4,6 +4,8 @@ package yamlguard
 
 import (
 	"math/rand/v2"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -16,20 +18,51 @@ import (
 
 // The same of documents in the styles that people and programs write.
 func TestAFilledInDocumentIsTheDocument(t *testing.T) {
-	found := map[what]int{}
+	found, own := map[what]int{}, 0
 	for seed := range uint64(6000) {
-		d := &document{Rand: rand.New(rand.NewPCG(seed, 21))}
-		d.block(1+d.IntN(6), 0)
-		text := d.b.String()
+		text := aDocument(seed, false, false)
+		n := weighed(text)
+		if n.own() {
+			own++
+			continue
+		}
 		if got, want := asFilled(text), asGiven(text); got != want {
 			t.Fatalf("seed %d\n%s\nis    %s\nwas   %s", seed, text, got, want)
 		}
-		for _, m := range weighed(text).missing {
+		for _, m := range n.missing {
 			found[m.what]++
 		}
 	}
-	if found[aNull] < 1000 || found[anEnd] < 1000 {
-		t.Fatalf("little was filled in, so little was compared: %v", found)
+	if found[aNull] < 1000 || found[anEnd] < 1000 || own < 200 {
+		t.Fatalf("little was filled in, so little was compared: %v, and %d as the parser would not", found, own)
+	}
+}
+
+func aDocument(seed uint64, tags, said bool) string {
+	d := &document{Rand: rand.New(rand.NewPCG(seed, 21)), tags: tags, said: said}
+	d.block(1+d.IntN(6), 0)
+	return d.b.String()
+}
+
+// **A value left out is a null, wherever it was left out.** A document with its
+// blanks is the one that says null in each place.
+func TestABlankIsTheNullItStandsFor(t *testing.T) {
+	where := regexp.MustCompile(` \d+:\d+`)
+	blank := 0
+	for seed := range uint64(6000) {
+		text, said := aDocument(seed, true, false), aDocument(seed, true, true)
+		if text == said || strings.TrimSpace(text) == "" {
+			continue
+		}
+		blank++
+		got, want := where.ReplaceAllString(asFilled(text), ""), where.ReplaceAllString(asFilled(said), "")
+		refused := strings.HasPrefix(got, "refused") && strings.HasPrefix(want, "refused")
+		if got != want && !refused {
+			t.Fatalf("seed %d\n%s\nis    %s\nand with every null written\n      %s", seed, text, got, want)
+		}
+	}
+	if blank < 2000 {
+		t.Fatalf("only %d documents had a blank", blank)
 	}
 }
 

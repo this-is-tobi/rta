@@ -130,6 +130,9 @@ func lex(data []byte, most, documents int) (nesting, error) {
 		// The parser would leave the comments out too, and with none between them
 		// what belongs together is side by side.
 		n := nesting{tokens: slices.DeleteFunc(tokens, func(tk *token.Token) bool { return tk.Type == token.CommentType })}
+		if err := respell(n.tokens); err != nil {
+			return n, err
+		}
 		if err := n.weigh(limits{depth: MaxNesting, paths: pathBase + pathPerByte*len(text), documents: documents}); err != nil {
 			return n, err
 		}
@@ -441,6 +444,21 @@ func (n *nesting) weigh(most limits) error {
 			// To the parser that is a list with nothing in it, and what is there
 			// belongs to whichever mapping around it has its keys in that column.
 			n.odd = &noList
+		}
+		by := taker(0)
+		if more == 0 {
+			by = n.takes(tk, prev, valueOf)
+		}
+		switch by {
+		case aTag:
+			if n.marks > 2 || n.marks == 2 && n.tokens[i-3].Type != token.AnchorType {
+				return fmt.Errorf("%w (line %d)", ErrTags, prev.Position.Line)
+			}
+			n.emptied(prev, i)
+			n.marks, valueOf, dash = 0, entry{}, 0
+		case aDash:
+			n.emptied(valueOf.mark, i)
+			n.marks, valueOf, dash = 0, entry{}, 0
 		}
 		at := n.after(entry{line: tk.Position.Line, column: column, dash: dash, at: i}, valueOf, tk)
 		// An anchor alone on the line of its key or its dash is an empty value

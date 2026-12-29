@@ -65,6 +65,70 @@ func TestDataStringsStayStringsInYAML(t *testing.T) {
 	}
 }
 
+// **A YAML number has the digits it was written with.** The version 1.10 came out
+// as 1.1, also where it was a key, a rate of 1e-4 and a number past 64 bits as
+// text, and a price lost the digits a float has no room for.
+func TestDataKeepsTheNumbersOfYAML(t *testing.T) {
+	for number, want := range map[string]string{
+		"1.10": "1.10", "0": "0", "-0": "-0", "0.0": "0.0", "123456789012345678.55": "123456789012345678.55",
+		"18446744073709551616": "18446744073709551616", "-9223372036854775809": "-9223372036854775809",
+		"1e3": "1e3", "1e-4": "1e-4", "-1E+5": "-1E+5", "1.5e3": "1.5e3", "1e400": "1e400",
+		// JSON has no such spelling of these.
+		"+1.50": "1.50", "+7": "7", ".5": "0.5", "-.5": "-0.5", "1.": "1.0", "1.e3": "1.0e3", "01.5": "1.5", "00.5": "0.5",
+		"0x1F": "31", "0o17": "15", "0b11": "3", "0644": "420", "1_000": "1000", "1_0.5": "10.5",
+		// And these are text.
+		"1e": `"1e"`, "1e+": `"1e+"`, "e3": `"e3"`, "1.2.3": `"1.2.3"`, "+": `"+"`, ".": `"."`, "+.": `"+."`, "12:30:45": `"12:30:45"`, "008": `"008"`, "1e3x": `"1e3x"`,
+		`"1.10"`: `"1.10"`, "'1e3'": `"1e3"`, "!mine 1.10": `"1.10"`,
+		// A tag is asked of the text and not of what was made of it.
+		"!!str 1.10": `"1.10"`, "!!str 0644": `"0644"`, "!!str true": `"true"`, `!!int "12"`: "12", "!!int 0x1F": "31", "!!float 1.10": "1.10", "!!float 1": "1",
+		"!!int 18446744073709551616": "18446744073709551616", "!!bool true": "true", "!!null ''": "null", "!!str &x 1.10": `"1.10"`, "&x !!float 1e3": "1e3",
+	} {
+		for text, want := range map[string]string{"v: " + number + "\n": `{"v":` + want + `}`, "- " + number + "\n- 1\n": "[" + want + ",1]"} {
+			got, err := convert(t, text, map[string]any{"from": "yaml", "compact": true})
+			if err != nil || strings.TrimSpace(got) != want {
+				t.Errorf("%q = %s, %v, want %s", text, got, err, want)
+			}
+		}
+	}
+	for text, want := range map[string]string{
+		"- !!str\n- !!int\n- !!float\n- !!null\n- 1\n": `["",0,0,null,1]`,
+		"- 1\n- !!str\n": `[1,""]`, "- 1\n- !!int\n": `[1,0]`, `[!!int "", !!str , 1]`: `[0,"",1]`,
+		"%TAG !! tag:example.com,2000:app/\n---\n!!int 1 - 3\n": `"1 - 3"`,
+	} {
+		if got, err := convert(t, text, map[string]any{"from": "yaml", "compact": true}); err != nil || strings.TrimSpace(got) != want {
+			t.Errorf("%q = %s, %v, want %s", text, got, err, want)
+		}
+	}
+	got, err := convert(t, "1.10: a\n1.1: b\n1e3: c\n", map[string]any{"from": "yaml", "compact": true})
+	if want := `{"1.10":"a","1.1":"b","1e3":"c"}`; err != nil || strings.TrimSpace(got) != want {
+		t.Errorf("as keys: %s, %v, want %s", got, err, want)
+	}
+	for _, number := range []string{".inf", "-.INF", "+.Inf", ".NaN", "!!float .inf"} {
+		if _, err := convert(t, "v: "+number+"\n", map[string]any{"from": "yaml"}); dataCode(err) != "codec.data.number" {
+			t.Errorf("%s: %v", number, err)
+		}
+	}
+	// The library's answers to these are 0, 1, 9223372036854775807 and 0.
+	for _, number := range []string{"!!int 1e3", "!!int 1.5", "!!int x", "!!float x", "!!int .inf"} {
+		if got, err := convert(t, "v: "+number+"\n", map[string]any{"from": "yaml"}); dataCode(err) != "codec.data.invalid" || !strings.Contains(err.Error(), "line 1") {
+			t.Errorf("%s = %s, %v", number, got, err)
+		}
+	}
+}
+
+// What is tagged as base64 and is none is given as it is, where the library gave
+// what stands before the first mark that is not.
+func TestDataLosesNothingOfABinaryValue(t *testing.T) {
+	for value, want := range map[string]string{
+		"!!binary aGk=": "aGk=", "!!binary |\n  aGk\n  h\n": "aGkh", `!!binary "/w==$1"`: "/w==$1", "!!binary nope!": "nope!", "!!binary not a key": "not a key", `!!binary "a"`: "a", "!!binary": "",
+	} {
+		got, err := convert(t, "v: "+value+"\nw: 1\n", map[string]any{"from": "yaml", "compact": true})
+		if want := `{"v":"` + want + `","w":1}`; err != nil || strings.TrimSpace(got) != want {
+			t.Errorf("%q = %s, %v, want %s", value, got, err, want)
+		}
+	}
+}
+
 func TestDataRefusesADuplicateKey(t *testing.T) {
 	for name, c := range map[string]struct{ value, from string }{
 		"json": {`{"a":{"b":1,"b":2}}`, "json"},

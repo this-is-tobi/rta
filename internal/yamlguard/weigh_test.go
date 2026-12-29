@@ -50,7 +50,7 @@ var hostile = map[string]struct {
 	"braces":                          {filled(60<<10, "{a: "), ErrNesting},
 	"dashes on one line":              {filled(60<<10, "- "), ErrNesting},
 	"dashes in a bracket":             {"[" + filled(60<<10, "- "), ErrNesting},
-	"dashes and keys at one column":   {filled(60<<10, "-\na:\n"), ErrNesting},
+	"dashes and keys at one column":   {"[" + filled(60<<10, "-\na:\n"), ErrNesting},
 	"brackets a comma apart":          {filled(60<<10, "[1,"), ErrNesting},
 	"tags, a line each":               {filled(60<<10, "!a\n") + "1", ErrNesting},
 	"tags and brackets":               {filled(60<<10, "!a\n!a\n!a\n!a\n["), ErrNesting},
@@ -64,7 +64,7 @@ var hostile = map[string]struct {
 	"a row of merge signs":            {filled(60<<10, "<"), ErrRuns},
 	"documents":                       {filled(60<<10, "---\n1\n"), ErrDocuments},
 	"documents, the last one broken":  {filled(60<<10, "---\n1\n") + "---\n[", ErrDocuments},
-	"keys with a tag for a value":     {distinctKeys(60<<10, "k%d: !a\n"), ErrNesting},
+	"keys with a tag for a value":     {"[" + distinctKeys(60<<10, "k%d: !a\n"), ErrNesting},
 	"more words than a file has":      {"[" + filled(2<<20, "1,") + "1]", ErrTokens},
 	"blanks after a long text":        {"a: |\n  " + longText + blankLines, ErrRuns},
 	"blanks after a long text, a key": {"a: |\n  " + longText + blankLines + "b: 1\n", ErrRuns},
@@ -280,6 +280,16 @@ func nestingOf(text string) int {
 type document struct {
 	*rand.Rand
 	b strings.Builder
+	// tags is that a value left out may have a tag, and said that it is written as
+	// the null it is.
+	tags, said bool
+}
+
+func (d *document) blank(tag, null string) string {
+	if d.said {
+		return tag + null + "\n"
+	}
+	return tag + "\n"
 }
 
 func (d *document) pick(of ...string) string { return of[d.IntN(len(of))] }
@@ -326,7 +336,13 @@ func (d *document) block(depth, indent int) {
 		case 2:
 			d.b.WriteString(" " + d.flow(depth) + d.pick("", " # [[[") + "\n")
 		case 3:
-			d.b.WriteString("\n")
+			d.b.WriteString(d.blank("", " null"))
+		case 4:
+			tag := d.pick(" !!null", " &x !!null")
+			if !d.tags {
+				tag = ""
+			}
+			d.b.WriteString(d.blank(tag, " null"))
 		default:
 			d.b.WriteString(" " + d.scalar() + d.pick("", "", " # - [") + "\n")
 		}
@@ -381,13 +397,17 @@ func (d *document) nested(depth, indent, step int) {
 func TestARealDocumentIsCountedAsDeepAsTheParserBuildsIt(t *testing.T) {
 	parsed := 0
 	for seed := range uint64(6000) {
-		d := &document{Rand: rand.New(rand.NewPCG(seed, 7))}
+		d := &document{Rand: rand.New(rand.NewPCG(seed, 7)), tags: true}
 		if d.IntN(4) == 0 {
 			d.b.WriteString("---")
 		}
 		d.block(1+d.IntN(6), 0)
 		text := d.b.String()
 		file, err := parser.ParseBytes([]byte(text), 0)
+		if n := weighed(text); n.own() {
+			// By itself it builds another document than the text is.
+			file, err = parseDocuments(fillIn(n.tokens, n.missing))
+		}
 		if err != nil {
 			continue
 		}

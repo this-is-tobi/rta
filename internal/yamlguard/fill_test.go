@@ -1,6 +1,7 @@
 package yamlguard
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/lexer"
 	"github.com/goccy/go-yaml/token"
@@ -87,6 +89,13 @@ func weighed(text string) *nesting {
 	return n
 }
 
+// own reports whether something was filled in that the parser would have put
+// elsewhere, which makes what it is handed another document than the one it would
+// read.
+func (n *nesting) own() bool {
+	return slices.ContainsFunc(n.missing, func(m missing) bool { return m.own })
+}
+
 // asGiven is what the parser makes of a text by itself, and asFilled what it
 // makes of the tokens it is handed.
 func asGiven(text string) string { return treeOf(parseDocuments(tokensOf(text))) }
@@ -100,7 +109,7 @@ func asFilled(text string) string {
 // what stops its recursion leaves nothing behind.
 func TestWhatIsFilledInIsWhatTheParserWouldHave(t *testing.T) {
 	for _, text := range []string{
-		"a:\nb:\nc: 1\n", "a:\n  b:\n  c:\nd:\n", "-\n-\n- 1\n-\n", "- a:\n  b:\n- c:\n", "a:\n- b\n-\nc:\n", "-\n  -\n-\n",
+		"a:\nb:\nc: 1\n", "a:\n  b:\n  c:\nd:\n", "-\n-\n- 1\n-\n", "- a:\n  b:\n- c:\n", "a:\n- b\n-\n  c:\n", "-\n  -\n-\n",
 		"{a: , b: 1, c:}", "{a, b, c: 1}", "{a: 1, b}", "[{a}, {b: }, {c,}]", "{a\n  b, c}", "{\"a\", 'b', 1}",
 		"[!!int, !!str, !!float, !!bool, !!null, !!binary, !!timestamp, 1]", "{a: !!int, b: &x !!str, c: 1}", "{!!str, a}",
 		"[&x !!int, 1]", "- !!str a:\n  !!int 1:\n", "a: &x\nb: &y\nc: *x\n", "? a\n? b\n: 1\n? c\n", "{? a, ? b : 1}",
@@ -111,12 +120,107 @@ func TestWhatIsFilledInIsWhatTheParserWouldHave(t *testing.T) {
 		"{? !!int\"q\": ...\n\n  k5:\n}", "a: 1\n<<: \n  k2:\n!t k4:\n", "[!!map a\n  b:\n]", "[\na:\n&x !!str, ]", "[!t &x !!int, 1]",
 		"{? a\n&x !!null\n : }", "{!!str, a}", "{!t !u, a}", "[? !t, ? !!int, 1]", "a: !!str &x b\nc:\nd:\ne:\nf: 1\n",
 		"& :", "&", "* :", "{& : 1}", "[&]", "? &", "&x", "!t", "a: &", "- *",
-		"? *\n? 0", "? *\r? 0", "q:\n &|\nz:\ny:", "p:\nq:\n*|\n:", "q:\n0: {7:\n-\n0:\n}\ny:", "o:\n  2: !\nb:\n4: !!seq\n  5:\n7:",
+		"? *\n? 0", "? *\r? 0", "q:\n &|\nz:\ny:", "p:\nq:\n*|\n:", "q:\n0: {7:\n-\n0:\n}\ny:", "o:\n  2:\nb:\n4: !!seq\n  5:\n7:",
 	} {
 		if got, want := asFilled(text), asGiven(text); got != want {
 			t.Errorf("%q\nis    %s\nwas   %s", text, got, want)
 		}
 	}
+}
+
+// **What comes after a tag or a dash with no value is not its value.** The parser
+// takes it for that, and every key below went into the one with the tag, or into
+// the blank last item of a list written in the column of its key, with nothing
+// said: a Compose file's `ports: !reset` held the rest of its service.
+func TestATagOrADashWithNoValueTakesNothing(t *testing.T) {
+	for text, want := range map[string]string{
+		"a: !x\nb: 1\nc: 2\n":                     "a:null b:1 c:2",
+		"a:\n  b: !x\n  c: 1\nd: 2\n":             "a:{b:null c:1} d:2",
+		"a:\n  b: !x\nc: 1\n":                     "a:{b:null} c:1",
+		"a: !x # why\n\n# c\nb: 1\n":              "a:null b:1",
+		"a: !x\nb: !y\nc: !z\nd: 1\n":             "a:null b:null c:null d:1",
+		"a: &k !x\nb: 1\n":                        "a:null b:1",
+		"a: !!str\nb: 1\n":                        `a:"" b:1`,
+		"a: !!null\nb: 1\n":                       "a:null b:1",
+		"a: !!bool\nb: 1\n":                       "a:false b:1",
+		"a: !!bool\n---\n":                        "a:false",
+		"a: !!bool\n...\n":                        "a:false",
+		"- !x\n- 1\n":                             "[null 1]",
+		"- a: !x\n- b: !x\n  c: 1\n":              "[{a:null} {b:null c:1}]",
+		"? a\n: !x\n? b\n: 1\n":                   "a:null b:1",
+		"a:\n- !x\nb: 1\n":                        "a:[null] b:1",
+		"a:\n-\nb: 1\nc: 2\nd: 3\n":               "a:[null] b:1 c:2 d:3",
+		"a:\n- 1\n- # why\nb: 1\n":                "a:[1 null] b:1",
+		"a:\n- &k\nb: 1\n":                        "a:[null] b:1",
+		"a:\n- &k !x\n!t b: 1\n":                  "a:[null] b:1",
+		"- a:\n  -\n  b: 1\n- c\n":                `[{a:[null] b:1} "c"]`,
+		"a:\n- -\nb: 1\n":                         "a:[[null]] b:1",
+		"a: !x\n  b: 1\nc: 2\n":                   "a:{b:1} c:2",
+		"a: !x\n- 1\nb: 2\n":                      "a:[1] b:2",
+		"a: !x\n  - 1\nb: 2\n":                    "a:[1] b:2",
+		"a: !x\n  v\nb: 2\n":                      `a:"v" b:2`,
+		"!x\na: 1\nb: 2\n":                        "a:1 b:2",
+		"%TAG ! !x\n---\na: !y\nb: 1\n":           "a:null b:1",
+		"%TAG !! !x\n---\na: !!int\nb: 1\nc: 2\n": `a:"" b:1 c:2`,
+		"%TAG !! !x\n---\na: !y\nb: 1\n":          `a:"" b:1`,
+		"%TAG !! !x\n---\na:\n- !!int\nb: 1\n":    `a:[""] b:1`,
+	} {
+		var v any
+		if err := Unmarshal([]byte(text), &v, yaml.UseOrderedMap()); err != nil && !errors.Is(err, ErrAnchors) {
+			t.Errorf("%q: %v", text, err)
+			continue
+		}
+		file, err := ParseWithAliases([]byte(text), unbounded)
+		if err == nil {
+			err = NodeToValue(file.Docs[len(file.Docs)-1].Body, &v, yaml.UseOrderedMap())
+		}
+		if got := said(v); err != nil || got != want {
+			t.Errorf("%q is read as %s, %v, want %s", text, got, err, want)
+		}
+	}
+	// A colon begins no value, so there is none to give the tag here.
+	if _, err := Parse([]byte("? a\n: !x\n: 2\n")); err == nil {
+		t.Error("a second colon was read as a mapping under the tag before it")
+	}
+	// Which mapping this is of is not for rta to say.
+	for _, text := range []string{"a: !x !y\nb: 1\n", "a: !x &k\nb: 1\n", "a: &k !x !y\nb: 1\n"} {
+		if _, err := Parse([]byte(text)); !errors.Is(err, ErrTags) {
+			t.Errorf("%q: %v, want ErrTags", text, err)
+		}
+	}
+}
+
+// said is a value in one line, a mapping of the whole document without braces.
+func said(v any) string {
+	var of func(any) string
+	entries := func(m yaml.MapSlice) string {
+		var parts []string
+		for _, item := range m {
+			parts = append(parts, fmt.Sprint(item.Key)+":"+of(item.Value))
+		}
+		return strings.Join(parts, " ")
+	}
+	of = func(v any) string {
+		switch t := v.(type) {
+		case nil:
+			return "null"
+		case string:
+			return fmt.Sprintf("%q", t)
+		case yaml.MapSlice:
+			return "{" + entries(t) + "}"
+		case []any:
+			var parts []string
+			for _, item := range t {
+				parts = append(parts, of(item))
+			}
+			return "[" + strings.Join(parts, " ") + "]"
+		}
+		return fmt.Sprint(v)
+	}
+	if m, ok := v.(yaml.MapSlice); ok {
+		return entries(m)
+	}
+	return of(v)
 }
 
 // pieces are the marks with keys and tags whole, so that a text of them is more
@@ -139,7 +243,12 @@ func anyText(r *rand.Rand) string {
 // from what it makes of the text, and whether it makes anything of the text. Two
 // refusals are alike, and so is the one of a name that is on its own in braces
 // twice, which is refused like any other key.
+//
+// A text it would read as what it does not say is not compared (takes).
 func unlike(text string) (how string, parsed bool) {
+	if weighed(text).own() {
+		return "", false
+	}
 	given, got := asGiven(text), asFilled(text)
 	refused := strings.HasPrefix(got, "refused")
 	parsed = !strings.HasPrefix(given, "refused")

@@ -1,6 +1,7 @@
 package codec
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/csv"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
+	"github.com/goccy/go-yaml/token"
 
 	"github.com/this-is-tobi/rta/internal/yamlguard"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -412,6 +414,9 @@ func (y *yamlReader) value(node ast.Node, depth int) (expanded, error) {
 	case *ast.LiteralNode:
 		return expanded{value: n.Value.Value, values: 1}, y.spend(1)
 	case ast.ScalarNode:
+		if number, ok := yamlLiteral(n.GetToken()); ok {
+			return expanded{value: number, values: 1}, y.spend(1)
+		}
 		return expanded{value: yamlScalar(n.GetValue()), values: 1}, y.spend(1)
 	}
 	return expanded{values: 1}, y.spend(1)
@@ -450,13 +455,48 @@ func (y *yamlReader) tagged(n *ast.TagNode, depth int) (expanded, error) {
 	case *ast.AliasNode, *ast.TagNode:
 		return y.value(inner, depth)
 	case ast.ScalarNode:
-		var v any
-		if err := yamlguard.NodeToValue(n, &v, yaml.UseOrderedMap()); err != nil {
+		v, err := yamlTagged(n, inner)
+		if err != nil {
 			return expanded{}, err
 		}
-		return expanded{value: yamlScalar(v), values: 1}, y.spend(1)
+		return expanded{value: v, values: 1}, y.spend(1)
 	}
 	return y.value(n.Value, depth)
+}
+
+// yamlTagged is a single value as the type its tag names.
+//
+// The library goes by the value it has made of the text by then, so to it
+// `!!str 1.10` is the string 1.1; a number that Go has none for is the nearest one
+// that it has; and of base64 it gives what it read up to the first mark that is
+// none. These four are read from the text.
+func yamlTagged(n *ast.TagNode, inner ast.ScalarNode) (any, error) {
+	text, tag := yamlText(inner), token.ReservedTagKeyword(n.Start.Value)
+	if n.Directive != nil {
+		// `!!` is another's here, and names a type nobody knows.
+		tag = ""
+	}
+	switch tag {
+	case token.StringTag:
+		return text, nil
+	case token.IntegerTag, token.FloatTag:
+		number := yamlNumeral(cmp.Or(text, "0"))
+		if n, ok := number.(json.Number); number == nil || tag == token.IntegerTag && (!ok || strings.ContainsAny(string(n), ".eE")) {
+			return nil, fmt.Errorf("line %d: a value tagged %s is no such number", inner.GetToken().Position.Line, tag)
+		}
+		return number, nil
+	case token.BinaryTag:
+		data := strings.Join(strings.Fields(text), "")
+		if _, err := base64.StdEncoding.DecodeString(data); err != nil {
+			return text, nil //nolint:nilerr // what is no base64 is shown as it is written, and not as the part of it that decodes
+		}
+		return data, nil
+	}
+	var v any
+	if err := yamlguard.NodeToValue(n, &v, yaml.UseOrderedMap()); err != nil {
+		return nil, err
+	}
+	return yamlScalar(v), nil
 }
 
 func (y *yamlReader) list(n *ast.SequenceNode, depth int) (expanded, error) {
@@ -570,6 +610,108 @@ func (y *yamlReader) key(node ast.MapKeyNode, depth int) (string, error) {
 // spelling. Not a json.Number, whose text every format writes as it stands: JSON has no such
 // number, and Go's own spelling of one is a word in all of them.
 type notFinite string
+
+// yamlText is the text a single value was made of, and none for one left out.
+func yamlText(n ast.ScalarNode) string {
+	if n.GetToken().Type == token.ImplicitNullType {
+		return ""
+	}
+	switch n := n.(type) {
+	case *ast.LiteralNode:
+		return n.Value.Value
+	case *ast.StringNode:
+		return n.Value
+	}
+	return n.GetToken().Value
+}
+
+// yamlLiteral is the number a text without quotes is, and whether it is one.
+func yamlLiteral(tk *token.Token) (any, bool) {
+	var number any
+	switch tk.Type {
+	case token.StringType, token.IntegerType, token.FloatType:
+		if number = yamlDecimal(tk.Value); number == nil {
+			number = yamlNotFinite(tk.Value)
+		}
+	}
+	return number, number != nil
+}
+
+// yamlNumeral is the number text is in any of YAML's ways, or nil.
+func yamlNumeral(text string) any {
+	if number := yamlDecimal(text); number != nil {
+		return number
+	}
+	if number := yamlNotFinite(text); number != nil {
+		return number
+	}
+	if number := token.ToNumber(text); number != nil {
+		return yamlScalar(number.Value)
+	}
+	return nil
+}
+
+func yamlNotFinite(text string) any {
+	switch text {
+	case ".inf", ".Inf", ".INF", "-.inf", "-.Inf", "-.INF", "+.inf", "+.Inf", "+.INF":
+		return notFinite(strings.ToLower(strings.TrimPrefix(text, "+")))
+	case ".nan", ".NaN", ".NAN":
+		return notFinite(".nan")
+	}
+	return nil
+}
+
+// yamlDecimal is text as the decimal number it is, with the digits it has, or nil.
+//
+// The library has a float64 for one with a point, which keeps some seventeen
+// digits and no zero at the end, so that the version 1.10 became 1.1, as a key too;
+// and it has none for a whole number past 64 bits, nor for one with an exponent and
+// no point (`1e-4`), which came out as text.
+func yamlDecimal(text string) any {
+	sign, digits := "", text
+	if text != "" && (text[0] == '-' || text[0] == '+') {
+		sign, digits = strings.TrimPrefix(text[:1], "+"), text[1:]
+	}
+	whole, rest := cutDigits(digits)
+	part, exponent := "", ""
+	point := strings.HasPrefix(rest, ".")
+	if point {
+		part, rest = cutDigits(rest[1:])
+	}
+	if whole == "" && part == "" {
+		return nil
+	}
+	if rest != "" {
+		if rest[0] != 'e' && rest[0] != 'E' {
+			return nil
+		}
+		exponent = rest
+		power := rest[1:]
+		if power != "" && (power[0] == '-' || power[0] == '+') {
+			power = power[1:]
+		}
+		if digits, after := cutDigits(power); digits == "" || after != "" {
+			return nil
+		}
+	}
+	if !point && exponent == "" && len(whole) > 1 && whole[0] == '0' {
+		// The mode of a file, which is octal to whoever reads those.
+		return nil
+	}
+	if whole = strings.TrimLeft(whole, "0"); whole == "" {
+		whole = "0"
+	}
+	if point {
+		part = "." + cmp.Or(part, "0")
+	}
+	return json.Number(sign + whole + part + exponent)
+}
+
+// cutDigits is the digits text begins with, and what is after them.
+func cutDigits(text string) (digits, after string) {
+	after = strings.TrimLeft(text, "0123456789")
+	return text[:len(text)-len(after)], after
+}
 
 // yamlScalar is a single value the library read, as the readers of the other
 // formats give one.
