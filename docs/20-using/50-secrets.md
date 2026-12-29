@@ -83,11 +83,12 @@ rta kv unexpose api-token    # locked again at once, and it asks for nothing eit
 rta kv history db-password                # what it held before, and when each value was replaced
 rta kv restore db-password --revision 1   # put an earlier value back
 rta kv rm old-token --yes                 # set aside, not destroyed
+rta kv list --removed                     # what is set aside, and can come back
 rta kv restore old-token                  # and back, history included
 rta kv rm old-token --purge --yes         # the one removal that is final
 ```
 
-Every write over an existing key keeps what it replaced — the last five values, inside the same encrypted store — and `kv rm` keeps the whole entry aside rather than destroying it. A paste over the wrong key, a rotation that broke something, a mis-click on the wrong row: each is undone by name. A restore pushes the value it replaces into the history in turn, so a restore is undoable by the same command. `--purge` is the one removal that is final, and it also finishes off a key removed earlier.
+Every write over an existing key keeps what it replaced — the last five values, inside the same encrypted store — and `kv rm` keeps the whole entry aside rather than destroying it. A paste over the wrong key, a rotation that broke something, a mis-click on the wrong row: each is undone by name. A restore pushes the value it replaces into the history in turn, so a restore is undoable by the same command. `--purge` is the one removal that is final, and it also finishes off a key removed earlier. A removed key is not in `kv list`, and asking for it by name (`kv get old-token`, or a profile that still reads it) answers that it was removed, and with the command that brings it back.
 
 ## Seeing what is in the store
 

@@ -303,6 +303,35 @@ func TestKeysAreCompletedBeforeTheCommandAndNotAfterIt(t *testing.T) {
 	}
 }
 
+// The revision a line already has is what a restore's key depends on: without one it
+// is a removed key, with one a live key that has it.
+func TestARestoresKeyIsCompletedByWhatTheLineHolds(t *testing.T) {
+	openTo(t, map[string]string{"gone": "x", "rotated": "one", "once": "x"})
+	t.Setenv("RTA_KV_PASSPHRASE", "correct horse battery staple")
+	orig := os.Args
+	t.Cleanup(func() { os.Args = orig })
+	runLine := func(args ...string) string {
+		t.Helper()
+		os.Args = append([]string{"rta"}, args...)
+		stdout, stderr, err := line(t, args...)
+		if err != nil {
+			t.Fatalf("%q: %v\n%s", args, err, stderr)
+		}
+		return stdout
+	}
+	runLine("kv", "rm", "gone", "--yes")
+	runLine("kv", "set", "rotated", "two", "--yes")
+	for want, args := range map[string][]string{
+		"gone":    {"kv", "restore", ""},
+		"rotated": {"kv", "restore", "--revision", "1", ""},
+	} {
+		first, _, _ := strings.Cut(runLine(append([]string{"__complete"}, args...)...), "\n:")
+		if got, _, _ := strings.Cut(first, "\t"); got != want || strings.Contains(first, "\n") {
+			t.Errorf("%q completes to %q, want %q alone", args, first, want)
+		}
+	}
+}
+
 // Whoever reads a line that starts rta has to know which of its words are the value
 // of a flag, and reads it without the command line that says so.
 func TestALineIsReadWithTheFlagsTheCommandLineHas(t *testing.T) {

@@ -141,8 +141,14 @@ func reveal(sf plugin.Surface, key string) (string, *view.Error) {
 			return "", view.Errorf("kv.notfound", "no entry %s: there is no store on this machine yet", textclean.Record(key)).
 				WithHint(makeStoreHint(sf, key))
 		}
-		return "", view.Errorf("kv.notfound", "no entry %s in the store", textclean.Record(key)).
-			WithHint(listEntriesHint(sf))
+		verr := view.Errorf("kv.notfound", "no entry %s in the store", textclean.Record(key))
+		// A profile still naming the entry somebody removed is how that removal is
+		// met, and the listing does not hold it (notFound). Not to an agent, which
+		// is told nothing here of what the store has.
+		if hint := removedHint(sf, s, key); hint != "" && sf != plugin.SurfaceMCP {
+			return "", verr.WithHint(textclean.Record(key) + hint)
+		}
+		return "", verr.WithHint(listEntriesHint(sf))
 	}
 	return string(e.Value), nil
 }

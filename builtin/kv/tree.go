@@ -62,7 +62,7 @@ func runTree(ctx context.Context, req plugin.Request) (view.View, error) {
 	// sentence beside it for a person: see view.Tree.Empty. It answered with
 	// that sentence as a Text view, which a parser met in place of the tree.
 	if len(names) == 0 {
-		empty := emptyList(req.Surface(), len(s.Entries), folder, "", "")
+		empty := emptyList(req.Surface(), len(s.Entries), len(s.Removed), folder, "", "")
 		// A key named where a folder goes holds no keys, and said so as an
 		// empty folder: `kv tree prod/db/password` answered "No key in
 		// prod/db/password/" about the key it had just been given.

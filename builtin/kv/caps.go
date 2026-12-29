@@ -149,7 +149,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	// The table even when nothing is listed, and the sentence beside it for a
 	// screen: see view.Table.Empty.
 	if len(t.Rows) == 0 {
-		t.Empty = emptyList(req.Surface(), len(s.Entries), folder, kindFilter, req.String("match"))
+		t.Empty = emptyList(req.Surface(), len(s.Entries), len(s.Removed), folder, kindFilter, req.String("match"))
 	}
 	return t, nil
 }
@@ -338,7 +338,7 @@ func runEnv(ctx context.Context, req plugin.Request) (view.View, error) {
 		// the export itself, so `rta kv env > .env` wrote it into the file
 		// and -o json handed it to a script as the environment.
 		if len(keys) == 0 {
-			return view.Text{Empty: emptyList(req.Surface(), 0, "", "", "")}, nil
+			return view.Text{Empty: emptyList(req.Surface(), 0, len(s.Removed), "", "", "")}, nil
 		}
 	}
 
@@ -1643,42 +1643,74 @@ func runRecipients(_ context.Context, req plugin.Request) (view.View, error) {
 // surface names its passphrase itself or is refused, and an agent's must
 // never be answered from what a person typed into the TUI.
 func suggestKeys(ctx context.Context, req plugin.Request) []string {
+	return suggestionsOf(storeUnasked(ctx, req).Entries)
+}
+
+// suggestRestorable completes the key of a restore, under suggestKeys' rule. What
+// it offers is what the call then takes: a removed key, or, once a revision is on
+// the line, a live one that keeps an earlier value. kv.restore refuses each where
+// the other is meant, and it was the live ones alone that were offered, so the
+// removed key somebody had come back for was the one name tab did not know.
+func suggestRestorable(ctx context.Context, req plugin.Request) []string {
+	s := storeUnasked(ctx, req)
+	restorable := map[string]entry{}
+	if req.Int("revision") != 0 {
+		for k, e := range s.Entries {
+			if len(e.Previous) > 0 {
+				restorable[k] = e
+			}
+		}
+		return suggestionsOf(restorable)
+	}
+	for k, r := range s.Removed {
+		restorable[k] = r.entry
+	}
+	return suggestionsOf(restorable)
+}
+
+// storeUnasked is the store as far as it opens without asking anybody anything:
+// all of it, or while it is shut the exposed copy (suggestExposed).
+func storeUnasked(ctx context.Context, req plugin.Request) store {
 	mode, _, verr := currentMode()
 	if verr != nil {
-		return nil
+		return store{}
+	}
+	copied := func() store {
+		c, _ := lookAtCopy()
+		return c.asStore()
 	}
 	req = withHeldPassphrase(req)
 	switch mode {
 	case modeKeys:
 		if identityPath(req) == "" {
-			return suggestExposed(ctx, req)
+			return copied()
 		}
 	default:
 		if lookupPassphrase(req) == "" {
-			return suggestExposed(ctx, req)
+			return copied()
 		}
 	}
 	s, verr := load(ctx, req)
 	if verr != nil {
-		return suggestExposed(ctx, req)
+		return copied()
 	}
-	return suggestionsOf(s)
+	return s
 }
 
 // suggestExposed completes a key from the exposed copy, which is every name that
 // can be offered while the store is shut: the ones that then still open.
 func suggestExposed(_ context.Context, _ plugin.Request) []string {
 	c, _ := lookAtCopy()
-	if len(c.Entries) == 0 {
-		return nil
-	}
-	return suggestionsOf(c.asStore())
+	return suggestionsOf(c.asStore().Entries)
 }
 
-// suggestionsOf is the names of s, each with what it is for.
-func suggestionsOf(s store) []string {
-	keys := make([]string, 0, len(s.Entries))
-	for k, e := range s.Entries {
+// suggestionsOf is the names of entries, each with what it is for.
+func suggestionsOf(entries map[string]entry) []string {
+	if len(entries) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(entries))
+	for k, e := range entries {
 		// The description is exactly what a key name six months old lacks.
 		note := e.Description
 		if note == "" {
@@ -1762,9 +1794,15 @@ func callList(calls ...[2]string) string {
 // emptyList says why the list is empty, which is a different sentence for an
 // empty store and for a filter that matched nothing. Answering both with
 // "no keys stored yet" sent people off to re-add a secret that was there all
-// along, one kind of json away. sf is the surface asking, for the names it
-// gives the capabilities that answer next.
-func emptyList(sf plugin.Surface, stored int, folder, kind, match string) string {
+// along, one kind of json away. A store that holds removed keys alone is a third:
+// there "yet" is untrue and "adds one" is the same mistake, a new key set where the
+// old one could have come back. sf is the surface asking, for the names it gives
+// the capabilities that answer next.
+func emptyList(sf plugin.Surface, stored, removed int, folder, kind, match string) string {
+	if stored == 0 && removed > 0 {
+		return "No keys stored, and " + format.CountOf(removed, "removed key") + " can still be restored — `" +
+			listRemoved(sf) + "`"
+	}
 	if stored == 0 {
 		if !fileExists(storePath()) {
 			return "No keys stored yet — " + NoStoreNext(sf, plugin.Placeholder("key"))
