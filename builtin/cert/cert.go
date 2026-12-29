@@ -676,14 +676,14 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 	leaf := o.leaf()
 	sum := sha256.Sum256(leaf.Raw)
 	pairs := []view.Pair{
-		{Key: "subject", Value: orEmpty(leaf.Subject.String())},
-		{Key: "issuer", Value: orEmpty(leaf.Issuer.String())},
+		{Key: "subject", Value: orEmpty(subjectOf(leaf))},
+		{Key: "issuer", Value: orEmpty(issuerOf(leaf))},
 		{Key: "serial", Value: serialHex(leaf.SerialNumber)},
 		{Key: "not-before", Value: leaf.NotBefore.Format(time.RFC3339)},
 		{Key: "not-after", Value: leaf.NotAfter.Format(time.RFC3339)},
 		{Key: "expires-in", Value: humanUntil(leaf.NotAfter)},
 		{Key: "sha256", Value: hex.EncodeToString(sum[:])},
-		{Key: "sig-alg", Value: leaf.SignatureAlgorithm.String()},
+		{Key: "sig-alg", Value: signatureOf(leaf)},
 		{Key: "public-key", Value: publicKeyOf(leaf)},
 	}
 	pairs = append(pairs, usagePairs(leaf)...)
@@ -794,8 +794,8 @@ func nameOf(c *x509.Certificate) string {
 	switch {
 	case c.Subject.CommonName != "":
 		return c.Subject.CommonName
-	case c.Subject.String() != "":
-		return c.Subject.String()
+	case subjectOf(c) != "":
+		return subjectOf(c)
 	case len(c.DNSNames) > 0:
 		return c.DNSNames[0]
 	case len(c.IPAddresses) > 0:
@@ -819,6 +819,9 @@ func publicKeyOf(c *x509.Certificate) string {
 		return "ECDSA " + k.Curve.Params().Name
 	case ed25519.PublicKey:
 		return "Ed25519"
+	}
+	if c.PublicKeyAlgorithm == x509.UnknownPublicKeyAlgorithm {
+		return unparsedKeyOf(c)
 	}
 	return c.PublicKeyAlgorithm.String()
 }
