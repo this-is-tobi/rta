@@ -11,8 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -69,11 +69,6 @@ func TestADirectoryLargerThanAnyRealOneIsNotRead(t *testing.T) {
 		t.Fatal(verr)
 	}
 	defer done()
-	// rta's own writes nothing.
-	made, err := git.PlainOpen(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
 	entry := func(size int) []byte {
 		return []byte("100644 " + strings.Repeat("n", size-28) + "\x00" + strings.Repeat("\x01", 20))
 	}
@@ -88,18 +83,16 @@ func TestADirectoryLargerThanAnyRealOneIsNotRead(t *testing.T) {
 		"a tag":              {plumbing.TagObject, entry(maxCommitBytes), false},
 		"a tag that is long": {plumbing.TagObject, entry(maxCommitBytes + 1), true},
 	} {
-		o := &plumbing.MemoryObject{}
-		o.SetType(c.kind)
-		if _, err := o.Write(c.content); err != nil {
+		file := filepath.Join(t.TempDir(), "object")
+		if err := os.WriteFile(file, c.content, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		h, err := made.Storer.SetEncodedObject(o)
-		if err != nil {
-			t.Fatal(err)
-		}
+		// By git, which the race detector does not slow, and literally: git checks what a
+		// directory or a tag says, and these say nothing.
+		h := plumbing.NewHash(strings.TrimSpace(byGit(t, dir, "hash-object", "-t", c.kind.String(), "--literally", "-w", file)))
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		_, err = repo.Storer.EncodedObject(plumbing.AnyObject, h)
+		_, err := repo.Storer.EncodedObject(plumbing.AnyObject, h)
 		runtime.ReadMemStats(&after)
 		if refused := err != nil && strings.Contains(err.Error(), "larger than"); refused != c.refused || err != nil && !refused {
 			t.Errorf("%s of %d bytes: %v; want it refused: %v", name, len(c.content), err, c.refused)
@@ -157,6 +150,9 @@ func indexOf(version uint32, extended bool, path string, n int) []byte {
 
 // A few kilobytes of an index name more, and deeper, paths than there is memory for.
 func TestAnIndexOfLongerPathsThanAnyRealOneIsNotRead(t *testing.T) {
+	// What is held to a bound here is the size. The race detector takes seconds over the
+	// ones that are read.
+	lowerStatusTime(t, time.Minute)
 	const long, deep = "the paths of the index are longer than", "the index names more directories"
 	name := strings.Repeat("b", 100<<10) + "/"
 	dir := t.TempDir()
@@ -168,7 +164,7 @@ func TestAnIndexOfLongerPathsThanAnyRealOneIsNotRead(t *testing.T) {
 		index   []byte
 		refused string
 	}{
-		"few long paths":           {indexOf(4, false, name, 100), ""},
+		"few long paths":           {indexOf(4, false, name, 10), ""},
 		"many short ones":          {indexOf(4, false, "", 6000), ""},
 		"many":                     {indexOf(4, false, name, 1400), long},
 		"many, their flags longer": {indexOf(4, true, name, 1400), long},
