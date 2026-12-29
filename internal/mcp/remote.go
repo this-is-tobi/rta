@@ -21,7 +21,6 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
-	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/paths"
@@ -523,7 +522,7 @@ func OIDCVerifier(ctx context.Context, issuer, audience string, subjects []strin
 		idToken, err := verify(ctx, token)
 		if err != nil {
 			if stderr != nil {
-				fmt.Fprintf(stderr, "rta: mcp http: oidc token rejected: %s\n", agentlog.Clip(err.Error(), maxRejection))
+				fmt.Fprintf(stderr, "rta: mcp http: oidc token rejected: %s\n", quoted(err.Error(), maxRejection))
 			}
 			return nil, auth.ErrInvalidToken
 		}
