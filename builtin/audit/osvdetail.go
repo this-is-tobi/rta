@@ -293,7 +293,9 @@ func detailOSVAt(ctx context.Context, client *stdhttp.Client, base string, group
 	records := map[string]osvRecord{}
 	left, capped := osvDetailMax, false
 	fetch := func(ids []string) (asked []string, stopped bool) {
+		// Two advisories may name the same alias, which is one record to ask for.
 		sort.Strings(ids)
+		ids = slices.Compact(ids)
 		if len(ids) > left {
 			ids, capped = ids[:left], true
 		}
