@@ -60,14 +60,14 @@ func hostNote(record string) string {
 	if !strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII }) {
 		return ""
 	}
-	name := asciiHost(host)
+	name := ASCIIHost(host)
 	if !isName(name) {
 		return ""
 	}
 	return name
 }
 
-// asciiHost is host as DNS publishes it: mapped the way a request maps a name
+// ASCIIHost is host as DNS publishes it: mapped the way a request maps a name
 // before it resolves it, and then each label that is not ASCII in its xn--
 // form (RFC 3492).
 //
@@ -82,7 +82,10 @@ func hostNote(record string) string {
 // normaliser whose tables are in the binary already, and that is the whole
 // price of the note. IDNA's validation is not here: it decides whether a
 // request is made, and the note only has to say what the name would be.
-func asciiHost(host string) string {
+//
+// Exported for a lookup that writes its own question: the name it asks for is then
+// the one the note gave whoever allowed it.
+func ASCIIHost(host string) string {
 	var kept strings.Builder
 	for _, r := range host {
 		switch {

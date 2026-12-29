@@ -19,6 +19,7 @@ import (
 	"time"
 
 	gnet "github.com/shirou/gopsutil/v4/net"
+	"golang.org/x/net/dns/dnsmessage"
 
 	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
@@ -149,8 +150,12 @@ func Plugin() plugin.Plugin {
 				NeedsGrant: true,
 				Scope:      "name",
 				Description: "A `type` of auto (the default) asks the question you usually mean: A, AAAA and CNAME for " +
-					"a name, PTR for an address. The system resolver answers unless the operator has set " +
-					"another. With `detail`: the query, the resolver that answered, and how long it took.",
+					"a name, PTR for an address. The system resolver answers, this machine's hosts file included, " +
+					"unless the operator has set another: that server is then asked itself, for exactly the name " +
+					"given. With `detail`: the query, the resolver that answered, and how long it took.",
+				Agent: "A `type` of auto (the default) asks A, AAAA and CNAME for a name, PTR for an address. The system " +
+					"resolver answers, hosts file included, unless the operator set another: that is asked itself. " +
+					"`detail` says which answered.",
 				Inputs: []plugin.Field{
 					{Name: "name", Type: plugin.String, Positional: true, Required: true,
 						Suggest: suggestHostnames, Help: "name or IP address to resolve"},
@@ -446,23 +451,18 @@ func Plugin() plugin.Plugin {
 // listed: it expands to a set, chosen from the shape of the query.
 var dnsTypes = []string{"A", "AAAA", "CNAME", "MX", "NS", "TXT", "PTR", "SRV"}
 
-// resolverFor builds the resolver to query and a label naming it. An explicit
-// server bypasses the system resolver entirely (PreferGo), which is what
-// makes "the record is wrong" distinguishable from "my resolver is stale".
-func resolverFor(server string) (*stdnet.Resolver, string) {
-	if server == "" {
-		return &stdnet.Resolver{}, "system"
+// serverFor is the server to ask and a label naming it. The server is "" where
+// none is named and the system's resolver answers: the hosts file and, on macOS,
+// the resolvers of a VPN are part of what a program here gets for the name.
+//
+// A server that is named is asked itself, which is what makes "the record is wrong"
+// distinguishable from "my resolver is stale".
+func serverFor(named string) (server, label string) {
+	if named == "" {
+		return "", "system"
 	}
-	addr := server
-	if _, _, err := stdnet.SplitHostPort(addr); err != nil {
-		addr = stdnet.JoinHostPort(server, "53")
-	}
-	return &stdnet.Resolver{
-		PreferGo: true,
-		Dial: func(ctx context.Context, network, _ string) (stdnet.Conn, error) {
-			return (&stdnet.Dialer{}).DialContext(ctx, network, addr)
-		},
-	}, addr
+	server = dnsAddress(named)
+	return server, server
 }
 
 // autoTypes picks the records that answer "where does this point": a PTR for
@@ -477,6 +477,9 @@ func autoTypes(name string) []string {
 // lookup asks for one record type and appends what it finds. Errors are
 // returned rather than aggregated: a multi-type query tolerates misses (most
 // names have no CNAME), a single-type query does not.
+//
+// This is the system's resolver and nothing else; a server asked for by its
+// address is askServer's.
 func lookup(ctx context.Context, r *stdnet.Resolver, rtype, name string, add func(string, string)) error {
 	switch rtype {
 	case "A", "AAAA":
@@ -529,8 +532,7 @@ func lookup(ctx context.Context, r *stdnet.Resolver, rtype, name string, add fun
 		}
 		return err
 	}
-	return view.Errorf("net.dns.badtype", "unsupported record type %q", rtype).
-		WithHint("use auto, " + strings.Join(dnsTypes, ", "))
+	return fmt.Errorf("the system's resolver cannot be asked for %s records", rtype)
 }
 
 // isNotFound reports that the resolver answered and the answer was "no such
@@ -567,16 +569,49 @@ func anotherResolver(sf plugin.Surface, asked string) string {
 	return unknown + "name another resolver in " + sf.InputName("resolver") + ", or leave it out for this machine's own"
 }
 
-// failedAt is err naming the resolver at addr. Go's resolver takes the server it names
-// from this machine's own list, whatever the Dial it is given connects to instead.
-func failedAt(addr string, err error) error {
-	var failed *stdnet.DNSError
-	if !errors.As(err, &failed) {
-		return err
+// noRecords is what is said of a name nothing was found for, where a server was
+// asked and what it said is in missed, an answer for each of types.
+//
+// **That there is no such name and that it has no such record are two answers**: the
+// first is a name mistyped, not published yet or gone, the second is one that is
+// there and lacks a record. They have a code each, so that a script waiting for a
+// record to be published can stop at a name nobody has. The system's resolver tells
+// nobody which it was, and what is said for it claims neither.
+func noRecords(sf plugin.Surface, name, server string, types []string, missed []dnsAnswer) *view.Error {
+	shown, records := textclean.Address(name), strings.Join(types, "/")+" records"
+	if len(missed) == 0 {
+		return view.Errorf("net.dns.norecords", "no %s for %s", records, shown).WithHint(anotherQuestion(sf))
 	}
-	at := *failed
-	at.Server = addr
-	return &at
+	another := "name another resolver in " + sf.InputName("resolver")
+	if sf == plugin.SurfaceMCP {
+		another = "ask the operator for another resolver, which is theirs to choose"
+	}
+	if stdnet.ParseIP(name) != nil {
+		// What does not exist is the name its record would be under.
+		return view.Errorf("net.dns.norecords", "%s has no PTR record, says %s", shown, server).WithHint(another)
+	}
+	// Any one of the answers that knows the name says that it exists.
+	said := missed[0]
+	if i := slices.IndexFunc(missed, func(a dnsAnswer) bool { return !a.gone || a.alias != "" }); i >= 0 {
+		said = missed[i]
+	}
+	var what string
+	switch {
+	case said.gone && said.alias == "":
+		return view.Errorf("net.dns.nxdomain", "%s does not exist, says %s", shown, server).
+			WithHint("check the spelling, or " + another).WithInput("name")
+	case said.gone:
+		what = "is an alias of " + said.alias + ", which does not exist"
+	case said.alias != "":
+		// Not that the other name has none: a server that follows no alias out of
+		// its own zones stops at one.
+		what = "is an alias of " + said.alias + ", and " + server + " gives no " + records + " for that"
+	default:
+		// Said by it, because it can be wrong: a zone signed as it is asked may
+		// answer for a name it does not have as for one it does (RFC 9824).
+		what = "exists and has no " + records + ", says " + server
+	}
+	return view.Errorf("net.dns.norecords", "%s %s", shown, what).WithHint(anotherQuestion(sf))
 }
 
 func runDNS(ctx context.Context, req plugin.Request) (view.View, error) {
@@ -600,34 +635,47 @@ func runDNS(ctx context.Context, req plugin.Request) (view.View, error) {
 		ctx, cancel = noanswer.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	asked := req.String("resolver")
-	resolver, label := resolverFor(asked)
-
-	types := []string{rtype}
 	auto := rtype == "AUTO"
+	if !auto && !slices.Contains(dnsTypes, rtype) {
+		return nil, view.Errorf("net.dns.badtype", "unsupported record type %q", rtype).
+			WithHint("use auto, " + strings.Join(dnsTypes, ", ")).WithInput("type")
+	}
+	types := []string{rtype}
 	if auto {
 		types = autoTypes(name)
 	}
+	sf, named := req.Surface(), req.String("resolver")
+	server, label := serverFor(named)
+	var question dnsmessage.Name
+	if server != "" {
+		var verr *view.Error
+		if question, verr = questionFor(sf, name, types[0]); verr != nil {
+			return nil, verr
+		}
+	}
 
 	t := view.Table{Columns: []view.Column{{Name: "Type"}, {Name: "Value"}}}
-	add := func(rtype, value string) { t.Rows = append(t.Rows, []string{rtype, value}) }
 
 	start := time.Now()
-	var lastErr error
 	failures := map[string]error{}
+	var missed []dnsAnswer
 	for _, rt := range types {
-		if err := lookup(ctx, resolver, rt, name, add); err != nil {
-			// An unknown type is a usage error whatever else happens.
-			var ve *view.Error
-			if errors.As(err, &ve) {
-				return nil, ve.WithInput("type")
+		var err error
+		if server == "" {
+			err = lookup(ctx, &stdnet.Resolver{}, rt, name, func(rtype, value string) { t.Add(view.PlainRow(rtype, value)...) })
+		} else {
+			var got dnsAnswer
+			if got, err = askServer(ctx, server, question, rt); err != nil {
+				err = failedAt(server, name, err)
+			} else if len(got.records) == 0 {
+				missed = append(missed, got)
 			}
-			if asked != "" {
-				err = failedAt(label, err)
+			for _, r := range got.records {
+				t.Add(view.Plain(rt), view.Plain(r.value))
 			}
-			err = noanswer.Cause(ctx, name, err)
-			lastErr = err
-			failures[rt] = err
+		}
+		if err != nil {
+			failures[rt] = noanswer.Cause(ctx, name, err)
 		}
 	}
 	elapsed := time.Since(start)
@@ -640,19 +688,20 @@ func runDNS(ctx context.Context, req plugin.Request) (view.View, error) {
 	// answered "no A/AAAA/CNAME records for example.com".
 	//
 	// `auto` used to suppress the error entirely, on reasoning that holds for
-	// a partial miss and not for this one: with no rows at all every type
-	// failed, so the errors are not the misses that come with asking broadly,
-	// they are the whole answer. A name that genuinely does not exist keeps
-	// the old wording, because a name that does not exist really has no
-	// records — that is an answer, and the resolver gave it.
+	// a partial miss and not for this one: with no rows at all, a type that
+	// failed is one whose records nobody knows of, and it is enough for one of
+	// them to have failed, whichever came last. A name that genuinely does not
+	// exist is not a failure: it really has no records — that is an answer, and
+	// the resolver gave it.
 	if len(t.Rows) == 0 {
-		if lastErr != nil && !isNotFound(lastErr) {
-			return nil, view.Errorf("net.dns.failed", "resolving %s %s: %s",
-				strings.Join(types, "/"), textclean.Address(name), lookedUp(name, lastErr)).
-				WithHint(anotherResolver(req.Surface(), asked))
+		for _, rt := range types {
+			if err := failures[rt]; err != nil && !isNotFound(err) {
+				return nil, view.Errorf("net.dns.failed", "resolving %s %s: %s",
+					strings.Join(types, "/"), textclean.Address(name), lookedUp(name, err)).
+					WithHint(anotherResolver(sf, named))
+			}
 		}
-		return nil, view.Errorf("net.dns.norecords", "no %s records for %s", strings.Join(types, "/"), textclean.Address(name)).
-			WithHint(anotherQuestion(req.Surface()))
+		return nil, noRecords(sf, name, server, types, missed)
 	}
 	// **One type answering does not make another type's failure stop
 	// mattering.** Reaching the line above means something resolved, and
@@ -666,19 +715,25 @@ func runDNS(ctx context.Context, req plugin.Request) (view.View, error) {
 	// Appended after the empty check, so the "every type failed" path above
 	// still reports an error rather than a table of apologies.
 	answers := len(t.Rows)
-	t.Rows = append(t.Rows, dnsFailureRows(failures, types)...)
+	for _, row := range dnsFailureRows(failures, types) {
+		t.Add(view.PlainRow(row...)...)
+	}
 	t.Total = len(t.Rows)
 	if !req.Bool("detail") {
 		return t, nil
 	}
+	pairs := []view.Pair{{Key: "name", Value: name}}
+	if sent := question.String(); server != "" && strings.TrimSuffix(sent, ".") != strings.TrimSuffix(name, ".") {
+		// An address and a name beyond ASCII are asked for under another name.
+		pairs = append(pairs, view.Pair{Key: "asked as", Value: sent})
+	}
+	pairs = append(pairs,
+		view.Pair{Key: "type", Value: strings.Join(types, ", ")},
+		view.Pair{Key: "resolver", Value: label},
+		view.Pair{Key: "elapsed", Value: elapsed.Round(time.Millisecond).String()},
+		view.Pair{Key: "records", Value: strconv.Itoa(answers)})
 	return view.Sections{Items: []view.Section{
-		{ID: "query", Title: "query", View: view.KeyValue{Pairs: []view.Pair{
-			{Key: "name", Value: name},
-			{Key: "type", Value: strings.Join(types, ", ")},
-			{Key: "resolver", Value: label},
-			{Key: "elapsed", Value: elapsed.Round(time.Millisecond).String()},
-			{Key: "records", Value: strconv.Itoa(answers)},
-		}}},
+		{ID: "query", Title: "query", View: view.KeyValue{Pairs: pairs}},
 		{ID: "answers", Title: "answers", View: t},
 	}}, nil
 }

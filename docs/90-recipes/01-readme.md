@@ -13,6 +13,7 @@ Worked examples. Each one is a real shape rather than a demonstration of a flag.
 | [Dependency findings in code scanning](#dependency-findings-in-code-scanning) | team | a repository on GitHub with Actions | 10 |
 | [Audit every repository a team owns](#audit-every-repository-a-team-owns) | team | the `gh` CLI and `jq` | 10 |
 | [What in the cluster is out of support](#what-in-the-cluster-is-out-of-support) | everyday | `kubectl` with a context | 3 |
+| [Whether a record is wrong or your resolver is stale](#whether-a-record-is-wrong-or-your-resolver-is-stale) | everyday | nothing | 2 |
 | [A security review you can paste into an issue](#a-security-review-you-can-paste-into-an-issue) | everyday | a host name | 3 |
 | [Fill a shell with credentials, without them touching disk](#fill-a-shell-with-credentials-without-them-touching-disk) | everyday | a `kv` store | 2 |
 | [Answer "what changed here" without parsing porcelain](#answer-what-changed-here-without-parsing-porcelain) | everyday | a git repository | 2 |
@@ -214,6 +215,18 @@ rta audit kube eol -o json | jq -r '.rows[] | select(.[0] != "overall" and .[1] 
 `audit kube eol` reads the versions a cluster already reports — `kubectl version`, the nodes' kubelets, every pod's image tags — and grades each against endoflife.date the way `rta eol check` grades one product: past its end of life fails, inside `--warn-within` of it warns, and a supported release passes with the date it stops being one. An image is recognised by the catalogue's own names and aliases, so `postgres:15.4` is PostgreSQL 15 and `debian:bookworm-slim` is Debian 12, and a hundred replicas of one image are one row with a count. The piece of a product that is named for the piece is told to the audit in two places: a short table built in covers the images whose tag is their product's release (`cert-manager-controller`, `longhorn-manager`, the `kube-*` images), and the `images` setting is yours, `<repository suffix>=<product>` to grade an image as a product and `<repository suffix>=-` to say an image is yours and not to be graded, which lists it as excluded and does not count it as a check that could not run. A name that merely starts like a tracked product is only suggested, never graded as it. What it cannot grade is not guessed at and not left out: an image the catalogue does not track (your own, most operators'), a floating `latest` tag, a bare digest and a tag that names no release are counted in the overall line as checks that could not run (`images not graded (57 of 71)`), and `--detail` lists each of them in a table of its own, with how many pods run it, a reason code (`no-product`, `suggested`, `floating`, `digest-only`, `no-cycle`, and `unanswered` when endoflife.date did not serve that product's page, which is asked again once when it says to wait and otherwise costs only that product's images) and what would change it.
 
 The same question about the machine you are sitting at is `rta pkg outdated`; about one product, `rta eol check`; about a list you wrote down once, `rta eol watch`.
+
+## Whether a record is wrong or your resolver is stale
+
+```bash
+rta net dns shop.example.com                              # what this machine gets
+rta net dns shop.example.com --resolver 1.1.1.1           # what that server says
+rta net dns '*.example.com' --resolver 1.1.1.1            # the wildcard's own record
+```
+
+The first is this machine's own answer, its hosts file and the resolvers of a VPN included. A server given in `--resolver` is asked itself, for the name as it is typed: no hosts file, no search domain, and a wildcard such as `'*.example.com'` as it stands in the zone.
+
+In a script, the code of the error tells the answers apart. `net.dns.failed` is a server that did not answer or could not find out, and says nothing about the name. `net.dns.nxdomain` is a server saying that there is no such name, `net.dns.norecords` that the name has no record of that type. Where the system answers it is `net.dns.norecords` for both, since it does not say which of the two it was.
 
 ## A security review you can paste into an issue
 
