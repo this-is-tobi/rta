@@ -82,27 +82,6 @@ type lastCommitHere struct {
 
 func (c lastCommitHere) Hash() plumbing.Hash { return c.name }
 
-// historyOf walks the commits reached from head, the newest first, only those
-// that changed a path touched takes where it is not nil, and gives the store
-// they are read from, which knows by the end of the walk whether the history
-// goes on past what is here. go-git's Repository.Log is these two walkers over
-// the repository's own store, where a shallow clone's history has no end.
-func historyOf(repo *git.Repository, head plumbing.Hash, touched func(string) bool) (object.CommitIter, *commitStore, error) {
-	commits, err := commitsOf(repo)
-	if err != nil {
-		return nil, nil, err
-	}
-	newest, err := object.GetCommit(commits, head)
-	if err != nil {
-		return nil, nil, err
-	}
-	iter := object.NewCommitIterCTime(newest, nil, nil)
-	if touched != nil {
-		iter = object.NewCommitPathIterFromIter(touched, iter, false)
-	}
-	return iter, commits, nil
-}
-
 // shallowHistory says that the history goes on past the last commit shown and
 // that this clone does not hold the rest, in place of the total, which would say
 // that the commits shown are all there are (olderCommits).

@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/this-is-tobi/rta/builtin/internal/gitclone"
@@ -105,7 +104,7 @@ func openNarrowed(ctx context.Context, req plugin.Request) (_ *git.Repository, d
 	at := func(dir string) (*git.Repository, func(), *view.Error) {
 		return openRepo(ctx, req.With(map[string]any{"path": dir}))
 	}
-	if path == "" && gitclone.Elsewhere(req, file) && !knownHere(req, file, at) {
+	if path == "" && gitclone.Elsewhere(req, file) && !knownHere(ctx, req, file, at) {
 		path, file = file, ""
 	}
 	whole := narrowed{to: "."}
@@ -120,7 +119,7 @@ func openNarrowed(ctx context.Context, req plugin.Request) (_ *git.Repository, d
 		repo, done, verr := at(path)
 		return narrowTo(req, repo, done, file, verr)
 	}
-	if repo, done, only, found := recordedHere(req, file, at); found {
+	if repo, done, only, found := recordedHere(ctx, req, file, at); found {
 		return repo, done, only, nil
 	}
 	root, itself, verr := repositoryOf(req, file)
@@ -201,7 +200,7 @@ func isRepository(look *beneathRoots, dir string) bool {
 // Taken from the root as well, which is where `git status` names a file from. In a
 // directory below, a name copied from it is not the file's, and it is refused as one
 // that is not there; it was called as a host before.
-func knownHere(req plugin.Request, file string, at func(string) (*git.Repository, func(), *view.Error)) bool {
+func knownHere(ctx context.Context, req plugin.Request, file string, at func(string) (*git.Repository, func(), *view.Error)) bool {
 	if gitclone.IsURL(file) {
 		return false
 	}
@@ -211,24 +210,24 @@ func knownHere(req plugin.Request, file string, at func(string) (*git.Repository
 	}
 	defer done()
 	commit := strings.TrimPrefix(req.String("commit"), "^")
-	if rel, verr := repoFile(repo, file, req.Surface(), ""); verr == nil && (narrowed{to: rel}).recorded(repo, commit) {
+	if rel, verr := repoFile(repo, file, req.Surface(), ""); verr == nil && (narrowed{to: rel}).recorded(ctx, repo, commit) {
 		return true
 	}
 	fromRoot := narrowed{to: file}
-	return fromRoot.recorded(repo, commit) || fromRoot.onDisk(req, repo)
+	return fromRoot.recorded(ctx, repo, commit) || fromRoot.onDisk(req, repo)
 }
 
 // recorded reports whether repo holds what n names: staged, in the last commit, or in
 // the one spec names and the one before it, which a diff of that is made of.
-func (n narrowed) recorded(repo *git.Repository, spec string) bool {
+func (n narrowed) recorded(ctx context.Context, repo *git.Repository, spec string) bool {
 	if idx, err := repo.Storer.Index(); err == nil {
 		if _, err := idx.Entry(n.to); err == nil {
 			return true
 		}
 	}
 	trees := []*object.Tree{headTree(repo)}
-	if hash, err := repo.ResolveRevision(plumbing.Revision(spec)); spec != "" && err == nil {
-		if commit, err := repo.CommitObject(*hash); err == nil {
+	if commits, err := commitsOf(repo); spec != "" && err == nil {
+		if commit, err := revision(ctx, repo, commits, spec); err == nil {
 			tree, _ := commit.Tree()
 			trees = append(trees, tree)
 			if parent, err := commit.Parent(0); err == nil {
@@ -255,7 +254,7 @@ func (n narrowed) recorded(repo *git.Repository, spec string) bool {
 // there, as every checkout of a versioned home directory does, and naming one still
 // answers for it. From inside the submodule the working directory's repository is
 // the submodule, and it is the one that answers.
-func recordedHere(req plugin.Request, file string, at func(string) (*git.Repository, func(), *view.Error)) (
+func recordedHere(ctx context.Context, req plugin.Request, file string, at func(string) (*git.Repository, func(), *view.Error)) (
 	_ *git.Repository, done func(), _ narrowed, found bool,
 ) {
 	root, itself, verr := repositoryOf(req, file)
@@ -271,7 +270,7 @@ func recordedHere(req plugin.Request, file string, at func(string) (*git.Reposit
 	if verr != nil {
 		return nil, nil, narrowed{}, false
 	}
-	if only.recorded(repo, "") {
+	if only.recorded(ctx, repo, "") {
 		return repo, done, only, true
 	}
 	done()

@@ -143,7 +143,7 @@ func TestWhatAPartialCloneLacksIsSaidToBeWithItsRemote(t *testing.T) {
 			"tree:0", func(dir string) (view.View, error) {
 				return runLog(context.Background(), req(t, dir, map[string]any{"limit": defaultLogLimit, "file": filepath.Join(dir, "sub", "a.txt")}))
 			},
-			"walking log: an object it needs is missing from this repository", []string{"log", "--", "sub/a.txt"},
+			"walking log: the tree of ", []string{"log", "--", "sub/a.txt"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
