@@ -27,8 +27,10 @@
 package pathguard
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -131,11 +133,11 @@ func ownNow() (at, names []string) {
 		// Not filepath.Dir, which cleans a path that goes back up.
 		dir, name := filepath.Split(own)
 		if _, known := dirs[dir]; !known {
-			dirs[dir], _ = resolve(dir)
+			dirs[dir], _ = follow(dir, ofRta)
 		}
 		name = filepath.Join(dirs[dir], name)
 		names = append(names, name)
-		d, err := resolve(own)
+		d, err := follow(own, ofRta)
 		if err != nil || slices.Contains(at, d) {
 			continue
 		}
@@ -150,16 +152,16 @@ func ownNow() (at, names []string) {
 // denies reports whether p is, or is under, the denied path d, which had no link in it
 // when it was resolved. One that is a link by now is only its name: what it leads to is
 // for ownNow to say, and inside would take it for the same.
-func denies(d, p string) bool {
+func denies(d string, p *place) bool {
 	if _, link := readLink(d); link {
-		return within(d, p)
+		return within(d, p.path)
 	}
 	return inside(d, p) || unmade(d, p)
 }
 
 // publicNow is the directories that Guard.public is, where they are at this moment.
 func publicNow() []string {
-	d, err := resolve(paths.Indexes())
+	d, err := follow(paths.Indexes(), ofRta)
 	if err != nil {
 		return nil
 	}
@@ -247,14 +249,21 @@ func (g *Guard) check(field, raw string, derived bool) (string, *view.Error) {
 				"destination of, which is the thing a root exists to bound")
 	}
 	abs, err := resolve(raw)
+	at := &place{path: abs}
 	if err != nil {
 		// A loop comes with where the chain had got to, and one that lies
 		// outside the roots is refused as anything there is, below: refused
 		// as a loop, a link to a loop outside said what a link to a missing
-		// name there did not, which is that something is there.
+		// name there did not, which is that something is there. A path of
+		// too many names is, too, for a link outside may be what makes it one.
 		reached := abs == ""
 		for _, r := range g.roots {
-			reached = reached || inside(r, abs)
+			reached = reached || inside(r, at)
+		}
+		if reached && errors.Is(err, errTooDeep) {
+			return "", view.Errorf("core.mcp.path.toolong",
+				"%s: the path is longer than %d bytes, or leads more than %d directories down or through more than %d names on its way",
+				field, maxBytes, maxDepth, maxNames)
 		}
 		if reached {
 			return "",
@@ -266,12 +275,12 @@ func (g *Guard) check(field, raw string, derived bool) (string, *view.Error) {
 		}
 	}
 	now, names := ownNow()
-	if slices.ContainsFunc(joined(g.denied, now), func(d string) bool { return denies(d, abs) }) ||
+	if slices.ContainsFunc(joined(g.denied, now), func(d string) bool { return denies(d, at) }) ||
 		slices.ContainsFunc(names, func(d string) bool { return within(d, abs) }) {
 		return "", protected(field, named)
 	}
 	for _, r := range g.roots {
-		if inside(r, abs) {
+		if inside(r, at) {
 			return abs, nil
 		}
 	}
@@ -333,8 +342,9 @@ func (g *Guard) openRoot(path string) (*os.Root, string, error) {
 	// path was the one opened — the outer one, whenever it came first.
 	type holding struct{ root, rel string }
 	var holds []holding
+	at := &place{path: abs}
 	for _, r := range g.roots {
-		if rel, ok := under(r, abs); ok {
+		if rel, ok := under(r, at); ok {
 			holds = append(holds, holding{r, rel})
 		}
 	}
@@ -424,15 +434,53 @@ func remote(raw string) bool {
 	return scpLike.MatchString(s)
 }
 
-// resolve turns a caller's string into the absolute path a handler would
-// actually open.
+// maxDepth is how many directories down a path may lie, several times as many as the
+// deepest of a real project, maxBytes how long it may be, which is as long as any system
+// opens, and maxNames how many names it may go through on its way there, back up and
+// through its links.
+//
+// **Nothing bounded any of them, and the caller chooses all.** Each name is asked of the disk
+// by the whole path down to it, so a path costs the square of its length, and one a
+// handler takes apart, to find the repository around a directory or the root above a
+// file, costs its cube. A megabyte of `/a`, which one request to any capability that takes
+// a path has room for, held a processor long after its caller had gone, and so did one
+// line of a repository's config.
+//
+// The names are past what a loop of links goes through before it is told for one, but where
+// it is deep.
+const (
+	maxDepth = 255
+	maxNames = 4096
+	maxBytes = 4096
+)
+
+// errTooDeep is resolve's error for a path past maxDepth, maxNames or maxBytes.
+var errTooDeep = errors.New("too long, or too many names")
+
+// limits is how far a path is followed. A loop of links never ends anywhere; the kernel
+// refuses to open one past its own limit, and the number here is EvalSymlinks'.
+type limits struct{ links, names, depth, bytes int }
+
+var (
+	ofCaller = limits{links: 255, names: maxNames, depth: maxDepth, bytes: maxBytes}
+	// What rta opens itself is followed as far as the kernel may follow it. A link of its
+	// own that leads into the roots is a caller's to lead on from there, and one led
+	// through too many names for a caller's path was not taken for rta's any more, while
+	// what it led to was read as the policy.
+	ofRta = limits{links: 255, names: math.MaxInt, depth: math.MaxInt, bytes: math.MaxInt}
+)
+
+// resolve is follow for a path that a caller named.
+func resolve(raw string) (string, error) { return follow(raw, ofCaller) }
+
+// follow turns a string into the absolute path a handler would actually open.
 //
 // Symlinks are followed on the deepest part that exists, and the rest is
 // joined back on. Doing it lexically would leave the obvious bypass in place:
 // a symlink inside a root pointing at /etc passes a string-prefix test and
 // then opens /etc. Doing it with EvalSymlinks alone would fail for every path
 // that does not exist yet, which is most of the write ones.
-func resolve(raw string) (string, error) {
+func follow(raw string, l limits) (string, error) {
 	p := ExpandTilde(strings.TrimSpace(raw))
 	if !filepath.IsAbs(p) {
 		cwd, err := os.Getwd()
@@ -483,35 +531,41 @@ func resolve(raw string) (string, error) {
 	// would reveal is one pointing into the roots, which only somebody who
 	// could already write outside them can make.
 	out := string(filepath.Separator)
-	rest := strings.Split(p, string(filepath.Separator))
-	hops := 0
+	// What is left of each path begun, the last begun being the next read: a link's target
+	// goes before what follows the link, which is not taken apart, or copied, for each.
+	rest := []string{p}
+	hops, names, depth := 0, 0, 0
 	for len(rest) > 0 {
-		seg := rest[0]
-		rest = rest[1:]
-		switch seg {
-		case "", ".":
+		seg, more, ok := strings.Cut(rest[len(rest)-1], string(filepath.Separator))
+		if rest = rest[:len(rest)-1]; ok {
+			rest = append(rest, more)
+		}
+		if seg == "" || seg == "." {
 			continue
-		case "..":
-			out = filepath.Dir(out)
+		}
+		if names++; names > l.names || depth >= l.depth || len(out)+1+len(seg) > l.bytes {
+			return out, errTooDeep
+		}
+		if seg == ".." {
+			out, depth = filepath.Dir(out), max(0, depth-1)
 			continue
 		}
 		next := filepath.Join(out, seg)
 		target, isLink := readLink(next)
 		if !isLink {
 			out = next
+			depth++
 			continue
 		}
-		// A loop never ends anywhere; the kernel refuses to open one past
-		// its own limit, and the number is EvalSymlinks'. Where the chain had
-		// got to comes back with the refusal, for the guard to judge as it
-		// judges any path (check).
-		if hops++; hops > 255 {
+		// Where the chain had got to comes back with the refusal, for the
+		// guard to judge as it judges any path (check).
+		if hops++; hops > l.links {
 			return out, fmt.Errorf("%s: too many levels of symbolic links", raw)
 		}
 		if filepath.IsAbs(target) {
-			out = string(filepath.Separator)
+			out, depth = string(filepath.Separator), 0
 		}
-		rest = append(strings.Split(target, string(filepath.Separator)), rest...)
+		rest = append(rest, target)
 	}
 	return out, nil
 }
@@ -529,6 +583,38 @@ func readLink(path string) (string, bool) {
 		return "", false
 	}
 	return target, true
+}
+
+// place is a path the guard judges, and each directory it lies in as the disk has it,
+// itself included: looked at once, when the first of the dozen it is held against needs
+// them, and the same for all.
+type place struct {
+	path   string
+	looked bool
+	above  []ancestor
+}
+
+type ancestor struct {
+	path string
+	info fs.FileInfo
+}
+
+// ancestors is what is there of p and of the directories it lies in, the deepest first.
+func (p *place) ancestors() []ancestor {
+	if p.looked {
+		return p.above
+	}
+	p.looked = true
+	for cur := p.path; ; {
+		if info, err := os.Stat(cur); err == nil {
+			p.above = append(p.above, ancestor{cur, info})
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return p.above
+		}
+		cur = parent
+	}
 }
 
 // inside reports whether p is root or under it, by name and then by identity.
@@ -550,7 +636,7 @@ func readLink(path string) (string, bool) {
 // The cheap string test stays first because it answers almost every call
 // without a syscall, and it is the only thing that works when neither path
 // exists yet — `--out` naming a file to create is the ordinary case.
-func inside(root, p string) bool {
+func inside(root string, p *place) bool {
 	_, ok := under(root, p)
 	return ok
 }
@@ -558,8 +644,8 @@ func inside(root, p string) bool {
 // under is inside, and where under root p lies: the path from root to it,
 // "." for root itself. By identity, that is the path from the ancestor that
 // is root, which on a case-insensitive volume may be spelled otherwise.
-func under(root, p string) (string, bool) {
-	if rel, ok := relWithin(root, p); ok {
+func under(root string, p *place) (string, bool) {
+	if rel, ok := relWithin(root, p.path); ok {
 		return rel, true
 	}
 	rootInfo, err := os.Stat(root)
@@ -568,17 +654,13 @@ func under(root, p string) (string, bool) {
 		// there is, and a root that does not exist protects nothing anyway.
 		return "", false
 	}
-	for cur := p; ; {
-		if info, err := os.Stat(cur); err == nil && os.SameFile(info, rootInfo) {
-			rel, err := filepath.Rel(cur, p)
+	for _, a := range p.ancestors() {
+		if os.SameFile(a.info, rootInfo) {
+			rel, err := filepath.Rel(a.path, p.path)
 			return rel, err == nil
 		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return "", false
-		}
-		cur = parent
 	}
+	return "", false
 }
 
 // unmade reports whether p is, or is under, a denied path that is not there
@@ -591,7 +673,7 @@ func under(root, p string) (string, bool) {
 // made on it, so the names are compared as loosely as any volume compares them
 // (loose). A p that is there already is another file, since the volume has just
 // said that denied is not.
-func unmade(denied, p string) bool {
+func unmade(denied string, p *place) bool {
 	at, missing := denied, ""
 	for at != string(filepath.Separator) {
 		if _, err := os.Lstat(at); err == nil {
