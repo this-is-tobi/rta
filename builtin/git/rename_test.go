@@ -159,11 +159,12 @@ func TestABlameFollowsAFileWithTheContentOfTwoDeletedOnes(t *testing.T) {
 	writeFile(t, dir, "zzz", "one\ntwo\n")
 	byGit(t, dir, "add", ".")
 	byGit(t, dir, "commit", "-qm", "two")
-	want := strings.TrimSpace(byGit(t, dir, "rev-parse", "--short=7", "HEAD~1"))
-	if theirs := byGit(t, dir, "blame", "--root", "--abbrev=6", "-s", "zzz"); strings.Count(theirs, want) != 2 {
+	want := strings.TrimSpace(byGit(t, dir, "rev-parse", "HEAD~1"))
+	// Whole, since what --abbrev=6 gives is six digits to one git and seven to another.
+	if theirs := byGit(t, dir, "blame", "--root", "-l", "-s", "zzz"); strings.Count(theirs, want) != 2 {
 		t.Fatalf("git blames the lines otherwise:\n%s", theirs)
 	}
-	if got := hashesOf(table(t, runBlame, req(t, dir, map[string]any{"file": dir + "/zzz"}))); !slices.Equal(got, []string{want, want}) {
+	if got := hashesOf(table(t, runBlame, req(t, dir, map[string]any{"file": dir + "/zzz"}))); !slices.Equal(got, []string{want[:7], want[:7]}) {
 		t.Errorf("the lines are blamed on %v, want %s", got, want)
 	}
 }
