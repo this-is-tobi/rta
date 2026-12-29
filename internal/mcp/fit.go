@@ -27,9 +27,9 @@ const maxResultBytes = 80 << 10
 // fits, and says it did. The reader is told what it has and what it does not:
 // a table keeps its true Total and warns it is partial, which is how every
 // surface already says a list is, and a text or a value ends on a line
-// naming what was left out. A shape that cannot be cut without changing what
-// it means, a tree or a chart, is refused instead, since half a tree reads as
-// a whole one.
+// naming what was left out. A log keeps its end instead, and opens on that
+// line. A shape that cannot be cut without changing what it means, a tree or a
+// chart, is refused, since half a tree reads as a whole one.
 //
 // The view is already masked and cleaned (viewResult), so this only removes.
 // n is what it weighs encoded, which the caller has measured already and which
@@ -283,10 +283,13 @@ func cutRows(t view.Table, k int, narrow narrowing) view.Table {
 }
 
 func shrinkText(t view.Text, limit int) (view.View, bool) {
-	body := t.Body
+	body, cut := t.Body, cutText
+	if t.Syntax == "log" {
+		cut = cutToEnd
+	}
 	with := func(n int) view.Text {
 		out := t
-		out.Body = cutText(body, n)
+		out.Body = cut(body, n)
 		return out
 	}
 	// The escaped form is never shorter than the text, so nothing past limit
@@ -310,6 +313,20 @@ func cutText(s string, n int) string {
 		kept = kept[:len(kept)-1]
 	}
 	return fmt.Sprintf("%s\n[cut: the first %d of %d bytes; narrow the call to see the rest]", kept, len(kept), len(s))
+}
+
+// cutToEnd is cutText for a log, which is read from its end as a table that is one is
+// (view.Table.Tail): it keeps the last n bytes of s, from a whole line on where there is one in
+// them, and opens on the line that says how much was left out.
+func cutToEnd(s string, n int) string {
+	kept := s[len(s)-n:]
+	if i := strings.IndexByte(kept, '\n'); i >= 0 && i < len(kept)-1 {
+		kept = kept[i+1:]
+	}
+	for kept != "" && !utf8.RuneStart(kept[0]) {
+		kept = kept[1:]
+	}
+	return fmt.Sprintf("[cut: the last %d of %d bytes; narrow the call to see the rest]\n%s", len(kept), len(s), kept)
 }
 
 // shortestCut is the least of a value worth showing beside the line that says it
