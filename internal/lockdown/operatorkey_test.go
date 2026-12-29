@@ -11,6 +11,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/seal"
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // aKey is a public key as a roster has it, made for the test.
@@ -136,7 +137,7 @@ func TestLocksOnAnOperatorStandBesideEachOther(t *testing.T) {
 	through(t, prodURL, "tobi", "prod again", prodKey)
 	wantNotes(t, "prod's placed again", "terminal", "staging", "prod again")
 
-	lifted, left, verr := RemoveIf(KindOperator, "tobi", func(l Lock) bool { return l.Via == stagingURL })
+	lifted, left, verr := RemoveAs(Asker{May: func(l Lock) bool { return l.Via == stagingURL }}, KindOperator, "tobi")
 	if verr != nil || len(lifted) != 1 || lifted[0].Note != "staging" || len(left) != 2 {
 		t.Errorf("lifting staging's answered %+v and %+v, %v", lifted, left, verr)
 	}
@@ -263,6 +264,52 @@ func TestALockPlacedAgainLetsNoKeyGo(t *testing.T) {
 			wantNotes(t, "placed again", c.want...)
 			if lifted, left, verr := Remove(KindOperator, "tobi"); verr != nil || len(lifted) != len(c.want) || len(left) != 0 {
 				t.Errorf("one lift took %d and left %d, %v, want all of them gone", len(lifted), len(left), verr)
+			}
+		})
+	}
+}
+
+// A change of the locks waits for the file, and the lock that stops whoever asked for it
+// may be placed in the meantime. It is refused then, whatever it was allowed when it was
+// sent: a stolen key lifted the lock on itself with calls that were already under way.
+func TestALockedOperatorChangesNoLock(t *testing.T) {
+	key, other := aKey(t), aKey(t)
+	for _, c := range []struct {
+		name string
+		lock func(t *testing.T)
+		free bool
+	}{
+		{"its key, through a server", func(t *testing.T) { through(t, prodURL, "contractor", "stolen", key) }, false},
+		{"its key, under another label", func(t *testing.T) { through(t, prodURL, "dee", "stolen", key) }, false},
+		{"its label, at the terminal", func(t *testing.T) { mustAdd(t, "operator", "contractor", "stolen", "") }, false},
+		{"its label, on another's key", func(t *testing.T) { through(t, prodURL, "contractor", "stolen", other) }, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fresh(t)
+			c.lock(t)
+			before, _ := os.ReadFile(Path())
+			asker := Asker{Label: "contractor", Key: key, May: func(Lock) bool { return true },
+				Refused: func(l Lock) *view.Error { return view.Errorf("test.locked", "%s", l.Note) }}
+			brief, verr := Build("operator", "contractor", "", "1s", "operator:contractor")
+			if verr != nil {
+				t.Fatal(verr)
+			}
+			brief.Via, brief.Keys = prodURL, []string{key}
+			_, _, lifting := RemoveAs(asker, KindOperator, "contractor")
+			_, placing := AddAs(asker, brief)
+			if c.free {
+				if placing != nil || lifting != nil {
+					t.Errorf("a key no lock is on is refused: %v, %v", placing, lifting)
+				}
+				return
+			}
+			for what, verr := range map[string]*view.Error{"placing": placing, "lifting": lifting} {
+				if verr == nil || verr.Code != "test.locked" || verr.Message != "stolen" {
+					t.Errorf("%s answered %v, want what a locked operator is told", what, verr)
+				}
+			}
+			if after, _ := os.ReadFile(Path()); string(after) != string(before) {
+				t.Errorf("the locks changed:\n%s\nwere\n%s", after, before)
 			}
 		})
 	}

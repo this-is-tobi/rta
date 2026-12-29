@@ -296,3 +296,29 @@ func TestAClientDoesNotSayWhichKeyALockHolds(t *testing.T) {
 		t.Errorf("staging placed a lock on a label its roster does not have: %s", body)
 	}
 }
+
+// What the lock file refuses a call that was under way when its key was locked is the
+// refusal the key gets from then on, and not a fault of the server.
+func TestACallUnderWayWhenItsKeyIsLockedChangesNoLock(t *testing.T) {
+	s := newTwoServers(t)
+	const on = `{"kind":"operator","name":"contractor"}`
+	s.done(s.stagingTobi, s.staging, operator.VerbLockAdd, on)
+	h := &operatorHandler{cfg: OperatorConfig{Agent: "staging", URL: "http://" + s.staging}}
+	id := operator.Identity{Label: "contractor", Key: keyOf(t, s.contractor), Role: operator.RoleFull}
+	for verb, payload := range map[string]string{
+		operator.VerbLockRm:  on,
+		operator.VerbLockAdd: `{"kind":"agent","name":"staging"}`,
+	} {
+		_, verr := h.dispatch(operator.Envelope{Verb: verb, Payload: []byte(payload)}, id)
+		if verr == nil || verr.Code != "core.lock.operator" || !strings.Contains(verr.Hint, "another full operator lifts it") {
+			t.Errorf("%s answered %v, want what a locked key is told", verb, verr)
+			continue
+		}
+		if got := statusFor(verr.Code); got != http.StatusForbidden {
+			t.Errorf("%s: status %d, want 403", verb, got)
+		}
+	}
+	if s.frozen(s.contractor, s.staging) == nil {
+		t.Error("the key is free again")
+	}
+}

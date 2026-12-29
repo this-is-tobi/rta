@@ -309,17 +309,7 @@ func (h *operatorHandler) answer(env operator.Envelope, id operator.Identity,
 			// the person at the machine can look at.
 			verr := lockdown.Refusal(l)
 			if !l.Held() {
-				msg := "this operator key is locked on this server"
-				if l.Note != "" {
-					msg += ": " + l.Note
-				}
-				lift := "a person at this server's machine lifts it with `" + l.LiftCall(plugin.SurfaceCLI) + "`"
-				if h.placedHere(*l) {
-					lift = "another full operator lifts it with `" + l.LiftCall(plugin.SurfaceCLI,
-						plugin.Arg{Name: "server", Value: plugin.Placeholder("name")}) +
-						"`, or a person at the machine runs it without the server"
-				}
-				verr = view.Errorf("core.lock.operator", "%s", msg).WithHint(lift)
+				verr = h.lockedKey(*l)
 			}
 			refusedBy(rec, verr)
 			return http.StatusForbidden, errorBody{Error: verr}
@@ -342,7 +332,7 @@ func (h *operatorHandler) answer(env operator.Envelope, id operator.Identity,
 		return http.StatusForbidden, errorBody{Error: verr}
 	}
 	start := time.Now()
-	res, verr := h.dispatch(env, label, id.Role)
+	res, verr := h.dispatch(env, id)
 	if verr != nil {
 		if rec != nil {
 			// statusFor already sorts the channel's errors into "this server
@@ -582,7 +572,7 @@ func statusFor(code string) int {
 	// operator's screen showed), which refuse the answer precisely
 	// because the thing being answered is not what was read.
 	case "core.operator.role", "core.operator.consent", "core.operator.verb", "core.operator.guard",
-		"core.operator.lock.scope",
+		"core.operator.lock.scope", "core.lock.operator",
 		"grant.policy.refused", "core.grant.guard.unsigned", "core.grant.guard.forged",
 		"agent.request.tampered", "agent.answer.failed":
 		return http.StatusForbidden
@@ -605,14 +595,31 @@ func statusFor(code string) int {
 	return http.StatusInternalServerError
 }
 
-func (h *operatorHandler) dispatch(env operator.Envelope, label string, role operator.Role) (any, *view.Error) {
+// lockedKey is what the operator whose key l holds is told.
+func (h *operatorHandler) lockedKey(l lockdown.Lock) *view.Error {
+	msg := "this operator key is locked on this server"
+	if l.Note != "" {
+		msg += ": " + l.Note
+	}
+	lift := "a person at this server's machine lifts it with `" + l.LiftCall(plugin.SurfaceCLI) + "`"
+	if h.placedHere(l) {
+		lift = "another full operator lifts it with `" + l.LiftCall(plugin.SurfaceCLI,
+			plugin.Arg{Name: "server", Value: plugin.Placeholder("name")}) +
+			"`, or a person at the machine runs it without the server"
+	}
+	return view.Errorf("core.lock.operator", "%s", msg).WithHint(lift)
+}
+
+func (h *operatorHandler) dispatch(env operator.Envelope, id operator.Identity) (any, *view.Error) {
+	label := id.Label
+	asker := lockdown.Asker{Label: label, Key: id.Key, Refused: h.lockedKey, May: h.mayLift}
 	// The role gate comes before everything, the unknown-verb answer
 	// included: what a read-only key may do is a closed list, and the
 	// refusal names that list rather than reasoning about a verb this
 	// build may never have heard of. Past the signature this is a named
 	// operator owed the real reason — the roster's own restriction on
 	// their key is nothing the uniform refusal body exists to withhold.
-	if !role.Allows(env.Verb) {
+	if !id.Role.Allows(env.Verb) {
 		return nil, view.Errorf("core.operator.role",
 			"this key is enrolled role=read on this server — status, grant.list, consent.list and "+
 				"lock.list are what that covers, and %q is not among them", env.Verb).
@@ -782,7 +789,7 @@ func (h *operatorHandler) dispatch(env operator.Envelope, label string, role ope
 			return nil, lockScope(l, "lock")
 		}
 		l.Via = h.cfg.URL
-		stands, verr := lockdown.AddIf(l, h.mayLift)
+		stands, verr := lockdown.AddAs(asker, l)
 		if verr != nil {
 			return nil, verr
 		}
@@ -799,7 +806,7 @@ func (h *operatorHandler) dispatch(env operator.Envelope, label string, role ope
 		if verr != nil {
 			return nil, verr
 		}
-		lifted, left, verr := lockdown.RemoveIf(kind, spec.Name, h.mayLift)
+		lifted, left, verr := lockdown.RemoveAs(asker, kind, spec.Name)
 		if verr != nil {
 			return nil, verr
 		}

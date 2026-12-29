@@ -567,17 +567,52 @@ func (l Lock) replaces(s Lock) bool {
 		(l.Kind != KindOperator || s.Via == l.Via && slices.Equal(s.Keys, l.Keys))
 }
 
-// Add places or refreshes one lock, in the place of the one it replaces.
-func Add(l Lock) *view.Error {
-	_, verr := AddIf(l, func(Lock) bool { return true })
+// Asker is who asks for a change of the locks: an operator, through a server.
+type Asker struct {
+	// Label and Key are the operator's, as Lock.HoldsOperator takes them. A lock on
+	// them refuses the change with what Refused makes of it.
+	Label, Key string
+	Refused    func(Lock) *view.Error
+	// May reports whether the operator may end a lock, by lifting it or by placing
+	// another over it.
+	May func(Lock) bool
+}
+
+// terminal is who changes the locks at the machine itself, and may end any.
+var terminal = Asker{May: func(Lock) bool { return true }}
+
+// mutate is mutate for a change that by asks for, unless a lock is on by.
+//
+// **Asked under the file's lock, though every call has been asked it already.** A
+// call that was let through waits here for the file, and the lock that stops its
+// operator can be placed while it does: the change was then made after it, and a
+// key that kept a few calls under way lifted the lock on itself.
+func (by Asker) mutate(f func([]Lock) ([]Lock, bool)) *view.Error {
+	var refused *view.Error
+	verr := mutate(func(stored []Lock) ([]Lock, bool) {
+		if l := named(stored, KindOperator, by.Label, by.Key); l != nil {
+			refused = by.Refused(*l)
+			return nil, false
+		}
+		return f(stored)
+	})
+	if refused != nil {
+		return refused
+	}
 	return verr
 }
 
-// AddIf places l unless may refuses the lock it would replace, which is then
+// Add places or refreshes one lock, in the place of the one it replaces.
+func Add(l Lock) *view.Error {
+	_, verr := AddAs(terminal, l)
+	return verr
+}
+
+// AddAs places l unless by may not end the lock it would replace, which is then
 // returned and left as it was: a lock placed over another ends that one as surely
 // as lifting it does. Judged on the row as it stands under the file's lock, for
-// RemoveIf's reason. A row that has run out is no lock, and load has dropped it.
-func AddIf(l Lock, may func(Lock) bool) (kept *Lock, verr *view.Error) {
+// RemoveAs's reason. A row that has run out is no lock, and load has dropped it.
+func AddAs(by Asker, l Lock) (kept *Lock, verr *view.Error) {
 	if _, verr := CheckKind(string(l.Kind)); verr != nil {
 		return nil, verr
 	}
@@ -591,12 +626,12 @@ func AddIf(l Lock, may func(Lock) bool) (kept *Lock, verr *view.Error) {
 	if verr := checkName(l.Kind, l.Name); verr != nil {
 		return nil, verr
 	}
-	verr = mutate(func(stored []Lock) ([]Lock, bool) {
+	verr = by.mutate(func(stored []Lock) ([]Lock, bool) {
 		out := stored[:0]
 		for _, s := range stored {
 			if !l.replaces(s) {
 				out = append(out, s)
-			} else if !may(s) {
+			} else if !by.May(s) {
 				kept = &s
 			}
 		}
@@ -606,22 +641,22 @@ func AddIf(l Lock, may func(Lock) bool) (kept *Lock, verr *view.Error) {
 }
 
 // Remove lifts the locks on one name: one, but for an operator, on whom the terminal and
-// each server may have placed their own (replaces). The answer is RemoveIf's.
+// each server may have placed their own (replaces). The answer is RemoveAs's.
 func Remove(kind Kind, name string) (lifted, left []Lock, verr *view.Error) {
-	return RemoveIf(kind, name, func(Lock) bool { return true })
+	return RemoveAs(terminal, kind, name)
 }
 
-// RemoveIf lifts the locks on one name that may allows, judged on the rows as they
+// RemoveAs lifts the locks on one name that by may end, judged on the rows as they
 // stand under the file's lock, so the row judged is the row removed: a lock placed
 // again in between, by somebody else, is not taken by an answer about the one
 // it replaced. lifted is what went — "nothing was locked" and "unlocked" are
-// different sentences — and left every lock that stands after it, those may kept
-// among them.
-func RemoveIf(kind Kind, name string, may func(Lock) bool) (lifted, left []Lock, verr *view.Error) {
-	verr = mutate(func(stored []Lock) ([]Lock, bool) {
+// different sentences — and left every lock that stands after it, those by may not
+// end among them.
+func RemoveAs(by Asker, kind Kind, name string) (lifted, left []Lock, verr *view.Error) {
+	verr = by.mutate(func(stored []Lock) ([]Lock, bool) {
 		left = stored[:0]
 		for _, s := range stored {
-			if s.Kind == kind && s.Name == name && may(s) {
+			if s.Kind == kind && s.Name == name && by.May(s) {
 				lifted = append(lifted, s)
 			} else {
 				left = append(left, s)
