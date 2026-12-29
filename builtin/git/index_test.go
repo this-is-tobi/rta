@@ -54,29 +54,23 @@ func TestAnIndexGitWroteNoChecksumOfIsRead(t *testing.T) {
 	}
 }
 
-// An index git keeps in two files, or with a directory in place of the files in it, is one
-// go-git does not read, "unknown extension". It is said what it is, and how git writes it
-// whole, after which it is read.
+// An index git keeps in two files is one go-git does not read, "unknown extension". It is
+// said what it is, and how git writes it whole, after which it is read.
 func TestAnIndexThatIsNotWholeIsNamedAndGitMakesItSo(t *testing.T) {
-	for name, c := range map[string]struct{ made, undone []string }{
-		"sparse": {[]string{"sparse-checkout", "set", "--sparse-index", "a"}, []string{"sparse-checkout", "reapply", "--no-sparse-index"}},
-		"split":  {[]string{"update-index", "--split-index"}, []string{"update-index", "--no-split-index"}},
+	dir := checkoutOfThree(t)
+	byGit(t, dir, "update-index", "--split-index")
+	for capability, err := range map[string]error{
+		"git.status": failure(runStatus(context.Background(), req(t, dir, nil))),
+		"git.diff":   failure(runDiff(context.Background(), req(t, dir, nil))),
 	} {
-		dir := checkoutOfThree(t)
-		byGit(t, dir, c.made...)
-		for capability, err := range map[string]error{
-			"git.status": failure(runStatus(context.Background(), req(t, dir, nil))),
-			"git.diff":   failure(runDiff(context.Background(), req(t, dir, nil))),
-		} {
-			verr, ok := err.(*view.Error)
-			if !ok || verr.Message != "reading status: its index is a split or a sparse one, which this reader does not read" ||
-				!strings.Contains(verr.Hint, "`git "+strings.Join(c.undone, " ")+"`") {
-				t.Errorf("%s, %s: %+v", name, capability, err)
-			}
+		verr, ok := err.(*view.Error)
+		if !ok || verr.Message != "reading status: its index is a split one, which this reader does not read" ||
+			!strings.Contains(verr.Hint, "`git update-index --no-split-index`") {
+			t.Errorf("%s: %+v", capability, err)
 		}
-		byGit(t, dir, c.undone...)
-		if got, want := porcelain(table(t, runStatus, req(t, dir, nil))), changedByGit(t, dir); got != want || got == "" {
-			t.Errorf("%s, written whole: the status lists %q, where git lists %q", name, got, want)
-		}
+	}
+	byGit(t, dir, "update-index", "--no-split-index")
+	if got, want := porcelain(table(t, runStatus, req(t, dir, nil))), changedByGit(t, dir); got != want || got == "" {
+		t.Errorf("written whole: the status lists %q, where git lists %q", got, want)
 	}
 }

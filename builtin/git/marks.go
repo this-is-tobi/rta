@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"encoding/binary"
 	"io"
+	"strings"
 
 	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/format/index"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 	gitbinary "github.com/go-git/go-git/v5/utils/binary"
@@ -71,20 +73,24 @@ func sparseCheckout(configs []scopedConfig) bool {
 }
 
 // The parts of an index entry on disk, as git's index-format documentation
-// lays them out: what comes before its flags, the flag that says that it is
-// assumed unchanged and the one that says that two more bytes of flags follow.
+// lays them out: what comes before its mode and its flags, the flag that says that
+// it is assumed unchanged, the one that says that two more bytes of flags follow, and
+// how long its name is, or that it is at least that long.
 const (
-	indexHeader    = 12
-	entryFlags     = 60
-	entryFixed     = 62
-	entryAssumed   = 0x8000
-	entryMoreFlags = 0x4000
+	indexHeader     = 12
+	entryMode       = 24
+	entryFlags      = 60
+	entryFixed      = 62
+	entryAssumed    = 0x8000
+	entryMoreFlags  = 0x4000
+	entryNameLength = 0x0fff
 )
 
 // assumedUnchanged is the paths idx marks assume-unchanged, read from the
 // index file itself, whose entries are gone through beside the ones go-git
 // decoded: its decoder reads the flags the mark is one of and does not hand it
-// on. An index that no longer names the files the decoded one does, or that
+// on. A directory a sparse one holds is gone through as the files it was replaced
+// by (inFull). An index that no longer names the files the decoded one does, or that
 // ends early, gives none, and what is marked in it is listed.
 func assumedUnchanged(store *filesystem.Storage, idx *index.Index) map[string]bool {
 	f, err := store.Filesystem().Open("index")
@@ -99,7 +105,7 @@ func assumedUnchanged(store *filesystem.Storage, idx *index.Index) map[string]bo
 	assumed := map[string]bool{}
 	var fixed [entryFixed]byte
 	before := ""
-	for _, e := range idx.Entries {
+	for entries := idx.Entries; len(entries) > 0; {
 		if _, err := io.ReadFull(r, fixed[:]); err != nil {
 			return nil
 		}
@@ -110,26 +116,41 @@ func assumedUnchanged(store *filesystem.Storage, idx *index.Index) map[string]bo
 				return nil
 			}
 		}
-		if name, ok := entryName(r, e.Name, before, size, idx.Version); !ok || name != e.Name {
+		length := int(flags & entryNameLength)
+		if length == entryNameLength {
+			length = len(entries[0].Name)
+		}
+		name, ok := entryName(r, length, before, size, idx.Version)
+		if !ok {
 			return nil
 		}
-		before = e.Name
+		before = name
+		if binary.BigEndian.Uint32(fixed[entryMode:]) == uint32(filemode.Dir) {
+			for len(entries) > 0 && strings.HasPrefix(entries[0].Name, name) {
+				entries = entries[1:]
+			}
+			continue
+		}
+		if name != entries[0].Name {
+			return nil
+		}
+		entries = entries[1:]
 		if flags&entryAssumed != 0 {
-			assumed[e.Name] = true
+			assumed[name] = true
 		}
 	}
 	return assumed
 }
 
 // entryName reads the name that ends an entry whose size bytes were read, and
-// which is as long as the one decoded, or in a version 4 index what it does not
-// share with the name before it.
-func entryName(r *bufio.Reader, decoded, before string, size int, version uint32) (name string, ok bool) {
+// which is length bytes long, or in a version 4 index what it does not share with
+// the name before it.
+func entryName(r *bufio.Reader, length int, before string, size int, version uint32) (name string, ok bool) {
 	if version != 4 {
 		// Followed by one to eight NULs, up to a multiple of eight.
-		held := make([]byte, (size+len(decoded)+8)&^7-size)
+		held := make([]byte, (size+length+8)&^7-size)
 		_, err := io.ReadFull(r, held)
-		return string(held[:len(decoded)]), err == nil
+		return string(held[:length]), err == nil
 	}
 	dropped, err := gitbinary.ReadVariableWidthInt(r)
 	if err != nil || dropped < 0 || dropped > int64(len(before)) {
