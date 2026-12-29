@@ -806,8 +806,20 @@ func completeIndexes(_ *cobra.Command, args []string, _ string) ([]cobra.Complet
 // whose maintainer had just tagged a release had no way to learn that
 // `rta plugin index update` was the step left.
 func upToDateValue(up plugindist.Upgraded) string {
-	return up.Name + " " + up.Version + " (" + registry.ShortDigest(up.FromDigest) + ") by its index as last updated — " +
-		"`rta plugin index update` fetches newer claims"
+	return up.Name + " " + up.Version + " (" + registry.ShortDigest(up.FromDigest) + ") by its index " + asLastUpdated
+}
+
+// asLastUpdated ends every answer that nothing is newer: which copy of an index
+// was read, and the command that reads a newer one.
+const asLastUpdated = "as last updated — `rta plugin index update` fetches newer claims"
+
+// nothingOutdated is the answer of `plugin outdated` with nothing to list, about
+// one index or, with none named, about them all.
+func nothingOutdated(index string) string {
+	if index != "" {
+		return "every plugin installed from " + index + " matches what it claims " + asLastUpdated
+	}
+	return "every installed plugin matches what its index claims " + asLastUpdated
 }
 
 // The moves `rta plugin upgrade <name>` makes, variables so a test can stand
@@ -817,6 +829,12 @@ var (
 	previewUpgradePlugin   = plugindist.PreviewUpgrade
 	downgradePlugin        = plugindist.Downgrade
 	previewDowngradePlugin = plugindist.PreviewDowngrade
+)
+
+// The sweeps `rta plugin upgrade --all` makes, variables for the same reason.
+var (
+	upgradeEveryPlugin        = plugindist.UpgradeAll
+	previewUpgradeEveryPlugin = plugindist.PreviewUpgradeAll
 )
 
 // upgradeNamed is `rta plugin upgrade <name>`: the move, and first, for an
@@ -1070,6 +1088,8 @@ func newPluginOutdatedCommand(opts *globalOpts) *cobra.Command {
 			"actually re-verifies against the bytes and reports whether anything a\n" +
 			"grant hangs off changed. A respin under an unchanged version number is\n" +
 			"invisible here for the same reason it is invisible to a signature.\n\n" +
+			"What it \"currently\" claims is the index as `rta plugin index update` last\n" +
+			"left it.\n\n" +
 			"`--index` asks the same question of one supply chain, the same name\n" +
 			"`rta plugin upgrade --all --index` sweeps.",
 		Args: cobra.NoArgs,
@@ -1092,10 +1112,7 @@ func newPluginOutdatedCommand(opts *globalOpts) *cobra.Command {
 				}
 				rows = kept
 			}
-			t.Empty = "every installed plugin matches what its index claims"
-			if index != "" {
-				t.Empty = "every plugin installed from " + index + " matches what it claims"
-			}
+			t.Empty = nothingOutdated(index)
 			for _, r := range rows {
 				t.Rows = append(t.Rows, outdatedRow(r))
 			}

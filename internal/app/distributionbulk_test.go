@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,6 +96,66 @@ func TestASweepWithNothingInstalledSaysSo(t *testing.T) {
 				t.Errorf("out = %q, want it to say there was nothing to do", out)
 			}
 		})
+	}
+}
+
+// A sweep reads each index as it was last updated, as `upgrade <name>` does, and
+// its table says "up to date" beside a plugin whose index has since moved on. The
+// one-plugin receipt names the command that would change the answer and the sweep
+// named none — on a screen, since a program reads the table and nothing beside it.
+func TestASweepNamesTheIndexUpdateThatCouldChangeIt(t *testing.T) {
+	outcome := func(name string, still bool) plugindist.UpgradeOutcome {
+		return plugindist.UpgradeOutcome{Upgraded: plugindist.Upgraded{
+			Report:     plugindist.Report{Name: name, Version: "1.2.0", Digest: strings.Repeat("e", 64)},
+			FromDigest: strings.Repeat("a", 64), FromVersion: "1.1.0", UpToDate: still}}
+	}
+	still, moved := outcome("pg", true), outcome("kube", false)
+	for name, tc := range map[string]struct {
+		outcomes []plugindist.UpgradeOutcome
+		args     []string
+		said     bool
+	}{
+		"nothing moved":        {[]plugindist.UpgradeOutcome{still}, nil, true},
+		"a dry run":            {[]plugindist.UpgradeOutcome{still}, []string{"--dry-run"}, true},
+		"one stayed":           {[]plugindist.UpgradeOutcome{moved, still}, nil, true},
+		"every one of them":    {[]plugindist.UpgradeOutcome{moved}, nil, false},
+		"no plugin installed":  {nil, nil, false},
+		"read by a program":    {[]plugindist.UpgradeOutcome{still}, []string{"-o", "json"}, false},
+		"a preview for a file": {[]plugindist.UpgradeOutcome{still}, []string{"--dry-run", "-o", "csv"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sweep := func(context.Context, string) []plugindist.UpgradeOutcome { return tc.outcomes }
+			was, wasPreview := upgradeEveryPlugin, previewUpgradeEveryPlugin
+			t.Cleanup(func() { upgradeEveryPlugin, previewUpgradeEveryPlugin = was, wasPreview })
+			upgradeEveryPlugin, previewUpgradeEveryPlugin = sweep, sweep
+
+			out, errOut, err := run(t, registry.New(), append([]string{"plugin", "upgrade", "--all"}, tc.args...)...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(errOut, "as last updated") && strings.Contains(errOut, "`rta plugin index update`"); got != tc.said {
+				t.Errorf("stderr = %q, want the index update named: %v", errOut, tc.said)
+			}
+			if strings.Contains(out, "index update") {
+				t.Errorf("the answer itself holds the note: %q", out)
+			}
+		})
+	}
+}
+
+// `outdated` answers from the same copy of the index, and with nothing to list its
+// sentence read as a verdict on the repository.
+func TestNothingOutdatedNamesTheIndexUpdateThatCouldChangeIt(t *testing.T) {
+	for _, index := range []string{"", "official"} {
+		if got := nothingOutdated(index); !strings.Contains(got, "as last updated") ||
+			!strings.Contains(got, "`rta plugin index update`") || !strings.Contains(got, index) {
+			t.Errorf("nothing outdated in %q = %q", index, got)
+		}
+	}
+	// With no plugin installed there is no index to be behind.
+	out, _, err := run(t, registry.New(), "plugin", "outdated", "-o", "md")
+	if err != nil || strings.Contains(out, "index update") {
+		t.Errorf("out = %q, %v", out, err)
 	}
 }
 

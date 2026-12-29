@@ -106,7 +106,7 @@ Only then does it land: the managed store, the trust entry, and `rta.lock`, whic
 rta plugin outdated
 ```
 
-Lists what changed without upgrading anything: for each installed plugin, the version recorded at install time against what its index claims now, with `(older)` beside a claim below the installed version. Cheap like search — nothing is fetched — so it is a hint worth a look, never a verdict. `rta plugin upgrade <name>` is what actually re-verifies against the bytes; a plugin respun under an unchanged version number is invisible to `outdated` for the same reason it would be invisible to a signature.
+Lists what changed without upgrading anything: for each installed plugin, the version recorded at install time against what its index claimed when `rta plugin index update` last ran, with `(older)` beside a claim below the installed version. Cheap like search — nothing is fetched — so it is a hint worth a look, never a verdict. `rta plugin upgrade <name>` is what actually re-verifies against the bytes; a plugin respun under an unchanged version number is invisible to `outdated` for the same reason it would be invisible to a signature.
 
 ### When an index moves a plugin back
 
@@ -123,6 +123,7 @@ The versions are the index's claims, read by their first three numbers — `1.4.
 ### Upgrading everything at once
 
 ```bash
+rta plugin index update                # first: a sweep reads each index as this last left it
 rta plugin upgrade --all --dry-run     # rehearse it
 rta plugin upgrade --all               # sweep every installed plugin
 rta plugin upgrade --all --index official
