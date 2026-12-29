@@ -253,6 +253,42 @@ func TestPEMOutIsLocal(t *testing.T) {
 	t.Fatal("cert.pem is not in the plugin")
 }
 
+// A file saved by a Windows editor has a byte order mark before its first BEGIN
+// line. It held no certificate at all, and a bundle joined from two such files
+// was read as the first of them.
+func TestAByteOrderMarkBeforeACertificateIsNotPartOfIt(t *testing.T) {
+	leaf, issuer := selfSigned(t, "Example Leaf"), selfSigned(t, "Example Private CA")
+	marked := func(pem []byte) []byte { return append([]byte("\xef\xbb\xbf"), pem...) }
+	for _, c := range []struct {
+		name string
+		file []byte
+		want int
+	}{
+		{"one", marked(leaf), 1},
+		{"first of two", append(marked(leaf), issuer...), 2},
+		{"both", append(marked(leaf), marked(issuer)...), 2},
+		{"before a note", append(marked([]byte("The leaf:\n")), leaf...), 1},
+	} {
+		path := filepath.Join(t.TempDir(), "bundle.pem")
+		if err := os.WriteFile(path, c.file, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		certs, err := readPEM(req(nil).WithSurface(plugin.SurfaceCLI), path)
+		if err != nil || len(certs) != c.want {
+			t.Errorf("%s: read %d certificates, %v, want %d", c.name, len(certs), err, c.want)
+		}
+	}
+	// A bundle cut inside a block behind a mark is still a cut one.
+	whole := append(marked(leaf), marked(issuer)...)
+	path := filepath.Join(t.TempDir(), "cut.pem")
+	if err := os.WriteFile(path, whole[:len(leaf)+100], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readPEM(req(nil).WithSurface(plugin.SurfaceCLI), path); err == nil || view.AsError(err, "").Code != "cert.file.truncated" {
+		t.Errorf("a bundle cut inside a marked block: %v, want cert.file.truncated", err)
+	}
+}
+
 // **pem.Decode returns nil both when the input is exhausted and when a
 // BEGIN line has no matching END.**
 //
