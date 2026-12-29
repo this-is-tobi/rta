@@ -15,10 +15,7 @@ import (
 // the root entry names what the project asked for, and every other entry
 // names what it in turn requires.
 //
-// v1's nested `dependencies` tree is deliberately not read. Its `requires`
-// field holds ranges against an implicit hoisting layout, so reconstructing
-// the edges means reproducing npm's resolver — which is the deep-parser trap,
-// for a lockfile format npm stopped writing in 2020.
+// v1 has no such map, and is npmV1Graph's to read.
 type npmLockGraphFile struct {
 	Packages map[string]struct {
 		// Name is written only for a copy an alias installed; see npmAlias.
@@ -38,7 +35,7 @@ func npmLockGraph(data []byte) graph {
 		return graph{}
 	}
 	if len(lock.Packages) == 0 {
-		return graph{} // v1, or something that is not a package lock at all
+		return npmV1Graph(data)
 	}
 	g := newGraph()
 	var all []string
@@ -218,6 +215,78 @@ func (w *lookup) npm(installed map[string]string, from, name string) (string, bo
 			dir = ""
 		}
 	}
+}
+
+// npmV1Copy is one installed copy of a v1 lockfile, and where it stands: under
+// `in`, the copy whose `dependencies` hold it. The project itself is the one
+// that stands nowhere.
+type npmV1Copy struct {
+	node     string
+	in       *npmV1Copy
+	holds    map[string]npmV1Dependency
+	requires json.RawMessage
+}
+
+// npmV1Graph reads the `requires` of lockfile v1. What they hold is ranges, and
+// none has to be resolved: the nested `dependencies` are npm's own layout of
+// node_modules, so the copy a name means is where Node would find it.
+//
+// Nothing is direct or indirect here. The file lists the hoisted copies and not
+// which of them package.json asks for, and one that nothing requires may as
+// well be left over.
+func npmV1Graph(data []byte) graph {
+	var lock npmLock
+	if err := json.Unmarshal(data, &lock); err != nil || len(lock.Dependencies) == 0 {
+		return graph{} // not a package lock at all, or one of nothing
+	}
+	walk := lookup{left: lookupBudget, nested: map[string]bool{}}
+	root := &npmV1Copy{holds: lock.Dependencies}
+	copies := []*npmV1Copy{root}
+	for i := 0; i < len(copies); i++ {
+		for name, pkg := range copies[i].holds {
+			copies = append(copies, &npmV1Copy{
+				node: pkg.node(name), in: copies[i], holds: pkg.Dependencies, requires: pkg.Requires,
+			})
+			if i > 0 {
+				walk.nested[name] = true
+			}
+		}
+	}
+	g := newGraph()
+	for _, c := range copies[1:] {
+		var requires map[string]json.RawMessage
+		if json.Unmarshal(c.requires, &requires) != nil {
+			continue // none, or the bare `true` npm writes for the project
+		}
+		for dep := range requires {
+			from := c
+			if !walk.nested[dep] {
+				from = root
+			}
+			to, ok := walk.npmV1(from, dep)
+			if !ok {
+				to = ref("npm", dep)
+			}
+			g.require(c.node, to)
+		}
+	}
+	g.truncated = g.truncated || walk.cut
+	return g
+}
+
+// npmV1 is npm for a v1 tree: the nearest `dependencies` that holds the name,
+// from the copy that requires it outwards. A step is priced as the path it
+// stands for, because a tree nested thousands deep is as cheap to write here.
+func (w *lookup) npmV1(from *npmV1Copy, name string) (string, bool) {
+	for c := from; c != nil; c = c.in {
+		if !w.spend(len("/node_modules/") + len(name)) {
+			return "", false
+		}
+		if pkg, ok := c.holds[name]; ok {
+			return pkg.node(name), true
+		}
+	}
+	return "", false
 }
 
 // npmPackageName reads a `packages` key. The bool says whether the key names

@@ -236,6 +236,86 @@ func TestNpmLockDirectAndTransitive(t *testing.T) {
 	wantChains(t, g, "npm", "minimist", "jest>minimist")
 }
 
+// v1 nests a copy under the package that needed it, so the copy `requires`
+// means is the nearest one outwards: a's lodash is the old one beneath it, and
+// so is b's, which stands there too, while c's is the hoisted one. A `requires`
+// that is no map costs its own edges, and neither the rest of the graph nor the
+// package's place in the inventory.
+func TestNpmLockV1RequiresTheNearestCopy(t *testing.T) {
+	data := []byte(`{
+	  "name": "demo",
+	  "lockfileVersion": 1,
+	  "requires": true,
+	  "dependencies": {
+	    "lodash": { "version": "4.17.21" },
+	    "a": {
+	      "version": "1.0.0",
+	      "requires": { "lodash": "~4.17.0 <4.17.5", "b": "^2.0.0" },
+	      "dependencies": {
+	        "lodash": { "version": "4.17.4" },
+	        "b": { "version": "2.0.0", "requires": { "lodash": "4.17.4", "c": "*" } }
+	      }
+	    },
+	    "c": { "version": "3.0.0", "requires": { "lodash": "^4.17.20", "not-installed": "*" } },
+	    "odd": { "version": "1.0.0", "requires": false },
+	    "old-lodash": { "version": "npm:lodash@4.17.15" },
+	    "d": { "version": "5.0.0", "requires": { "old-lodash": "npm:lodash@4.17.15" } }
+	  }
+	}`)
+	g := npmLockGraph(data)
+	npm := func(name, version string) string { return at(ref("npm", name), version) }
+	for from, want := range map[string][]string{
+		npm("a", "1.0.0"):   {npm("b", "2.0.0"), npm("lodash", "4.17.4")},
+		npm("b", "2.0.0"):   {npm("c", "3.0.0"), npm("lodash", "4.17.4")},
+		npm("c", "3.0.0"):   {npm("lodash", "4.17.21"), npm("not-installed", "")},
+		npm("d", "5.0.0"):   {npm("lodash", "4.17.15")},
+		npm("odd", "1.0.0"): nil,
+	} {
+		got := append([]string(nil), g.requires[from]...)
+		sort.Strings(got)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s requires %v, want %v", from, got, want)
+		}
+	}
+	// The file does not say what package.json asks for.
+	wantRelation(t, g, "npm", "a", "1.0.0", relUnstated)
+	wantRelation(t, g, "npm", "lodash", "4.17.4", relUnstated)
+
+	listed, err := parsePackageLock(data, "package-lock.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, listed, "npm", "lodash@4.17.21", "lodash@4.17.4", "lodash@4.17.15",
+		"a@1.0.0", "b@2.0.0", "c@3.0.0", "d@5.0.0", "odd@1.0.0")
+}
+
+// The walk outwards is as deep as the file nests, for every name a copy
+// requires: a tree two thousand deep whose innermost package names thousands
+// spends the budget and says so, and an ordinary one does not.
+func TestTheNpmV1WalkIsBoundedOnADeepTree(t *testing.T) {
+	lockfile := func(depth, names int) []byte {
+		held, required := make([]string, names), make([]string, names)
+		for i := range held {
+			held[i] = `"d` + itoa(i) + `": {"version": "1.0.0"}`
+			required[i] = `"d` + itoa(i) + `": "1"`
+		}
+		all := strings.Join(held, ", ")
+		return []byte(`{"lockfileVersion": 1, "dependencies": {` + all +
+			`, "x": {"version": "1.0.0", "dependencies": {` + all + `}}, ` +
+			strings.Repeat(`"w": {"version": "1.0.0", "dependencies": {`, depth) +
+			`"leaf": {"version": "1.0.0", "requires": {` + strings.Join(required, ", ") + `}}` +
+			strings.Repeat("}}", depth) + `}}`)
+	}
+	if g := npmLockGraph(lockfile(2000, 4000)); !g.truncated {
+		t.Error("the walk ran out of budget and the graph does not say it was cut")
+	}
+	g := npmLockGraph(lockfile(3, 2))
+	if g.truncated {
+		t.Error("a tree three packages deep spent the budget")
+	}
+	wantChains(t, g, "npm", "d1", "leaf>d1")
+}
+
 func TestPnpmImportersAndSnapshots(t *testing.T) {
 	g := pnpmGraph(`lockfileVersion: '9.0'
 
