@@ -317,8 +317,11 @@ func gradeProvenance(r *findings.Report, affected []component, inv inventory) {
 // ecosystem, because that is the finer answer where one exists: a JavaScript
 // project's ecosystem is "npm" whichever of four package managers put the
 // tree there, and `npm why` in a pnpm repository is a wasted paste.
+//
+// The name is a word of the shell it is pasted into: a lockfile is whatever the
+// repository's author wrote.
 func whyCommand(c component) string {
-	pkg := c.name
+	pkg := plugin.ShellWord(c.name)
 	switch filepath.Base(c.source) {
 	case "go.mod":
 		return "go mod why -m " + pkg
