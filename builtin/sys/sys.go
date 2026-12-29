@@ -11,6 +11,7 @@ import (
 	"math"
 	stdnet "net"
 	"os"
+	"os/user"
 	"runtime"
 	"slices"
 	"sort"
@@ -952,6 +953,19 @@ func hostAddrs() []string {
 // count the reads.
 var virtualMemory = mem.VirtualMemoryWithContext
 
+// processUIDs, processStart and lookupUID are how sys.ps reads whose a process
+// is and since when it runs, vars so a test can count the reads and give the
+// answers a machine does not give on demand.
+var (
+	processUIDs = func(ctx context.Context, p *process.Process) ([]uint32, error) {
+		return p.UidsWithContext(ctx)
+	}
+	processStart = func(ctx context.Context, p *process.Process) (int64, error) {
+		return p.CreateTimeWithContext(ctx)
+	}
+	lookupUID = user.LookupId
+)
+
 func runPS(ctx context.Context, req plugin.Request) (view.View, error) {
 	limit := req.Int("limit")
 	if limit <= 0 {
@@ -1045,11 +1059,17 @@ func runPS(ctx context.Context, req plugin.Request) (view.View, error) {
 		rows = rows[:limit]
 	}
 	t := view.Table{Columns: psColumns(), Total: total}
+	// Asked here and not with the rest: nothing ranks by either, so only a
+	// row that is shown is asked. The listing has read every start already and
+	// kept it, so it is the user that costs a read a row.
+	names := map[uint32]string{}
 	for _, r := range rows {
 		t.Add(view.Count(r.proc.Pid), view.Plain(r.name),
 			view.Number(fmt.Sprintf("%.1f", r.cpu), r.cpu),
 			view.Number(fmt.Sprintf("%.1f", r.mem), float64(r.mem)),
-			view.Bytes(r.rss))
+			view.Bytes(r.rss),
+			processUser(ctx, r.proc, names),
+			processStarted(ctx, r.proc))
 	}
 	if unread > 0 {
 		t.Warnings = append(t.Warnings, unreadProcesses(unread, total+unread))
@@ -1071,7 +1091,52 @@ func psColumns() []view.Column {
 		{Name: "CPU%", Kind: view.KindPercent},
 		{Name: "Mem%", Kind: view.KindPercent},
 		{Name: "RSS", Kind: view.KindBytes},
+		// What a narrow terminal gives up, the age first: the use is what
+		// the table is ranked by, and whose it is comes next after that.
+		{Name: "User", Priority: 1},
+		{Name: "Started", Kind: view.KindTimestamp, Priority: 2},
 	}
+}
+
+// processUser is the account a process runs as, by name, or by number where
+// the machine has no name for it (a container run as an arbitrary uid), and
+// nothing where its uid cannot be read, as of one that ended since it was
+// listed.
+//
+// **The effective uid, not the real one.** Both systems list real, effective
+// and saved in that order, and gopsutil's Username takes the first: a process
+// that sudo or a setuid bit raised to root would read as the person who
+// started it, where ps and top say root, and root is what it can touch.
+//
+// names holds what this listing has looked up already. Most rows share an
+// owner or two, and on a machine whose accounts come from a directory a lookup
+// is a question to another host.
+func processUser(ctx context.Context, p *process.Process, names map[uint32]string) view.Cell {
+	uids, err := processUIDs(ctx, p)
+	if err != nil || len(uids) < 2 {
+		return view.Plain("")
+	}
+	uid := uids[1]
+	name, known := names[uid]
+	if !known {
+		name = strconv.FormatUint(uint64(uid), 10)
+		if u, err := lookupUID(name); err == nil && u.Username != "" {
+			name = u.Username
+		}
+		names[uid] = name
+	}
+	return view.Plain(name)
+}
+
+// processStarted is since when a process runs, said as how long ago and valued
+// as the moment, or nothing where it cannot be read. A zero is nothing read
+// rather than 1970.
+func processStarted(ctx context.Context, p *process.Process) view.Cell {
+	ms, err := processStart(ctx, p)
+	if err != nil || ms <= 0 {
+		return view.Plain("")
+	}
+	return view.Ago(time.UnixMilli(ms))
 }
 
 // unreadProcesses is the one line under the process table about the ones it

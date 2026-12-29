@@ -285,7 +285,7 @@ Narrows every table of the answer to the columns you name, in the order you name
 A name that no table of the answer has is skipped, and a table none of whose columns you named is drawn whole. Standard error says what was not found and which columns there are:
 
 ```
-# --columns: no column "owner" (columns: PID, Name, CPU%, Mem%, RSS)
+# --columns: no column "owner" (columns: PID, Name, CPU%, Mem%, RSS, User, Started)
 ```
 
 The command has run by then, so its answer and its exit code are what they would have been without the name. In [the TUI](./20-tui.md#working-with-results), `C` chooses the columns of a table.
