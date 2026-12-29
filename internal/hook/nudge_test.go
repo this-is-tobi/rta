@@ -57,6 +57,7 @@ func TestNudgeOf(t *testing.T) {
 		"openssl s_client -connect x:443":    {{Program: "openssl", Area: "cert", Builtin: true}},
 		"redis-cli -h r info":                {{Program: "redis-cli", Area: "redis"}},
 		"gh pr list":                         {{Program: "gh", Area: "github"}},
+		"argocd app diff shop":               {{Program: "argocd", Area: "argocd"}},
 
 		"aws ec2 describe-instances": nil,
 		"openssl x509 -in a.pem":     nil,

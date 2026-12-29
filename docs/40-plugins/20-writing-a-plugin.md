@@ -184,7 +184,7 @@ A cell of a `KindStatus` column takes its grade from `view.Status("timed out", v
 
 ## Worked examples, in the order worth reading them
 
-Nineteen first-party plugins live in [rta-plugins](https://github.com/this-is-tobi/rta-plugins), and they are not a showcase — they are the proof the contract works, written against the same public SDK you have, from the same released rta. Every one is a separate module that cannot reach into rta's internals, so anything they do, you can do.
+Twenty first-party plugins live in [rta-plugins](https://github.com/this-is-tobi/rta-plugins), and they are not a showcase — they are the proof the contract works, written against the same public SDK you have, from the same released rta. Every one is a separate module that cannot reach into rta's internals, so anything they do, you can do.
 
 Read them in this order and each one adds exactly one idea:
 
@@ -201,6 +201,7 @@ Read them in this order and each one adds exactly one idea:
 | [`vault`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/vault) | A plugin where almost everything is a secret, and what that does to every declaration |
 | [`etcd`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/etcd) · [`qdrant`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/qdrant) | Tree views, and a plugin whose whole subject is a keyspace |
 | [`docker`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/docker) | A local daemon socket rather than a network endpoint |
+| [`argocd`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/argocd) | An API that hands every reader the passwords in an application's parameters: what is never asked for, what is taken out of the server's own messages, and a sync that can be asked for nothing but the application |
 | [`redis`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/redis) | Speaking a wire protocol in-package when the client library would triple the binary |
 | [`keycloak`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/keycloak) | A plugin whose whole reason to exist is an audit: `pkg/findings` from a plugin, a representation decoded into a shape that has no field for the secret it carries, and a credential exchanged for a five-minute token on every call |
 | [`github`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/github) | A hosted API with an hourly budget: every capability kept off the automatic dashboard, a redirect followed only where the token already goes |

@@ -533,6 +533,7 @@ Each is read through what only runs a command (`sudo`, `env`, `xargs`, `sh -c`) 
 | `gh` | `github_*` |
 | `glab` | `gitlab_*` |
 | `docker` | `docker_*` |
+| `argocd` | `argocd_*` |
 | `terraform` and `tofu` | `terraform_*` |
 | `openstack` | `openstack_*` |
 | `openssl` (its `s_client` command) | `cert_*`, built into rta |

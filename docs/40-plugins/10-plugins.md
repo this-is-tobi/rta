@@ -7,7 +7,7 @@ rta plugin list      # what rta has: built in, installed or found on $PATH
 rta plugin search    # what the attached indexes offer, installed or not
 ```
 
-Nineteen first-party plugins live in [rta-plugins](https://github.com/this-is-tobi/rta-plugins). They are the proof the contract works, and each is a separate binary you install only if you want it — none of them is linked into `rta` itself, so the ones you skip cost you nothing. `rta plugin search` with no term lists every one of them once the first-party index is attached (`rta plugin index add official`), with what each claims it can do; [Indexes and upgrades](./12-indexes-and-upgrades.md) covers attaching an index and installing from it.
+Twenty first-party plugins live in [rta-plugins](https://github.com/this-is-tobi/rta-plugins). They are the proof the contract works, and each is a separate binary you install only if you want it — none of them is linked into `rta` itself, so the ones you skip cost you nothing. `rta plugin search` with no term lists every one of them once the first-party index is attached (`rta plugin index add official`), with what each claims it can do; [Indexes and upgrades](./12-indexes-and-upgrades.md) covers attaching an index and installing from it.
 
 | Plugin | Service |
 | --- | --- |
@@ -21,7 +21,8 @@ Nineteen first-party plugins live in [rta-plugins](https://github.com/this-is-to
 | [`vault`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/vault) | HashiCorp Vault |
 | [`kube`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/kube) | Kubernetes |
 | [`cnpg`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/cnpg) | CloudNativePG: which PostgreSQL clusters exist, what one will tell you about its own health, replication, recovery settings, backups and volumes, and asking for a backup now |
-| [`docker`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/docker) | containers and images |
+| [`argocd`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/argocd) | Argo CD: applications with their sync, their health and why, their resources, clusters and repositories — acting as the token it is given, with a diff, a refresh and a sync behind a grant naming the application |
+| [`docker`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/docker) | containers, their logs, images and volumes |
 | [`keycloak`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/keycloak) | Keycloak: users, clients, roles, flows, sessions and events, and a realm graded against named controls — acting as a service account with the `view-*` roles, never an administrator |
 | [`github`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/github) | GitHub: repositories, issues, pull requests with their reviews and checks, Actions runs and their jobs, and releases — acting as the token it is given, with a run retried or cancelled behind a grant |
 | [`gitlab`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/gitlab) | GitLab: projects, issues, merge requests with their approvals and pipelines, CI pipelines and their jobs, and releases — acting as the token it is given, with a pipeline or job retried or cancelled behind a grant |
