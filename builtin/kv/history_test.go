@@ -86,8 +86,10 @@ func TestRemoveKeepsTheEntryAsideUntilRestoredOrPurged(t *testing.T) {
 	set(t, "k", "one")
 	set(t, "k", "two")
 	msg := text(t, runRemove, map[string]any{"key": "k"}, false)
-	if !strings.Contains(msg, "kv restore k") {
-		t.Errorf("rm said %q, and does not say how to undo", msg)
+	// The purge is said as what it does from here, since it finishes off a key set
+	// aside: "would not have" read as a call that was too late to make.
+	if want := "removed k, kept aside — `rta kv restore k` brings it back, `rta kv rm k --purge` destroys it"; msg != want {
+		t.Errorf("rm said %q, want %q", msg, want)
 	}
 	if _, err := runGet(context.Background(), req(map[string]any{"key": "k"}, false)); err == nil {
 		t.Fatal("a removed key still reads")
