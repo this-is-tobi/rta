@@ -355,9 +355,10 @@ func TestAuditCSPWeaknessesAreNamedNotJustPresence(t *testing.T) {
 	})
 	r := auditRows(t, srv)["csp"]
 	if r[1] != "warn" {
-		t.Fatalf("csp = %q, want warn for a policy with unsafe-inline/unsafe-eval/wildcard: %v", r[1], r)
+		t.Fatalf("csp = %q, want warn for a policy with unsafe-inline/unsafe-eval and any object: %v", r[1], r)
 	}
-	for _, want := range []string{"unsafe-inline", "unsafe-eval", "wildcard"} {
+	for _, want := range []string{"script-src allows 'unsafe-inline'", "script-src allows 'unsafe-eval'",
+		"default-src allows an embedded object from any host (*)"} {
 		if !strings.Contains(r[2], want) {
 			t.Errorf("csp detail = %q, missing mention of %q", r[2], want)
 		}
@@ -396,7 +397,6 @@ func TestGradersSurviveMalformedHeaderValues(t *testing.T) {
 				}
 			}()
 			gradeCSP(v)
-			cspHasWildcardSource(strings.ToLower(v))
 			gradeHSTS(v)
 			hstsMaxAge(strings.ToLower(v))
 			gradeFraming(v, v)
@@ -536,8 +536,26 @@ func TestCSPReadsEveryPolicyTheResponseSends(t *testing.T) {
 				"script-src 'self' 'unsafe-inline'; img-src *",
 			},
 			want:    findings.Warn,
-			named:   []string{"'unsafe-inline'", "wildcard"},
-			unnamed: []string{"no object-src", "no base-uri", "no frame-ancestors"},
+			named:   []string{"script-src allows 'unsafe-inline'"},
+			unnamed: []string{"no script-src", "no object-src", "no base-uri", "no frame-ancestors"},
+		},
+		{
+			name: "each closes what the other leaves open",
+			policies: []string{
+				"script-src https: 'nonce-abc'; object-src 'none'",
+				"script-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+			},
+			want: findings.OK,
+		},
+		{
+			name: "both leave the same thing open",
+			policies: []string{
+				"script-src-elem 'self' https:; script-src 'self'; object-src 'none'; base-uri 'none'",
+				"default-src http:; frame-ancestors 'none'",
+			},
+			want:    findings.Warn,
+			named:   []string{"script-src-elem allows a script from any host (https:)"},
+			unnamed: []string{"'unsafe-inline'", "object", "no base-uri", "no frame-ancestors"},
 		},
 		{
 			name: "the directives the first lacks, in the second",
