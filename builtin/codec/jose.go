@@ -770,9 +770,20 @@ func verdict(header object, signature string) string {
 // and which a verifier allowing no skew refuses, and an exp before its own
 // iat, a token that was dead when it was issued.
 func window(claims object) string {
-	exp, hasExp := numericDate(claims, "exp")
-	nbf, hasNbf := numericDate(claims, "nbf")
-	iat, hasIat := numericDate(claims, "iat")
+	// A claim that is not in seconds is left out of the sentences about the
+	// window: they would compare it with the clock and with the other claims.
+	var misread []string
+	seconds := func(name string) (time.Time, bool) {
+		at, unit, ok := numericDate(claims, name)
+		if ok && unit != timefmt.Seconds {
+			misread = append(misread, fmt.Sprintf("Its %s reads as %s, which would be %s.", name, unit, timefmt.Stamp(at)))
+			return time.Time{}, false
+		}
+		return at, ok
+	}
+	exp, hasExp := seconds("exp")
+	nbf, hasNbf := seconds("nbf")
+	iat, hasIat := seconds("iat")
 	now := time.Now()
 	var out []string
 	switch {
@@ -791,6 +802,10 @@ func window(claims object) string {
 	}
 	if hasIat && hasExp && exp.Before(iat) {
 		out = append(out, "Its exp is before its iat, so it expired before it was issued.")
+	}
+	if len(misread) > 0 {
+		out = append(out, strings.Join(misread, " ")+" RFC 7519 §2 counts a NumericDate in seconds, and "+
+			"a verifier that follows it takes such a number as seconds, a date thousands of years ahead.")
 	}
 	if names := notNumbers(claims); len(names) > 0 {
 		list := names[0]

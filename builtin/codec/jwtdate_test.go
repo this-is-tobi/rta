@@ -158,3 +158,49 @@ func TestATokenWithNoDatesGetsNoWindowSentence(t *testing.T) {
 		t.Errorf("lost the unverified line: %q", window)
 	}
 }
+
+// A NumericDate counts seconds. A token written in milliseconds, as
+// Date.now() gives them, was dated tens of thousands of years ahead or not at
+// all, with nothing to say what was wrong with it.
+func TestADateClaimInASmallerUnitIsSaidToBeWrong(t *testing.T) {
+	at := time.Date(2001, 9, 9, 1, 46, 40, 0, time.UTC)
+	for unit, number := range map[string]string{
+		"epoch milliseconds": "1000000000000",
+		"epoch microseconds": "1000000000000000",
+		"epoch nanoseconds":  "1000000000000000000",
+	} {
+		claims, window := decode(t, `{"exp":`+number+`}`)
+		if got, want := pairValue(claims, "exp"), number+"  read as "+unit+": "+at.Format(time.RFC3339); !strings.HasPrefix(got, want) {
+			t.Errorf("exp = %q, want %q and how long ago", got, want)
+		}
+		for _, want := range []string{
+			"Its exp reads as " + unit + ", which would be " + at.Format(time.RFC3339),
+			"a verifier that follows it takes such a number as seconds",
+		} {
+			if !strings.Contains(window, want) {
+				t.Errorf("%s: verification section = %q, want %q", unit, window, want)
+			}
+		}
+		if strings.Contains(window, "expired") {
+			t.Errorf("%s: a window was stated from a number that is not in seconds: %q", unit, window)
+		}
+	}
+}
+
+// The claims that are in seconds still say what they say, and nothing is
+// compared across units.
+func TestADateClaimInMillisecondsIsNotComparedWithOneInSeconds(t *testing.T) {
+	now := time.Now()
+	_, window := decode(t, fmt.Sprintf(`{"exp":%d,"iat":%d,"nbf":%d}`,
+		now.Add(time.Hour).Unix(), now.UnixMilli(), now.UnixMilli()))
+	for _, want := range []string{"unexpired", "Its iat reads as epoch milliseconds", "Its nbf reads as epoch milliseconds"} {
+		if !strings.Contains(window, want) {
+			t.Errorf("verification section = %q, want %q", window, want)
+		}
+	}
+	for _, never := range []string{"iat is in the future", "before its iat", "not usable yet", "Its exp reads"} {
+		if strings.Contains(window, never) {
+			t.Errorf("verification section = %q, which says %q", window, never)
+		}
+	}
+}

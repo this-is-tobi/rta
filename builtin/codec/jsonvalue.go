@@ -321,16 +321,24 @@ func notNumbers(o object) []string {
 
 // numericDate reads one member as an instant, or reports that it is not one —
 // missing, the wrong JSON type, or a number too large to be a date.
-func numericDate(o object, name string) (time.Time, bool) {
+//
+// The unit says how the number reads. A NumericDate counts seconds, so any other
+// unit is a claim written wrongly, dated as whoever wrote it meant it: read as
+// seconds it is thousands of years ahead, which names nothing wrong.
+func numericDate(o object, name string) (time.Time, timefmt.Unit, bool) {
 	n, ok := o.values[name].(json.Number)
 	if !ok {
-		return time.Time{}, false
+		return time.Time{}, "", false
 	}
 	f, err := n.Float64()
 	if err != nil {
-		return time.Time{}, false
+		return time.Time{}, "", false
 	}
-	return timefmt.FromSeconds(f)
+	if at, unit, ok := timefmt.ParseEpoch(strconv.FormatFloat(f, 'f', -1, 64)); ok && f > 0 && unit != timefmt.Seconds {
+		return at, unit, true
+	}
+	at, ok := timefmt.FromSeconds(f)
+	return at, timefmt.Seconds, ok
 }
 
 // rendered is a KeyValue plus the names whose values had to be escaped to be
@@ -375,9 +383,12 @@ func formatValue(o object, name string) (string, bool) {
 		if !numericDateClaims[name] {
 			return raw, false
 		}
-		at, ok := numericDate(o, name)
-		if !ok {
+		at, unit, ok := numericDate(o, name)
+		switch {
+		case !ok:
 			return raw, false
+		case unit != timefmt.Seconds:
+			return raw + "  read as " + string(unit) + ": " + timefmt.Stamp(at), false
 		}
 		return raw + "  " + timefmt.Stamp(at), false
 	case string:
