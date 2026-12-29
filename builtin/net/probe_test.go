@@ -473,20 +473,30 @@ func TestSendIsDestructive(t *testing.T) {
 	t.Fatal("net.send is not declared")
 }
 
-// The name on a certificate is whatever its owner had put there.
+// The name on a certificate is whatever its owner had put there: a word that is a verdict
+// elsewhere, or a line that reads as rta's. One without a common name has others.
 func TestACertificatesNameIsNoVerdict(t *testing.T) {
-	p := tlsPeer(t, time.Now().Add(24*time.Hour), "failover.example.com", "127.0.0.1")
-	v, err := runProbe(context.Background(), req(map[string]any{
-		"host": "127.0.0.1", "port": p.port, "tls": true, "timeout": "2s"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	kv := v.(view.Sections).Items[0].View.(view.KeyValue)
-	i := slices.IndexFunc(kv.Pairs, func(p view.Pair) bool { return p.Key == "certificate" })
-	if i < 0 || kv.Pairs[i].Value != "failover.example.com" {
-		t.Fatalf("no certificate on the page: %+v", kv.Pairs)
-	}
-	if got := kv.Grade(i); got != view.GradePlain {
-		t.Errorf("the certificate's name is graded by %q", got)
+	for name, want := range map[string]string{
+		"failover.example.com": "failover.example.com",
+		"a\nexpires  2099":     `"a\nexpires  2099"`,
+		"":                     "db.example.com, 127.0.0.1",
+	} {
+		t.Run(want, func(t *testing.T) {
+			t.Parallel() // each waits a second for a greeting that does not come
+			p := tlsPeer(t, time.Now().Add(24*time.Hour), name, "db.example.com", "127.0.0.1")
+			v, err := runProbe(context.Background(), req(map[string]any{
+				"host": "127.0.0.1", "port": p.port, "tls": true, "timeout": "2s"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			kv := v.(view.Sections).Items[0].View.(view.KeyValue)
+			i := slices.IndexFunc(kv.Pairs, func(p view.Pair) bool { return p.Key == "certificate" })
+			if i < 0 || kv.Pairs[i].Value != want {
+				t.Fatalf("no certificate of that name on the page: %+v", kv.Pairs)
+			}
+			if got := kv.Grade(i); got != view.GradePlain {
+				t.Errorf("the certificate's name is graded by %q", got)
+			}
+		})
 	}
 }

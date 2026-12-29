@@ -91,6 +91,38 @@ func TestTrustNamesACertificateWhole(t *testing.T) {
 	}
 }
 
+// Every name in a certificate is its maker's to choose, and a line break in one began a line
+// of the card that a person decides by: a fingerprint of the maker's own, over the true one.
+// It is written out instead, on the card, in the tree and on the page.
+func TestNoNameOfACertificateBeginsALine(t *testing.T) {
+	forged := "vault\n  sha256   " + strings.Repeat("ab", 32)
+	caKey := newKey(t)
+	ca := made(t, &x509.Certificate{RawSubject: encoded(t, one(oidCN, forged))}, nil, caKey, nil)
+	leaf := made(t, &x509.Certificate{RawSubject: encoded(t, one(oidCN, forged)), DNSNames: []string{forged},
+		EmailAddresses: []string{forged}}, ca, newKey(t), caKey)
+	if len(leaf.DNSNames) != 1 {
+		t.Fatalf("the certificate has the names %q", leaf.DNSNames)
+	}
+	seen := tlstrust.Seen{Chain: [][]byte{leaf.Raw}}
+	card := strings.Join(described(seen), "\n")
+	if n := strings.Count(card, "\n  sha256 "); n != 1 || !strings.Contains(card, `  names    "vault\n  sha256`) {
+		t.Errorf("the card has %d fingerprints:\n%s", n, card)
+	}
+	if got := nameOf(leaf); strings.Contains(got, "\n") {
+		t.Errorf("it is called %q in a tree", got)
+	}
+	for _, tmpl := range []*x509.Certificate{{DNSNames: []string{forged}}, {EmailAddresses: []string{forged}}} {
+		if got := nameOf(made(t, tmpl, ca, newKey(t), caKey)); strings.Contains(got, "\n") || !strings.Contains(got, "vault") {
+			t.Errorf("without a subject it is called %q in a tree", got)
+		}
+	}
+	for key, value := range inspectedRows(t, leaf) {
+		if strings.Contains(value, "\n") {
+			t.Errorf("%s has a line of its maker's: %q", key, value)
+		}
+	}
+}
+
 // respelled is a self-signed certificate of key with every old in it made new. An
 // identifier replaced by one of the same length leaves a certificate that reads,
 // which is how the kinds that crypto/x509 does not write are made.

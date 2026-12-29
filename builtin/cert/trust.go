@@ -417,7 +417,7 @@ func namesOf(c *x509.Certificate) string {
 	for _, ip := range c.IPAddresses {
 		names = append(names, ip.String())
 	}
-	return strings.Join(names, ", ")
+	return listed(names)
 }
 
 // short is a fingerprint as a table lists it: enough to tell two apart at a

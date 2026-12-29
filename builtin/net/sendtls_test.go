@@ -50,6 +50,9 @@ func tlsPeer(t *testing.T, notAfter time.Time, names ...string) peer {
 		IsCA:                  true,
 	}
 	for _, n := range names {
+		if n == "" {
+			continue // the certificate has no common name
+		}
 		if ip := stdnet.ParseIP(n); ip != nil {
 			tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
 		} else {
