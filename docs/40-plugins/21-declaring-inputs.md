@@ -84,6 +84,7 @@ A dotted key is one key however it is written: as one key, the way `rta explain`
 | `-c` | `client` | `keycloak` |
 | `-c` | `cluster` | `cnpg` |
 | `-c` | `collection` | `qdrant` |
+| `-c` | `container` | `kube` |
 | `-D` | `database` | `mariadb`, `mysql` |
 | `-d` | `database` | `pg` |
 | `-d` | `depth` | `etcd`, `redis`, `s3`, `vault` |
@@ -93,14 +94,15 @@ A dotted key is one key however it is written: as one key, the way `rta explain`
 | `-g` | `group` | `gitlab`, `openstack` |
 | `-j` | `jobs` | `pg` |
 | `-l` | `label` | `github`, `gitlab` |
-| `-l` | `lines` | `github`, `gitlab` |
-| `-n` | `limit` | `archive`, `etcd`, `github`, `gitlab`, `keycloak`, `mariadb`, `mysql`, `openstack`, `pg`, `qdrant`, `redis`, `s3` |
+| `-l` | `lines` | `docker`, `github`, `gitlab`, `kube` |
+| `-n` | `limit` | `archive`, `argocd`, `etcd`, `github`, `gitlab`, `keycloak`, `mariadb`, `mysql`, `openstack`, `pg`, `qdrant`, `redis`, `s3` |
 | `-n` | `namespace` | `cnpg`, `kube` |
 | `-O` | `no-owner` | `pg` |
 | `-P` | `port` | `mariadb`, `mysql` |
-| `-P` | `project` | `gitlab` |
+| `-P` | `project` | `argocd`, `gitlab` |
 | `-p` | `port` | `pg` |
 | `-p` | `prefix` | `s3` |
+| `-p` | `previous` | `kube` |
 | `-R` | `repo` | `github` |
 | `-r` | `realm` | `keycloak` |
 | `-r` | `recursive` | `s3` |

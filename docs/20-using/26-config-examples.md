@@ -202,6 +202,21 @@ profiles:
 
 An application credential belongs to one project, so the project is not stated. Create it with the `reader` role and rta can read that project and change nothing in it.
 
+Argo CD is its address and a token, reached here through a `kubectl port-forward` to the server's own Service.
+
+```yaml
+profiles:
+  shop:
+    plugins:
+      argocd:
+        kube: my-cluster/argocd/svc/argocd-server:443
+        tunnel-tls: true                               # argocd-server does TLS itself unless it was told not to
+        set: {project: [shop]}                         # the list shows the applications of these projects
+        secrets: {token: "kv:shop-argocd-token"}
+```
+
+The token is an account's that has the `apiKey` capability, or a project role's, and Argo CD's own [RBAC](../95-reference/10-glossary.md#acronyms) says what it may do: `applications, get` is enough for the applications, their resources and the diff, `clusters, get` and `repositories, get` for the lists of those two, and a sync needs `applications, sync` as well.
+
 Terraform is no connection: it reads a directory of this machine, which a profile may not choose, so its settings go under `plugins:` and a second directory is named by the tile or the call.
 
 ```yaml

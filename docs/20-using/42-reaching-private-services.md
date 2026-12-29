@@ -101,7 +101,7 @@ They have one name each, in every first-party plugin that has them:
 
 | Setting | Which plugins | What it says |
 | --- | --- | --- |
-| `url` | `vault`, `keycloak`, `s3`, `qdrant`, `github`, `gitlab`, `openstack` | where the service is, and `https://` is what turns TLS on |
+| `url` | `vault`, `keycloak`, `s3`, `qdrant`, `github`, `gitlab`, `argocd`, `openstack` | where the service is, and `https://` is what turns TLS on |
 | `tls` | `etcd`, `redis` | a switch, also on when any setting below is stated |
 | `tls` | `pg`, `mysql`, `mariadb` | one of `disable`, `prefer`, `require`, `verify-ca` and `verify-full` |
 | `ca-file` | all twelve | the CA the server's certificate is checked against, in place of this machine's own store |

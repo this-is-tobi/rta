@@ -52,6 +52,7 @@ var nudges = sync.OnceValue(func() map[string]nudge {
 		"gh":        {Area: "github"},
 		"glab":      {Area: "gitlab"},
 		"docker":    {Area: "docker"},
+		"argocd":    {Area: "argocd"},
 		"terraform": terraform, "tofu": terraform,
 		"openstack": {Area: "openstack"},
 		"openssl":   {Area: "cert", Builtin: true, Sub: "s_client"},
