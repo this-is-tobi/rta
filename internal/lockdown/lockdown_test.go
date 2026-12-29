@@ -679,7 +679,7 @@ func TestALockThatMayNotBeReplacedStands(t *testing.T) {
 		t.Fatal(verr)
 	}
 	var asked []Lock
-	kept, verr := AddIf(shorter, func(l Lock) bool { asked = append(asked, l); return false })
+	kept, verr := AddAs(Asker{May: func(l Lock) bool { asked = append(asked, l); return false }}, shorter)
 	if verr != nil {
 		t.Fatal(verr)
 	}
@@ -694,7 +694,7 @@ func TestALockThatMayNotBeReplacedStands(t *testing.T) {
 	}
 
 	// Allowed, it replaces that row and no other.
-	if kept, verr := AddIf(shorter, func(Lock) bool { return true }); kept != nil || verr != nil {
+	if kept, verr := AddAs(terminal, shorter); kept != nil || verr != nil {
 		t.Fatalf("an allowed replacement answered %+v, %v", kept, verr)
 	}
 	locks, _ := Load()
@@ -713,7 +713,7 @@ func TestALockThatRanOutKeepsNoOtherFromItsPlace(t *testing.T) {
 	if verr != nil {
 		t.Fatal(verr)
 	}
-	if kept, verr := AddIf(next, func(Lock) bool { return false }); kept != nil || verr != nil {
+	if kept, verr := AddAs(Asker{May: func(Lock) bool { return false }}, next); kept != nil || verr != nil {
 		t.Fatalf("a lock that ran out answered %+v, %v", kept, verr)
 	}
 	if locks, _ := Load(); len(locks) != 1 || locks[0].By != "operator:contractor" {
