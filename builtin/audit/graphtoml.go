@@ -11,8 +11,11 @@ import (
 // three different ways they write an edge down:
 //
 //	Cargo   dependencies = ["bar", "baz 1.0.0"]
-//	uv      dependencies = [{ name = "click" }]
+//	uv      dependencies = [{ name = "click" }, { name = "numpy", version = "1.26.4" }]
 //	Poetry  [package.dependencies]\nclick = ">=8.1.3"
+//
+// Cargo and uv give the version where the file holds several of the package,
+// so the copy is stated. Poetry gives the range it asked for, whichever it got.
 //
 // One scanner rather than three, because the framing — a record opened by
 // [[package]], a name, a source that says whether it is the project's own —
@@ -20,10 +23,19 @@ import (
 // disagree about what closes a record.
 func tomlGraph(text, ecosystem string, flavour tomlFlavour) graph {
 	g := newGraph()
+	held, a := newCopies(), newAsked()
 	var all []string
-	name := ""
+	name, version := "", ""
 	hasSource, sourceKeys, sourceType := false, []string(nil), ""
-	var deps []string
+	var deps []tomlDep
+	// Kept until every record is read: which copy a name means is known only
+	// once every copy is.
+	type record struct {
+		from    string
+		project bool
+		deps    []tomlDep
+	}
+	var records []record
 	inArray, inPoetryDeps := false, false
 	// own is whether the lines being read describe the record itself: the
 	// [[package]] table, or its [package.source]. See parseTOMLLock.
@@ -55,24 +67,15 @@ func tomlGraph(text, ecosystem string, flavour tomlFlavour) graph {
 			}
 			local := project || sourceType == "directory" || sourceType == "file" ||
 				hasAny(sourceKeys, "directory", "path", "file")
-			switch {
-			case project:
-				for _, d := range deps {
-					g.direct[ref(ecosystem, d)] = true
-				}
-			default:
-				// A local library is still a node with edges — it is how its
-				// own dependencies got here — it is just not on any registry,
-				// so it is not something to count or ask OSV about.
-				if !local {
-					all = append(all, from)
-				}
-				for _, d := range deps {
-					g.require(from, ref(ecosystem, d))
-				}
+			// A local library is still a node with edges — it is how its own
+			// dependencies got here — it is just not on any registry, so it is
+			// not something to count or ask OSV about.
+			if !local {
+				all = append(all, from)
 			}
+			records = append(records, record{held.add(from, version), project, deps})
 		}
-		name, hasSource, sourceKeys, sourceType, deps = "", false, nil, "", nil
+		name, version, hasSource, sourceKeys, sourceType, deps = "", "", false, nil, "", nil
 		inArray, inPoetryDeps = false, false
 	}
 
@@ -83,7 +86,7 @@ func tomlGraph(text, ecosystem string, flavour tomlFlavour) graph {
 				inArray = false
 				continue
 			}
-			deps = append(deps, tomlDepNames(line)...)
+			deps = append(deps, tomlDeps(line)...)
 			continue
 		}
 		switch {
@@ -112,8 +115,11 @@ func tomlGraph(text, ecosystem string, flavour tomlFlavour) graph {
 		val = strings.TrimSpace(val)
 		if inPoetryDeps {
 			// Every key in this subtable is a package name; the value is the
-			// range, which is exactly what this does not try to resolve.
-			deps = append(deps, strings.Trim(key, `"'`))
+			// range, which is exactly what this does not try to resolve. A line
+			// that opens a table is one of several ranges under the name above.
+			if !strings.HasPrefix(key, "{") {
+				deps = append(deps, tomlDep{name: strings.Trim(key, `"'`)})
+			}
 			continue
 		}
 		// The record's own keys only, for the reason parseTOMLLock gives: an
@@ -127,6 +133,10 @@ func tomlGraph(text, ecosystem string, flavour tomlFlavour) graph {
 			if name == "" {
 				name = strings.Trim(val, `"'`)
 			}
+		case "version":
+			if version == "" {
+				version = strings.Trim(val, `"'`)
+			}
 		case "source":
 			hasSource = true
 			sourceKeys = inlineKeys(val)
@@ -135,7 +145,7 @@ func tomlGraph(text, ecosystem string, flavour tomlFlavour) graph {
 				inArray = val == "["
 				continue
 			}
-			deps = append(deps, tomlDepNames(val)...)
+			deps = append(deps, tomlDeps(val)...)
 		case "type":
 			// Poetry's [package.source] discriminator, read as a whole value.
 			sourceType = strings.Trim(val, `"'`)
@@ -144,6 +154,18 @@ func tomlGraph(text, ecosystem string, flavour tomlFlavour) graph {
 		}
 	}
 	flush()
+	for _, rec := range records {
+		for _, d := range rec.deps {
+			r := ref(ecosystem, d.name)
+			if rec.project {
+				g.direct[r] = true
+				a.among(held, r, d.version)
+				continue
+			}
+			g.link([]string{rec.from}, held.named(r, d.version))
+		}
+	}
+	a.apply(&g)
 	// **Cargo and uv state the project's own dependencies; poetry does not.**
 	// The gate used to be `len(g.direct) > 0`, which reads "some record in this
 	// file happened to be local" as "this format states the direct set
@@ -179,49 +201,44 @@ func hasAny(keys []string, want ...string) bool {
 	return false
 }
 
-// tomlDepNames reads the package names out of one line of a `dependencies`
-// array, in either shape it comes in.
-func tomlDepNames(line string) []string {
-	line = strings.TrimSuffix(strings.TrimSpace(line), ",")
-	if strings.Contains(line, "name") && strings.Contains(line, "{") {
-		// uv: `{ name = "click" }`, possibly several on one line.
-		var out []string
-		for rest := line; ; {
-			i := strings.Index(rest, "name")
-			if i < 0 {
-				return out
-			}
-			rest = rest[i+len("name"):]
-			_, after, ok := strings.Cut(rest, "=")
-			if !ok {
-				return out
-			}
-			after = strings.TrimSpace(after)
-			if len(after) == 0 || (after[0] != '"' && after[0] != '\'') {
-				rest = after
-				continue
-			}
-			quote := after[0]
-			end := strings.IndexByte(after[1:], quote)
-			if end < 0 {
-				return out
-			}
-			if n := after[1 : 1+end]; n != "" {
-				out = append(out, n)
-			}
-			rest = after[1+end:]
-		}
+// tomlDep is one entry of a record's dependencies: the package, and the version
+// where the file gives one.
+type tomlDep struct{ name, version string }
+
+// tomlDeps reads one line of a `dependencies` array, in either shape it comes
+// in: Cargo's `"bar"`, `"bar 1.0.0"` or `"bar 1.0.0 (registry+https://…)"`, and
+// uv's `{ name = "click", version = "8.1.7", marker = "…" }`. An array written
+// on one line puts several on it.
+//
+// Through the TOML reader rather than by looking for the word: a marker is a
+// string that says `python_full_version` and `implementation_name`.
+func tomlDeps(line string) []tomlDep {
+	line = strings.TrimSpace(line)
+	if !strings.HasPrefix(line, "[") {
+		line = "[" + line + "]"
 	}
-	// Cargo: `"bar"` or `"bar 1.0.0 (registry+https://…)"`, and an inline
-	// array puts several on one line.
-	var out []string
-	for _, part := range strings.Split(strings.Trim(line, "[]"), ",") {
-		part = strings.Trim(strings.TrimSpace(part), `"'`)
-		if part == "" {
-			continue
+	values, err := (&tomlParser{s: line}).array()
+	if err != nil {
+		return nil
+	}
+	var out []tomlDep
+	for _, v := range values {
+		var d tomlDep
+		switch v := v.(type) {
+		case string:
+			fields := strings.Fields(v)
+			if len(fields) > 0 {
+				d.name = fields[0]
+			}
+			if len(fields) > 1 {
+				d.version = fields[1]
+			}
+		case map[string]any:
+			d.name, _ = v["name"].(string)
+			d.version, _ = v["version"].(string)
 		}
-		if fields := strings.Fields(part); len(fields) > 0 {
-			out = append(out, fields[0])
+		if d.name != "" {
+			out = append(out, d)
 		}
 	}
 	return out

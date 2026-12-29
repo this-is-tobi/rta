@@ -55,32 +55,58 @@ func npmLockGraph(data []byte) graph {
 	// and 11.1.0 at `packages/toolkit/node_modules/commander`.
 	type declaration struct{ from, name string }
 	var declared []declaration
-	// Every installed copy by its path — the package installed there, and
-	// its version — for the resolution walks below.
-	//
-	// The package, not the path's last segment: an alias installs lodash at
-	// node_modules/old-lodash, and every declaration and edge naming
-	// old-lodash means that copy of lodash. Named by the path, the graph held
-	// a package the inventory — which reads the entry's name — never lists,
-	// and `audit why lodash` found no route to the copy it reported.
-	packageAt := map[string]string{}
-	installedAt := map[string]string{}
-	aliased := map[string]bool{} // a name some copy is installed under that is not its own
+	// Every installed copy's key by its path, for the resolution walks below.
+	installed := map[string]string{}
 	for path, pkg := range lock.Packages {
-		name, installed := npmPackageName(path)
-		// A `link: true` entry is a symlink into a workspace, not an installed
-		// copy: npm writes `node_modules/@acme/app` pointing at `packages/app`.
-		// Counted as installed it landed in `all`, so stateIndirect marked the
-		// project's own workspace package "indirect".
-		if pkg.Link || !installed {
+		name, inTree := npmPackageName(path)
+		if !inTree {
+			// The root entry ("") and each workspace entry (a path with no
+			// node_modules segment) name what somebody wrote in a package.json,
+			// which is the definition of a direct dependency.
+			for _, set := range []map[string]json.RawMessage{
+				pkg.Dependencies, pkg.DevDependencies, pkg.OptionalDependencies,
+			} {
+				for dep := range set {
+					declared = append(declared, declaration{from: path, name: dep})
+				}
+			}
 			continue
 		}
-		if pkg.Name != "" && pkg.Name != name {
-			aliased[name] = true
+		// The package, not the path's last segment: an alias installs lodash at
+		// node_modules/old-lodash, and every declaration and edge naming
+		// old-lodash means that copy of lodash. Named by the path, the graph
+		// held a package the inventory — which reads the entry's name — never
+		// lists, and `audit why lodash` found no route to the copy it reported.
+		if pkg.Name != "" {
 			name = pkg.Name
 		}
-		packageAt[path] = name
-		all = append(all, ref("npm", name))
+		// A `link: true` entry is a symlink into a workspace, not an installed
+		// copy: npm writes `node_modules/@acme/app` pointing at `packages/app`,
+		// with no version. It is in the way of a lookup all the same: what
+		// stands nearer than the registry's copy is what is loaded. Counted as
+		// installed it landed in `all`, so stateIndirect marked the project's
+		// own workspace package "indirect".
+		installed[path] = at(ref("npm", name), pkg.Version)
+		if !pkg.Link {
+			all = append(all, ref("npm", name))
+		}
+	}
+	walk := lookup{left: lookupBudget, nested: map[string]bool{}}
+	for path := range installed {
+		if name, _ := npmPackageName(path); path != "node_modules/"+name {
+			walk.nested[name] = true
+		}
+	}
+	// What the project asked for before what its packages require: where the
+	// budget does not reach both, the first is the half somebody acts on.
+	a := newAsked()
+	for _, d := range declared {
+		to, ok := walk.npm(installed, d.from, d.name)
+		if !ok {
+			to = ref("npm", d.name)
+		}
+		r, version := copyOf(to)
+		g.direct[r] = true
 		// Only a real version. An entry that records none — npm writes one
 		// for a link, a bundled dependency, or a resolution it could not pin
 		// — would otherwise resolve *successfully* to the empty string, and
@@ -88,65 +114,32 @@ func npmLockGraph(data []byte) graph {
 		// relation takes the pinned branch, matches nothing, and answers
 		// "indirect" for a package the root package.json names. Every sibling
 		// parser already refuses an empty version here.
-		if pkg.Version != "" {
-			installedAt[path] = pkg.Version
+		if version != "" {
+			a.found(r, version)
+		} else {
+			a.missing(r)
 		}
-	}
-	walk := npmWalk{left: npmWalkBudget}
-	// The package a dependency called dep, declared at from, loads: the one
-	// installed where Node finds it. Walked only for a name an alias uses —
-	// every other name is the package it names, and a walk per edge is a
-	// cost the budget is better kept for.
-	packageFor := func(from, dep string) string {
-		if !aliased[dep] {
-			return dep
-		}
-		if at, ok := walk.resolve(packageAt, from, dep); ok {
-			return packageAt[at]
-		}
-		return dep
 	}
 	for path, pkg := range lock.Packages {
-		if pkg.Link {
-			continue
-		}
-		// The root entry ("") and each workspace entry (a path with no
-		// node_modules segment) name what somebody wrote in a package.json,
-		// which is the definition of a direct dependency.
-		if _, installed := npmPackageName(path); !installed {
-			for _, set := range []map[string]json.RawMessage{
-				pkg.Dependencies, pkg.DevDependencies, pkg.OptionalDependencies,
-			} {
-				for dep := range set {
-					g.direct[ref("npm", packageFor(path, dep))] = true
-					declared = append(declared, declaration{from: path, name: dep})
-				}
-			}
-			continue
-		}
-		name, ok := packageAt[path]
-		if !ok {
+		from, ok := installed[path]
+		if !ok || pkg.Link {
 			continue
 		}
 		// devDependencies of an installed package are not installed, so they
 		// are not why anything is in this tree. peerDependencies are, when
 		// they resolve — and an unresolved peer simply has no node of its own
-		// for the chain to reach.
+		// for the chain to reach: another copy of it, out of this package's
+		// reach, is not the one it loads.
 		for _, set := range []map[string]json.RawMessage{
 			pkg.Dependencies, pkg.OptionalDependencies, pkg.PeerDependencies,
 		} {
 			for dep := range set {
-				g.require(ref("npm", name), ref("npm", packageFor(path, dep)))
+				to, ok := walk.npm(installed, path, dep)
+				if !ok {
+					to = ref("npm", dep)
+				}
+				g.require(from, to)
 			}
-		}
-	}
-	a := newAsked()
-	for _, d := range declared {
-		r := ref("npm", packageFor(d.from, d.name))
-		if at, ok := walk.resolve(installedAt, d.from, d.name); ok {
-			a.found(r, installedAt[at])
-		} else {
-			a.missing(r)
 		}
 	}
 	a.apply(&g)
@@ -158,7 +151,8 @@ func npmLockGraph(data []byte) graph {
 	return g
 }
 
-// npmWalk resolves declarations by Node's own lookup, within a budget.
+// lookup resolves what a manifest names by Node's own rule, within a budget:
+// the declarations of the project, and what each installed copy requires.
 //
 // **The budget is the file's shape, not its size.** Each step up builds the
 // path of one more ancestor to look in, so a declaration costs its manifest's
@@ -169,37 +163,51 @@ func npmLockGraph(data []byte) graph {
 // it by six, so a lockfile of a few hundred kilobytes, on a checkout audit.deps
 // reads over MCP with no grant, held the call for minutes. A real lockfile
 // builds well under a megabyte of these paths; one that spends the budget
-// gets the rest of its declarations unresolved and the walk marked cut.
-type npmWalk struct {
+// gets the rest of its declarations unresolved and the lookup marked cut.
+type lookup struct {
 	left int  // bytes of candidate paths still to be built
 	cut  bool // a resolution was abandoned for the budget
+	// nested names what is installed anywhere but at the top of the tree. For
+	// any other name the top is the only place to look, whoever asks, and a
+	// walk per edge is a cost the budget is better kept for.
+	nested map[string]bool
 }
 
-// npmWalkBudget is what one lockfile's resolutions may build between them.
-const npmWalkBudget = 32 << 20
+// lookupBudget is what one lockfile's resolutions may build between them.
+const lookupBudget = 32 << 20
 
-// resolve finds the copy one manifest's declaration resolved to, by walking
+// spend takes the cost of a path from the budget, and reports whether there
+// was that much left. Asked before the path is built, so the step that would
+// overspend costs nothing.
+func (w *lookup) spend(cost int) bool {
+	if cost > w.left {
+		w.left, w.cut = 0, true
+		return false
+	}
+	w.left -= cost
+	return true
+}
+
+// npm finds the copy one manifest's declaration resolved to, by walking
 // Node's own lookup: the nearest node_modules holding the name, starting beside
 // the manifest that declared it and rising to the root. `from` is the
 // manifest's own key — "" for the root, "packages/app" for a workspace, an
-// installed copy's path for what it requires. It returns the copy's key in
-// installed.
-func (w *npmWalk) resolve(installed map[string]string, from, name string) (string, bool) {
+// installed copy's path for what it requires. It returns what installed holds
+// there.
+func (w *lookup) npm(installed map[string]string, from, name string) (string, bool) {
+	if !w.nested[name] {
+		from = ""
+	}
 	for dir := from; ; {
-		// Counted before it is built, so the step that would overspend costs
-		// nothing.
-		cost := len(dir) + len("/node_modules/") + len(name)
-		if cost > w.left {
-			w.left, w.cut = 0, true
+		if !w.spend(len(dir) + len("/node_modules/") + len(name)) {
 			return "", false
 		}
-		w.left -= cost
 		key := "node_modules/" + name
 		if dir != "" {
 			key = dir + "/" + key
 		}
-		if _, ok := installed[key]; ok {
-			return key, true
+		if node, ok := installed[key]; ok {
+			return node, true
 		}
 		if dir == "" {
 			return "", false
@@ -319,8 +327,8 @@ func pnpmGraph(text string) graph {
 				continue
 			}
 			if c, ok := pnpmComponent(key, ""); ok {
-				entry = ref("npm", c.name)
-				all = append(all, entry)
+				entry = at(ref("npm", c.name), c.version)
+				all = append(all, ref("npm", c.name))
 			} else {
 				entry = ""
 			}
@@ -366,10 +374,18 @@ func pnpmGraph(text string) graph {
 				importing = ref("npm", name)
 				resolved(val)
 			} else {
+				// A value that is not a version is a directory, a tarball or
+				// a repository, none of which is a copy the inventory lists:
+				// the name alone, so that the registry's copy of it is not
+				// said to be the one required.
+				to, version := ref("npm", name), pnpmVersion(val)
 				if c, ok := pnpmAlias(val); ok {
-					name = c.name
+					to, version = ref("npm", c.name), c.version
 				}
-				g.require(entry, ref("npm", name))
+				if !isVersionish(version) {
+					version = ""
+				}
+				g.require(entry, at(to, version))
 			}
 		case 8:
 			// An importer's dependency states which version satisfied it —
@@ -434,19 +450,30 @@ func pnpmAlias(val string) (component, bool) {
 //
 //	v1      "express@^4.17.1":        then    dependencies:\n    qs "6.7.0"
 //	berry   "express@npm:^4.17.1":    then    dependencies:\n    qs: "npm:6.7.0"
+//
+// **The range is the entry's own key**: `qs "6.7.0"` under a package is
+// satisfied by the entry whose specs hold qs@6.7.0, and that entry's version is
+// the copy. Collected as the file is read and looked up at the end, because an
+// entry can come before or after what wants it. A range no entry has for a key,
+// which a `resolutions` override leaves behind, is answered as a format that
+// states no copy is.
 func yarnGraph(text string) graph {
 	g := newGraph()
-	entry, workspace, inDeps := "", false, false
-	var all []string
-	// Berry states a workspace's dependency as the *spec* it asked for
-	// (`express: "npm:^4.17.1"`), and the lockfile's own entry keys are those
-	// specs — so `express@npm:^4.17.1` names the entry whose `version:` is the
-	// copy the project got. Collected as the file is read and resolved at the
-	// end, because an entry can appear before or after the workspace that
-	// wants it.
-	wantedSpec := map[string]string{} // "name@range" -> name
-	specVersion := map[string]string{}
-	current := []string(nil)
+	type yarnEntry struct {
+		ref, version string
+		// workspace marks the project's own package. What it requires is what
+		// the project asked for — the one place a yarn.lock states it.
+		workspace bool
+	}
+	type yarnDep struct {
+		from      *yarnEntry
+		name, rng string // as written: under an alias, the name is not the package's
+	}
+	var entries []*yarnEntry
+	var deps []yarnDep
+	bySpec := map[string]*yarnEntry{}
+	var entry *yarnEntry
+	inDeps := false
 
 	for _, raw := range strings.Split(text, "\n") {
 		trimmed := strings.TrimSpace(raw)
@@ -454,53 +481,42 @@ func yarnGraph(text string) graph {
 			continue
 		}
 		if raw[0] != ' ' && raw[0] != '\t' {
-			entry, workspace, inDeps, current = "", false, false, nil
+			entry, inDeps = nil, false
 			if !strings.HasSuffix(trimmed, ":") {
 				continue
 			}
-			specs := strings.Split(strings.TrimSuffix(trimmed, ":"), ",")
-			for _, one := range specs {
+			var specs []string
+			for _, one := range strings.Split(strings.TrimSuffix(trimmed, ":"), ",") {
 				if one = strings.Trim(strings.TrimSpace(one), `'"`); one != "" {
-					current = append(current, one)
+					specs = append(specs, one)
 				}
 			}
-			spec := ""
-			if len(current) > 0 {
-				spec = current[0]
-			}
-			if spec == "__metadata" {
+			if len(specs) == 0 || specs[0] == "__metadata" {
 				continue
 			}
-			at := specSeparator(spec)
-			if at <= 0 {
+			sep := specSeparator(specs[0])
+			if sep <= 0 {
 				continue
 			}
-			name := spec[:at]
-			if strings.HasPrefix(spec[at+1:], "workspace:") {
-				// The project's own package. What it requires is what the
-				// project asked for — the one place a yarn.lock states it.
-				entry, workspace = name, true
-				continue
-			}
-			if real, _, ok := npmAlias(spec[at+1:]); ok {
+			name, rng := specs[0][:sep], specs[0][sep+1:]
+			if real, _, ok := npmAlias(rng); ok {
 				name = real
 			}
-			entry = ref("npm", name)
-			all = append(all, entry)
+			entry = &yarnEntry{ref: ref("npm", name), workspace: strings.HasPrefix(rng, "workspace:")}
+			entries = append(entries, entry)
+			for _, one := range specs {
+				bySpec[one] = entry
+			}
 			continue
 		}
-		if entry == "" && !workspace {
+		if entry == nil {
 			continue
 		}
 		switch indentOf(raw) {
 		case 2:
-			if key, val, ok := strings.Cut(trimmed, ":"); ok && strings.TrimSpace(key) == "version" {
-				// Recorded against every spec this entry answers to, so a
-				// workspace's declared range can be matched to what satisfied it.
-				v := strings.Trim(strings.TrimSpace(val), `'"`)
-				for _, one := range current {
-					specVersion[one] = v
-				}
+			// `version "6.7.0"` (v1) or `version: 6.7.0` (berry).
+			if val, ok := strings.CutPrefix(trimmed, "version"); ok && entry.version == "" {
+				entry.version = strings.Trim(strings.TrimSpace(strings.TrimPrefix(val, ":")), `'"`)
 			}
 			switch strings.TrimPrefix(trimmed, "\"") {
 			case "dependencies:", "optionalDependencies:", "dependencies\":":
@@ -523,33 +539,52 @@ func yarnGraph(text string) graph {
 			if name == "" {
 				continue
 			}
-			// Under an alias, `string-width-cjs "npm:string-width@^4.2.0"`,
-			// the package required is the one the value names.
-			pkg := name
-			if real, _, ok := npmAlias(strings.TrimPrefix(value, ":")); ok {
-				pkg = real
-			}
-			if workspace {
-				g.direct[ref("npm", pkg)] = true
-				// The range this workspace asked for, verbatim, so the entry
-				// that answers it can be found below — keyed as the entry is,
-				// by the name asked for.
-				if _, rng, ok := strings.Cut(trimmed, ":"); ok {
-					rng = strings.Trim(strings.TrimSpace(rng), `'"`)
-					if rng != "" {
-						wantedSpec[name+"@"+rng] = pkg
-					}
-				}
-			} else {
-				g.require(entry, ref("npm", pkg))
-			}
+			rng := strings.Trim(strings.TrimSpace(strings.TrimPrefix(value, ":")), `'"`)
+			deps = append(deps, yarnDep{from: entry, name: name, rng: rng})
 		}
 	}
-	for spec, name := range wantedSpec {
-		if v, ok := specVersion[spec]; ok && v != "" {
-			g.pin(ref("npm", name), v)
+
+	held, a := newCopies(), newAsked()
+	var all []string
+	for _, e := range entries {
+		if !e.workspace {
+			held.add(e.ref, e.version)
+			all = append(all, e.ref)
 		}
 	}
+	for _, d := range deps {
+		// Under an alias, `string-width-cjs "npm:string-width@^4.2.0"`, the
+		// package required is the one the value names.
+		pkg := ref("npm", d.name)
+		if real, _, ok := npmAlias(d.rng); ok {
+			pkg = ref("npm", real)
+		}
+		meant := []string{pkg}
+		to, ok := bySpec[d.name+"@"+d.rng]
+		if !ok {
+			// Berry wrote a registry's range without its protocol in a
+			// dependency before it did in a key.
+			to, ok = bySpec[d.name+"@npm:"+d.rng]
+		}
+		switch {
+		case ok:
+			meant = []string{at(to.ref, to.version)}
+		case !strings.HasPrefix(d.rng, "workspace:"):
+			meant = held.named(pkg, "")
+		}
+		if !d.from.workspace {
+			g.link([]string{at(d.from.ref, d.from.version)}, meant)
+			continue
+		}
+		r, version := copyOf(meant[0])
+		g.direct[r] = true
+		if ok && version != "" {
+			a.found(r, version)
+		} else {
+			a.missing(r)
+		}
+	}
+	a.apply(&g)
 	if len(g.direct) > 0 {
 		g.stateIndirect(all)
 	}
@@ -577,14 +612,14 @@ func bunGraph(data []byte) graph {
 		return graph{}
 	}
 	g := newGraph()
-	// Recorded against the workspace that asked, for the reason npmLockGraph
-	// gives at length: one copy is hoisted and the rest are nested, so the
-	// hoisted one is not necessarily the one any given workspace asked for.
-	// name is the key the declaration is made under, which is the key bun
-	// installs it under too; pkg is the package it names, which differs from
-	// it under an alias.
+	// Recorded against what asked, for the reason npmLockGraph gives at
+	// length: one copy is hoisted and the rest are nested, so the hoisted one
+	// is not necessarily the one any given workspace or package gets. name is
+	// the key the declaration is made under, which is the key bun installs it
+	// under too; pkg is the package it names, which differs from it under an
+	// alias.
 	type declaration struct{ owner, name, pkg string }
-	var declared []declaration
+	var declared, required []declaration
 	for path, ws := range lock.Workspaces {
 		// The root workspace's copies are the hoisted ones — bun writes them
 		// under the bare name, never under the root package's name. Verified
@@ -605,8 +640,9 @@ func bunGraph(data []byte) graph {
 		}
 	}
 	var all []string
-	// Every resolved copy by its lockfile key, for bunResolve.
-	installedAt := map[string]string{}
+	// Every resolved copy by its lockfile key, for lookup.bun.
+	installed := map[string]string{}
+	walk := lookup{left: lookupBudget, nested: map[string]bool{}}
 	for key, entry := range lock.Packages {
 		if len(entry) == 0 {
 			continue
@@ -616,12 +652,21 @@ func bunGraph(data []byte) graph {
 			continue
 		}
 		name, version, ok := bunSpec(spec)
-		if !ok || !isVersionish(version) {
-			continue // a workspace, not a package
+		if !ok {
+			continue
 		}
-		from := ref("npm", name)
-		all = append(all, from)
-		installedAt[key] = version
+		// The name it is installed under is the last of the key's, and the
+		// whole of it at the top.
+		if holder, last := bunHolder(key); holder != "" {
+			walk.nested[last] = true
+		}
+		if !isVersionish(version) {
+			// A workspace, not a package: in the way of a lookup all the same.
+			installed[key] = ref("npm", name)
+			continue
+		}
+		all = append(all, ref("npm", name))
+		installed[key] = at(ref("npm", name), version)
 		if len(entry) < 3 {
 			continue
 		}
@@ -637,23 +682,31 @@ func bunGraph(data []byte) graph {
 			meta.Dependencies, meta.OptionalDependencies, meta.PeerDependencies,
 		} {
 			for dep, rng := range set {
-				g.require(from, ref("npm", bunDependency(dep, rng)))
+				required = append(required, declaration{owner: key, name: dep, pkg: bunDependency(dep, rng)})
 			}
 		}
 	}
 	a := newAsked()
 	for _, d := range declared {
-		r := ref("npm", d.pkg)
-		if version, ok := bunResolve(installedAt, d.owner, d.name); ok {
-			a.found(r, version)
+		to, _ := walk.bun(installed, d.owner, d.name)
+		if _, version := copyOf(to); version != "" {
+			a.found(ref("npm", d.pkg), version)
 		} else {
-			a.missing(r)
+			a.missing(ref("npm", d.pkg))
 		}
+	}
+	for _, d := range required {
+		to, ok := walk.bun(installed, d.owner, d.name)
+		if !ok {
+			to = ref("npm", d.pkg)
+		}
+		g.require(installed[d.owner], to)
 	}
 	a.apply(&g)
 	if len(g.direct) > 0 {
 		g.stateIndirect(all)
 	}
+	g.truncated = g.truncated || walk.cut
 	return g
 }
 
@@ -670,19 +723,52 @@ func bunDependency(dep string, rng json.RawMessage) string {
 	return dep
 }
 
-// bunResolve finds the copy one workspace's declaration resolved to.
+// bun finds the copy one declaration resolved to, by the key bun writes it
+// under in installed: Node's lookup again, over keys that leave node_modules
+// out.
 //
 // bun keys a hoisted package by its bare name and every other copy by the
 // *package name* of whatever holds it — "commander" against
-// "@acme/toolkit/commander", not by the workspace's directory. So a
-// workspace's own copy is looked for under its name first, and the hoisted one
-// answers when it did not need a copy of its own.
-func bunResolve(installedAt map[string]string, owner, name string) (string, bool) {
-	if owner != "" {
-		if version, ok := installedAt[owner+"/"+name]; ok {
-			return version, true
-		}
+// "@acme/toolkit/commander", not by the workspace's directory — and one held
+// deeper by every holder down to it. So a copy is looked for under the key of
+// what asks, then under each of its holders in turn, and the hoisted one
+// answers when none of them needed a copy of its own.
+func (w *lookup) bun(installed map[string]string, owner, name string) (string, bool) {
+	if !w.nested[name] {
+		owner = ""
 	}
-	version, ok := installedAt[name]
-	return version, ok
+	for {
+		if !w.spend(len(owner) + len("/") + len(name)) {
+			return "", false
+		}
+		key := name
+		if owner != "" {
+			key = owner + "/" + name
+		}
+		if node, ok := installed[key]; ok {
+			return node, true
+		}
+		if owner == "" {
+			return "", false
+		}
+		owner, _ = bunHolder(owner)
+	}
+}
+
+// bunHolder divides a bun.lock key into the key of what holds the copy, empty
+// at the top, and the name the copy is installed under. A scope is one name
+// with what follows it: "@acme/toolkit/commander" is held by @acme/toolkit,
+// and "@acme" holds nothing.
+func bunHolder(key string) (holder, name string) {
+	i := strings.LastIndexByte(key, '/')
+	if i < 0 {
+		return "", key
+	}
+	if j := strings.LastIndexByte(key[:i], '/'); key[j+1] == '@' {
+		i = j
+	}
+	if i < 0 {
+		return "", key
+	}
+	return key[:i], key[i+1:]
 }

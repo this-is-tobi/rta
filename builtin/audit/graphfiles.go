@@ -35,6 +35,10 @@ import (
 //	                  to need care, and an SBOM's producer had the real
 //	                  graph — see the native commands the report names.
 //
+// An edge names the copy it reaches in every one of them but three.
+// poetry.lock and requirements.txt can hold two versions of a package and name
+// it alone, and Gemfile.lock and composer.lock name it alone and hold one.
+//
 // Every one of these is a line or token scanner over a file a program wrote.
 // None of them pulls in a YAML or TOML dependency, for lockfiles.go's reason:
 // a generated file has a rigid shape, and a scanner that reads the two things
@@ -99,9 +103,48 @@ func (g *graph) full() bool {
 	return false
 }
 
-// require records one edge, ignoring the self-edges some formats emit for a
-// workspace that depends on a sibling by its own name, and ignoring an edge
-// this graph already has.
+// require records one edge the file states. Stated wins over unsaid: a second
+// manifest that names the copy answers what the first left open.
+func (g *graph) require(from, to string) {
+	if !g.add(from, to) {
+		delete(g.unsaid, edge{from, to})
+	}
+}
+
+// mayRequire records an edge the file leaves open: from requires this package,
+// and this copy is one of those it can mean.
+func (g *graph) mayRequire(from, to string) {
+	if g.add(from, to) {
+		g.unsaid[edge{from, to}] = true
+	}
+}
+
+// link records that one of the copies from can mean requires one of the copies
+// to can mean, as copies.named lists them: stated where each is one copy, and
+// between all of them as unsaid otherwise.
+//
+// The file decides how many copies there are on each side and how often it
+// repeats a line, so an edge that is already here ends it — the first is only
+// ever added together with the rest — and so does a spent budget.
+func (g *graph) link(from, to []string) {
+	if len(from) == 1 && len(to) == 1 {
+		g.require(from[0], to[0])
+		return
+	}
+	for _, f := range from {
+		for _, t := range to {
+			known := g.count
+			g.mayRequire(f, t)
+			if g.count == known && f != t {
+				return
+			}
+		}
+	}
+}
+
+// add records one edge and reports whether it is new, ignoring the self-edges
+// some formats emit for a workspace that depends on a sibling by its own name,
+// and ignoring an edge this graph already has.
 //
 // Deduplicated because the same edge arrives by ordinary routes, not odd
 // ones: an npm package naming a dependency in both `dependencies` and
@@ -118,19 +161,19 @@ func (g *graph) full() bool {
 // thousand, and around twenty at the edge bound, before any walk. Past it a
 // package's list gets the set after all, which is the cost of a list that
 // long anyway.
-func (g *graph) require(from, to string) {
+func (g *graph) add(from, to string) bool {
 	if from == "" || to == "" || from == to || g.full() {
-		return
+		return false
 	}
 	if set := g.wide[from]; set != nil {
 		if set[to] {
-			return
+			return false
 		}
 		set[to] = true
 	} else {
 		for _, existing := range g.requires[from] {
 			if existing == to {
-				return
+				return false
 			}
 		}
 	}
@@ -149,9 +192,10 @@ func (g *graph) require(from, to string) {
 	if g.up != nil {
 		g.up.parents = nil // stale now; the next walk rebuilds it
 	}
+	return true
 }
 
-// wideList is how long a package's dependency list grows before require
+// wideList is how long a package's dependency list grows before add
 // stops scanning it. Several times the longest a real package declares.
 const wideList = 256
 
@@ -194,9 +238,14 @@ func goModGraph(text string) graph {
 // the Gemfile itself asked for.
 //
 // Four spaces is a gem, six is one of its requirements — the same grammar
-// parseGemfileLock reads the versions out of.
+// parseGemfileLock reads the versions out of. A requirement carries a range and
+// Bundler locks one version of a gem, so the copy is the one that is listed.
 func gemfileGraph(text string) graph {
 	g := newGraph()
+	held, a := newCopies(), newAsked()
+	type requirement struct{ from, to string }
+	var required []requirement
+	var declared []string
 	const (
 		none = iota
 		specs
@@ -234,22 +283,31 @@ func gemfileGraph(text string) graph {
 			name, _, _ := strings.Cut(trimmed, " ")
 			name = strings.TrimSuffix(name, "!")
 			if name != "" {
-				g.direct[ref("RubyGems", name)] = true
+				declared = append(declared, ref("RubyGems", name))
 			}
 		case specs:
-			name, _, ok := strings.Cut(trimmed, " (")
+			name, rest, ok := strings.Cut(trimmed, " (")
 			if !ok {
 				name = trimmed
 			}
 			switch indentOf(raw) {
 			case 4:
-				entry = ref("RubyGems", name)
-				all = append(all, entry)
+				r := ref("RubyGems", name)
+				entry = held.add(r, gemVersion(rest))
+				all = append(all, r)
 			case 6:
-				g.require(entry, ref("RubyGems", name))
+				required = append(required, requirement{entry, ref("RubyGems", name)})
 			}
 		}
 	}
+	for _, q := range required {
+		g.link([]string{q.from}, held.named(q.to, ""))
+	}
+	for _, r := range declared {
+		g.direct[r] = true
+		a.among(held, r, "")
+	}
+	a.apply(&g)
 	if len(g.direct) > 0 {
 		g.stateIndirect(all)
 	}
@@ -268,11 +326,16 @@ func composerGraph(data []byte) graph {
 		return graph{}
 	}
 	g := newGraph()
-	for _, p := range append(append([]composerGraphPkg{}, lock.Packages...), lock.PackagesDev...) {
+	held := newCopies()
+	all := append(append([]composerGraphPkg{}, lock.Packages...), lock.PackagesDev...)
+	for _, p := range all {
+		held.add(ref("Packagist", p.Name), composerVersion(p.Version))
+	}
+	for _, p := range all {
 		if p.Name == "" {
 			continue
 		}
-		from := ref("Packagist", p.Name)
+		from := at(ref("Packagist", p.Name), composerVersion(p.Version))
 		for dep := range p.Require {
 			// php, ext-*, lib-* and composer-* are platform requirements, not
 			// packages — Packagist has never heard of them and a chain running
@@ -280,7 +343,7 @@ func composerGraph(data []byte) graph {
 			if !strings.Contains(dep, "/") {
 				continue
 			}
-			g.require(from, ref("Packagist", dep))
+			g.link([]string{from}, held.named(ref("Packagist", dep), ""))
 		}
 	}
 	return g
@@ -288,6 +351,7 @@ func composerGraph(data []byte) graph {
 
 type composerGraphPkg struct {
 	Name    string                     `json:"name"`
+	Version string                     `json:"version"`
 	Require map[string]json.RawMessage `json:"require"`
 }
 
@@ -306,9 +370,15 @@ type composerGraphPkg struct {
 // `# via -r <file>` means the project asked for it. `# via <package>` is an
 // edge. A file with no annotations produces the zero graph, which is the
 // truthful answer for the two shapes that record nothing.
+//
+// The annotation hangs under one pin, so a file resolved for several Pythons
+// states which copy of a package is required, and names what requires it alone.
 func requirementsGraph(text string) graph {
 	g := newGraph()
-	pkg := ""
+	held, a := newCopies(), newAsked()
+	type annotation struct{ from, to string }
+	var required []annotation
+	pkg, version := "", ""
 	var all []string
 	// inVia gates the continuation lines. pip-compile writes the first source
 	// after `# via` and any further ones on their own indented comment lines
@@ -355,11 +425,12 @@ func requirementsGraph(text string) graph {
 				// named after a filename and, in a file mixing both shapes,
 				// left genuinely direct dependencies to be marked indirect.
 				g.direct[ref("PyPI", pkg)] = true
+				a.among(held, ref("PyPI", pkg), version)
 				continue
 			}
 			for _, src := range strings.Split(body, ",") {
 				if src = strings.TrimSpace(src); src != "" {
-					g.require(ref("PyPI", src), ref("PyPI", pkg))
+					required = append(required, annotation{ref("PyPI", src), at(ref("PyPI", pkg), version)})
 				}
 			}
 			continue
@@ -369,19 +440,20 @@ func requirementsGraph(text string) graph {
 			pkg = ""
 			continue
 		}
-		name, _, ok := strings.Cut(line, "==")
-		if !ok {
+		// The reader the inventory goes through, so that both name one copy.
+		pinned := parseRequirements(line, "")
+		if len(pinned) == 0 {
 			pkg = ""
 			continue
 		}
-		if i := strings.IndexAny(name, "[ \t"); i >= 0 {
-			name = name[:i]
-		}
-		pkg = strings.TrimSpace(name)
-		if pkg != "" {
-			all = append(all, ref("PyPI", pkg))
-		}
+		pkg, version = pinned[0].name, pinned[0].version
+		held.add(ref("PyPI", pkg), version)
+		all = append(all, ref("PyPI", pkg))
 	}
+	for _, q := range required {
+		g.link(held.named(q.from, ""), []string{q.to})
+	}
+	a.apply(&g)
 	// A file with no annotations is a hand-written list or a `pip freeze`, and
 	// neither records the distinction. Saying nothing is the truthful answer:
 	// "every line is direct" is right for one of those shapes and badly wrong
@@ -440,14 +512,15 @@ func sbomGraph(data []byte) graph {
 		}
 		r := ref(got.ecosystem, got.name)
 		all = append(all, r)
+		node := at(r, got.version)
 		if c.BOMRef != "" {
-			byRef[c.BOMRef] = r
+			byRef[c.BOMRef] = node
 		}
 		if c.PURL != "" {
-			byRef[c.PURL] = r
+			byRef[c.PURL] = node
 		}
 	}
-	g := newGraph()
+	g, a := newGraph(), newAsked()
 	root := b.Metadata.Component.BOMRef
 	for _, d := range b.Dependencies {
 		from, known := byRef[d.Ref]
@@ -457,7 +530,13 @@ func sbomGraph(data []byte) graph {
 				continue
 			}
 			if d.Ref == root && root != "" {
-				g.direct[to] = true
+				r, version := copyOf(to)
+				g.direct[r] = true
+				if version != "" {
+					a.found(r, version)
+				} else {
+					a.missing(r)
+				}
 				continue
 			}
 			if known {
@@ -465,6 +544,7 @@ func sbomGraph(data []byte) graph {
 			}
 		}
 	}
+	a.apply(&g)
 	if len(g.direct) > 0 {
 		g.stateIndirect(all)
 	}

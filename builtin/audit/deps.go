@@ -157,12 +157,10 @@ const (
 // see graph.go's first rule.
 func whereFrom(inv inventory, c component) string {
 	r := ref(c.ecosystem, c.name)
-	chains := inv.structure.via(r, maxWhyChains, maxWhyDepth)
-	// A tree holding two copies of one package makes every name-keyed
-	// statement about it a statement about *both*, chains included: the file
-	// records that express requires qs, not which qs. Said out loud rather
-	// than left for the reader to assume otherwise, because "pulled in by
-	// express" reads as a fact about the version in front of them.
+	chains := inv.structure.via(at(r, c.version), maxWhyChains, maxWhyDepth)
+	// Another copy of the package is in the tree, and what pulled this one in
+	// has nothing to do with that one. Said out loud, because the name is what
+	// people go looking for, and the first qs they find need not be this one.
 	copies := ""
 	if inv.ambiguous[r] {
 		copies = "one of " + strconv.Itoa(inv.versionCount(r)) + " copies here"
@@ -177,15 +175,15 @@ func whereFrom(inv inventory, c component) string {
 		case len(chains) == 0:
 			return "indirect"
 		case copies != "":
-			return "indirect, " + copies + ", " + renderChains(chains)
+			return "indirect, " + copies + ", " + inv.renderChains(chains)
 		}
-		return "indirect, " + renderChains(chains)
+		return "indirect, " + inv.renderChains(chains)
 	}
 	switch {
 	case len(chains) > 0 && copies != "":
-		return copies + ", " + renderChains(chains)
+		return copies + ", " + inv.renderChains(chains)
 	case len(chains) > 0:
-		return renderChains(chains)
+		return inv.renderChains(chains)
 	case copies != "":
 		return copies
 	}
@@ -207,16 +205,46 @@ func (inv inventory) versionCount(r string) int { return inv.copies[r] }
 // The target is dropped from the end of each: the finding already names the
 // package, and repeating it at the end of every chain is noise in the one
 // cell that has the least room.
-func renderChains(chains [][]string) string {
-	parts := make([]string, 0, len(chains))
+//
+// A chain with a step its lockfile leaves open is set apart from the ones that
+// are stated, and says why it is only a maybe: read as a fact, it is somebody
+// upgrading a package that has nothing to do with this copy.
+func (inv inventory) renderChains(chains [][]string) string {
+	var stated, open []string
 	for _, chain := range chains {
 		names := make([]string, 0, len(chain)-1)
-		for _, r := range chain[:len(chain)-1] {
-			names = append(names, refName(r))
+		unsaid := false
+		for i, node := range chain[:len(chain)-1] {
+			names = append(names, inv.label(node))
+			unsaid = unsaid || inv.structure.unsaid[edge{node, chain[i+1]}]
 		}
-		parts = append(parts, strings.Join(names, " → "))
+		if one := strings.Join(names, " → "); unsaid {
+			open = append(open, one)
+		} else {
+			stated = append(stated, one)
+		}
 	}
-	return "pulled in by " + strings.Join(parts, "; also by ")
+	var out []string
+	if len(stated) > 0 {
+		out = append(out, "pulled in by "+strings.Join(stated, "; also by "))
+	}
+	if len(open) > 0 {
+		out = append(out, "perhaps by "+strings.Join(open, " or ")+", since "+unsaidCopy)
+	}
+	return strings.Join(out, "; ")
+}
+
+// unsaidCopy is why an edge is not stated about the copy in hand.
+const unsaidCopy = "the lockfile names the package and not which copy"
+
+// label is a copy as a chain names it: its package, with the version where the
+// tree holds more than one and the name would leave the reader to guess.
+func (inv inventory) label(node string) string {
+	r, version := copyOf(node)
+	if version == "" || !inv.ambiguous[r] {
+		return refName(r)
+	}
+	return refName(r) + " " + version
 }
 
 // gradeProvenance says what the manifests could not explain, and names the
@@ -249,7 +277,7 @@ func gradeProvenance(r *findings.Report, affected []component, inv inventory) {
 		if inv.relation(c) == relDirect {
 			continue
 		}
-		if len(g.via(ref(c.ecosystem, c.name), 1, maxWhyDepth)) == 0 && !g.walksCut() {
+		if len(g.via(at(ref(c.ecosystem, c.name), c.version), 1, maxWhyDepth)) == 0 && !g.walksCut() {
 			unexplained = append(unexplained, c)
 		}
 	}

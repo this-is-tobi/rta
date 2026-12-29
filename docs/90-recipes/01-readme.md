@@ -143,7 +143,7 @@ rta audit deps -o md >> release-notes.md
 rta audit why some-package
 ```
 
-`audit deps` checks what you already declare against [OSV](../95-reference/10-glossary.md#acronyms), and each hit says whether **you** asked for that package or something else pulled it in — which is the difference between a fix you make and a fix you wait for. `audit why` draws the whole route from the lockfile.
+`audit deps` checks what you already declare against [OSV](../95-reference/10-glossary.md#acronyms), and each hit says whether **you** asked for that package or something else pulled it in — which is the difference between a fix you make and a fix you wait for. `audit why` draws the whole route from the lockfile, one tree for each copy of a package the project holds twice.
 
 ## Dependency findings in code scanning
 
