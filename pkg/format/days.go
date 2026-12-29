@@ -1,7 +1,7 @@
 package format
 
 import (
-	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -28,7 +28,7 @@ func ParseWindow(raw string) (time.Duration, error) {
 	}
 	d, err := ParseDuration(raw)
 	if err != nil {
-		return 0, errors.New("not a window: " + raw)
+		return 0, fmt.Errorf("not a window: %s: %w", raw, err)
 	}
 	if negative {
 		return -d, nil

@@ -143,8 +143,8 @@ func TestParseDueMonthDayLooksAheadForLeapDays(t *testing.T) {
 func TestDueFormsAreAllRead(t *testing.T) {
 	now := time.Date(2026, 10, 5, 15, 0, 0, 0, time.UTC)
 	_, err := ParseDue("whenever", now)
-	if err == nil || !strings.Contains(err.Error(), DueForms) {
-		t.Fatalf("the refusal = %v, want it to carry %q", err, DueForms)
+	if err == nil || !strings.Contains(err.Error(), "unrecognized due date") {
+		t.Fatalf("the refusal = %v, want it to say so", err)
 	}
 	// What DueForms names, each as a form ParseDue reads: a weekday by its
 	// whole name or three letters, a full date as its digits.

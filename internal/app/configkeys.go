@@ -278,9 +278,9 @@ func hooksUsageKeepKey() configKey {
 // against the bounds each one's parse names.
 func keptForKey(name, example, def, help string, least, most time.Duration, parse func(string) (time.Duration, error),
 	field func(*config.Config) *string) configKey {
+	takes := "a length of time from " + format.FormatDuration(least) + " to " + format.FormatDuration(most)
 	return configKey{
-		Name: name, Help: help, Example: example, Default: def,
-		Takes: "a length of time from " + format.FormatDuration(least) + " to " + format.FormatDuration(most),
+		Name: name, Help: help, Example: example, Default: def, Takes: takes,
 		parse: func(values []string) (any, *view.Error) {
 			if verr := oneValue(name, example, values); verr != nil {
 				return nil, verr
@@ -292,7 +292,7 @@ func keptForKey(name, example, def, help string, least, most time.Duration, pars
 				return nil, view.Errorf("core.config.set.range", "%s %s", name, err.Error()).
 					WithHint("write it as `rta config set " + name + " " + example + "`")
 			case err != nil || d == 0:
-				return nil, view.Errorf("core.config.set.type", "%s takes a length of time, such as %s", name, example).
+				return nil, view.Errorf("core.config.set.type", "%s takes %s, with its unit", name, takes).
 					WithHint("write it as `rta config set " + name + " " + example + "`")
 			}
 			return format.FormatDuration(d), nil

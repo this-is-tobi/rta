@@ -289,7 +289,7 @@ func ParseDue(raw string, now time.Time) (*time.Time, error) {
 	if t, err := time.Parse(time.RFC3339, raw); err == nil {
 		return &t, nil
 	}
-	return nil, fmt.Errorf("unrecognized due date %q (try %s)", raw, DueForms)
+	return nil, fmt.Errorf("unrecognized due date %q", raw)
 }
 
 // nextMonthDay is the first date on or after today that falls on month and day.

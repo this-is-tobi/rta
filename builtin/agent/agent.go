@@ -2606,8 +2606,11 @@ func parseSince(raw, code string) (time.Time, string, *view.Error) {
 		return time.Time{}, "", view.Errorf(code,
 			"%q is written as a date, but its %s is out of range", raw, field).WithHint(timefmt.RangeHint)
 	}
-	return time.Time{}, "", view.Errorf(code,
-		"%q is not a time this understands", raw).
+	wrong := "is not a time this understands"
+	if _, err := format.ParseWindow(raw); errors.Is(err, format.ErrNoUnit) {
+		wrong = "is a number with no unit"
+	}
+	return time.Time{}, "", view.Errorf(code, "%q %s", raw, wrong).
 		WithHint("`today` or `yesterday`, a span back from now (`2h`, `15m`, `3d`), a day (`2026-08-30`), " +
 			"or an exact instant (`2026-08-30T14:00:00Z`)")
 }

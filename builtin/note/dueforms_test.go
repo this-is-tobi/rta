@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/itemstore"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -162,7 +163,7 @@ func TestAddTakesTheDueFormsItsHelpLists(t *testing.T) {
 		}
 	}
 	_, err := runAdd(context.Background(), req(map[string]any{"title": "x", "due": "whenever"}, false))
-	if ve := view.AsError(err, "x"); ve.Code != "note.add.baddue" || !strings.Contains(ve.Message, "+3d") {
+	if ve := view.AsError(err, "x"); ve.Code != "note.add.baddue" || !strings.Contains(ve.Hint, itemstore.DueForms) || strings.Contains(ve.Message, "+3d") {
 		t.Errorf("a due date that is none = %+v", ve)
 	}
 	for _, c := range Plugin().Capabilities {

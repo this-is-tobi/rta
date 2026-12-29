@@ -39,6 +39,12 @@ var durationUnits = map[string]uint64{
 	"w":  uint64(7 * 24 * time.Hour),
 }
 
+// ErrNoUnit is ParseDuration's refusal of a number with no unit after it, the
+// commonest slip and the one a person does not see: `10` reads as a length of time to
+// whoever typed it, so what refuses it can say what is missing instead of what a
+// length of time looks like.
+var ErrNoUnit = errors.New("missing a unit")
+
 // ParseDuration reads a length of time as a Duration input is written: a
 // sequence of numbers each followed by its unit, "1h30m" or "2d" or "1.5h".
 // The units are Go's (ns, us, ms, s, m, h) and d and w for days and weeks. It
@@ -73,7 +79,7 @@ func ParseDuration(s string) (time.Duration, error) {
 		unit := rest[:j]
 		rest = rest[j:]
 		if unit == "" {
-			return 0, errors.New("missing a unit")
+			return 0, ErrNoUnit
 		}
 		scale, ok := durationUnits[unit]
 		if !ok {
