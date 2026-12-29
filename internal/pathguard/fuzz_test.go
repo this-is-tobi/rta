@@ -49,10 +49,10 @@ func FuzzCheck(f *testing.F) {
 		if !filepath.IsAbs(resolved) {
 			t.Fatalf("Check(%q) allowed a relative result %q", raw, resolved)
 		}
-		if !inside(root, resolved) {
+		if !inside(root, &place{path: resolved}) {
 			t.Fatalf("Check(%q) allowed %q, which is outside %s", raw, resolved, root)
 		}
-		if inside(data, resolved) {
+		if inside(data, &place{path: resolved}) {
 			t.Fatalf("Check(%q) allowed %q, which is inside the data directory", raw, resolved)
 		}
 	})
