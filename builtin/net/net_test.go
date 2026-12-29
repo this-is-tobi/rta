@@ -610,7 +610,7 @@ func TestServerForLabelsAndDefaultsPort(t *testing.T) {
 	for named, want := range map[string]string{
 		"": "system", "1.1.1.1": "1.1.1.1:53", "9.9.9.9:5353": "9.9.9.9:5353", "2606:4700::1111": "[2606:4700::1111]:53",
 	} {
-		if _, label := serverFor(named); label != want {
+		if _, label, _ := serverFor(plugin.SurfaceCLI, named, "A"); label != want {
 			t.Errorf("the resolver %q is labelled %q, want %q", named, label, want)
 		}
 	}

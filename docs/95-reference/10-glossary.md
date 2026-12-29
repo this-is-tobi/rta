@@ -32,6 +32,7 @@ The words this documentation uses in one particular way, and the acronyms it ass
 ## Acronyms
 
 - **CA** — certificate authority; the issuer a TLS certificate chains up to.
+- **CAA** — certification authority authorization, the DNS record that says which CAs may issue a certificate for a name; `rta net dns --type CAA` reads it.
 - **CLI** — command-line interface: `rta` typed at a shell.
 - **CNPG** — CloudNativePG, the PostgreSQL operator for Kubernetes that the `cnpg` plugin reads.
 - **CWE** — Common Weakness Enumeration, the numbered weaknesses (`CWE-250`) an `rta audit` finding cites beside its OWASP category.
@@ -60,8 +61,9 @@ The words this documentation uses in one particular way, and the acronyms it ass
 - **SBOM** — software bill of materials, the list of what a build contains; `rta audit deps` reads one, and a release publishes its own.
 - **SIEM** — security information and event management, the system a log is shipped to; the codes in the record are what to match on there, not the wording.
 - **SLSA** — Supply-chain Levels for Software Artifacts; the build provenance a release is published with. [Verify a download](./30-verify-a-download.md)
+- **SOA** — start of authority, the DNS record a zone opens with: the server it is published from, and the serial that goes up with each change.
 - **TLS** — Transport Layer Security, the encryption beneath `https` and most database connections.
-- **TTL** — time to live; `--ttl 30m` is how long a grant, a profile or a lock stands before it lapses on its own.
+- **TTL** — time to live; `--ttl 30m` is how long a grant, a profile or a lock stands before it lapses on its own. A DNS record's is how long a resolver may go on giving the copy it has.
 - **TTY** — a terminal. A form "at a TTY" is one a person fills in, as opposed to a script or a pipe, which has none.
 - **TUI** — terminal user interface: `rta` with no arguments. [The TUI](../20-using/20-tui.md)
 - **UTC** — Coordinated Universal Time, the zone `rta time at` shows an instant in beside the local one.
