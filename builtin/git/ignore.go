@@ -849,11 +849,11 @@ func namedSource(configs []scopedConfig, cerr error, root, key, byDefault string
 // the config naming it, whose word opens nothing outside the roots.
 func sourceAt(p string, writes bool, files *repoFiles) []rootSource {
 	s := rootSource{shown: p}
-	read, where, refusal := placeOf(files.req, p)
-	switch {
-	case where == refused, where == notRead, refusal != nil && writes:
+	read, where, refusal := placeOf(files.req, p, writes)
+	switch where {
+	case refused, notRead:
 		s.why = refusedBy(refusal)
-	case where == readByName:
+	case readByName:
 		fs, name := byName(p)
 		s.fs, s.name = regularFiles{Filesystem: fs}, name
 	default:

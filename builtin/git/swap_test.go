@@ -606,7 +606,7 @@ func TestTheRootARelativePathLiesUnderIsFoundFromTheWorkingDirectory(t *testing.
 	if err := os.Symlink(filepath.Join(outside, "x.cfg"), filepath.Join(root, "linked.cfg")); err != nil {
 		t.Fatal(err)
 	}
-	if _, where, _ := placeOf(r, "linked.cfg"); where != notRead {
+	if _, where, _ := placeOf(r, "linked.cfg", false); where != notRead {
 		t.Errorf("linked.cfg, a link in the root to a file outside, is placed %d, want notRead (%d)", where, notRead)
 	}
 }
