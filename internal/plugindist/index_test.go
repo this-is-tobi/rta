@@ -23,7 +23,7 @@ func gitFixture(t *testing.T, manifests map[string]string) string {
 	run := func(args ...string) {
 		t.Helper()
 		base := []string{"-C", dir, "-c", "user.email=t@t", "-c", "user.name=t",
-			"-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"}
+			"-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", "-c", "maintenance.auto=false"}
 		out, err := exec.Command("git", append(base, args...)...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v: %s", args, err, out)
@@ -52,7 +52,7 @@ func writeManifests(t *testing.T, repo string, manifests map[string]string) {
 func commitAll(t *testing.T, repo, msg string) {
 	t.Helper()
 	base := []string{"-C", repo, "-c", "user.email=t@t", "-c", "user.name=t",
-		"-c", "commit.gpgsign=false"}
+		"-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"}
 	for _, args := range [][]string{{"add", "."}, {"commit", "--quiet", "-m", msg}} {
 		if out, err := exec.Command("git", append(base, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v: %s", args, err, out)
