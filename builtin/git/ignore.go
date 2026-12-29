@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	iofs "io/fs"
+	"maps"
 	"os"
 	pathpkg "path"
 	"path/filepath"
@@ -103,15 +104,19 @@ var (
 // refused for the time that took. git goes into none of it (ignoresRead.dir), and nothing in
 // it can be brought back by a rule. ignored says that a path is ignored, a directory's with a
 // slash after it.
+//
+// And an untracked directory that cannot be listed is passed over, as git passes over it, and
+// is in unlisted with why, for the answer to name. It failed the status of everything else.
 type statusFiles struct {
 	billy.Filesystem
-	budget  *statusBudget
-	opened  *[]string
-	entryOf func(path string) *index.Entry
-	tracks  func(dir string) bool
-	ignored func(path string) bool
-	nested  nestedRepositories
-	whole   *[]string
+	budget   *statusBudget
+	opened   *[]string
+	entryOf  func(path string) *index.Entry
+	tracks   func(dir string) bool
+	ignored  func(path string) bool
+	nested   nestedRepositories
+	whole    *[]string
+	unlisted unlistedDirs
 }
 
 func (f statusFiles) ReadDir(path string) ([]os.FileInfo, error) {
@@ -129,6 +134,10 @@ func (f statusFiles) ReadDir(path string) ([]os.FileInfo, error) {
 	}
 	f.budget.dirs++
 	listed, err := f.Filesystem.ReadDir(path)
+	if err != nil && untracked && f.unlisted != nil && !errors.Is(err, iofs.ErrNotExist) {
+		f.unlisted[path] = err
+		return nil, nil
+	}
 	if f.whole == nil {
 		return listed, err
 	}
@@ -145,6 +154,23 @@ func (f statusFiles) ReadDir(path string) ([]os.FileInfo, error) {
 		*f.whole = append(*f.whole, dir+"/")
 		return true
 	}), err
+}
+
+// unlistedDirs is each directory of a working tree that git tracks nothing in and that could
+// not be listed, by its path, and why.
+type unlistedDirs map[string]error
+
+func (u unlistedDirs) count() string {
+	return format.CountOf(len(u), "untracked directory") + " not listed"
+}
+
+// String names them, the first five with why.
+func (u unlistedDirs) String() string {
+	named := make([]string, 0, len(u))
+	for _, dir := range slices.Sorted(maps.Keys(u)) {
+		named = append(named, dir+"/ ("+unreadable(u[dir])+")")
+	}
+	return u.count() + ", so what is in " + format.Plural(len(u), "it", "them") + " is not said: " + firstFive(named)
 }
 
 func (f statusFiles) Lstat(name string) (os.FileInfo, error) {

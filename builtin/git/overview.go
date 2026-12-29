@@ -301,13 +301,18 @@ func (p *overviewPage) workingTree(ctx context.Context, req plugin.Request, repo
 	if known(counts.modified, counts.notCompared > 0) {
 		p.count("modified", counts.modified)
 	}
-	p.count("untracked", counts.untracked)
+	if known(counts.untracked, len(notes.unlisted) > 0) {
+		p.count("untracked", counts.untracked)
+	}
 	counts.notCompared += len(notes.lost)
 	said := counts.String()
 	switch {
 	case p.tile:
 		said = counts.onTile()
 	default:
+		if len(notes.unlisted) > 0 {
+			said += ", " + notes.unlisted.count()
+		}
 		if n := len(notes.ignores); n > 0 {
 			said += ", " + format.CountOf(n, "ignore file") + " not applied"
 		}
