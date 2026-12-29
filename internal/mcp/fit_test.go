@@ -134,6 +134,50 @@ func TestATextTooLargeIsCutAtALineAndSaysSo(t *testing.T) {
 	}
 }
 
+// **A log is cut at its beginning.** It says at its end why the program stopped, and the tool
+// that read it had taken care to keep that end: cut as any text is, the answer to "why does
+// this job fail" was the job's first lines, and the failure was what had been left out.
+func TestALogTooLargeKeepsItsEnd(t *testing.T) {
+	body := strings.Repeat("a line of the läg\n", 6000) + "panic: no such table"
+	page := view.Sections{Items: []view.Section{{ID: "run", View: view.KeyValue{Pairs: []view.Pair{{Key: "status", Value: "failed"}}}},
+		{ID: "log", View: view.Text{Body: body, Syntax: "log"}}}}
+	for name, v := range map[string]view.View{"alone": view.Text{Body: body, Syntax: "log"}, "on a page": page} {
+		text, isErr := sent(t, v)
+		if isErr || len(text) > maxResultBytes || len(text) < maxResultBytes*9/10 {
+			t.Fatalf("%s: a %d byte result, error %v, want one that fills what there is room for", name, len(text), isErr)
+		}
+		var got struct {
+			Body  string
+			Items []struct{ View struct{ Body string } }
+		}
+		if err := json.Unmarshal([]byte(text), &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Items) > 0 {
+			got.Body = got.Items[1].View.Body
+		}
+		lines := strings.Split(got.Body, "\n")
+		if last := lines[len(lines)-1]; last != "panic: no such table" {
+			t.Errorf("%s: the log ends on %q, want its own last line", name, last)
+		}
+		if !strings.HasPrefix(lines[0], "[cut: the last ") || !strings.Contains(lines[0], " of "+strconv.Itoa(len(body))+" bytes") {
+			t.Errorf("%s: the log opens on %q, want the line that says how much was left out before it", name, lines[0])
+		}
+		if lines[1] != "a line of the läg" {
+			t.Errorf("%s: the cut fell inside a line: %q", name, lines[1])
+		}
+	}
+	// One line of it is longer than there is room for: its end, from a whole character on.
+	text, _ := sent(t, view.Text{Body: strings.Repeat("ä", maxResultBytes) + "!", Syntax: "log"})
+	var got view.Text
+	if err := json.Unmarshal([]byte(text), &got); err != nil {
+		t.Fatal(err)
+	}
+	if _, kept, _ := strings.Cut(got.Body, "\n"); !strings.HasPrefix(kept, "ää") || !strings.HasSuffix(kept, "ä!") {
+		t.Errorf("a log of one line is cut to %.20q…", got.Body)
+	}
+}
+
 // A response is a status and headers beside a body: it is the body that is cut.
 func TestAValueTooLargeIsCutAndTheRestOfThePageSurvives(t *testing.T) {
 	kv := view.KeyValue{Pairs: []view.Pair{
