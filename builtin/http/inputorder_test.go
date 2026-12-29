@@ -12,7 +12,7 @@ func TestTheBodyIsAskedBeforeTheCredentials(t *testing.T) {
 	want := map[string][]string{
 		"http.post": {"url", "header", "data", "data-file", "bearer", "basic", "bearer-file", "basic-file", "local-network", "timeout"},
 		"http.put":  {"url", "header", "data", "data-file", "bearer", "basic", "bearer-file", "basic-file", "local-network", "timeout"},
-		"http.get":  {"url", "header", "bearer", "basic", "bearer-file", "basic-file", "local-network", "timeout"},
+		"http.get":  {"url", "header", "pick", "bearer", "basic", "bearer-file", "basic-file", "local-network", "timeout"},
 	}
 	for _, c := range Plugin().Capabilities {
 		names, ok := want[c.ID]

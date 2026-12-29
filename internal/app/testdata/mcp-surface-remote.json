@@ -824,6 +824,10 @@
           },
           "type": "array"
         },
+        "pick": {
+          "description": "only this part of a JSON answer: items[0].name, [*] for every item, [\"a.b/c\"] for a key with dots",
+          "type": "string"
+        },
         "timeout": {
           "default": "30s",
           "description": "request timeout (with its unit, e.g. 30s, 5m; from 1s to 10m)",

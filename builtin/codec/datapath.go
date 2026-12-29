@@ -18,20 +18,6 @@ func partOf(ctx context.Context, path datapath.Path, v any, looked *lookups) (an
 	return part, err
 }
 
-// readPath reads the input that says which part is wanted.
-func readPath(text string) (datapath.Path, *view.Error) {
-	path, err := datapath.Parse(text)
-	if err == nil {
-		return path, nil
-	}
-	verr := view.Errorf("codec.data.pick", "not a path: %v", err).WithInput("pick")
-	var wrong *datapath.Error
-	if errors.As(err, &wrong) {
-		verr = verr.WithHint(wrong.Hint)
-	}
-	return path, verr
-}
-
 // looking is how a path looks into what the readers make of a text. A mapping is
 // asked for one key, and not written out with what it merges (sink.entries): a
 // list of a thousand entries that merge one long base would be written out a

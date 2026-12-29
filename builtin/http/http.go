@@ -27,6 +27,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/builtin/internal/unanswered"
 	"github.com/this-is-tobi/rta/internal/credname"
+	"github.com/this-is-tobi/rta/internal/datapath"
 	"github.com/this-is-tobi/rta/internal/headerlist"
 	"github.com/this-is-tobi/rta/internal/jsonlayout"
 	"github.com/this-is-tobi/rta/internal/publicnet"
@@ -179,7 +180,7 @@ func Plugin() plugin.Plugin {
 				ID: "http.get", Summary: "GET a URL and show status, timing and body", Keywords: []string{"api", "endpoint", "request", "fetch", "curl", "download"},
 				Safety: plugin.Read, Idempotent: true,
 				NeedsGrant: true, Scope: "url",
-				Inputs: common,
+				Inputs: slices.Concat(target, []plugin.Field{pickField()}, options),
 				// The body alone when the answer goes to a pipe, so
 				// `http get URL | jq .` is handed the document and the status stays on stderr.
 				Primary: "body",
@@ -608,6 +609,11 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 		ctx = publicnet.WithOwnNetwork(ctx)
 	}
 
+	wanted := req.String("pick")
+	path, verr := datapath.Read("http.pick", "pick", wanted)
+	if verr != nil {
+		return nil, verr
+	}
 	data, verr := requestBody(req)
 	if verr != nil {
 		return nil, verr
@@ -702,7 +708,11 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 	// One byte past the cap, so that a body of exactly maxBody bytes is told
 	// from a longer one: reading to the cap alone called it truncated for
 	// filling the read.
-	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	most := maxBody
+	if wanted != "" {
+		most = maxPicked
+	}
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, int64(most)+1))
 	if err != nil {
 		verr := view.Errorf("http.body.read", "reading response body: %v", noanswer.Unfinished(ctx, err))
 		if noanswer.Is(err) {
@@ -710,11 +720,17 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 		}
 		return nil, verr
 	}
-	truncated := len(bodyBytes) > maxBody
-	if truncated {
-		bodyBytes = bodyBytes[:maxBody]
-	}
+	truncated := len(bodyBytes) > most
 	total := time.Since(start)
+	var picked, pickedSyntax string
+	if wanted != "" {
+		if picked, pickedSyntax, verr = part(req.Surface(), url, path, resp, bodyBytes, sizeOf(resp, method, most, truncated)); verr != nil {
+			return nil, verr
+		}
+	}
+	if truncated {
+		bodyBytes = bodyBytes[:most]
+	}
 
 	pairs := []view.Pair{
 		{Key: "status", Value: resp.Status, Status: statusGrade(resp.StatusCode)},
@@ -748,7 +764,10 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 		view.Pair{Key: "size", Value: sizeValue},
 	)
 	cutAtTheCap := false
-	if len(bodyBytes) > 0 && method != stdhttp.MethodHead {
+	if wanted != "" {
+		pairs = append(pairs, view.Pair{Key: "picked", Value: wanted, Status: view.GradePlain},
+			view.Pair{Key: "body", Value: picked, Status: view.GradePlain, Syntax: pickedSyntax})
+	} else if len(bodyBytes) > 0 && method != stdhttp.MethodHead {
 		body, cut := formatBody(bodyBytes, resp.Header.Get("Content-Type"), truncated)
 		// A pipe is handed the body the server sent, up to the cap, and not
 		// what a screen shows of it: a program asked for the document, and
