@@ -608,67 +608,6 @@ func hstsDirective(header, name string) bool {
 	return false
 }
 
-// gradeCSP checks for the specific weaknesses OWASP's CSP cheat sheet calls
-// out — 'unsafe-inline'/'unsafe-eval', wildcard sources, and the absence of
-// object-src/base-uri/frame-ancestors — rather than treating any non-empty
-// policy as sufficient. A CSP that allows 'unsafe-inline' provides close to
-// no XSS defense at all, and "CSP present" alone would have said it did.
-//
-// v is every policy the response sent (every), and they are read together: a
-// directive any of them states is there, and a weakness any of them states is
-// named. A browser enforces each policy, so another may close what one leaves
-// open; telling which does takes the fallback of every directive to
-// default-src, and the audit names the weakness rather than reason it away,
-// since the fix is the same line either way.
-func gradeCSP(v string) (string, string) {
-	if v == "" {
-		return findings.Warn, "missing — no CSP, weaker XSS defense"
-	}
-	lower := strings.ToLower(v)
-	var weak []string
-	if strings.Contains(lower, "unsafe-inline") {
-		weak = append(weak, "'unsafe-inline'")
-	}
-	if strings.Contains(lower, "unsafe-eval") {
-		weak = append(weak, "'unsafe-eval'")
-	}
-	if cspHasWildcardSource(lower) {
-		weak = append(weak, "wildcard (*) source")
-	}
-	for _, directive := range []string{"object-src", "base-uri", "frame-ancestors"} {
-		if !strings.Contains(lower, directive) {
-			weak = append(weak, "no "+directive)
-		}
-	}
-	if len(weak) == 0 {
-		return findings.OK, v
-	}
-	return findings.Warn, "weak: " + strings.Join(weak, ", ")
-}
-
-// cspHasWildcardSource reports whether any directive names a bare "*" as one
-// of its source values — a bare token, not merely present in the string
-// (which would also match a nonce or a real hostname containing one). Split
-// at the commas between policies as well as at the semicolons between
-// directives: joined, the last source of one policy ends in the comma.
-func cspHasWildcardSource(lowerCSP string) bool {
-	for _, directive := range strings.FieldsFunc(lowerCSP, func(r rune) bool { return r == ';' || r == ',' }) {
-		// A policy ending in ";" — which most real ones do — yields a final
-		// segment with no fields at all, so the directive name the loop
-		// below skips past is not guaranteed to exist.
-		fields := strings.Fields(directive)
-		if len(fields) == 0 {
-			continue
-		}
-		for _, f := range fields[1:] { // fields[0] is the directive name itself
-			if f == "*" {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // gradeFraming answers the actual question — can this page be framed — not
 // just "is the legacy header present". CSP's frame-ancestors is the modern,
 // stronger replacement for X-Frame-Options (it supports a source list and is
@@ -755,20 +694,7 @@ func cspFrameAncestors(csp string) (stated, restricts bool, directive string) {
 func anyAncestor(sources []string) bool {
 	for _, s := range sources {
 		s = strings.ToLower(strings.Trim(s, `'"`))
-		if s == "*" {
-			return true
-		}
-		if strings.HasSuffix(s, ":") && !strings.ContainsAny(strings.TrimSuffix(s, ":"), ":/*.") {
-			return true // a scheme-source
-		}
-		host := s
-		if _, after, ok := strings.Cut(s, "://"); ok {
-			host = after
-		}
-		if i := strings.IndexAny(host, ":/"); i >= 0 {
-			host = host[:i]
-		}
-		if host == "*" {
+		if schemeSource(s) || anyHost(s) {
 			return true
 		}
 	}
