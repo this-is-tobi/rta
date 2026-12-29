@@ -1689,7 +1689,7 @@
   },
   {
     "name": "net_dns",
-    "description": "Resolve DNS records for a name, or a name for an address\n\nA `type` of auto (the default) asks A, AAAA and CNAME for a name, PTR for an address. The system resolver answers, hosts file included, unless the operator set another: that is asked itself and gives TTLs. Without one, SOA and CAA go to the first nameserver here. `detail` says which answered.\n\nAlso called: dig, nslookup.\n\nSafety: read.\n\nRequires a grant.",
+    "description": "Resolve DNS records for a name, or a name for an address\n\nA `type` of auto (the default) asks a name's addresses and alias, an address's PTR. The system resolver answers, hosts file included, unless the operator set another: that is asked itself, with TTLs. Without one, CNAME, SOA and CAA go to the first nameserver here. `detail` says who answered.\n\nAlso called: dig, nslookup.\n\nSafety: read.\n\nRequires a grant.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {

@@ -330,6 +330,26 @@ func TestACNAMEIsTheRecordOfTheNameAsked(t *testing.T) {
 	}
 }
 
+// What the system's resolver gives for an alias is some name of its chain, and is
+// not called the record of the one asked about. A name with none has no such row.
+func TestTheSystemsResolverSaysWhatANameIsAnAliasOf(t *testing.T) {
+	s := serveZone(t, map[string][]dnsmessage.Resource{
+		"www.test.": {alias("www.test.", "a.test.")}, "a.test.": {alias("a.test.", "b.test.")}, "b.test.": {aRecord("b.test.", 1)},
+	})
+	r := &stdnet.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (stdnet.Conn, error) {
+		return (&stdnet.Dialer{}).DialContext(ctx, network, s.addr)
+	}}
+	for name, want := range map[string][]string{"www.test.": {"alias of a.test.", "alias of b.test."}, "b.test.": {""}} {
+		got := ""
+		if err := lookup(t.Context(), r, "CNAME", name, func(rtype, value string) { got += rtype + " " + value }); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(want, got) {
+			t.Errorf("%s: %q, want one of %q", name, got, want)
+		}
+	}
+}
+
 // **A server that did not find out has said nothing of the name**, whatever was asked
 // for. Only an address was told so: for every other type the search list was tried
 // next, and what came of that was "no MX records".
@@ -467,10 +487,14 @@ func TestMailExchangersComeInTheOrderTheyAreTried(t *testing.T) {
 	}
 }
 
-// SOA and CAA are not among what the system's resolver can be asked for, so the first
+// SOA and CAA are not among what the system's resolver can be asked for, and to a
+// question for the CNAME it gives another record of the chain, so the first
 // nameserver this machine has is asked instead, and the page says which one that is.
 func TestSOAWithoutAResolverIsAskedOfThisMachinesNameserver(t *testing.T) {
-	s := serveZone(t, map[string][]dnsmessage.Resource{"z.test.": {rr("z.test.", dnsmessage.TypeSOA, anyBody(dnsmessage.TypeSOA))}})
+	s := serveZone(t, map[string][]dnsmessage.Resource{
+		"z.test.":     {rr("z.test.", dnsmessage.TypeSOA, anyBody(dnsmessage.TypeSOA))},
+		"www.z.test.": {alias("www.z.test.", "a.z.test.")}, "a.z.test.": {alias("a.z.test.", "z.test.")},
+	})
 	old := resolvConf
 	t.Cleanup(func() { resolvConf = old })
 	resolvConf = filepath.Join(t.TempDir(), "resolv.conf")
@@ -487,9 +511,16 @@ func TestSOAWithoutAResolverIsAskedOfThisMachinesNameserver(t *testing.T) {
 	if got := s.asked(); !slices.Equal(got, []string{"SOA z.test."}) {
 		t.Errorf("the nameserver was asked %q", got)
 	}
-	// Every other type is the system's resolver's to answer.
-	if server, label, verr := serverFor(plugin.SurfaceCLI, "", "A"); server != "" || label != "system" || verr != nil {
-		t.Errorf("an A record is asked of %q, %q, %v", server, label, verr)
+	v, verr = ask(t, nil, "www.z.test", "CNAME", nil)
+	if got := answerRows(t, v, verr); !slices.Equal(got, []string{"CNAME a.z.test. 5m"}) {
+		t.Errorf("the CNAME of www.z.test: %q", got)
+	}
+	// Every other type is the system's resolver's to answer, and so is auto, which must
+	// not tell a nameserver of a name only the hosts file or a VPN has.
+	for _, rtype := range []string{"A", "AUTO"} {
+		if server, label, verr := serverFor(plugin.SurfaceCLI, "", rtype); server != "" || label != "system" || verr != nil {
+			t.Errorf("%s is asked of %q, %q, %v", rtype, server, label, verr)
+		}
 	}
 	holds("search home\n")
 	for _, conf := range []string{resolvConf, filepath.Join(t.TempDir(), "none")} {
