@@ -571,13 +571,6 @@ func gradeDeps(r *findings.Report, inv inventory, vulns map[string][]string,
 		r.InFile(m.path)
 	}
 
-	if len(inv.all) == 0 {
-		r.Add(grpInventory, "dependencies", findings.Warn,
-			"found "+findings.Plural(len(inv.manifests), "manifest")+" but no pinned dependencies in them — "+
-				"a requirements.txt of ranges names no version to check", refUnpinnedDep)
-		return
-	}
-
 	for _, u := range inv.unchecked {
 		if filepath.Base(u.path) == "go.mod" {
 			r.AddUnchecked(grpInventory, "standard library", u.path+" says "+listed(u.names)+" and no release of it, "+
@@ -590,6 +583,12 @@ func gradeDeps(r *findings.Report, inv inventory, vulns map[string][]string,
 			u.path+" lists "+findings.Plural(len(u.names), "requirement")+" this does not check — a range or a URL "+
 				"names no version, and an included file is read only if it is found itself: "+listed(u.names), refUnpinnedDep)
 		r.InFile(u.path)
+	}
+
+	if len(inv.all) == 0 {
+		r.Add(grpInventory, "dependencies", findings.Warn,
+			"read "+findings.Plural(len(inv.manifests), "manifest")+" and found no dependency with a version", refUnpinnedDep)
+		return
 	}
 
 	// Vulnerable packages first, one finding each: a dependency is the unit
