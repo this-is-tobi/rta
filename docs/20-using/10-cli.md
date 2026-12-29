@@ -418,6 +418,18 @@ A body that is a JSON object or array goes out as `Content-Type: application/jso
 
 `rta http delete` removes what the URL names, so it is destructive and asks the way `rta note rm` does: at a terminal it shows the request on one line — `would send DELETE https://api.example.com/orders/7 with the bearer token in token.txt` — and asks before sending it, and a script says `--yes`. `rta http post` and `rta http put` change what the URL names and are sent without a question, as every write is.
 
+### One part of a document
+
+`--pick` has `codec data` write one part of what it read, and `--to text` writes a value with nothing around it, so what a manifest says about one thing comes out of it with no other tool:
+
+```bash
+kubectl get deploy web -o yaml | rta codec data --pick 'spec.template.spec.containers[*].image' --to text
+```
+
+What it takes is a path into the document: the keys on the way, joined by dots. `[0]` is a place in a list and `[-1]` its last item, `["app.kubernetes.io/name"]` a key with a dot in it, and `[*]` every item: what comes after it is asked of each, those that lack it are left out, and the answer is one list, also with a `[*]` inside a `[*]`. It may begin with `.` or `$`, and has no filters, functions or search at any depth. Quote it, since a shell reads brackets and quotes its own way. The documents of a YAML stream, the values of a file that has one JSON value a line and the rows of a CSV are items of a list, so `[0].kind` is the kind of the first of several manifests.
+
+A path that names nothing is an error, `codec.data.nopath`, and never an empty answer: it says how far the path went and what is there instead, with the key that was likely meant. `--to text` takes a text, a number or a truth value, or a list of them, one a line. It refuses what a line cannot hold as it is, a mapping or a text with a control character in it, and `--to json` writes that.
+
 ## Scripting notes
 
 - **Be explicit about format.** `-o json` or `RTA_OUTPUT=json`.

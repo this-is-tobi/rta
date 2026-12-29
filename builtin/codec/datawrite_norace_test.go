@@ -38,7 +38,16 @@ func TestMergesAreWrittenAsIfCopied(t *testing.T) {
 		}
 		rows, want := []any{}, []any{}
 		for _, o := range all {
-			rows, want = append(rows, o), append(want, copied(o))
+			whole := copied(o)
+			rows, want = append(rows, o), append(want, whole)
+			// And a path finds in it what is written of it.
+			for j := range 20 {
+				key := fmt.Sprintf("k%d", j)
+				got, has, err := looking{ctx: t.Context(), looked: newLookups()}.Get(o, key)
+				if at := whole.find(key); err != nil || has != (at >= 0) || has && got != whole.vals[at] {
+					t.Fatalf("seed %d: %s is %v, %v, %v, and is not what is written", seed, key, got, has, err)
+				}
+			}
 		}
 		for _, to := range dataFormats {
 			if got, want := write(t, rows, to), write(t, want, to); got != want {

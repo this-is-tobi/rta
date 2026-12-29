@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -58,6 +59,42 @@ func FuzzJWK(f *testing.F) {
 	f.Fuzz(func(t *testing.T, key string) {
 		_, err := runJWK(context.Background(), req(map[string]any{"key": key}))
 		refusedByName(t, err, "codec.jwk.")
+	})
+}
+
+// A path is typed by whoever calls and followed into whatever a pipe held. What it
+// names is a part of that, so it is never longer than all of it written the same way,
+// and what it does not name is refused in few words.
+func FuzzDataPath(f *testing.F) {
+	for _, s := range []struct{ value, path string }{
+		{deployment, "spec.containers[*].image"}, {deployment, `metadata.labels["app.kubernetes.io/name"]`}, {deployment, "$.spec.containers[-1].nme"},
+		{"[[1,[2]],[],3]", "[*][*]"}, {"a: &a [1, 2]\nb: [*a, *a]\n", ".b[*][*]"}, {"a: &a {x: 1}\nb: {<<: *a, y: 2}\n", "b.x"},
+		{"{\"\\u202e\": {}}", "x"}, {"", "['"}, {"- ", "[0"}, {"1", "[-9223372036854775808]"}, {"[]", "[*]..a"}, {"a: \"\\e]52;c;x\\a\"", "a"},
+	} {
+		f.Add(s.value, s.path)
+	}
+	f.Fuzz(func(t *testing.T, value, path string) {
+		ask := func(path, to string) (string, error) {
+			out, err := runData(context.Background(), req(map[string]any{"value": value, "from": "auto", "to": to, "compact": true, "pick": path}))
+			refusedByName(t, err, "codec.data.")
+			if err != nil {
+				return "", err
+			}
+			return out.(view.Text).Body, nil
+		}
+		part, err := ask(path, "json")
+		var verr *view.Error
+		if errors.As(err, &verr) && verr.Input == "pick" && (len(verr.Message)+len(verr.Hint) > 4<<10 || textclean.Deceives(verr.Message+verr.Hint)) {
+			t.Fatalf("the path %q is refused with %d bytes: %q %q", path, len(verr.Message)+len(verr.Hint), verr.Message, verr.Hint)
+		}
+		if whole, wholeErr := ask("", "json"); err == nil && wholeErr == nil && len(part) > len(whole)+len("[]") {
+			t.Fatalf("%q names %d bytes of a value of %d", path, len(part), len(whole))
+		}
+		if text, err := ask(path, toText); err == nil {
+			if text = strings.ReplaceAll(text, "\r\n", "\n"); textclean.Terminal(text) != text {
+				t.Fatalf("%q is written as %q, which a terminal acts on", path, text)
+			}
+		}
 	})
 }
 

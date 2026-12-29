@@ -91,6 +91,28 @@ func TestEveryLookupOfAKeyIsCounted(t *testing.T) {
 	}
 }
 
+// A path is asked of each item for no more than reading the items cost: one that
+// merges a long base is asked for the one key and not written out, and a long key is
+// not compared with more than the limit on keys, however few bytes hold the items.
+func TestAPathIsFollowedForLittle(t *testing.T) {
+	ask := func(value, path string) (body string, cost uint64, err error) {
+		cost = allocated(func() { body, err = convert(t, value, map[string]any{"from": "yaml", "to": "text", "pick": path}) })
+		return body, cost, err
+	}
+	rows := base(1000, "k%d") + strings.Repeat("- <<: *a\n  own: 1\n", 1950)
+	if body, cost, err := ask(rows, "[*].k999"); err != nil || strings.Count(body, "999\n") != 1951 || cost > 64<<20 {
+		t.Errorf("a key of 1951 rows: %d bytes, %v, for %d MiB", len(body), err, cost>>20)
+	}
+	lists := func(n int) string { return "a: &a " + listOf(1000, "{}") + "\nb: " + listOf(n, "*a") + "\n" }
+	kilobyte := strings.Repeat("k", 1000)
+	if _, cost, err := ask(lists(1900), "b[*][*]."+kilobyte); dataCode(err) != "codec.data.toobig" || !strings.Contains(err.Error(), "more than 1.0 GiB") || cost > 64<<20 {
+		t.Errorf("a long key of 1,900,000 mappings: %v, for %d MiB", err, cost>>20)
+	}
+	if _, _, err := ask(lists(900), "b[*][*]."+kilobyte); dataCode(err) != "codec.data.nopath" {
+		t.Errorf("a long key of 900,000 mappings: %v", err)
+	}
+}
+
 // A base that thousands of entries merge is held once: what they come to is
 // written, up to what is taken of it, and is not worked out in memory first.
 func TestAMergedBaseIsNotCopied(t *testing.T) {
