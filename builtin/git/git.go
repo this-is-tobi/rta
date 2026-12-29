@@ -152,9 +152,12 @@ func open(ctx context.Context, req plugin.Request, what reads) (*git.Repository,
 }
 
 // objectsAllHere refuses a repository, which root holds, to a capability that reads its
-// objects, where this reader would find some of them missing and none of them lost: in
-// another repository, or with the remote of a partial clone.
+// objects, where this reader would find some of them missing and none of them lost: in packs
+// it cannot read, in another repository, or with the remote of a partial clone.
 func objectsAllHere(ctx context.Context, req plugin.Request, repo *git.Repository, root string) *view.Error {
+	if verr := packsReadable(repo, root); verr != nil {
+		return verr
+	}
 	if verr := borrowsNone(repo, root); verr != nil {
 		return verr
 	}
@@ -544,6 +547,8 @@ func readLimit(name string, gitDir bool) int64 {
 		return maxIndexBytes
 	case name == "packed-refs", name == "shallow":
 		return maxPackedRefsBytes
+	case strings.HasPrefix(name, packDir+"/") && strings.HasSuffix(name, ".idx"):
+		return maxPackIndexBytes
 	case name == "HEAD" || strings.HasSuffix(name, "_HEAD") && !strings.Contains(name, "/"),
 		strings.HasPrefix(name, "refs/"):
 		return maxPointerBytes
@@ -664,6 +669,9 @@ func (f regularFiles) Open(name string) (billy.File, error) {
 func (f regularFiles) ReadDir(name string) ([]os.FileInfo, error) {
 	infos, err := f.Filesystem.ReadDir(name)
 	if f.packs != nil && filepath.ToSlash(filepath.Clean(name)) == packDir {
+		if err := indexesInBounds(infos); err != nil {
+			return nil, &iofs.PathError{Op: "read", Path: name, Err: err}
+		}
 		return f.packs.listed(infos, f.packChecksum), err
 	}
 	if !f.gitDir || !isRef(filepath.Join(name, "ref")) {
@@ -719,7 +727,7 @@ func (f regularFiles) open(name string, flag int, perm os.FileMode) (billy.File,
 	// And read no further than the bound, whatever the file has grown to by
 	// the time it is read: the size above is what it was when it was opened
 	// (statOf), and at a terminal what its name said just after.
-	return &boundedFile{File: file, limit: limit, config: limit == maxConfigBytes}, nil
+	return &boundedFile{File: file, info: info, limit: limit, config: limit == maxConfigBytes}, nil
 }
 
 // statOf is what file, just opened as name, is.
@@ -777,10 +785,15 @@ func (w *configWork) add(p []byte) error {
 // maxConfigWork for one of config, rather than hand go-git more of it.
 type boundedFile struct {
 	billy.File
+	info        os.FileInfo
 	limit, read int64
 	config      bool
 	work        configWork
 }
+
+// Stat is what the file was when it was opened, whatever it is read through. go-git asks the
+// index of a pack for its size before it makes room for what that says it holds.
+func (f *boundedFile) Stat() (os.FileInfo, error) { return f.info, nil }
 
 func (f *boundedFile) Read(p []byte) (int, error) {
 	if left := f.limit + 1 - f.read; int64(len(p)) > left {
