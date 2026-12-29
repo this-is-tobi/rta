@@ -28,9 +28,6 @@ import (
 
 	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing/cache"
-	"github.com/go-git/go-git/v5/storage/filesystem"
-	"github.com/go-git/go-git/v5/storage/filesystem/dotgit"
 
 	"github.com/this-is-tobi/rta/builtin/internal/gitclone"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -330,10 +327,9 @@ func openAt(req plugin.Request, files *repoFiles, root, path string, what reads)
 		return nil, verr
 	}
 
-	storage := filesystem.NewStorageWithOptions(dotgit.NewRepositoryFilesystem(dot, common), cache.NewObjectLRUDefault(),
-		filesystem.Options{MaxOpenDescriptors: keptPacks, LargeObjectThreshold: maxTreeBytes})
+	storage := storageAt(dot, common)
 	// A config that cannot be read is go-git's to refuse, as it refused it.
-	if cfg, err := ownConfig(storage); err == nil {
+	if cfg, err := ownConfig(storage.Storage); err == nil {
 		var blank map[string]valueless
 		if content, err := readGitDirFile(storage.Filesystem(), "config"); err == nil {
 			blank = valuelessKeys(content)
@@ -342,13 +338,13 @@ func openAt(req plugin.Request, files *repoFiles, root, path string, what reads)
 			return nil, verr
 		}
 	}
-	repo, err := git.Open(decidedFormat{storage}, wt)
+	repo, err := git.Open(decidedFormat{storage.Storage}, wt)
 	if err != nil {
 		return nil, notARepo(err)
 	}
 	// The storage itself from here on, whose config is the whole file, and
 	// which every capability here asks for by its type.
-	repo.Storer = onDisk{storage}
+	repo.Storer = storage
 	return repo, nil
 }
 

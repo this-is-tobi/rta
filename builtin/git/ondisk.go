@@ -9,10 +9,13 @@ import (
 	iofs "io/fs"
 	"strings"
 
+	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/cache"
 	"github.com/go-git/go-git/v5/plumbing/format/index"
 	"github.com/go-git/go-git/v5/storage/filesystem"
+	"github.com/go-git/go-git/v5/storage/filesystem/dotgit"
 	gogitbinary "github.com/go-git/go-git/v5/utils/binary"
 
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -27,7 +30,19 @@ import (
 // paths of a hundred thousand bytes are a megabyte and a half. go-git reads both whole, and
 // a repository of a few megabytes took all the memory of the server that a call asked for
 // its status.
-type onDisk struct{ *filesystem.Storage }
+type onDisk struct {
+	*filesystem.Storage
+	packs *packsSeen
+}
+
+// storageAt is the storage of the repository whose git directory is dot, and whose common
+// directory is common: an untyped nil where it has none, which is how dotgit is told so.
+func storageAt(dot, common billy.Filesystem) onDisk {
+	s := onDisk{filesystem.NewStorageWithOptions(dotgit.NewRepositoryFilesystem(dot, common), cache.NewObjectLRUDefault(),
+		filesystem.Options{MaxOpenDescriptors: keptPacks, LargeObjectThreshold: maxTreeBytes}), &packsSeen{}}
+	s.packs.look(s.Filesystem())
+	return s
+}
 
 // storageOf is the storage of repo by its type, and whether it is on this machine rather
 // than cloned in memory.
@@ -54,9 +69,15 @@ const (
 // EncodedObject is the object h, where it is not larger than this reads of its kind. A
 // file is for whoever reads it to bound, by what it is read for.
 func (s onDisk) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbing.EncodedObject, error) {
-	o, err := s.Storage.EncodedObject(t, h)
-	if err != nil {
+	var o plumbing.EncodedObject
+	if err := s.find(func() (err error) {
+		o, err = s.Storage.EncodedObject(t, h)
+		return err
+	}); err != nil {
 		return nil, err
+	}
+	if _, read := o.(*plumbing.MemoryObject); !read {
+		o = unreadObject{o, s}
 	}
 	limit := int64(maxCommitBytes)
 	switch o.Type() {
