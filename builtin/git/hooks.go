@@ -13,7 +13,6 @@ import (
 
 	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/storage/filesystem"
 	"golang.org/x/sys/unix"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -497,7 +496,7 @@ func commonGitDir(fs billy.Filesystem) string {
 // consults them, and a remote path here was never written to disk at all
 // (cloneRepo keeps everything in memory), so there is nothing to list.
 func hooksFilesystem(repo *git.Repository) (billy.Filesystem, *view.Error) {
-	fss, ok := repo.Storer.(*filesystem.Storage)
+	fss, ok := storageOf(repo)
 	if !ok {
 		return nil, view.Errorf("git.hooks.unavailable", "no hooks directory for this repository").
 			WithHint("hooks live on disk — a remote URL is cloned entirely in memory and never gets one")

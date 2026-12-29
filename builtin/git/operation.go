@@ -8,7 +8,6 @@ import (
 
 	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/storage/filesystem"
 )
 
 // operation is something git is in the middle of: a rebase that stopped on a
@@ -64,7 +63,7 @@ var (
 // repository cloned into memory, which has no directory and no operation
 // either.
 func operationOf(repo *git.Repository) operation {
-	store, ok := repo.Storer.(*filesystem.Storage)
+	store, ok := storageOf(repo)
 	if !ok {
 		return operation{}
 	}

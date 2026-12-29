@@ -17,7 +17,6 @@ import (
 	"github.com/go-git/go-git/v5"
 	gitconfig "github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/storage/filesystem"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -207,7 +206,7 @@ func newConfigReading(ctx context.Context, req plugin.Request, repo *git.Reposit
 ) *configReading {
 	r := &configReading{req: req, repo: repo, budget: &statusBudget{ctx: ctx, deadline: statusDeadline(ctx)},
 		repository: repository, everything: everyConfig(req, repository)}
-	if store, ok := repo.Storer.(*filesystem.Storage); ok {
+	if store, ok := storageOf(repo); ok {
 		r.gitDirFound = store.Filesystem().Root()
 		r.gitDir = r.gitDirFound
 		// **Over MCP the git directory's links are the gate's to resolve, and

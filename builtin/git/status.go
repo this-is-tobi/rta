@@ -26,7 +26,6 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
 	"github.com/go-git/go-git/v5/plumbing/format/index"
 	"github.com/go-git/go-git/v5/plumbing/object"
-	"github.com/go-git/go-git/v5/storage/filesystem"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -225,7 +224,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 ) (git.Status, statusNotes, error) {
 	notes := statusNotes{lost: lostDirs{}}
 	storer := repo.Storer
-	store, onDisk := repo.Storer.(*filesystem.Storage)
+	store, onDisk := storageOf(repo)
 	if onDisk {
 		storer = unmarkedIndex{noSubmodules{store}}
 	}
@@ -307,7 +306,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 			how := newConversions(req, repo, disk, entryOf, configs, cerr, budget)
 			maps.Copy(notes.through, how.settle(status, opened))
 			notes.attributes = how.attributes.unapplied()
-			leaveOutMarked(store, idx, status, notes.through, configs)
+			leaveOutMarked(store.Storage, idx, status, notes.through, configs)
 		}
 	}
 	if verr := budget.refusal(root); verr != nil {
@@ -868,10 +867,10 @@ func diskKind(mode os.FileMode) filemode.FileMode {
 // records, and nothing is written; what is on disk is compared afterwards
 // (submodules). The config is the one openAt hands git.Open, too (decidedFormat),
 // since the status opens the repository a second time through it.
-type noSubmodules struct{ *filesystem.Storage }
+type noSubmodules struct{ onDisk }
 
 func (s noSubmodules) Config() (*config.Config, error) {
-	cfg, err := decidedFormat(s).Config()
+	cfg, err := decidedFormat{s.Storage}.Config()
 	if err != nil {
 		return nil, err
 	}

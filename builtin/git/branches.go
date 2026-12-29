@@ -11,7 +11,6 @@ import (
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/storage/filesystem"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -223,7 +222,7 @@ const maxHeadBytes = 4096
 // is the reason a caller asked, and git.branches without the marker is what
 // it was.
 func checkedOutElsewhere(req plugin.Request, repo *git.Repository) map[string]bool {
-	store, ok := repo.Storer.(*filesystem.Storage)
+	store, ok := storageOf(repo)
 	if !ok {
 		return nil
 	}

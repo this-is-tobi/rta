@@ -21,7 +21,6 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
 	"github.com/go-git/go-git/v5/plumbing/format/index"
-	"github.com/go-git/go-git/v5/storage/filesystem"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -828,7 +827,7 @@ func rootExcludeSources(repo *git.Repository, configs []scopedConfig, cerr error
 	files *repoFiles,
 ) []rootSource {
 	out := namedSource(configs, cerr, root, "excludesFile", "ignore", files)
-	if store, ok := repo.Storer.(*filesystem.Storage); ok {
+	if store, ok := storageOf(repo); ok {
 		out = append(out, rootSource{shown: ".git/info/exclude", fs: store.Filesystem(), name: filepath.Join("info", "exclude")})
 	}
 	return out

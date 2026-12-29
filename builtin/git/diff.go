@@ -26,7 +26,6 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/format/index"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/storer"
-	"github.com/go-git/go-git/v5/storage/filesystem"
 
 	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -191,7 +190,7 @@ func pathGate(req plugin.Request, repo *git.Repository) func(path string) *view.
 // only where the repository beside it holds rta's own state under that name,
 // which a repository that is not a work tree's is unlikely to by chance.
 func checkoutDir(repo *git.Repository) string {
-	store, ok := repo.Storer.(*filesystem.Storage)
+	store, ok := storageOf(repo)
 	if !ok {
 		return ""
 	}
@@ -205,7 +204,7 @@ func checkoutDir(repo *git.Repository) string {
 // directory as git takes it, "" where it names none or the repository has no
 // place on this disk.
 func configuredWorktree(repo *git.Repository) string {
-	store, ok := repo.Storer.(*filesystem.Storage)
+	store, ok := storageOf(repo)
 	if !ok {
 		return ""
 	}

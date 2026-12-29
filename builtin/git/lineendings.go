@@ -18,7 +18,6 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/format/index"
 	"github.com/go-git/go-git/v5/plumbing/object"
-	"github.com/go-git/go-git/v5/storage/filesystem"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -176,7 +175,7 @@ func newConversions(req plugin.Request, repo *git.Repository, tree billy.Filesys
 	defer files.close()
 	var gitDir billy.Filesystem
 	root := ""
-	if store, ok := repo.Storer.(*filesystem.Storage); ok {
+	if store, ok := storageOf(repo); ok {
 		gitDir = store.Filesystem()
 		root = gitDir.Root()
 	}
