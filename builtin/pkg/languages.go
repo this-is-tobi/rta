@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/this-is-tobi/rta/builtin/internal/versions"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -65,7 +66,7 @@ func pipxManager() manager {
 				if verr != nil {
 					return nil, verr
 				}
-				if latest != "" && semverLess(cur, latest) {
+				if latest != "" && versions.Less(cur, latest) {
 					rows = append(rows, outdated{Manager: "pipx", Name: name, Current: cur, Latest: latest})
 				}
 			}
@@ -132,7 +133,7 @@ func uvManager() manager {
 				if verr != nil {
 					return nil, verr
 				}
-				if latest != "" && semverLess(cur, latest) {
+				if latest != "" && versions.Less(cur, latest) {
 					rows = append(rows, outdated{Manager: "uv", Name: name, Current: cur, Latest: latest})
 				}
 			}
@@ -291,7 +292,7 @@ func bunManager() manager {
 				if verr != nil {
 					return nil, verr
 				}
-				if latest != "" && semverLess(cur, latest) {
+				if latest != "" && versions.Less(cur, latest) {
 					rows = append(rows, outdated{Manager: "bun", Name: name, Current: cur, Latest: latest})
 				}
 			}
@@ -331,7 +332,7 @@ func cargoManager() manager {
 				if verr != nil {
 					return nil, verr
 				}
-				if latest != "" && semverLess(cur, latest) {
+				if latest != "" && versions.Less(cur, latest) {
 					rows = append(rows, outdated{Manager: "cargo", Name: name, Current: cur, Latest: latest})
 				}
 			}
@@ -446,7 +447,7 @@ func goManager() manager {
 				if verr != nil {
 					return nil, verr
 				}
-				if latest != "" && semverLess(cur, latest) {
+				if latest != "" && versions.Less(cur, latest) {
 					rows = append(rows, outdated{Manager: "go", Name: e.Name(), Current: cur, Latest: latest, Target: pkgPath})
 				}
 			}
