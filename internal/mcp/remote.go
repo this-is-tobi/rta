@@ -19,6 +19,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
+	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/paths"
@@ -502,19 +503,28 @@ func OIDCVerifier(ctx context.Context, issuer, audience string, subjects []strin
 		idToken, err := verify(ctx, token)
 		if err != nil {
 			if stderr != nil {
-				fmt.Fprintf(stderr, "rta: mcp http: oidc token rejected: %v\n", err)
+				fmt.Fprintf(stderr, "rta: mcp http: oidc token rejected: %s\n", agentlog.Clip(err.Error(), maxRejection))
 			}
 			return nil, auth.ErrInvalidToken
 		}
 		if !allowed[idToken.Subject] {
 			if stderr != nil {
-				fmt.Fprintf(stderr, "rta: mcp http: oidc token subject %q is not in the allowed list\n", idToken.Subject)
+				fmt.Fprintf(stderr, "rta: mcp http: oidc token subject %s is not in the allowed list\n",
+					quoted(idToken.Subject, maxSubject))
 			}
 			return nil, auth.ErrInvalidToken
 		}
 		return &auth.TokenInfo{UserID: idToken.Subject, Expiration: idToken.Expiry}, nil
 	}, nil
 }
+
+// maxRejection is the most of go-oidc's reason for refusing a token that is logged.
+// It quotes the token's own header and claims, which are whatever the caller wrote.
+const maxRejection = 512
+
+// maxSubject is the most of a subject that is logged: the longest one OpenID Connect
+// allows, so that a real one can be copied into --oidc-subject from the line.
+const maxSubject = 255
 
 // oidcDiscoveryTimeout bounds the one-time discovery/JWKS fetch OIDCVerifier
 // performs at startup. See the timeout paragraph on OIDCVerifier's doc
