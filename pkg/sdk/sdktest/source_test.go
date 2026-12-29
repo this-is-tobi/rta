@@ -386,3 +386,20 @@ func TestSentencesReadsThePluginsOwnSource(t *testing.T) {
 		t.Error("a file that does not parse read as clean")
 	}
 }
+
+// A dash written into a cell is in the json of it too, where the host's own is not. It is noted
+// and no failure, since a sentence may hold one.
+func TestADashASourceWritesForNothingIsNoted(t *testing.T) {
+	dir := t.TempDir()
+	writeSource(t, dir, "cells.go", "package main\n\nfunc orDash(s string) string {\n\tif s == \"\" {\n\t\treturn \"—\"\n\t}\n\treturn s\n}\n")
+	rec := &recorder{}
+	cfg := noConfig()
+	WithSource(dir)(&cfg)
+	checkAll(rec, sourceDemo(), cfg, t.TempDir(), nil)
+	if len(rec.errs) > 0 {
+		t.Errorf("a dash failed the suite:\n%s", rec.errText())
+	}
+	if want := "sdktest: views: " + filepath.Join(dir, "cells.go") + ":5:10 writes a dash for a value there is none of"; strings.Count(rec.logText(), want) != 1 {
+		t.Errorf("the suite did not note %q once:\n%s", want, rec.logText())
+	}
+}
