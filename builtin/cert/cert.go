@@ -342,11 +342,12 @@ func urlTarget(target string) (host string, isURL bool, verr *view.Error) {
 
 // looksLikeFile reports whether a target can only be a path: no host name
 // holds a slash, and none ends in the extensions a certificate or a key is
-// kept under, which are no top-level domain either. A guess, used for the one
-// thing a wrong guess costs, the wording of a refusal that was a failed
-// lookup anyway.
+// kept under, which are no top-level domain either. Nor is one a dash, which
+// is how `openssl s_client … | rta cert inspect -` was written by somebody who
+// meant the pipe. A guess, used for the one thing a wrong guess costs, the
+// wording of a refusal that was a failed lookup anyway.
 func looksLikeFile(target string) bool {
-	if strings.ContainsAny(target, "/\\") {
+	if target == "-" || strings.ContainsAny(target, "/\\") {
 		return true
 	}
 	switch strings.ToLower(filepath.Ext(target)) {

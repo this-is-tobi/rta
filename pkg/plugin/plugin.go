@@ -329,7 +329,9 @@ type Field struct {
 	// the handler finds the text in the input as though it had been typed,
 	// byte for byte as it came: the line break `echo` ends with is there, and
 	// is the handler's to drop where it says nothing. One input of a
-	// capability at most, since there is one pipe.
+	// capability at most, since there is one pipe. A `-` in its place, which
+	// is how most tools are told to read one, is refused on the CLI and never
+	// reaches the handler as the text.
 	//
 	// A SecretSlice is given the text whole, as its one element, for the
 	// handler to read as the entries it holds: only the handler knows what

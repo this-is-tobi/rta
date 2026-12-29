@@ -2565,6 +2565,7 @@ func ranAs(c plugin.Capability, v view.View, runErr error, values map[string]any
 		if _, ok := c.ErrorInput(ve); !ok && ve.Input != "" {
 			ve = ve.WithInput("")
 		}
+		ve = pipeSpelling(c, values, ve)
 		// A failure is the one moment an unhonoured config section explains
 		// something, so it is said here and nowhere else — see
 		// ConfigNotApplied. On the Hint rather than beside it, because Hint is
