@@ -200,6 +200,76 @@ func TestLiftingTheLockOnEveryAgentLeavesTheOnesOnSingleAgents(t *testing.T) {
 	}
 }
 
+// notLifted is the error of an unlock that named what is under no lock.
+func notLifted(t *testing.T, values map[string]any, dry bool) *view.Error {
+	t.Helper()
+	v, err := capByID(t, "lock.rm").Run(context.Background(), plugin.NewRequest(values, dry, true).WithSurface(plugin.SurfaceCLI))
+	if err == nil {
+		t.Fatalf("lock.rm %v answered %+v, want the error that nothing was there to lift", values, v)
+	}
+	if code := codeOf(t, err); code != "core.lock.notfound" {
+		t.Fatalf("lock.rm %v: %v, want core.lock.notfound", values, err)
+	}
+	return err.(*view.Error)
+}
+
+// **An unlock that names what is under no lock fails**, a preview of it included. The lock the
+// person meant is still refusing its agent, and an exit of 0 told a script that it was lifted.
+func TestLiftingALockThatIsNotThereIsAFailure(t *testing.T) {
+	isolated(t)
+	placed(t, map[string]any{"name": "claude"})
+	placed(t, map[string]any{"name": "ci-bot", "kind": "credential"})
+	const list = "`rta lock list` shows the locks that stand"
+	for _, c := range []struct {
+		values        map[string]any
+		message, hint string
+	}{
+		{map[string]any{"name": "cluade"}, "agent cluade is under no lock", "did you mean claude? `rta lock rm claude` lifts it; " + list},
+		{map[string]any{"name": "nobody-near"}, "agent nobody-near is under no lock", list},
+		// The same name under another kind is the lock that was meant.
+		{map[string]any{"name": "ci-bot"}, "agent ci-bot is under no lock", "credential ci-bot is: `rta lock rm ci-bot --kind credential` lifts it; " + list},
+	} {
+		for _, dry := range []bool{true, false} {
+			if verr := notLifted(t, c.values, dry); verr.Message != c.message || verr.Hint != c.hint || verr.Input != "name" {
+				t.Errorf("%v (dry run %v): %q (%q) at %q, want %q (%q)", c.values, dry, verr.Message, verr.Hint, verr.Input, c.message, c.hint)
+			}
+		}
+	}
+	if locks, _ := lockdown.Load(); len(locks) != 2 {
+		t.Errorf("unlocks that matched nothing left %+v", locks)
+	}
+	// What is there is previewed as it was.
+	v, err := capByID(t, "lock.rm").Run(context.Background(), plugin.NewRequest(map[string]any{"name": "claude"}, true, true).WithSurface(plugin.SurfaceCLI))
+	if err != nil || v.(view.Text).Body != "would lift the lock on agent claude" {
+		t.Errorf("a preview says %+v, %v", v, err)
+	}
+	// And a sweep may find nothing.
+	if v, err := capByID(t, "lock.rm").Run(context.Background(), plugin.NewRequest(map[string]any{"all": true}, true, true).WithSurface(plugin.SurfaceCLI)); err != nil ||
+		pairValue(t, v, "nothing to lift") != "no lock on every agent stands" {
+		t.Errorf("a preview of --all with none standing says %+v, %v", v, err)
+	}
+}
+
+// **The lock on every agent holds the one just let go.** Its receipt said that the next call is
+// judged by the ordinary gates again, and the call was refused.
+func TestLiftingOneLockUnderTheOneOnEveryAgentSaysTheAgentIsStillHeld(t *testing.T) {
+	isolated(t)
+	placed(t, map[string]any{"all": true})
+	const everyone = "every agent (by command) — `rta lock rm --all` lifts it"
+	for _, values := range []map[string]any{{"name": "claude"}, {"name": "ci-bot", "kind": "credential"}} {
+		placed(t, values)
+		got := receipt(t, "lock.rm", values)
+		if got["still locked"] != everyone || got["effect"] != "none yet: another lock holds it, and its next call is still refused" {
+			t.Errorf("lifting %v says %v", values, got)
+		}
+		// And it is under no lock of its own, which is not the same as free.
+		verr := notLifted(t, values, false)
+		if !strings.HasSuffix(verr.Message, " is under no lock of its own") || verr.Hint != "still locked: "+everyone {
+			t.Errorf("lifting %v again says %q (%q)", values, verr.Message, verr.Hint)
+		}
+	}
+}
+
 // In an incident a slip of the keyboard is the likeliest way to freeze nobody
 // while the screen says locked, and grant allow already says so.
 func TestALockOnANameNobodyUsedSaysSoBesideTheNearestOne(t *testing.T) {

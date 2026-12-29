@@ -56,11 +56,10 @@ func TestLockAddListRmAtTheTerminal(t *testing.T) {
 	if kv, ok := v.(view.KeyValue); !ok || kv.Pairs[0].Key != "unlocked" {
 		t.Fatalf("rm = %+v", v)
 	}
-	// Lifting what is not there says so instead of pretending.
-	v, _ = capByID(t, "lock.rm").Run(context.Background(),
-		req(map[string]any{"kind": "agent", "name": "claude"}))
-	if kv, ok := v.(view.KeyValue); !ok || kv.Pairs[0].Key != "nothing to lift" {
-		t.Fatalf("second rm = %+v", v)
+	// Lifting what is not there fails instead of pretending.
+	if verr := notLifted(t, map[string]any{"kind": "agent", "name": "claude"}, false); verr.Message != "agent claude is under no lock" ||
+		verr.Hint != "no lock stands" {
+		t.Fatalf("second rm = %q (%q)", verr.Message, verr.Hint)
 	}
 }
 

@@ -814,11 +814,11 @@ func (h *operatorHandler) dispatch(env operator.Envelope, id operator.Identity) 
 			return nil, lockScope(lockdown.Lock{Kind: kind, Name: spec.Name}, "lift")
 		}
 		out := operator.LockRmOutcome{Removed: len(lifted) > 0}
-		if key, enrolled := h.cfg.Roster.Keys()[spec.Name]; enrolled && kind == lockdown.KindOperator {
-			for _, l := range left {
-				if l.HoldsOperator(spec.Name, key) {
-					out.Standing = append(out.Standing, l)
-				}
+		key, enrolled := h.cfg.Roster.Keys()[spec.Name]
+		for _, l := range left {
+			if kind == lockdown.KindOperator && enrolled && l.HoldsOperator(spec.Name, key) ||
+				kind != lockdown.KindOperator && l.Kind == lockdown.KindAgent && l.Name == lockdown.Everyone {
+				out.Standing = append(out.Standing, l)
 			}
 		}
 		return out, nil
