@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/this-is-tobi/rta/internal/redirect/redirecttest"
+	"github.com/this-is-tobi/rta/internal/oci"
 )
 
 // A registry, small enough to be read in one go and complete enough to make
@@ -117,17 +117,27 @@ func (r *fakeRegistry) ref() string {
 // overHTTP points the client at the fake registry, which has no certificate.
 func overHTTP(t *testing.T) {
 	t.Helper()
-	original := ociScheme
-	ociScheme = "http"
-	t.Cleanup(func() { ociScheme = original })
+	original := registries
+	registries = func() *oci.Client {
+		c := original()
+		c.Scheme = "http"
+		return c
+	}
+	t.Cleanup(func() { registries = original })
 }
 
 // https is not negotiable, and this is the line that says so — the fake
 // registry below runs over http and would quietly become the shipped default
 // if a cleanup ever stopped running.
 func TestARegistryIsReachedOverHTTPS(t *testing.T) {
-	if ociScheme != "https" {
-		t.Fatalf("ociScheme = %q, and a plugin binary fetched in cleartext is not fetched", ociScheme)
+	if scheme := registries().Scheme; scheme != "" {
+		t.Fatalf("the scheme is set to %q, and a plugin binary fetched in cleartext is not fetched", scheme)
+	}
+}
+
+func TestNoTwoInstallsShareAClient(t *testing.T) {
+	if one, other := registries(), registries(); one == other {
+		t.Error("two installs read with one client, and so with one token")
 	}
 }
 
@@ -267,13 +277,13 @@ func TestAMultiPlatformIndexIsRefusedRatherThanDescendedInto(t *testing.T) {
 // Everything here is spliced into a URL rta builds out of a string an index
 // supplied, so the grammar is the check.
 func TestAReferenceIsReadOrRefusedByItsGrammar(t *testing.T) {
-	good := map[string]ociRef{
+	good := map[string]oci.Ref{
 		"oci://ghcr.io/example/rta-plugin-pg:1.2.0-linux-amd64": {
-			host: "ghcr.io", repo: "example/rta-plugin-pg", ref: "1.2.0-linux-amd64"},
+			Host: "ghcr.io", Repo: "example/rta-plugin-pg", Name: "1.2.0-linux-amd64"},
 		"oci://ghcr.io/example/rta-plugin-pg@sha256:" + strings.Repeat("b", 64): {
-			host: "ghcr.io", repo: "example/rta-plugin-pg", ref: "sha256:" + strings.Repeat("b", 64)},
+			Host: "ghcr.io", Repo: "example/rta-plugin-pg", Name: "sha256:" + strings.Repeat("b", 64)},
 		"oci://registry.example.com:5000/deep/path/name:v1": {
-			host: "registry.example.com:5000", repo: "deep/path/name", ref: "v1"},
+			Host: "registry.example.com:5000", Repo: "deep/path/name", Name: "v1"},
 	}
 	for raw, want := range good {
 		got, verr := parseOCIRef(raw)
@@ -297,21 +307,6 @@ func TestAReferenceIsReadOrRefusedByItsGrammar(t *testing.T) {
 		if got, verr := parseOCIRef(raw); verr == nil {
 			t.Fatalf("%s parsed as %+v, want a refusal", raw, got)
 		}
-	}
-}
-
-// A scope legitimately holds commas ("repository:a:pull,push"), so splitting
-// the challenge on every comma loses the rest of the value.
-func TestAChallengeIsSplitOnUnquotedCommas(t *testing.T) {
-	got := ociChallenge(`Bearer realm="https://ghcr.io/token",service="ghcr.io",scope="repository:a/b:pull,push"`)
-	if got["realm"] != "https://ghcr.io/token" || got["service"] != "ghcr.io" {
-		t.Fatalf("challenge = %+v", got)
-	}
-	if got["scope"] != "repository:a/b:pull,push" {
-		t.Fatalf("scope = %q, want the comma inside the quotes kept", got["scope"])
-	}
-	if len(ociChallenge(`Basic realm="somewhere"`)) != 0 {
-		t.Fatal("a non-Bearer challenge was read as one")
 	}
 }
 
@@ -516,24 +511,6 @@ func TestADownloadThatFailsWhereItWasSentNamesThatHost(t *testing.T) {
 	if want := "fetching https://example.com/v1/asset: redirected to https://assets.example: Forbidden"; verr.Message != want {
 		t.Errorf("message = %q, want %q", verr.Message, want)
 	}
-}
-
-// Each of a registry's two requests names the host it was sent to when that one
-// fails, and nothing else of the address.
-func TestARegistrysRequestsAreToldByTheHostTheyWereSentTo(t *testing.T) {
-	old := http.DefaultTransport
-	http.DefaultTransport = redirecttest.Transport{}
-	t.Cleanup(func() { http.DefaultTransport = old })
-	resp, verr := ociRequest(t.Context(), "https://registry.example/v2/x/blobs/y", "*/*", "")
-	if verr == nil {
-		_ = resp.Body.Close()
-		t.Fatal("a blob nothing answered for was read")
-	}
-	redirecttest.Told(t, verr.Message)
-	if _, verr = ociToken(t.Context(), `Bearer realm="https://auth.example/token"`, ociRef{host: "registry.example", repo: "x"}); verr == nil {
-		t.Fatal("a token nothing issued was taken")
-	}
-	redirecttest.Told(t, verr.Message)
 }
 
 // **A digest names one manifest.** A registry that answers with another is not taken at its

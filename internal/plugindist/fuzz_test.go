@@ -4,6 +4,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/this-is-tobi/rta/internal/oci"
 	"github.com/this-is-tobi/rta/internal/textclean"
 )
 
@@ -51,11 +52,11 @@ func FuzzParseOCIRef(f *testing.F) {
 		if verr != nil {
 			return
 		}
-		if ref.host == "" || !ociRepoRe.MatchString(ref.repo) {
-			t.Fatalf("parseOCIRef(%q) accepted host %q repo %q", raw, ref.host, ref.repo)
+		if ref.Host == "" || !oci.IsRepo(ref.Repo) {
+			t.Fatalf("parseOCIRef(%q) accepted host %q repo %q", raw, ref.Host, ref.Repo)
 		}
-		if !ociTagRe().MatchString(ref.ref) && !ociDigestRe.MatchString(ref.ref) {
-			t.Fatalf("parseOCIRef(%q) accepted reference %q", raw, ref.ref)
+		if !oci.IsTag(ref.Name) && !oci.IsDigest(ref.Name) {
+			t.Fatalf("parseOCIRef(%q) accepted reference %q", raw, ref.Name)
 		}
 	})
 }
