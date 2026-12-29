@@ -94,7 +94,7 @@ func TestTheStripNeverCutsTheCommandThatSaysTheRest(t *testing.T) {
 // strip has to say of the same thing.
 func TestTheStripDoesNotRepeatATileThatSaysTheConfigDoesNotRead(t *testing.T) {
 	refused := boardTile{id: "pg.overview", title: "Postgres", profile: "staging", installed: true,
-		err: view.Errorf("config.invalid", "config.yaml: [2:12] sequence end token ']' not found")}
+		err: view.Errorf("config.invalid", "config.yaml: [2:12] the list that [ opens here is not closed with ]")}
 	m := told(t, board(t, 200, 24, nil, refused), ConfigProblems{Unreadable: true})
 	if got := stripSays(t, m); strings.Contains(got, configCommand) || !strings.Contains(got, "pg staging") {
 		t.Errorf("the strip says %q", got)

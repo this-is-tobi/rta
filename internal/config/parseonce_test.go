@@ -21,17 +21,11 @@ func threeParses(path string, data []byte) (Config, error) {
 	data = trimBOM(data)
 	if len(data) > 0 {
 		body, err := yamlguard.Parse(data)
-		if yamlguard.Refused(err) {
+		if err != nil {
 			return cfg, view.Errorf("config.invalid", "parsing %s: %v", path, err).WithHint(parseHint(err))
 		}
-		if err := yaml.Unmarshal(data, &cfg); err != nil {
-			if refusal := refuseBadSections(path, body); refusal != nil {
-				return cfg, refusal
-			}
-			return cfg, view.Errorf("config.invalid", "parsing %s: %s", path, yaml.FormatError(err, false, false)).WithHint(parseHint(err))
-		}
-		if err := refuseBadDashboards(path, cfg.Profiles); err != nil {
-			return cfg, err
+		if yaml.Unmarshal(data, &cfg) != nil {
+			return cfg, refuseWrongValue(path, body)
 		}
 	}
 	cfg.trusted = trustedPath()

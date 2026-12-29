@@ -42,7 +42,7 @@ func TestAConfigThatDoesNotParseIsSaidOnceByTheBinary(t *testing.T) {
 		if r.code != tc.code {
 			t.Errorf("`rta %s` exits %d, want %d\n%s", tc.line, r.code, tc.code, r.stderr)
 		}
-		if n := strings.Count(r.stdout+r.stderr, "sequence end token"); n != 1 {
+		if n := strings.Count(r.stdout+r.stderr, "is not closed with ]"); n != 1 {
 			t.Errorf("`rta %s` says it %d times:\n%s\n%s", tc.line, n, r.stdout, r.stderr)
 		}
 		if !strings.HasPrefix(r.stderr, tc.badge) {
@@ -62,7 +62,7 @@ func TestAConfigThatDoesNotParseIsSaidBeforeRtaBecomesAnotherProgram(t *testing.
 	brokenConfig(t)
 	stdout, stderr, code := rtaWith(t, passphrase, "", "kv", "exec", "api-token", "--", "/bin/sh", "-c", "echo $API_TOKEN; echo ran >&2")
 	if code != 0 || stdout != "tok-1\n" || !strings.HasPrefix(stderr, "WARN ") || !strings.HasSuffix(stderr, "\nran\n") ||
-		strings.Count(stderr, "sequence end token") != 1 {
+		strings.Count(stderr, "is not closed with ]") != 1 {
 		t.Errorf("exit %d, stdout %q, stderr:\n%s", code, stdout, stderr)
 	}
 }
@@ -138,7 +138,7 @@ func TestAServerOverAConfigThatDoesNotParseRefusesWhatProfilesGovern(t *testing.
 	}
 	_ = cmd.Wait()
 	said := strings.Join(strings.Fields(errBuf.String()), " ")
-	if !strings.HasPrefix(said, "WARN ") || strings.Count(said, "sequence end token") != 1 ||
+	if !strings.HasPrefix(said, "WARN ") || strings.Count(said, "is not closed with ]") != 1 ||
 		!strings.Contains(said, "a call to a plugin that profiles govern is refused until the config reads") {
 		t.Errorf("the server said of its config: %s", said)
 	}

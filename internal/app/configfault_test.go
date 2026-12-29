@@ -21,7 +21,7 @@ import (
 // on the terminal once.
 const (
 	brokenConfig = "profiles: [unclosed\n"
-	theFault     = "sequence end token"
+	theFault     = "is not closed with ]"
 )
 
 // brokenHome is a machine whose config read while a grant, a lock and a note were made, and

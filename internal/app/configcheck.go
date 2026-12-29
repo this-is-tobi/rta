@@ -83,6 +83,10 @@ func configProblems(reg *registry.Registry, path string, data []byte) []configPr
 				p.Text = strings.TrimPrefix(msg[at+2:], m[0])
 			}
 		}
+		// The key has a column of its own, and the sentence there starts after it.
+		if wrong, found := config.WrongValue(data); found {
+			p.Key, p.Text = wrong.Key, wrong.Reason
+		}
 		return []configProblem{p}
 	}
 
@@ -308,7 +312,7 @@ func problemsTable(reg *registry.Registry, problems []configProblem, empty strin
 		}
 		// A problem is one line: its key and the names inside its sentence come
 		// from the file, and a newline in one is a second row of this table. A
-		// file that does not parse has no key to name.
+		// file that is not YAML has no key to name.
 		row := []view.Cell{line, nameCell(p.Key), view.Plain(oneLine(p.Text))}
 		if named {
 			row = append([]view.Cell{view.Plain(configFileName(p.File))}, row...)

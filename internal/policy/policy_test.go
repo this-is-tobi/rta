@@ -286,7 +286,7 @@ func TestAPolicyCostsWhatItsLengthDoes(t *testing.T) {
 		fmt.Fprintf(&roles, "  r%d: {grants: [a]}\n", i)
 	}
 	for name, c := range map[string]struct{ policy, says string }{
-		"a list never closed":     {"never: [" + strings.Repeat("1,", 125_000), "[1:8] sequence end token ']' not found"},
+		"a list never closed":     {"never: [" + strings.Repeat("1,", 125_000), "[1:8] the list that [ opens here is not closed with ]"},
 		"a row of signs":          {strings.Repeat("@", 250_000), "'@' is a reserved character"},
 		"blanks after a text":     {"never: |\n  " + strings.Repeat("x", 250_000) + strings.Repeat("\n", 1000), "blank lines"},
 		"thousands of empty tags": {"never: [" + strings.Repeat("!!int,", 40_000) + "]", ""},

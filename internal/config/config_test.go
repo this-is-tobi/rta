@@ -189,12 +189,12 @@ func TestARefusedConfigIsNotRepeated(t *testing.T) {
 	setPath(t)
 	secret := "hunter2-" + strings.Repeat("x", 8)
 	for name, c := range map[string]struct{ text, says string }{
-		"a list never closed": {"plugins: [" + strings.Repeat("1,", 125_000), "[1:10] sequence end token ']' not found"},
+		"a list never closed": {"plugins: [" + strings.Repeat("1,", 125_000), "[1:10] the list that [ opens here is not closed with ]"},
 		"a row of signs":      {strings.Repeat("@", 250_000), "[1:1] '@' is a reserved character"},
 		"a secret above":      {"plugins:\n  pg:\n    token: " + secret + "\n    password: " + secret + "\nroles: [a\n", "[5:8] "},
 		"a text with no text": {"plugins:\n  pg:\n    password: |" + secret + "\n", "[3:15] a text that begins with | or > has to be in quotes"},
 		"a folded one":        {"plugins:\n  pg:\n    password: >" + secret + "\n", "[3:15] a text that begins with | or > has to be in quotes"},
-		"a tag it is not":     {"plugins:\n  pg:\n    password: !!bool " + secret + "\n", "[3:21] cannot convert … to boolean"},
+		"a tag it is not":     {"plugins:\n  pg:\n    password: !!bool " + secret + "\n", "[3:15] plugins.pg.password is a value with a ! tag"},
 		"a value of a kind":   {"plugins:\n  pg:\n    password: " + secret + "\ndashboard: " + secret + "\n", "[4:12] "},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -224,8 +224,8 @@ func TestAConfigThatCrashesTheDecoderIsRefused(t *testing.T) {
 	}
 	_, err := Load()
 	ve := view.AsError(err, "x")
-	if ve == nil || ve.Code != "config.invalid" || !strings.Contains(ve.Message, "crashes the YAML decoder") {
-		t.Fatalf("want config.invalid saying the decoder crashed, got %+v", err)
+	if ve == nil || ve.Code != "config.invalid" || !strings.Contains(ve.Message, "kubeconfig is a value with a ! tag") {
+		t.Fatalf("want config.invalid naming the key, got %+v", err)
 	}
 }
 

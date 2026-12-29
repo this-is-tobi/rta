@@ -142,11 +142,13 @@ A key rta does not read is ignored, which on its own would make a typo look like
 
 ```text
  WARN  config.invalid running on the defaults: parsing
-       /Users/ana/.config/rta/config.yaml: [2:12] sequence end token ']' not
-       found
+       /Users/ana/.config/rta/config.yaml: [2:12] the list that [ opens here
+       is not closed with ]
  HINT  fix it — `rta config edit` opens the file and says what is wrong
        when you save; `rta config schema` lists every key it reads
 ```
+
+A value of the wrong kind stops the file as well, since what the key was to hold cannot be told, and is said by its key, what the file holds there and what the key takes: `dashboard.width is text, and takes a whole number from 0 to 12`.
 
 One that needs it is refused, and the refusal is where the fault is named: `rta config`, `rta dashboard`, `rta profile`, `rta use`, `rta hook install` and `rta hook rules`, bare `rta` at a terminal, issuing a grant for a profile or a role, and any call made with `--profile` or while `rta use` has an environment on, which would otherwise reach the wrong place. The grants and locks that stand, and your team's policy, are kept in files of their own and hold as before. `rta mcp serve` starts and [refuses every call a profile could change](../30-boundary/20-mcp.md#what-an-argument-is-held-to) until the file reads, and on Linux no plugin starts, since the file may be the one that asks for [strict confinement](../40-plugins/10-plugins.md#confinement). The hooks in your AI CLIs stop no call for it, and [say that the rules they answer with cannot be read](../30-boundary/42-what-your-ai-clis-did.md#when-the-rules-cannot-be-read).
 

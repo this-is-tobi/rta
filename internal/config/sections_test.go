@@ -344,13 +344,13 @@ func TestASectionKeyOfTheWrongShapeIsRefusedNamingTheFileTheSpotAndWhatItTakes(t
 		"a bool in a profile's own screen": {"profiles:\n  staging:\n    dashboard:\n      sections:\n        mine:\n          width: true\n",
 			"[6:", "profiles.staging.dashboard.sections.mine.width", "is true or false", "takes a whole number"},
 		"a number too large": {"dashboard:\n  sections:\n    one:\n      width: 99999999999999999999\n",
-			"[4:", "dashboard.sections.one.width", "is a number too large to be a width", "takes a whole number"},
+			"[4:", "dashboard.sections.one.width", "is a number too large", "takes a whole number"},
 		"sections as a list": {"dashboard:\n  sections: [a, b]\n",
-			"[2:", "dashboard.sections", "is a list", "takes a mapping of section names to how each starts"},
+			"[2:", "dashboard.sections", "is a list", "takes a block of names, each with a block of keys under it"},
 		"sections as a word in a view": {"dashboard:\n  views:\n    v:\n      sections: abc\n",
-			"[4:", "dashboard.views.v.sections", "is text", "takes a mapping of section names to how each starts"},
+			"[4:", "dashboard.views.v.sections", "is text", "takes a block of names, each with a block of keys under it"},
 		"sections as a number in a profile's own screen": {"profiles:\n  staging:\n    dashboard:\n      sections: 3\n",
-			"[4:", "profiles.staging.dashboard.sections", "is a number", "takes a mapping of section names to how each starts"},
+			"[4:", "profiles.staging.dashboard.sections", "is a number", "takes a block of names, each with a block of keys under it"},
 		"a name that is not plain": {"dashboard:\n  sections:\n    \"two\\nlines\": {width: many}\n",
 			"[3:", `dashboard.sections."two\nlines".width`, "is text", "takes a whole number"},
 	} {
@@ -378,8 +378,8 @@ func TestASectionKeyOfTheWrongShapeIsRefusedNamingTheFileTheSpotAndWhatItTakes(t
 }
 
 // What the decoder takes is not refused for it: a count in quotes, a decimal and a
-// width left empty all load, and a file with another mistake in it is still
-// refused for that one, in the decoder's words.
+// width left empty all load, and a file with another mistake in it is refused for
+// that one.
 func TestTheSectionRefusalOnlyNamesWhatTheDecoderRefused(t *testing.T) {
 	configAt(t)
 	cfg, err := Parse([]byte("dashboard:\n  sections:\n    a: {width: \"3\"}\n    b: {width: 2.5}\n    c: {width: }\n    d:\n"))
@@ -389,9 +389,9 @@ func TestTheSectionRefusalOnlyNamesWhatTheDecoderRefused(t *testing.T) {
 	if got := []int{cfg.Dashboard.SectionOf("a").Width, cfg.Dashboard.SectionOf("b").Width, cfg.Dashboard.SectionOf("c").Width}; !slices.Equal(got, []int{3, 2, 0}) {
 		t.Errorf("widths = %v, want 3, 2 and 0", got)
 	}
-	_, err = Parse([]byte("dashboard:\n  sections:\n    a: {width: 2}\n  width: many\n"))
-	if err == nil || !strings.Contains(err.Error(), "cannot unmarshal") {
-		t.Errorf("another mistake in the file: %v, want the decoder's refusal of it", err)
+	_, err = Parse([]byte("dashboard:\n  sections:\n    a: {width: 2.5}\n  width: many\n"))
+	if err == nil || !strings.Contains(err.Error(), "dashboard.width is text") {
+		t.Errorf("another mistake in the file: %v, want the refusal to name it", err)
 	}
 }
 

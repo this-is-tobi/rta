@@ -551,18 +551,12 @@ func parse(path string, data []byte) (Config, error) {
 	var body ast.Node
 	if len(data) > 0 {
 		var err error
-		if body, err = yamlguard.Parse(data); err == nil {
-			err = yamlguard.NodeToValue(body, &cfg)
-		}
-		if err != nil {
-			if refusal := refuseBadSections(path, body); refusal != nil {
-				return cfg, refusal
-			}
+		if body, err = yamlguard.Parse(data); err != nil {
 			return cfg, view.Errorf("config.invalid", "parsing %s: %v", path, err).
 				WithHint(parseHint(err))
 		}
-		if err := refuseBadDashboards(path, cfg.Profiles); err != nil {
-			return cfg, err
+		if yamlguard.NodeToValue(body, &cfg) != nil {
+			return cfg, refuseWrongValue(path, body)
 		}
 	}
 	// Stamped here, once, rather than asked at each point of use: a file that
@@ -588,11 +582,9 @@ func parse(path string, data []byte) (Config, error) {
 		for name, p := range cfg.Profiles {
 			p = cfg.Stamp(p)
 			p.unknown = unclaimed(raw.Profiles[name], profileKeys)
-			// One level down, where a migration lands: the single-plugin shape
-			// put `set:` and `secrets:` directly under the profile, and those
-			// same words are legal under a plugin entry. Reading both levels is
-			// what tells "you have not migrated this yet" apart from "you
-			// misspelled a key inside pg".
+			// One level down as well: `set:` and `secrets:` are keys of a plugin's
+			// entry and not of the profile, so which of the two a stray one is in
+			// decides what it is told.
 			nested, _ := raw.Profiles[name]["plugins"].(map[string]any)
 			for key, conn := range p.Plugins {
 				fields, _ := nested[key].(map[string]any)

@@ -126,7 +126,31 @@ func withoutValues(says string) string {
 		}
 		return word + " …"
 	})
-	return strings.Replace(says, "invalid header option: …", "a text that begins with | or > has to be in quotes", 1)
+	at, sentence, _ := strings.Cut(says, "] ")
+	if ours, ok := plainly[sentence]; ok {
+		return at + "] " + ours
+	}
+	return says
+}
+
+// plainly is what the library's sentences say, for the mistakes a person makes in a
+// first file whose sentence names a thing of the parser's and not what to change. It
+// is asked for the whole sentence, so one that a later release words otherwise comes
+// through as the library's own.
+var plainly = map[string]string{
+	"invalid header option: …":                                     "a text that begins with | or > has to be in quotes",
+	"unexpected directive value. document not started":             "a text that begins with % has to be in quotes",
+	"found character '\t' that cannot start any token":             "a tab indents this line, and YAML takes spaces only",
+	"found a tab character where an indentation space is expected": "a tab indents this line, and YAML takes spaces only",
+	"non-map value is specified":                                   "this line is not a key and its value, written `key: value`",
+	"unexpected key name":                                          "this line is not a key and its value, written `key: value`",
+	"mapping value is not allowed in this context":                 "a key with its value on its line takes no other key beside or under it",
+	"value is not allowed in this context":                         "this is not lined up with anything above it",
+	"tab character cannot use as a map key directly":               "a tab indents this line, and YAML takes spaces only",
+	"sequence end token ']' not found":                             "the list that [ opens here is not closed with ]",
+	"could not find flow mapping end token '}'":                    "the block that { opens here is not closed with }",
+	"',' or ']' must be specified":                                 "a list in brackets takes a comma between its entries and a ] at its end",
+	"',' or '}' must be specified":                                 "a block in braces takes a comma between its keys and a } at its end",
 }
 
 // inWords is an error of the library's as the line and column and what is wrong

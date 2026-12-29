@@ -210,11 +210,18 @@ func editNote(fatal []configProblem) string {
 	lines := make([]string, 1, shift)
 	lines[0] = "The file was not saved:"
 	for _, p := range fatal {
-		line := "  " + p.Text
+		var at []string
 		if p.Line > 0 {
-			line = "  line " + strconv.Itoa(p.Line+shift) + ": " + p.Text
+			at = append(at, "line "+strconv.Itoa(p.Line+shift))
 		}
-		lines = append(lines, line)
+		if p.Key != "" {
+			at = append(at, oneLine(p.Key))
+		}
+		line := p.Text
+		if len(at) > 0 {
+			line = strings.Join(at, ", ") + ": " + p.Text
+		}
+		lines = append(lines, "  "+line)
 	}
 	lines = append(lines, "Fix it and save, or leave the file as it is to cancel. These lines go when you save.")
 	var b strings.Builder

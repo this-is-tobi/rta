@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"iter"
 	"reflect"
 	"sort"
 	"strings"
@@ -75,8 +76,7 @@ func (r Reading) Check() []Finding {
 // before it has put anything on disk.
 //
 // Two blocks are left to the readers that already answer for them: profiles,
-// whose loader names an unknown key and tells a pre-environment shape from a
-// typo (Profile.UnknownKeys), and theme — the top-level block and each
+// whose loader names an unknown key (Profile.UnknownKeys), and theme — the top-level block and each
 // profile's own, whose slots the palette reports one by one. Naming them here as
 // well would say each of those twice in `rta doctor`.
 // What is checked is everything else — the top level, the dashboard, its tiles,
@@ -107,8 +107,7 @@ type shape struct {
 	each, elem *shape
 	// open says a key the shape does not name is another reader's to judge, so
 	// it is not reported here: a profile's keys are named by the loader
-	// (Profile.UnknownKeys), which also tells a pre-environment shape from a
-	// typo, and only the one block it holds that the loader does not read key
+	// (Profile.UnknownKeys), and only the one block it holds that the loader does not read key
 	// by key is walked.
 	open bool
 }
@@ -132,18 +131,13 @@ func shapeOf(t reflect.Type, opaque map[string]bool) *shape {
 	switch t.Kind() {
 	case reflect.Struct:
 		s := &shape{fields: map[string]*shape{}}
-		for i := range t.NumField() {
-			f := t.Field(i)
-			name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
-			if !f.IsExported() || name == "" || name == "-" {
-				continue
-			}
+		for name, field := range yamlFields(t) {
 			s.names = append(s.names, name)
 			if opaque[name] {
 				s.fields[name] = &shape{}
 				continue
 			}
-			s.fields[name] = shapeOf(f.Type, nil)
+			s.fields[name] = shapeOf(field, nil)
 		}
 		return s
 	case reflect.Slice:
@@ -157,6 +151,23 @@ func shapeOf(t reflect.Type, opaque map[string]bool) *shape {
 		}
 	}
 	return &shape{}
+}
+
+// yamlFields are the keys a struct is written with and the type of each, in the
+// order it declares them.
+func yamlFields(t reflect.Type) iter.Seq2[string, reflect.Type] {
+	return func(yield func(string, reflect.Type) bool) {
+		for i := range t.NumField() {
+			f := t.Field(i)
+			name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+			if !f.IsExported() || name == "" || name == "-" {
+				continue
+			}
+			if !yield(name, f.Type) {
+				return
+			}
+		}
+	}
 }
 
 func walkShape(n ast.Node, s *shape, path string, out *[]Finding) {

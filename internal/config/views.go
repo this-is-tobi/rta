@@ -2,7 +2,7 @@ package config
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
 	"regexp"
 	"slices"
 	"sort"
@@ -12,7 +12,6 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/yamlguard"
 	"github.com/this-is-tobi/rta/pkg/format"
-	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // Dashboard views: more than one landing screen, and which one a profile shows.
@@ -142,23 +141,15 @@ type ProfileDashboard struct {
 	// is a screen with nothing arranged, which draws the automatic dashboard:
 	// the way to say that this environment does not show the `dashboard:` block.
 	Inline *View
-
-	// bad is what the loader found where a name or a block belongs, so that the
-	// refusal can name the profile and the file, which the decoder, handed one
-	// value, does not know.
-	bad *badDashboard
 }
 
-// badDashboard is a `dashboard:` that is neither of the two things it can be.
-type badDashboard struct {
-	what      string
-	line, col int
-}
+// errNoDashboard is for the decoder, which asks for an error and not for words:
+// what a file is refused with names the key and the spot, which one value does not
+// know (refuseWrongValue).
+var errNoDashboard = errors.New("neither names nor a block")
 
-// UnmarshalYAML reads a string as the name of a view and a mapping as the
-// screen. Anything else is kept for the loader to refuse in its own words
-// (refuseBadDashboards) instead of becoming the decoder's sentence about Go
-// types, which names neither the profile nor what would have been accepted.
+// UnmarshalYAML reads a string as the name of a view, a list of strings as several
+// and a mapping as the screen.
 func (d *ProfileDashboard) UnmarshalYAML(node ast.Node) error {
 	*d = ProfileDashboard{}
 	switch n := node.(type) {
@@ -170,12 +161,7 @@ func (d *ProfileDashboard) UnmarshalYAML(node ast.Node) error {
 		for _, item := range n.Values {
 			s, ok := item.(*ast.StringNode)
 			if !ok {
-				bad := &badDashboard{what: "a list of something other than names"}
-				if tok := node.GetToken(); tok != nil {
-					bad.line, bad.col = tok.Position.Line, tok.Position.Column
-				}
-				d.bad = bad
-				return nil
+				return errNoDashboard
 			}
 			names = append(names, s.Value)
 		}
@@ -187,28 +173,9 @@ func (d *ProfileDashboard) UnmarshalYAML(node ast.Node) error {
 		}
 		d.Inline = &v
 	default:
-		bad := &badDashboard{what: describeNode(node)}
-		if tok := node.GetToken(); tok != nil {
-			bad.line, bad.col = tok.Position.Line, tok.Position.Column
-		}
-		d.bad = bad
+		return errNoDashboard
 	}
 	return nil
-}
-
-// describeNode is what a YAML value is, in the words a person who wrote it
-// would use.
-func describeNode(node ast.Node) string {
-	switch node.(type) {
-	case *ast.IntegerNode, *ast.FloatNode, *ast.InfinityNode, *ast.NanNode:
-		return "a number"
-	case *ast.BoolNode:
-		return "true or false"
-	case *ast.LiteralNode:
-		return "a block of text"
-	default:
-		return "not a name or a mapping"
-	}
 }
 
 // MarshalYAML writes the block when there is one and the name otherwise, which
@@ -251,33 +218,6 @@ func (d ProfileDashboard) Describe() string {
 // out of what a write produces — an empty name and a nil block are the same
 // absence, and an empty block is not.
 func (d ProfileDashboard) IsZero() bool { return len(d.Names) == 0 && d.Inline == nil }
-
-// refuseBadDashboards is the loader's refusal of a profile whose `dashboard:`
-// is neither a name nor a block, naming the file, the profile and the spot, the
-// first in profile-name order so that the same file always gives the same one.
-func refuseBadDashboards(path string, profiles map[string]Profile) error {
-	names := make([]string, 0, len(profiles))
-	for name := range profiles {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		bad := profiles[name].Dashboard.bad
-		if bad == nil {
-			continue
-		}
-		spot := ""
-		if bad.line > 0 {
-			spot = fmt.Sprintf("[%d:%d] ", bad.line, bad.col)
-		}
-		return view.Errorf("config.invalid",
-			"parsing %s: %sprofile %s: dashboard is %s, and takes the name of a view or a block that states the screen",
-			path, spot, name, bad.what).
-			WithHint("write `dashboard: <view>` to show one of `dashboard: views:`, or the screen itself under it, " +
-				"with the keys a view has: tiles, add, hidden, order, width, height, refresh and sections")
-	}
-	return nil
-}
 
 // viewKind is where a view's arrangement is stated.
 type viewKind int

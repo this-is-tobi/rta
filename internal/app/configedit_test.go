@@ -159,6 +159,16 @@ func TestConfigEditNoteCountsLinesFromTheFirstLineAfterIt(t *testing.T) {
 	}
 }
 
+// A value of the wrong kind is said with its key, which the sentence starts after.
+func TestConfigEditNoteNamesTheKey(t *testing.T) {
+	opened := editing(t, func(string) string { return "output: json\ndashboard:\n  width: wide\n" }, leave)
+	_, _, _, _ = configRun(t, configRegistry(t), "output: json\n", "config", "edit", "-o", "pretty")
+	want := noteMark + "  line 6, dashboard.width: is text, and takes a whole number from 0 to 12\n"
+	if len(*opened) != 2 || !strings.Contains((*opened)[1], want) {
+		t.Errorf("the note lacks %q:\n%s", want, strings.Join(*opened, "\n---\n"))
+	}
+}
+
 // Leaving the reopened file as it is cancels, and nothing is written.
 func TestConfigEditCancelsWhenTheReopenedFileIsLeftAlone(t *testing.T) {
 	editing(t,

@@ -386,7 +386,7 @@ func TestAnIndexWhollyAheadIsRefusedAtAttachAndUpdate(t *testing.T) {
 // the text of the manifest, which an index chooses.
 func TestAManifestThatDoesNotParseIsNotRepeated(t *testing.T) {
 	for text, says := range map[string]string{
-		"name: [" + strings.Repeat("1,", 125_000): "[1:7] sequence end token ']' not found",
+		"name: [" + strings.Repeat("1,", 125_000): "[1:7] the list that [ opens here is not closed with ]",
 		strings.Repeat("@", 250_000):              "[1:1] '@' is a reserved character",
 		"nam: " + strings.Repeat("x", 250_000):    "[1:1] unknown field \"nam\"",
 	} {
