@@ -153,14 +153,15 @@ type Model struct {
 	// which heading. nil means nothing is configured, which is the ordinary
 	// state.
 	pluginCfg PluginConfig
+	// answerState is the answer on screen, or the last one there was (answerstate.go).
+	answerState
 	// list is the catalogue's, and never changed in place (changedList).
 	//
 	// Behind a pointer because it is four fifths of a Model by its size, and a Model is
 	// copied for every method called on one. A copy on the stack costs more than its
 	// making: the compiler writes down which words of it are pointers for every call made
 	// while it is there, and those tables were megabytes of the binary.
-	list     *list.Model
-	viewport pane
+	list *list.Model
 	// spinner is behind a pointer as the list is, and replaced, never written through.
 	spinner   *spinner.Model
 	form      *capForm
@@ -229,20 +230,12 @@ type Model struct {
 	// drawn over the mode rather than being one, so the screen under it keeps
 	// every state its entries were read from, and the stamp taken on opening
 	// can be checked against it on enter (commands.go).
-	commands   *commandList
-	mode       mode
-	current    plugin.Capability // capability being viewed/run
-	lastValues map[string]any    // inputs of the last run, reused by re-run
-	lastYes    bool
+	commands *commandList
+	mode     mode
 	// submitted is the form the run in flight was sent from, until the run
 	// answers, so that a refusal of one of its boxes is answered on the form
 	// (reopenOn).
-	submitted *submission
-	// byName says the page on screen came from a capability somebody chose by
-	// name, so that what `e` makes of it is theirs to be offered again
-	// (keptruns.go).
-	byName     bool
-	result     resultMsg
+	submitted  *submission
 	flash      string // one-shot footer notice (e.g. "copied"), cleared on next key
 	flashBad   string // the flash when it reports what did not happen (see refuse)
 	flashGuide string // the flash when it says what to do next and reports nothing done (see guide)
@@ -265,10 +258,6 @@ type Model struct {
 	// keyDown is the key pressed last, which answers nothing that came up while it was
 	// down (heldkey.go); nil before the first. Replaced whole and never edited in place.
 	keyDown *heldKey
-	// came is since when the row is on the screen that came under the cursor with nobody
-	// moving it there, zero where none did. For a moment from then nothing is decided on it,
-	// or on a row gone to from it (heldkey.go).
-	came time.Time
 	// newStore is the form the new store's question was asked before, opened
 	// with the answer (dialog.go, newStoreAnswer); nil when none waits.
 	newStore *newStoreAsk
@@ -437,55 +426,19 @@ type Model struct {
 	// checked by the tick handler, which drops anything but the newest.
 	tickGen int
 
-	// Actionable-view state. trail is the chain of views the user walked
-	// into (note.list → note.show); actions run against its last entry and
-	// esc pops back up it.
-	trail []runRef
 	// below says the run under way is a row of the list on screen opening that
 	// list's own capability: a folder's row listing the folder. The two share
 	// an id, and nothing else tells the page under the list from the list run
 	// again (runSeeded).
 	below          bool
-	row            int  // selected table row of the current list
-	resting        bool // nobody has moved the cursor of the page yet (rests)
-	adrift         bool // the pager has turned the pane past the cursor's row (rests)
 	goalCol        int  // the track of the dashboard's grid vertical movement aims for (aimFrom)
 	refreshPending bool // a mutating action ran: reload the view it came from
 	subjectGone    bool // …and that action destroyed that view's subject
-	// left is what the footer says of the cursor's row when a refresh no
-	// longer lists it (leftNotice); asked is the inputs the result on screen
-	// was run with, which tell a refresh from the same list asked something
-	// else; and ownWrite says the run on its way is the reload after the
-	// person's own write: a row that went with it went by their hand, and the
-	// footer already says what the write did.
-	left     leftNotice
-	asked    map[string]any
+	// ownWrite says the run on its way is the reload after the person's own write: a row
+	// that went with it went by their hand, and the footer already says what the write did.
 	ownWrite bool
 	// turning is the page that has been asked for from the one on screen (pageturn.go).
 	turning pageTurn
-	// inspect is the record of the cursor's row, beside the list or over it
-	// (inspect.go). Open for the session and never written, as wrap is.
-	inspect inspector
-
-	// heads are the lines of the result on the pane that the pane keeps over
-	// its top while what they head scrolls under them (pinned), found each
-	// time the result is drawn (renderResult).
-	heads []pinned
-	// held are the lines of it that say a filter is on, kept over the pane's top
-	// at every scroll (heldLines) and found with the headings; filter is the box
-	// one is typed into while it is open (filter.go), and readAt where the page was
-	// being read when it was opened on a list with no filter on it, nil for one that had.
-	held   []int
-	filter filterBox
-	readAt *readingAt
-	// placed are the pictures of the answer, each at the line of the pane's content that
-	// is left for it (picturesShown), found with the headings too.
-	placed []cli.PlacedPicture
-	// lineDrawn is the line over the answer as the pane holds it (retell).
-	lineDrawn string
-	// drawnW is the width the result on the pane was last drawn at, which a
-	// resize while another screen is up leaves behind (fitResult).
-	drawnW int
 }
 
 // Option adjusts a Model at construction. Variadic so that the many call
