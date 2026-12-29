@@ -367,6 +367,14 @@ type Bounds struct {
 	// name never sees. A call's bounds read what that identity covers once,
 	// when first asked, so asking at every entry costs a lookup.
 	Refuse func(path string, info fs.FileInfo) error
+	// Each judges one of the many paths a call derives as Request.Confine does,
+	// by the same rules and in the same words, for a call that derives one for
+	// every file it shows. It finds out where rta's own state is once, for the
+	// first of them, since following every link on the way to it for each cost
+	// more than the judging. What leads the state elsewhere meanwhile is for the
+	// next call to see, as with Refuse. nil where a surface gives a call none,
+	// and Request.Confine is what judges them.
+	Each func(field, path string) (string, *view.Error)
 }
 
 // WithBounds stamps the reach a surface that confines paths gives this call.

@@ -113,7 +113,8 @@ func New(roots ...string) (*Guard, error) {
 // rta's own advice for one (config.dropins.place), or be made to lead somewhere else:
 // what a call then makes there is what the next command reads. Asked of the functions
 // that say what is read, the answer is what would be read next. It costs a call a
-// listing of the data directory and of the drop-ins, and a look at some ten names.
+// listing of the data directory and of the drop-ins, and a look at some ten names, which a
+// call that judges thousands of paths pays once for them all (each).
 //
 // What is read as a file is nothing when it leads to a directory, and denies its name
 // alone: a policy.yaml that is a link to `.`, which anybody who writes in a project can
@@ -216,7 +217,7 @@ func (g *Guard) Roots() []string {
 // An empty value is allowed. "not given" is not a path, and refusing it would
 // turn every optional path input into a required one.
 func (g *Guard) Check(field, raw string) (string, *view.Error) {
-	return g.check(field, raw, false)
+	return g.check(field, raw, false, ownNow)
 }
 
 // Derived is Check for a path a handler reached from the ones it was given
@@ -229,10 +230,24 @@ func (g *Guard) Check(field, raw string) (string, *view.Error) {
 // directory anywhere: the repository it pointed at was inside the root, and
 // what lay outside was where that repository kept itself.
 func (g *Guard) Derived(field, path string) (string, *view.Error) {
-	return g.check(field, path, true)
+	return g.check(field, path, true, ownNow)
 }
 
-func (g *Guard) check(field, raw string, derived bool) (string, *view.Error) {
+// each is Bounds' Each: Derived for the many paths of one call, own asked for the first of
+// them alone.
+//
+// Every other look at a path is taken for each of them, those that tell whether it is by now
+// what own said included (denies).
+func (g *Guard) each(own func() (at, names []string)) func(field, path string) (string, *view.Error) {
+	own = sync.OnceValues(own)
+	return func(field, path string) (string, *view.Error) {
+		return g.check(field, path, true, own)
+	}
+}
+
+// check is Check, and Derived where the path is derived, own being where rta's own is
+// (ownNow). It is asked after the path is resolved, for the link that is made anew in between.
+func (g *Guard) check(field, raw string, derived bool, own func() (at, names []string)) (string, *view.Error) {
 	if g == nil || len(g.roots) == 0 || strings.TrimSpace(raw) == "" {
 		return raw, nil
 	}
@@ -274,7 +289,7 @@ func (g *Guard) check(field, raw string, derived bool) (string, *view.Error) {
 					"%s: cannot resolve %q", field, shown)
 		}
 	}
-	now, names := ownNow()
+	now, names := own()
 	if slices.ContainsFunc(joined(g.denied, now), func(d string) bool { return denies(d, at) }) ||
 		slices.ContainsFunc(names, func(d string) bool { return within(d, abs) }) {
 		return "", protected(field, named)
@@ -325,7 +340,7 @@ func (g *Guard) Bounds() plugin.Bounds {
 	if g == nil || len(g.roots) == 0 {
 		return plugin.Bounds{}
 	}
-	return plugin.Bounds{Root: g.openRoot, Refuse: g.refuser()}
+	return plugin.Bounds{Root: g.openRoot, Refuse: g.refuser(), Each: g.each(ownNow)}
 }
 
 func (g *Guard) openRoot(path string) (*os.Root, string, error) {

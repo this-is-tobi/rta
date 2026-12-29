@@ -148,9 +148,16 @@ func interrupted(what string) *view.Error {
 // is rta's, and git_diff --commit showed the identity committed to it. The
 // protected-path rule is asked there too, for the reason it alone is asked
 // of a bare repository's paths.
+//
+// A diff may show ten thousand files, so they are judged as the many paths of
+// one call are (plugin.Bounds.Each).
 func pathGate(req plugin.Request, repo *git.Repository) func(path string) *view.Error {
+	judge := req.Bounds().Each
+	if judge == nil {
+		judge = req.Confine
+	}
 	protectedAt := func(dir, path string) *view.Error {
-		if _, verr := req.Confine("path", filepath.Join(dir, filepath.FromSlash(path))); verr != nil &&
+		if _, verr := judge("path", filepath.Join(dir, filepath.FromSlash(path))); verr != nil &&
 			verr.Code == "core.mcp.path.protected" {
 			return verr
 		}
@@ -163,7 +170,7 @@ func pathGate(req plugin.Request, repo *git.Repository) func(path string) *view.
 			elsewhere = ""
 		}
 		return func(path string) *view.Error {
-			if _, verr := req.Confine("path", filepath.Join(root, filepath.FromSlash(path))); verr != nil {
+			if _, verr := judge("path", filepath.Join(root, filepath.FromSlash(path))); verr != nil {
 				return verr
 			}
 			if elsewhere != "" {
