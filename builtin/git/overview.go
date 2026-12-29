@@ -276,6 +276,10 @@ func (p *overviewPage) workingTree(ctx context.Context, req plugin.Request, repo
 		p.unread("working tree", fmt.Sprintf("it takes longer than the %v one call spends reading it; "+
 			"`git status` reads it at a terminal", statusTime))
 		return nil
+	case refused != nil && refused.Code == treeTooLarge:
+		// The commit's alone, in the same way.
+		p.unread("working tree", "HEAD has "+errTreeEntries.Error())
+		return nil
 	case refused != nil:
 		// The path gate's refusal, or a caller who stopped waiting.
 		return refused

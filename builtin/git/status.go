@@ -232,11 +232,12 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	// Not where HEAD's own tree cannot be read: nothing staged could then be told, and
 	// go-git's error is the answer.
 	head := headFilesOf(repo)
-	if head != nil {
-		storer = treesOf(storer)
-	}
 	root := wt.Filesystem.Root()
 	budget := &statusBudget{ctx: ctx, deadline: deadline}
+	trees := treesOf(storer, budget)
+	if head != nil {
+		storer = trees
+	}
 	configs, cerr := gitConfigs(ctx, req, repo)
 	files := &repoFiles{req: req}
 	defer files.close()
@@ -270,6 +271,9 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	// read refused so: a file it could not open to hash is one it calls
 	// modified.
 	if verr := budget.refusal(root); verr != nil {
+		return nil, notes, verr
+	}
+	if verr := trees.refusal("the status of the working tree at " + root); verr != nil {
 		return nil, notes, verr
 	}
 	if err != nil {

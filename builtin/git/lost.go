@@ -66,25 +66,98 @@ type lostTrees struct {
 	why map[plumbing.Hash]error
 	// shut is the tree of each directory given as a file (shutIn).
 	shut map[plumbing.Hash]bool
+	// seen is how much the entries of the trees given weigh in all (tooMany).
+	seen *int
+	// at is how long the longest path to each directory is, of those the trees given hold.
+	at map[plumbing.Hash]int
+	// budget is the status's the trees are read for, nil for a diff of a commit.
+	budget *statusBudget
 }
 
-func treesOf(s storage.Storer) lostTrees {
-	return lostTrees{Storer: s, why: map[plumbing.Hash]error{}, shut: map[plumbing.Hash]bool{}}
+func treesOf(s storage.Storer, budget *statusBudget) lostTrees {
+	return lostTrees{Storer: s, why: map[plumbing.Hash]error{}, shut: map[plumbing.Hash]bool{},
+		seen: new(int), at: map[plumbing.Hash]int{}, budget: budget}
+}
+
+// maxTreeEntries bounds the files and directories of the trees that one comparison of two
+// commits, or of HEAD and the index, reads.
+//
+// **How many files a commit has is not bounded by how much space it takes.** A directory
+// is one object however often it is held, and one that holds another a few thousand times,
+// itself held as often, is a few kilobytes that describe millions of files. go-git makes a
+// change of each: a clone of one such repository had git.status, git.diff and git.overview
+// take all the memory there was. The largest repositories in the open have half this many.
+// A variable so a test can lower it.
+//
+// A path is held whole for each change too, and a name of any length, or a few thousand
+// directories each inside the last, takes as little space: a file whose path is long
+// counts as several (weighs).
+var maxTreeEntries = 1_000_000
+
+// weighs is what a file or a directory at the end of a path of n bytes counts for in
+// maxTreeEntries: a change with a short path takes a few hundred bytes.
+func weighs(n int) int { return 1 + n/256 }
+
+// eachName is what a name on a path takes beside its bytes, in the list of them that
+// go-git keeps for a change.
+const eachName = 16
+
+// errTreeEntries is why no tree is read past maxTreeEntries.
+var errTreeEntries = errors.New("more files and directories, or longer paths, than this compares")
+
+// treeTooLarge is the code of the refusal for them, which git.overview says of the working
+// tree alone.
+const treeTooLarge = "git.tree.toolarge"
+
+// tooMany is whether the trees given had more than maxTreeEntries. go-git reads a directory
+// twice, once to list the one that holds it and once to list what it holds, so there are
+// more only past twice as many.
+func (s lostTrees) tooMany() bool { return *s.seen > 2*maxTreeEntries }
+
+// refusal is the refusal of what, whose trees were not read to the end, nil where they
+// were: go-git takes one it is given no more of for an empty one.
+func (s lostTrees) refusal(what string) *view.Error {
+	if !s.tooMany() {
+		return nil
+	}
+	return view.Errorf(treeTooLarge, "%s: a commit has %s", what, errTreeEntries).
+		WithHint(fmt.Sprintf("it compares %d files and directories, and one held many times over counts each time; "+
+			"git.log and git.branches answer here either way", maxTreeEntries))
 }
 
 func (s lostTrees) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbing.EncodedObject, error) {
-	o, err := s.Storer.EncodedObject(t, h)
 	if t != plumbing.TreeObject {
-		return o, err
+		return s.Storer.EncodedObject(t, h)
 	}
+	switch {
+	case s.tooMany():
+		return nil, errTreeEntries
+	case s.budget.past():
+		return nil, s.budget.refuse("read", "HEAD")
+	}
+	o, err := s.Storer.EncodedObject(t, h)
 	var given object.Tree
 	switch {
 	case err != nil:
 		s.why[h] = err
 		given.Entries = []object.TreeEntry{{Name: lostMark, Mode: filemode.Regular, Hash: h}}
 	// What is no tree is left for go-git to say.
-	case given.Decode(o) != nil || !s.shutIn(&given):
+	case given.Decode(o) != nil:
 		return o, err
+	default:
+		for _, e := range given.Entries {
+			at := s.at[h] + len(e.Name) + eachName
+			*s.seen += weighs(at)
+			if e.Mode == filemode.Dir {
+				s.at[e.Hash] = max(s.at[e.Hash], at)
+			}
+		}
+		if s.tooMany() {
+			return nil, errTreeEntries
+		}
+		if !s.shutIn(&given) {
+			return o, err
+		}
 	}
 	o = &plumbing.MemoryObject{}
 	return o, given.Encode(o)
