@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/base64"
 	"fmt"
 	"math/big"
@@ -187,11 +188,50 @@ func certFor(t *testing.T, priv *ecdsa.PrivateKey) []byte {
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(24 * time.Hour),
 	}
+	return selfSigned(t, priv, tmpl)
+}
+
+func selfSigned(t *testing.T, priv *ecdsa.PrivateKey, tmpl *x509.Certificate) []byte {
+	t.Helper()
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return der
+}
+
+// The view had pkix.Name's own printing, which keeps one common name of two,
+// writes a domain component as a number and leaves an empty name blank: not what
+// cert inspect says of the same certificate.
+func TestACertificateInAKeyIsNamedAsCertInspectNamesIt(t *testing.T) {
+	priv, x, y := ecKey(t)
+	one := func(oid asn1.ObjectIdentifier, value string) pkix.RelativeDistinguishedNameSET {
+		return pkix.RelativeDistinguishedNameSET{{Type: oid, Value: value}}
+	}
+	cn := asn1.ObjectIdentifier{2, 5, 4, 3}
+	raw, err := asn1.Marshal(pkix.RDNSequence{
+		one(asn1.ObjectIdentifier{0, 9, 2342, 19200300, 100, 1, 25}, "example"),
+		one(cn, "Users"), one(cn, "Jane"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		subject []byte
+		want    string
+	}{{raw, "CN=Jane,CN=Users,DC=example"}, {nil, "(empty)"}} {
+		der := selfSigned(t, priv, &x509.Certificate{
+			SerialNumber: big.NewInt(1), RawSubject: c.subject,
+			NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		})
+		key := fmt.Sprintf(`{"kty":"EC","crv":"P-256","x":%q,"y":%q,"x5c":[%q]}`, x, y, base64.StdEncoding.EncodeToString(der))
+		shown := section(t, jwk(t, key), "certificate").(view.KeyValue)
+		for _, row := range []string{"subject", "issuer"} {
+			if got := pairValue(shown, row); got != c.want {
+				t.Errorf("%s = %q, want %q", row, got, c.want)
+			}
+		}
+	}
 }
 
 // A chain that disagrees with the key beside it is the misconfiguration a

@@ -17,6 +17,7 @@ import (
 	"math/big"
 	"strings"
 
+	"github.com/this-is-tobi/rta/builtin/internal/certname"
 	"github.com/this-is-tobi/rta/builtin/internal/timefmt"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -463,8 +464,8 @@ func keyView(o object) view.View {
 
 func certificateView(k jwkFacts) view.KeyValue {
 	return view.KeyValue{Pairs: []view.Pair{
-		{Key: "subject", Value: visible(k.cert.Subject.String())},
-		{Key: "issuer", Value: visible(k.cert.Issuer.String())},
+		{Key: "subject", Value: visible(certname.OrEmpty(certname.Subject(k.cert)))},
+		{Key: "issuer", Value: visible(certname.OrEmpty(certname.Issuer(k.cert)))},
 		{Key: "not after", Value: timefmt.Stamp(k.cert.NotAfter)},
 		{Key: "chain", Value: format.CountOf(k.chain, "certificate")},
 	}}
