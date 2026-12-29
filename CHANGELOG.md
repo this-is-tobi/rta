@@ -1,5 +1,112 @@
 # Changelog
 
+## [0.90.0](https://github.com/this-is-tobi/rta/compare/v0.89.0...v0.90.0) (2026-12-29)
+
+
+### Features
+
+* **agent:** rta agent watch answers a remote server's calls under one passphrase ([11e7597](https://github.com/this-is-tobi/rta/commit/11e7597abb311a3ac9fe2d2e1822d6fa411af334))
+* **cli:** rta explain takes the words of a command as well as its ID ([2f0853e](https://github.com/this-is-tobi/rta/commit/2f0853efac4af0b12259e468b15daab526141083))
+
+
+### Bug Fixes
+
+* **agent:** a watch asks again about a call that one look had missed ([b1f29ce](https://github.com/this-is-tobi/rta/commit/b1f29ce5698e253c05397657e78e0634da763a40))
+* **agent:** a watch does not ask again on a look from before the answer ([32efd23](https://github.com/this-is-tobi/rta/commit/32efd232c2091c6b9333801f71d430bc968ffccc))
+* **agent:** no value of a call begins a line of the card that asks about it ([86d0a5d](https://github.com/this-is-tobi/rta/commit/86d0a5d3cb5fea12e088a0969936935c9bbe64d0))
+* **audit:** the version a dependency is told to move to ends every advisory of its grade ([ffd0a09](https://github.com/this-is-tobi/rta/commit/ffd0a0931dc5d6bcf6e1a9d4eb2da0e0c37d4c2f))
+* **cert:** a certificate that ends in 9999 is said to have the days it has ([cf75c25](https://github.com/this-is-tobi/rta/commit/cf75c25b1cb0a93a07b52691299e25303b94997e))
+* **cli:** a text going to a pipe keeps the line breaks it ends with ([b783e0e](https://github.com/this-is-tobi/rta/commit/b783e0e57f4f444a1ba8391a63dd4b81e9190cfd))
+* **codec:** a key given as the name of its file is answered with how to give its text ([5791f7c](https://github.com/this-is-tobi/rta/commit/5791f7c6fcc19c912aca5af3026a0a85d87a1b6b))
+* **codec:** the infinities and the not-a-number of YAML stay what they are ([24050db](https://github.com/this-is-tobi/rta/commit/24050db5e6718b47ada9fa7c42a00a9f47b41bc0))
+* **consent:** an answered call is not listed as waiting while it is taken away ([6cf0308](https://github.com/this-is-tobi/rta/commit/6cf03086215938d312e7b35805fe7075fb5eb3d3))
+* **docker:** the full image takes the fixes Alpine has published since its base image ([76df8e0](https://github.com/this-is-tobi/rta/commit/76df8e0b8ed402422b64134494ddc64416c5591d))
+* **eol:** a version is found with the v it is written with ([7211aaa](https://github.com/this-is-tobi/rta/commit/7211aaacf4bedddfa655c9b55800be6be46e9cf3))
+* **git:** a .gitmodules that is staged and not on disk still says what to ignore ([1f26915](https://github.com/this-is-tobi/rta/commit/1f269154913b96d7f758bc33dafc69374824320c))
+* **git:** a commit's diff names a file added with the content of two it deleted ([b4ef7b7](https://github.com/this-is-tobi/rta/commit/b4ef7b73ed8c2305c6fd3e181f219183210c16b1))
+* **git:** a commit's diff names a file whose content is lost and shows the rest ([83be5e1](https://github.com/this-is-tobi/rta/commit/83be5e107141d1b925996d9d29ee3eb037d4eb37))
+* **git:** a config of more sections than it can read in time is refused ([e58c19e](https://github.com/this-is-tobi/rta/commit/e58c19ebc8b6f03660f97807f5928f37c71ad233))
+* **git:** a directory whose name holds a control character is refused by its name ([6ee119b](https://github.com/this-is-tobi/rta/commit/6ee119b952db38226569aae084ee4028b167521d))
+* **git:** a file git was told not to look at is not listed ([a768092](https://github.com/this-is-tobi/rta/commit/a7680924be6563ab82c943263cd977c5f9e3efd9))
+* **git:** a file is compared with its `$Id$` as git stores it ([dbbe2bd](https://github.com/this-is-tobi/rta/commit/dbbe2bdbacf8861ad9a21d9eef3d96ea03efdae8))
+* **git:** a file is compared with its line endings as git stores them ([d5f7ebb](https://github.com/this-is-tobi/rta/commit/d5f7ebb3bb1b6b04e0d45d5da9628f4bc5c99d6a))
+* **git:** a file is diffed as binary or as text where the driver it names says so ([eb588ec](https://github.com/this-is-tobi/rta/commit/eb588ec81cd89cb523f2642c7f31bc3e30b00ba8))
+* **git:** a file its attributes call binary is diffed as one ([61f8a63](https://github.com/this-is-tobi/rta/commit/61f8a63cdd5a94b5c6a566c89223c07830f9bde5))
+* **git:** a file kept in another encoding is compared in the UTF-8 git stores ([11c263a](https://github.com/this-is-tobi/rta/commit/11c263ab7df11a32cbfa53c977d08cbd51ce7f57))
+* **git:** a file taken out of the index and kept is deleted and untracked ([9dc5962](https://github.com/this-is-tobi/rta/commit/9dc59626f8ee7828ed9dff7944d00087aeeb424c))
+* **git:** a file that goes while a directory is listed takes no other with it ([acf971c](https://github.com/this-is-tobi/rta/commit/acf971c7d42ea4ee1d1a2c40ef3f5c86cf396a21))
+* **git:** a lock beside a ref is not read as a branch ([140f551](https://github.com/this-is-tobi/rta/commit/140f55118fd23ac14469173e5015f222181d9244))
+* **git:** a pack is read by whatever name git gave it ([ef7863d](https://github.com/this-is-tobi/rta/commit/ef7863d6433265dd6912e7fae46a4b344f2f057b))
+* **git:** a repository inside another is compared as git compares it ([aeb3a3a](https://github.com/this-is-tobi/rta/commit/aeb3a3a74b264b09c16bb65fd632c30d6527420a))
+* **git:** a repository that borrows objects from another one is said to be one ([0143a29](https://github.com/this-is-tobi/rta/commit/0143a293f205ce3ad1102643b8e6f03cdbb098c5))
+* **git:** a repository that names more than a hundred alternates is refused ([a279340](https://github.com/this-is-tobi/rta/commit/a2793400a0ee59e0ca7fa535ff54af0e0a25ab71))
+* **git:** a script that was moved and edited in one commit is followed as in git ([dddfd31](https://github.com/this-is-tobi/rta/commit/dddfd319a8a86954a1d64e9e43bb64579dc75648))
+* **git:** a small repository does not take all the memory there is ([99bf8d9](https://github.com/this-is-tobi/rta/commit/99bf8d96fd30f37fd5e8fc0de95645368d9bb9c3))
+* **git:** a small repository that describes millions of files is refused, not read whole ([45d19fe](https://github.com/this-is-tobi/rta/commit/45d19fe5b658f6afe23b303f7dd73fa6928395d0))
+* **git:** a status goes into no directory that git ignores ([40474c0](https://github.com/this-is-tobi/rta/commit/40474c05f8736f769090b29bf0f022c4d36337a4))
+* **git:** a submodule deeper than a status follows is said not to be compared ([b84a750](https://github.com/this-is-tobi/rta/commit/b84a750259fdbecae6cc871ec6935402279ce8e7))
+* **git:** a submodule whose HEAD cannot be read is said not to be compared ([2c4691e](https://github.com/this-is-tobi/rta/commit/2c4691e0b22a1568b22eaf22ad6fcbe9f8f8ee87))
+* **git:** an untracked directory that cannot be read is named, not a failure ([4093f3a](https://github.com/this-is-tobi/rta/commit/4093f3aa8f3b6a5127290a85416767b916248518))
+* **git:** an untracked directory with a control character in its name is not to be `git mv`d ([7962164](https://github.com/this-is-tobi/rta/commit/796216481a256158e6289dbcae3bedc4f803d206))
+* **git:** an untracked repository inside a checkout is one row, as in git ([4999b93](https://github.com/this-is-tobi/rta/commit/4999b934fd3c5fb1e9912eb0a29c3a2f2cbdde4f))
+* **git:** attributes are read from the files outside the repository too ([2099d56](https://github.com/this-is-tobi/rta/commit/2099d563c72fc671461db66012477c76581222b7))
+* **git:** git.blame goes on past a name that holds a control character ([8bd8050](https://github.com/this-is-tobi/rta/commit/8bd80500602d55a44de5eb703b9ce69adaf14d2f))
+* **git:** git.blame names the version of a file the repository has lost ([9e216e6](https://github.com/this-is-tobi/rta/commit/9e216e6e4936ab64877ce640cd1e91754fb5d80e))
+* **git:** git.blame says where a history ends instead of blaming past it ([7554145](https://github.com/this-is-tobi/rta/commit/75541451cfabd3b86d8a42cbc218486efb85b1a2))
+* **git:** git.diff names what the repository has lost of HEAD, not a new file ([0c9292f](https://github.com/this-is-tobi/rta/commit/0c9292f5a825e7db97328b75d875db5c75e74d5a))
+* **git:** git.diff of a file staged before the first commit no longer panics ([2cf774d](https://github.com/this-is-tobi/rta/commit/2cf774d933c25c970feab32e26084dc7f92f662e))
+* **git:** git.diff shows a file where only the index has a submodule ([3265eb2](https://github.com/this-is-tobi/rta/commit/3265eb22e28ac3909209a5fd5b7e70e3bf33706a))
+* **git:** git.diff shows a mode staged by hand where core.fileMode is off ([d1bf11b](https://github.com/this-is-tobi/rta/commit/d1bf11b047acb903eda59a7cb3c9561d91940ef3))
+* **git:** git.diff shows a submodule with no checkout as the index has it ([975be98](https://github.com/this-is-tobi/rta/commit/975be983b3723f660cdaa134b2f1f0ddc38dbf7f))
+* **git:** git.diff shows the file that is in place of a submodule ([ba3deed](https://github.com/this-is-tobi/rta/commit/ba3deed761f9365ad1c41ae6c9cfe977e347ab87))
+* **git:** git.log keeps the line it shows of a message, not the whole message ([77413f7](https://github.com/this-is-tobi/rta/commit/77413f77600b3928060be19eb713f8d1ea1586e8))
+* **git:** git.status names a directory of HEAD the repository has lost ([275340f](https://github.com/this-is-tobi/rta/commit/275340fea3f7946fc182c422215ded80b489b806))
+* **git:** git.status shows a submodule with no checkout as the index has it ([ba4ee29](https://github.com/this-is-tobi/rta/commit/ba4ee2909da71c54955703b83ae0e86a7a8babe3))
+* **git:** how a path in a caller's config is reached is not looked at ([1cf078f](https://github.com/this-is-tobi/rta/commit/1cf078fa48bcff8207603df5db04404af5adb38e))
+* **git:** how far two branches have gone ends where a shallow history does ([d40d6b7](https://github.com/this-is-tobi/rta/commit/d40d6b78d5767413401c1c36d2680d2ce95f001c))
+* **git:** over MCP a path under `~user` does not tell whether the account exists ([02a3348](https://github.com/this-is-tobi/rta/commit/02a3348409d433edaa39364a88b8b98716e482c5))
+* **git:** the diff of a commit names a directory the repository has lost ([b150154](https://github.com/this-is-tobi/rta/commit/b1501541e13e19b9f949e14ac96ff972a9b3a8c4))
+* **git:** the execute bit is no change where git does not trust it ([0f12f6b](https://github.com/this-is-tobi/rta/commit/0f12f6bc0c23481f4d6425d6c3ed2d48f328c733))
+* **git:** the indexes of a repository's packs are held to a bound ([89dc54d](https://github.com/this-is-tobi/rta/commit/89dc54df36edb2a106992751fbe62e981a6afb0f))
+* **git:** the log of a shallow clone is the commits it holds ([9634c9f](https://github.com/this-is-tobi/rta/commit/9634c9fe5e9651a0f225bdb6d393f6ede5963742))
+* **git:** the way out of a path with a control character is one that works ([1f276fe](https://github.com/this-is-tobi/rta/commit/1f276fe8d55d08696ef91f4edf10fb98f859f625))
+* **git:** the way out of an untracked path with a control character is mv ([772eeb5](https://github.com/this-is-tobi/rta/commit/772eeb5fbefcaa072100008009f35a769ceb5440))
+* **git:** what .gitmodules leaves out is read to the letter, as git reads it ([7dda585](https://github.com/this-is-tobi/rta/commit/7dda5852c5f933ff29d04e80e6a9fbdaee58cffc))
+* **http:** a header given is sent as it is given, or refused ([42807d3](https://github.com/this-is-tobi/rta/commit/42807d382c21495dc3aaad91c84889936a3c0400))
+* **http:** a space in the query of a URL is encoded as one in its path is ([1d64eae](https://github.com/this-is-tobi/rta/commit/1d64eaeffa0e0e57f2912f56f8ba0072a03356b9))
+* **keys:** the words of a backup are taken in any case ([00c75c9](https://github.com/this-is-tobi/rta/commit/00c75c9bd270357db18313790cbf93f2b148bc36))
+* **kv:** a new store is not locked unasked to a key other accounts can read ([ec5a1b4](https://github.com/this-is-tobi/rta/commit/ec5a1b42a4e5a8e17339996ed3bdf1e8e654887f))
+* **kv:** a store is not locked to a key the working directory brought ([aeb292e](https://github.com/this-is-tobi/rta/commit/aeb292ecf784bb548cc2ee9048350c85b51c1837))
+* **kv:** a value that would not be printed as it is stored is refused, or shown with a warning ([0a1e22c](https://github.com/this-is-tobi/rta/commit/0a1e22c62b3fa1d65d364c65eb071fbd6981931e))
+* **mcp:** a path of more names than any real one is refused at once ([4837a74](https://github.com/this-is-tobi/rta/commit/4837a7403f37eb759c5b94aade64d325e1f5555f))
+* **mcp:** a refusal does not send a very long argument back whole ([f1cbaa3](https://github.com/this-is-tobi/rta/commit/f1cbaa3bc5b67678140270a6f24eab6b56dcc8f6))
+* **mcp:** the server's log says once that an operator's key keeps reading ([16bbea3](https://github.com/this-is-tobi/rta/commit/16bbea3daf192790454db1cf27c5e73c3a81a4ea))
+* **note:** a due date is its own day where the clocks go forward at midnight ([96669c8](https://github.com/this-is-tobi/rta/commit/96669c83dd92da8507ad426b6579e4015d3811ab))
+* **operator:** the server list of a working directory is not read ([213ebe0](https://github.com/this-is-tobi/rta/commit/213ebe0453b0dbd24a584afda3bb71c5d63eb5ca))
+* **paths:** where no home is named, ~ and HOME=. are not the working directory ([c261c0d](https://github.com/this-is-tobi/rta/commit/c261c0de5c18efbf5fceaf6c4b0fd3c6809bfc90))
+* **pkg:** a package brew has pinned is said to be, and a read does not update brew ([9b9300d](https://github.com/this-is-tobi/rta/commit/9b9300d4b7a707ac16ecc5104343384eefc46faa))
+* **pkg:** the look for a tool's name in an archive is bounded as its extraction is ([f7e59a0](https://github.com/this-is-tobi/rta/commit/f7e59a0a23f8ee7eae4a625634d227417bfcf38e))
+* **plugin:** an archive is not inflated without end to reach the binary in it ([3aed039](https://github.com/this-is-tobi/rta/commit/3aed0390756d847381249b5d2c7eeb8c73d47e37))
+* **plugin:** an artifact named by digest is the manifest that hashes to it ([762f963](https://github.com/this-is-tobi/rta/commit/762f963939212d530b3f32b1e5bd35ba4683332f))
+* **pluginhost:** a declaration, a form and a completion are bounded as a call is ([bf53895](https://github.com/this-is-tobi/rta/commit/bf538959983f3edf43d613b63135f4148d0e965e))
+* **pluginhost:** credentials stay denied to plugins where HOME is not set ([67c9109](https://github.com/this-is-tobi/rta/commit/67c9109ab384098125806ccf658d9d1d346d1bfb))
+* **policy:** a link to a policy that is not there refuses, as a missing one does ([4dd7743](https://github.com/this-is-tobi/rta/commit/4dd774329a03cb5c2495a1922c72947b900dff9c))
+* **sys:** a filesystem nothing can be written to is not graded by how full it is ([153e51a](https://github.com/this-is-tobi/rta/commit/153e51a424cbbca4044047a73b6a45ebe26803a3))
+* **sys:** the fullest disk of the overview is one that can be written to ([8d4faad](https://github.com/this-is-tobi/rta/commit/8d4faad0c4a65b98068b9bdf822d03a43e33d701))
+* **textclean:** a control character inside an escape sequence hides no text ([b7dcd88](https://github.com/this-is-tobi/rta/commit/b7dcd884aa5b4a3e0bb225d10706b6df590e841a))
+* **time:** an epoch is read with its fraction ([83532e6](https://github.com/this-is-tobi/rta/commit/83532e6e371b75af2624fe1ef70d6bccdb910c00))
+* **tui:** a list keeps its names and dates before the columns only the full page adds ([54119dd](https://github.com/this-is-tobi/rta/commit/54119ddc3a9ef565f72ad201ca78958cff22872c))
+
+
+### Code Refactoring
+
+* **notify:** a note that lasts as long as its question is the notifier's ([f49642b](https://github.com/this-is-tobi/rta/commit/f49642b9c7d92460eb084a287b60b0556658b943))
+
+
+### Dependencies
+
+* fuzzing goes on after a target that failed ([06f17fa](https://github.com/this-is-tobi/rta/commit/06f17fa8293f4d4c84ae22834682975bf0ca0cba))
+
 ## [0.89.0](https://github.com/this-is-tobi/rta/compare/v0.88.0...v0.89.0) (2026-12-28)
 
 
