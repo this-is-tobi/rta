@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/modelcontextprotocol/go-sdk/auth"
 )
 
 // keyRequests is a transport that counts the requests for the signing keys and hands
@@ -52,6 +53,21 @@ func holdKeysApart(t *testing.T, apart time.Duration) {
 	t.Cleanup(func() { keysApart = saved })
 }
 
+// acceptedSoon is nil once token is accepted, and the last refusal when it is not within
+// a few seconds. go-oidc hands a request's answer to the token that waited for it before
+// it forgets the request, and a token that comes in between is refused with that answer,
+// so the first one after a refusal may be, where the next is not.
+func acceptedSoon(t *testing.T, verify auth.TokenVerifier, token string) error {
+	t.Helper()
+	var err error
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		if _, err = verify(t.Context(), token, nil); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
 // go-oidc has one request for the keys in flight at a time, and every token that
 // needs them waits for it, on no deadline of its own: an identity provider that took
 // the connection and never answered held every sign-in, after it was answering again
@@ -80,7 +96,7 @@ func TestAStalledRequestForTheKeysEndsAndALaterTokenAsksAgain(t *testing.T) {
 		t.Errorf("three tokens asked an identity provider that does not answer %d times, want 1", n)
 	}
 	stalled.ask, keysApart = nil, 0
-	if _, err := verify(t.Context(), token, nil); err != nil {
+	if err := acceptedSoon(t, verify, token); err != nil {
 		t.Errorf("the identity provider answers again, and a valid token is refused: %v", err)
 	}
 }
@@ -169,7 +185,7 @@ func TestATokenSignedWithANewKeyIsAccepted(t *testing.T) {
 		t.Errorf("err = %v after %d requests for the keys, want one request and the token to wait", err, keys.asked.Load())
 	}
 	keysApart = 0
-	if _, err := verify(t.Context(), after(validClaims(issuer)), nil); err != nil {
+	if err := acceptedSoon(t, verify, after(validClaims(issuer))); err != nil {
 		t.Errorf("a token signed with the issuer's new key is refused: %v", err)
 	}
 }
