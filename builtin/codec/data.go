@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/this-is-tobi/rta/builtin/internal/turn"
+	"github.com/this-is-tobi/rta/internal/datapath"
 	"github.com/this-is-tobi/rta/internal/yamlguard"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -124,7 +125,7 @@ func runData(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr
 	}
 	from, to := req.String("from"), req.String("to")
-	path, verr := readPath(req.String("pick"))
+	path, verr := datapath.Read("codec.data.pick", "pick", req.String("pick"))
 	if verr != nil {
 		return nil, verr
 	}

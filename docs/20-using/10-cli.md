@@ -430,6 +430,14 @@ What it takes is a path into the document: the keys on the way, joined by dots. 
 
 A path that names nothing is an error, `codec.data.nopath`, and never an empty answer: it says how far the path went and what is there instead, with the key that was likely meant. `--to text` takes a text, a number or a truth value, or a list of them, one a line. It refuses what a line cannot hold as it is, a mapping or a text with a control character in it, and `--to json` writes that.
 
+`rta http get` takes the same path into the JSON it is answered with, so one value of a long answer needs no pipe, and an agent that is after one line of a page is not handed the page:
+
+```bash
+rta http get https://registry.npmjs.org/react --pick 'dist-tags.latest'
+```
+
+A text is written as it is, with no quotes around it, and anything else as JSON. Up to 4 MiB of an answer is read to pick from. Nothing is picked from an answer that is not a 2xx, since an error may have a key of the same name in it: that is `http.pick.status`, with what the server said, and the command exits `1`.
+
 ## Scripting notes
 
 - **Be explicit about format.** `-o json` or `RTA_OUTPUT=json`.
