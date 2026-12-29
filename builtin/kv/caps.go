@@ -1114,7 +1114,7 @@ func runRemove(ctx context.Context, req plugin.Request) (view.View, error) {
 	if purge {
 		return plan.receipt(sf, key, fmt.Sprintf("purged %s — the value and its history are gone", textclean.Record(key))), nil
 	}
-	return plan.receipt(sf, key, fmt.Sprintf("removed %s — `%s` brings it back; `%s` would not have", textclean.Record(key),
+	return plan.receipt(sf, key, fmt.Sprintf("removed %s, kept aside — `%s` brings it back, `%s` destroys it", textclean.Record(key),
 		sf.Call("kv.restore", keyArg(key)), sf.Call("kv.rm", keyArg(key), plugin.Arg{Name: "purge", Value: true}))), nil
 }
 
