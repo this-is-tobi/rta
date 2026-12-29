@@ -482,28 +482,40 @@ func Build(kind, name, note, ttl, by string) (Lock, *view.Error) {
 // Add places or refreshes one lock — same kind and name replaces the row,
 // so re-locking with a new note or window needs no rm first.
 func Add(l Lock) *view.Error {
+	_, verr := AddIf(l, func(Lock) bool { return true })
+	return verr
+}
+
+// AddIf places l unless may refuses the lock it would replace, which is then
+// returned and left as it was: a lock placed over another ends that one as surely
+// as lifting it does. Judged on the row as it stands under the file's lock, for
+// RemoveIf's reason. A row that has run out is no lock, and load has dropped it.
+func AddIf(l Lock, may func(Lock) bool) (kept *Lock, verr *view.Error) {
 	if _, verr := CheckKind(string(l.Kind)); verr != nil {
-		return verr
+		return nil, verr
 	}
 	// Per-kind grammar — see checkName for why a credential must not be
 	// held to the agent-name charset. The empty check stays unconditional:
 	// match() treats "" as no principal, so an empty-named row would be
 	// dead weight that reads as protection.
 	if strings.TrimSpace(l.Name) == "" {
-		return view.Errorf("core.lock.name", "a lock needs the principal's name").WithInput("name")
+		return nil, view.Errorf("core.lock.name", "a lock needs the principal's name").WithInput("name")
 	}
 	if verr := checkName(l.Kind, l.Name); verr != nil {
-		return verr
+		return nil, verr
 	}
-	return mutate(func(stored []Lock) ([]Lock, bool) {
+	verr = mutate(func(stored []Lock) ([]Lock, bool) {
 		out := stored[:0]
 		for _, s := range stored {
 			if s.Kind != l.Kind || s.Name != l.Name {
 				out = append(out, s)
+			} else if !may(s) {
+				kept = &s
 			}
 		}
-		return append(out, l), true
+		return append(out, l), kept == nil
 	})
+	return kept, verr
 }
 
 // Remove lifts one lock. The second return says whether it was there —
