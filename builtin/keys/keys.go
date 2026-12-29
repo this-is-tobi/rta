@@ -242,6 +242,9 @@ func runBackup(_ context.Context, req plugin.Request) (view.View, error) {
 	path := req.String("key")
 	full := pathguard.ExpandTilde(path)
 	data, err := os.ReadFile(full)
+	if missing := pathin.NoSuchPath("keys.backup.unreadable", "key", path, err); missing != nil {
+		return nil, missing
+	}
 	if err != nil {
 		return nil, view.Errorf("keys.backup.unreadable", "reading %s: %v", path, err).
 			WithHint("pass the private key file, e.g. ~/.ssh/id_ed25519").WithInput(pathin.Input("key", err))

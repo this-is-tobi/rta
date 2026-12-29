@@ -603,8 +603,8 @@ profiles:
 func TestAKeyAProfileDoesNotTakeSaysWhichOneWasMeant(t *testing.T) {
 	reg := pgRegistry(t)
 	for key, want := range map[string]string{
-		"plugin: pg":        `did you mean "plugins"?`,
-		"dashbord: ops":     `did you mean "dashboard"?`,
+		"plugin: pg":        `did you mean plugins?`,
+		"dashbord: ops":     `did you mean dashboard?`,
 		"set: {host: here}": "set goes under a plugin's entry",
 		"zzzzzz: 1":         "a profile takes plugins, note, ttl, color, ",
 	} {
@@ -620,7 +620,7 @@ func TestAKeyAProfileDoesNotTakeSaysWhichOneWasMeant(t *testing.T) {
 		}
 	}
 	cfg := load(t, "profiles:\n  staging:\n    plugins:\n      pg:\n        secret: {}\n")
-	if problems := Check(cfg, reg); len(problems) == 0 || !strings.Contains(problems[0].Hint, `did you mean "secrets"?`) {
+	if problems := Check(cfg, reg); len(problems) == 0 || !strings.Contains(problems[0].Hint, `did you mean secrets?`) {
 		t.Errorf("a key of a plugin's entry: %+v", problems)
 	}
 }

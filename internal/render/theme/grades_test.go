@@ -209,7 +209,7 @@ func TestABadStatusIsReportedWithTheModesAndCostsOnlyItself(t *testing.T) {
 func TestAMistypedStatusKeyIsToldTheKeyAndTheListIncludesIt(t *testing.T) {
 	reset(t)
 	problems := theme.Apply(map[string]string{"staus": "off"})
-	if len(problems) != 1 || !strings.Contains(problems[0].Reason, "did you mean `status`") {
+	if len(problems) != 1 || !strings.Contains(problems[0].Reason, "did you mean status") {
 		t.Fatalf("problems = %v, want the key it nearly is", problems)
 	}
 	if !strings.Contains(problems[0].Hint, "status") {

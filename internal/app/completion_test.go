@@ -74,3 +74,23 @@ func TestCompletionStillHonoursNoDescriptions(t *testing.T) {
 		}
 	}
 }
+
+// What a shell shows beside a flag names a command and not the ID of a capability,
+// which is nothing anybody types: the text cobra hands it is the one help rewrites.
+func TestATabNamesCommandsAndNotCapabilities(t *testing.T) {
+	reg, err := NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line, want := range map[string]string{
+		"grant allow kv.get --note": "`rta grant list`",
+		"grant allow --from":        "`rta agent log`",
+		"kv set --description":      "`rta kv list`",
+		"plugi":                     "Find, install, upgrade and write plugins",
+	} {
+		out, _, err := runWith(t, reg, "", append([]string{"__complete"}, strings.Fields(line)...)...)
+		if err != nil || !strings.Contains(out, want) {
+			t.Errorf("a tab after `rta %s` shows %q, want %s in it: %v", line, out, want, err)
+		}
+	}
+}

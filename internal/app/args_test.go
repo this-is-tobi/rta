@@ -23,7 +23,7 @@ func TestHelpForACommandThatDoesNotExistIsAUsageError(t *testing.T) {
 	_, _, err := run(t, reg, "help", "dem")
 	var ve *view.Error
 	if !errors.As(err, &ve) || ve.Code != CodeUsage || !strings.Contains(ve.Message, `unknown command "dem"`) ||
-		!strings.Contains(ve.Message, `"demo"`) {
+		!strings.HasPrefix(ve.Hint, "did you mean `rta demo`? — documentation: ") {
 		t.Errorf("rta help dem: %v, want a usage error offering demo", err)
 	}
 	_, _, err = run(t, reg, "help", "demo", "nope")
@@ -132,20 +132,20 @@ func TestAnUnknownWordAtTheRootPointsAtWhereItMayLive(t *testing.T) {
 	}
 
 	// A first-party service: the install, which attaches the index it lives in when it has to.
-	msg, hint := hintOf("vault")
+	_, hint := hintOf("vault")
 	if !strings.Contains(hint, "`rta plugin install vault`") {
 		t.Errorf("`rta vault` was sent to %q", hint)
 	}
-	if strings.Contains(msg, "closest") {
-		t.Errorf("`rta vault` was offered neighbours: %q", msg)
+	if strings.Contains(hint, "did you mean") {
+		t.Errorf("`rta vault` was offered neighbours: %q", hint)
 	}
 
 	// The word is no neighbour of fs, kv or pkg, and is not told it is.
-	if err := unknownCommand(root, "pg"); strings.Contains(err.Error(), `"fs"`) || strings.Contains(err.Error(), `"kv"`) {
-		t.Errorf("`rta pg` was offered unrelated names: %v", err)
+	if _, hint := hintOf("pg"); strings.Contains(hint, "did you mean") {
+		t.Errorf("`rta pg` was offered unrelated names: %q", hint)
 	}
 	// A four-letter service is not "use" with two letters changed.
-	if msg, hint := hintOf("kube"); strings.Contains(msg, "closest") || !strings.Contains(hint, "`rta plugin install kube`") {
+	if msg, hint := hintOf("kube"); strings.Contains(hint, "`rta use") || !strings.Contains(hint, "`rta plugin install kube`") {
 		t.Errorf("`rta kube` was offered %q and sent to %q", msg, hint)
 	}
 
@@ -168,10 +168,26 @@ func TestAnUnknownWordAtTheRootPointsAtWhereItMayLive(t *testing.T) {
 	}
 
 	// And a typo keeps its neighbour, a swapped pair of letters included.
-	for word, want := range map[string]string{"sy": `"sys"`, "sysy": `"sys"`, "nte": `"note"`, "lcok": `"lock"`, "kvv": `"kv"`} {
-		if err := unknownCommand(root, word); !strings.Contains(err.Error(), want) {
-			t.Errorf("`rta %s` lost its suggestion %s: %v", word, want, err)
+	for word, want := range map[string]string{"sy": "sys", "sysy": "sys", "nte": "note", "lcok": "lock", "kvv": "kv"} {
+		if _, hint := hintOf(word); !strings.HasPrefix(hint, "did you mean ") || !strings.Contains(hint, "`rta "+want+"`") {
+			t.Errorf("`rta %s` lost its suggestion %s: %q", word, want, hint)
 		}
+	}
+	// Another letter in the place of one makes another word of a short one, which is
+	// no typo of a command at the root; under a group it can only be one of its verbs.
+	if message, hint := hintOf("nope"); strings.Contains(message+hint, "note") {
+		t.Errorf("`rta nope` was offered note: %s / %s", message, hint)
+	}
+	kv, _, err := root.Find([]string{"kv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ve := view.AsError(unknownCommand(kv, "lisp"), ""); ve.Hint != "did you mean `rta kv list`?" {
+		t.Errorf("`rta kv lisp` was told %q", ve.Hint)
+	}
+	// What follows a mistyped verb is not said back: here it is what was to be kept.
+	if ve := view.AsError(unknownCommand(kv, "ste", "token", "typed-value"), ""); ve.Hint != "did you mean `rta kv set`?" {
+		t.Errorf("`rta kv ste token typed-value` was told %q", ve.Hint)
 	}
 }
 

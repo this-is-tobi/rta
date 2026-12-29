@@ -49,6 +49,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // NotAFileError is the refusal of a path that names something other than a
@@ -96,6 +97,21 @@ func Input(input string, err error) string {
 		return input
 	}
 	return ""
+}
+
+// NoSuchPath is the refusal, under code, of a path given as input that names nothing,
+// and nil when err says anything else. One sentence for every command that takes a
+// path: "open /nope: no such file or directory" is the system's, and it was said of a
+// file in one command and answered with no hint in the next.
+//
+// A path through a file, `/etc/hosts/x`, names nothing either: the operating system
+// says ENOTDIR of it.
+func NoSuchPath(code, input, path string, err error) *view.Error {
+	if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
+		return nil
+	}
+	return view.Errorf(code, "no such path: %s", path).
+		WithHint("check its spelling, and that it exists on the machine running rta").WithInput(input)
 }
 
 // Kind names what a mode says a path is, for a refusal to say what was found

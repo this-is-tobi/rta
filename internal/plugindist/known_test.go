@@ -290,7 +290,7 @@ func TestAPluginNamedAndNotHereIsSaidTheOneWay(t *testing.T) {
 		"weather":  "weather is a plugin in the lab index — `rta plugin install weather` installs it",
 		"qdrant":   "qdrant has not been approved to run — `rta plugin trust qdrant` approves the build installed at /opt/bin/rta-plugin-qdrant",
 		"redis":    "redis is installed and failed to start — `rta plugin list` says why",
-		"cluster":  "did you mean `clusters`?",
+		"cluster":  "did you mean clusters?",
 		"mongo-db": "",
 		"kube":     "",
 	} {

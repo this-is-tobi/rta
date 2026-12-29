@@ -1095,9 +1095,16 @@ func doctorShadowedPlugins(add func(check, status, detail string)) {
 // will not otherwise find. A malformed policy is reported as an error
 // rather than as an absence, for the reason internal/policy is written
 // around: a bound that reports itself without running is worse than none.
+//
+// And once: neither the roles nor the grants are read past a policy that does not,
+// so each of their rows was the same sentence again, and one mistake counted as three.
 func doctorPolicy(add func(check, status, detail string)) {
 	if ceiling, verr := grant.Ceiling(); verr != nil {
-		add("team policy", "error", verr.Message)
+		detail := verr.Message
+		if verr.Hint != "" {
+			detail += " — " + verr.Hint
+		}
+		add("team policy", "error", detail+"; roles and agent grants are not known until it reads")
 	} else if !ceiling.Empty() {
 		add("team policy", "info", ceilingLimits(ceiling)+" — "+ceiling.Where())
 	} else {
@@ -1113,6 +1120,12 @@ func doctorPolicy(add func(check, status, detail string)) {
 			" found from "+ceiling.SearchedFrom+", and no policy beside your config. "+
 			"`rta policy require` makes a missing one an error instead of silence")
 	}
+}
+
+// saidOfThePolicy is whether verr is what the team policy row already says.
+func saidOfThePolicy(verr *view.Error) bool {
+	_, refused := grant.Ceiling()
+	return refused != nil && refused.Code == verr.Code && refused.Message == verr.Message
 }
 
 // ceilingLimits is what a policy in force limits, one clause per axis it
@@ -1144,7 +1157,9 @@ func ceilingLimits(c policy.Ceiling) string {
 // morning of re-issuing; both are findings this row moves out of that
 // moment.
 func doctorRoles(reg *registry.Registry, add func(check, status, detail string)) {
-	if roles, verr := role.Available(); verr != nil {
+	if roles, verr := role.Available(); verr != nil && saidOfThePolicy(verr) {
+		return
+	} else if verr != nil {
 		detail := verr.Message
 		if _, err := config.Load(); err != nil && view.AsError(err, verr.Code).Message == detail {
 			detail = "not known while the config does not read — the config row says why"
@@ -1192,7 +1207,9 @@ func doctorRoles(reg *registry.Registry, add func(check, status, detail string))
 // yesterday and forgotten is exactly the thing a health check should
 // surface, and the answer is usually "none".
 func doctorGrants(reg *registry.Registry, add func(check, status, detail string)) {
-	if grants, verr := grant.Load(); verr != nil {
+	if grants, verr := grant.Load(); verr != nil && saidOfThePolicy(verr) {
+		return
+	} else if verr != nil {
 		add("agent grants", "error", verr.Message)
 	} else if len(grants) == 0 && grant.Legacy() {
 		add("agent grants", "info", "none active — "+grant.Path()+

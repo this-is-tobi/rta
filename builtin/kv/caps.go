@@ -437,6 +437,9 @@ func apart(sf plugin.Surface, exposed map[string]exposure, keys ...string) strin
 func valueToStore(req plugin.Request) (value []byte, filename string, piped, given bool, err error) {
 	if path := req.String("file"); path != "" {
 		f, err := os.Open(pathguard.ExpandTilde(path))
+		if missing := pathin.NoSuchPath("kv.file.unreadable", "file", path, err); missing != nil {
+			return nil, "", false, false, missing
+		}
 		if err != nil {
 			return nil, "", false, false, view.Errorf("kv.file.unreadable", "reading %s: %v", path, err).WithInput(pathin.Input("file", err))
 		}

@@ -3,6 +3,8 @@ package app
 import (
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // The root command has always answered a typo with a suggestion; every group
@@ -17,8 +19,8 @@ func TestAnUnknownVerbBelowTheRootSuggestsTheNearest(t *testing.T) {
 	if !strings.Contains(err.Error(), "unknown command") {
 		t.Errorf("error does not say the command is unknown: %v", err)
 	}
-	if !strings.Contains(err.Error(), `"list"`) {
-		t.Errorf("error does not suggest `list`:\n%v", err)
+	if hint := view.AsError(err, "").Hint; !strings.Contains(hint, "`rta demo item list`") {
+		t.Errorf("the hint does not suggest `list`: %q", hint)
 	}
 	if got := ExitCode(err); got != 2 {
 		t.Errorf("exit code = %d, want 2 (usage)", got)
@@ -51,8 +53,8 @@ func TestAnUnknownCommandIsOneSentenceAtEveryDepth(t *testing.T) {
 		args  []string
 		near  string
 	}{
-		{"at the root", []string{"demoo"}, `"demo"`},
-		{"below it", []string{"demo", "item", "lst"}, `"list"`},
+		{"at the root", []string{"demoo"}, "did you mean `rta demo`?"},
+		{"below it", []string{"demo", "item", "lst"}, "did you mean `rta demo item list`?"},
 	} {
 		_, _, err := run(t, testRegistry(t), c.args...)
 		if err == nil {
@@ -67,12 +69,9 @@ func TestAnUnknownCommandIsOneSentenceAtEveryDepth(t *testing.T) {
 			t.Errorf("%s: the message punctuates itself, and the renderer adds a stop of "+
 				"its own after it: %q", c.where, msg)
 		}
-		if !strings.Contains(msg, c.near) {
-			t.Errorf("%s: the message does not name the nearest command %s: %q", c.where, c.near, msg)
-		}
-		if !strings.Contains(msg, "closest match") {
-			t.Errorf("%s: %q — both depths say the same thing about a near miss, or the "+
-				"wording drifts again the next time one of them is touched", c.where, msg)
+		if hint := view.AsError(err, "").Hint; hint != c.near {
+			t.Errorf("%s: the hint is %q, want %q — both depths say the same thing about a near miss, or "+
+				"the wording drifts again the next time one of them is touched", c.where, hint, c.near)
 		}
 	}
 }

@@ -229,6 +229,14 @@ func TestCurlsFileFormIsRefusedWithTheFlagThatSendsAFile(t *testing.T) {
 	}
 }
 
+func TestABodyFileThatIsNotThereIsSaid(t *testing.T) {
+	_, err := sentBy(t, "POST", map[string]any{"data-file": filepath.Join(t.TempDir(), "absent")})
+	if code, hint := refusal(err); code != "http.data.file" || !strings.HasPrefix(hint, "check its spelling") ||
+		!strings.HasPrefix(view.AsError(err, "").Message, "no such path: ") {
+		t.Errorf("a file that is not there: %v, hint %q", err, hint)
+	}
+}
+
 // A path is a place on this machine, and an agent that could name one would
 // send any file the server can read to a host of its own choosing: the input is
 // Local, so no agent's schema offers it. Only the capabilities that take a

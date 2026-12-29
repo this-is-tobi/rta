@@ -56,6 +56,10 @@ type Item struct {
 type Result struct {
 	Index int
 	Score int
+	// Words is how many words of the query found it. Nearest lists what any one of
+	// them does, and a caller that names a few of its answers and not a page asks for
+	// those the most words found.
+	Words int
 	// found is how each word of the query was found, which is what Marks reads.
 	found []found
 }
@@ -128,7 +132,7 @@ func Find(query string, items []Item) []Result {
 	var out []Result
 	for i, it := range items {
 		if score, by, ok := scoreAll(words, it); ok {
-			out = append(out, Result{Index: i, Score: score + bonus(prefix, it), found: by})
+			out = append(out, Result{Index: i, Score: score + bonus(prefix, it), Words: len(by), found: by})
 		}
 	}
 	return ranked(out)
@@ -138,7 +142,17 @@ func Find(query string, items []Item) []Result {
 // least one word of it finds, or comes within a typo of, with the ones that
 // find more of the words first. It is what turns `rta explain sys.cpuu` into
 // sys.cpu and `disk space` into sys.disk.
-func Nearest(query string, items []Item) []Result {
+//
+// It is a list to look through, so it leans to showing: `cett` finds cert. A caller
+// that asks a person whether they meant one of them asks Meant.
+func Nearest(query string, items []Item) []Result { return nearest(query, items, anySlip) }
+
+// Meant is Nearest for a question, "did you mean cert?", which is a wrong answer
+// given with confidence where the word is one of its own: a short word with another
+// letter in it is not taken for a slip (near.AnotherWord).
+func Meant(query string, items []Item) []Result { return nearest(query, items, plainSlip) }
+
+func nearest(query string, items []Item, slips slip) []Result {
 	words := Words(query)
 	if len(words) == 0 {
 		return nil
@@ -150,7 +164,7 @@ func Nearest(query string, items []Item) []Result {
 		total := 0
 		var by []found
 		for _, w := range words {
-			s, how := wordScore(w, parts, tokens, true)
+			s, how := wordScore(w, parts, tokens, slips)
 			if s == 0 {
 				continue
 			}
@@ -162,7 +176,7 @@ func Nearest(query string, items []Item) []Result {
 		}
 		// Words found count for more than their scores say: an item that two of
 		// three words find is a better answer than one that one of them finds well.
-		out = append(out, Result{Index: i, Score: total + len(by)*30 + bonus(prefix, it), found: by})
+		out = append(out, Result{Index: i, Score: total + len(by)*30 + bonus(prefix, it), Words: len(by), found: by})
 	}
 	return ranked(out)
 }
@@ -186,7 +200,7 @@ func scoreAll(words []string, it Item) (int, []found, bool) {
 	total := 0
 	var by []found
 	for _, w := range words {
-		s, how := wordScore(w, parts, tokens, false)
+		s, how := wordScore(w, parts, tokens, asTyped)
 		if s == 0 {
 			return 0, nil, false
 		}
@@ -232,10 +246,10 @@ func (it Item) tokens() ([]idPart, []text) {
 }
 
 // wordScore is how well one query word is found in an item: the best place it
-// is found, or 0, and how that was. With near set, a word may also be found by an
-// item's word it extends or sits a typo away from; Find leaves that off, because a
-// search that shows `cpu` for `cpuu` is guessing, and a hint that does is helping.
-func wordScore(w string, parts []idPart, tokens []text, near bool) (int, found) {
+// is found, or 0, and how that was. Unless slips is asTyped, a word may also be found
+// by an item's word it extends or sits a typo away from; Find leaves that off, because
+// a search that shows `cpu` for `cpuu` is guessing, and a hint that does is helping.
+func wordScore(w string, parts []idPart, tokens []text, slips slip) (int, found) {
 	best := directScore(w, parts, tokens)
 	how := found{word: w, within: best <= withinID}
 	// "ports" is "port" with an s, and "notes" is "note": the plural is not
@@ -250,8 +264,8 @@ func wordScore(w string, parts []idPart, tokens []text, near bool) (int, found) 
 			how = found{word: w[:len(w)-1], within: s+penalty <= withinID}
 		}
 	}
-	if best == 0 && near {
-		best = nearScore(w, parts, tokens)
+	if best == 0 && slips != asTyped {
+		best = nearScore(w, parts, tokens, slips)
 		how = found{word: w, near: true}
 	}
 	return best, how
@@ -310,7 +324,7 @@ func directScore(w string, parts []idPart, tokens []text) int {
 // nearScore is for a word that is not in the item as typed: one the item's
 // own word is the start of (`cpuu` for cpu, `ports` for port) or is a letter or
 // two away from (`reovke`).
-func nearScore(w string, parts []idPart, tokens []text) int {
+func nearScore(w string, parts []idPart, tokens []text, slips slip) int {
 	words := make([]string, 0, len(parts)*2+len(tokens))
 	for _, p := range parts {
 		words = append(words, p.whole)
@@ -320,19 +334,28 @@ func nearScore(w string, parts []idPart, tokens []text) int {
 		words = append(words, t.word)
 	}
 	for _, have := range words {
-		if s := nearWord(w, have); s > 0 {
+		if s := nearWord(w, have, slips); s > 0 {
 			return s
 		}
 	}
 	return 0
 }
 
+// slip is how far from a word the one that was typed may be.
+type slip int
+
+const (
+	asTyped   slip = iota // no further than its plural
+	plainSlip             // a slip that leaves no other word
+	anySlip               // any that is a letter or two
+)
+
 // nearWord is what an item's word that is only near the query's scores, or 0.
-func nearWord(w, have string) int {
+func nearWord(w, have string, slips slip) int {
 	switch {
 	case len(have) >= 3 && strings.HasPrefix(w, have) && extendsByALetterOrTwo(w, have):
 		return typedMore
-	case len(w) >= 3 && len(have) >= 2 && Distance(w, have) <= max(1, len(w)/4):
+	case len(w) >= 3 && len(have) >= 2 && Distance(w, have) <= max(1, len(w)/4) && (slips == anySlip || !near.AnotherWord(w, have)):
 		return typo
 	}
 	return 0

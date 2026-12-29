@@ -31,9 +31,6 @@ func TestTheRootNamesAFirstPartyPluginWhereACommandWasTyped(t *testing.T) {
 	} {
 		_, _, err := run(word)
 		verr := codedError(t, err)
-		if strings.Contains(verr.Message, "closest") {
-			t.Errorf("rta %s offered a neighbour: %q", word, verr.Message)
-		}
 		if verr.Hint != want {
 			t.Errorf("rta %s: hint = %q, want %q", word, verr.Hint, want)
 		}

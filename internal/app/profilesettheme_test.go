@@ -119,8 +119,8 @@ func TestProfileSetThemeRefusesWhatTheFileWouldCarryAsALineNothingPaints(t *test
 		code string
 		hint string
 	}{
-		{"a slot the palette does not have", []string{"--theme", "primry=#112233"}, "core.profile.theme.slot", "did you mean `primary`"},
-		{"a slot in another case", []string{"--theme", "LABEL=#C792EA"}, "core.profile.theme.slot", "did you mean `label`"},
+		{"a slot the palette does not have", []string{"--theme", "primry=#112233"}, "core.profile.theme.slot", "did you mean primary"},
+		{"a slot in another case", []string{"--theme", "LABEL=#C792EA"}, "core.profile.theme.slot", "did you mean label"},
 		{"a status colour", []string{"--theme", "good=#00aa66"}, "core.profile.theme.status", "rta config set theme.good"},
 		{"the other status colours", []string{"--theme", "ink=#00aa66"}, "core.profile.theme.status", "your own config file"},
 		{"the setting about drawing status", []string{"--theme", "status=off"}, "core.profile.theme.status", "rta config set theme.status"},
@@ -408,14 +408,14 @@ func TestAMiscasedSlotInTheFileIsMetWithTheOneItNearlyIs(t *testing.T) {
 	for _, row := range jsonRows(t, out) {
 		said[row[1]] = row[2]
 	}
-	for key, want := range map[string]string{"theme.Good": "did you mean `good`?", "profiles.unknown.theme.Label": "did you mean `label`?"} {
+	for key, want := range map[string]string{"theme.Good": "did you mean good?", "profiles.unknown.theme.Label": "did you mean label?"} {
 		if !strings.Contains(said[key], want) {
 			t.Errorf("config check says %q of %s, want it to say %q", said[key], key, want)
 		}
 	}
 	for _, args := range [][]string{{"doctor"}, {"profile", "show", "unknown"}, {"profile", "list"}} {
 		out, _, _ := runWith(t, reg, cfg, args...)
-		if !strings.Contains(squash(out), "did you mean `label`?") {
+		if !strings.Contains(squash(out), "did you mean label?") {
 			t.Errorf("%v does not say what Label nearly is:\n%s", args, out)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -64,7 +65,8 @@ func TestACredentialGivenTwiceOrEmptyIsRefused(t *testing.T) {
 		t.Errorf("an empty file: %v, want http.auth.file", err)
 	}
 	_, err = authSeenBy(t, map[string]any{"bearer-file": filepath.Join(t.TempDir(), "absent")})
-	if verr := view.AsError(err, "x"); err == nil || verr.Code != "http.auth.file" {
+	if verr := view.AsError(err, "x"); err == nil || verr.Code != "http.auth.file" ||
+		!strings.HasPrefix(verr.Message, "no such path: ") || !strings.HasPrefix(verr.Hint, "check its spelling") {
 		t.Errorf("a file that is not there: %v, want http.auth.file", err)
 	}
 }

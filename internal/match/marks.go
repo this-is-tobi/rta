@@ -76,7 +76,7 @@ func (f found) marks(w placed) []Mark {
 // it: how the two begin and how they end. What differs is what was mistyped, and
 // marking it would say the query has it.
 func (f found) common(w placed) []Mark {
-	if nearWord(f.word, w.word) == 0 {
+	if nearWord(f.word, w.word, anySlip) == 0 {
 		return nil
 	}
 	typed, have := []rune(f.word), []rune(w.word)

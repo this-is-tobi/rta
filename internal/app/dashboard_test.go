@@ -203,7 +203,7 @@ func TestDoctorNamesATileGivingAnInputItsCapabilityDoesNotTake(t *testing.T) {
 	}
 	warned := dashboardWarnings(reg)
 	if len(warned) != 1 || !strings.Contains(warned[0], `gives db.status "dbnmae", an input it does not take`) ||
-		!strings.Contains(warned[0], `did you mean "dbname"?`) {
+		!strings.Contains(warned[0], `did you mean dbname?`) {
 		t.Fatalf("doctor warned %q", warned)
 	}
 }
@@ -263,7 +263,7 @@ func TestDashboardAddSaysWhatAnUnknownCapabilityWasNear(t *testing.T) {
 	}
 	run := session(t, reg)
 	for id, want := range map[string]string{
-		"sys.dsk":      "did you mean: sys.disk",
+		"sys.dsk":      "did you mean sys.disk",
 		"pg.overview":  "",
 		"zzzzz.qqqqqq": "rta explain",
 	} {

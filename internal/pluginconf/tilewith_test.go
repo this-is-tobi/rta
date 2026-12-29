@@ -20,7 +20,7 @@ func TestATileNamingAnInputItsCapabilityDoesNotTakeIsRefused(t *testing.T) {
 		hint string
 	}{
 		{map[string]any{"sslmode": "verify-full"}, `pg takes "tls" in its place`},
-		{map[string]any{"hots": "db"}, `did you mean "host"?`},
+		{map[string]any{"hots": "db"}, `did you mean host?`},
 		{map[string]any{"zzzzzzzz": 1}, "`rta explain pg.status` lists the inputs it takes"},
 	} {
 		verr := TileWith(c, renamed, tc.with)

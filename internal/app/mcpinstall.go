@@ -229,7 +229,7 @@ func (o serveOptions) withAreas(reg *registry.Registry, areas []string) (serveOp
 		format.Plural(len(unknown), "is not an area rta has a tool in", "are not areas rta has a tool in"))
 	if len(unknown) == 1 {
 		if guess := near.Word(unknown[0], known); guess != "" {
-			return o, verr.WithHint("did you mean " + guess + "? the areas are " + strings.Join(known, ", "))
+			return o, verr.WithHint(near.Asked(guess) + " the areas are " + strings.Join(known, ", "))
 		}
 	}
 	return o, verr.WithHint("the areas are " + strings.Join(known, ", ") +
@@ -316,13 +316,9 @@ func clientFor(name string) (*aicli.Client, *view.Error) {
 	if len(closest) == 0 {
 		return otherClient(name), nil
 	}
-	for i, n := range closest {
-		closest[i] = strconv.Quote(n)
-	}
 	return nil, &view.Error{Code: CodeUsage,
-		Message: fmt.Sprintf("unknown client %q — the closest %s %s", name,
-			format.Plural(len(closest), "match is", "matches are"), strings.Join(closest, ", ")),
-		Hint: "rta registers with " + strings.Join(names, ", ") +
+		Message: fmt.Sprintf("unknown client %q", name),
+		Hint: near.Asked(closest...) + " rta registers with " + strings.Join(names, ", ") +
 			"; any other name prints the standard block for that client to add"}
 }
 

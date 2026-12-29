@@ -151,7 +151,7 @@ func TestAnOnlyListIsHeldToTheDeclaration(t *testing.T) {
 	}
 	// Close to a real key, it says which — the hint `set:` gives.
 	problems := problemsOf(t, "        only:\n          namspace: [staging]\n")
-	if len(problems) == 0 || !strings.Contains(problems[0].Hint, `"namespace"`) {
+	if len(problems) == 0 || !strings.Contains(problems[0].Hint, "did you mean namespace?") {
 		t.Errorf("a misspelt key is not pointed at the one it is near: %s", reasons(problems))
 	}
 }

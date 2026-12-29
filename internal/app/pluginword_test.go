@@ -131,7 +131,7 @@ func TestASectionForAPluginThatIsNotHereSaysHowToGetIt(t *testing.T) {
 		{"4", "plugins.weather@0123456789ab", "no plugin named \"weather\" is registered " +
 			"(weather is a plugin in the lab index — `rta plugin install weather` installs it)"},
 		{"6", "plugins.ghost", "no plugin named \"ghost\" is registered (`rta plugin list` shows what is installed)"},
-		{"8", "plugins.rediss", "no plugin named \"rediss\" is registered (did you mean `redis`?)"},
+		{"8", "plugins.rediss", "no plugin named \"rediss\" is registered (did you mean redis?)"},
 	}
 	if got := checkRows(t, run); !slices.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("the check lists\n%s\nwant\n%s", rowLines(got), rowLines(want))

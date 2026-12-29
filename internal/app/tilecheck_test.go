@@ -67,13 +67,13 @@ func TestConfigCheckNamesAnIDOfAScreenThatIsNoCapability(t *testing.T) {
 		t.Fatal(err)
 	}
 	unknown := func(id string) string {
-		return `unknown capability "` + id + `" — did you mean: db.status, grant.guard.status`
+		return `unknown capability "` + id + `" — did you mean db.status?`
 	}
 	want := [][]string{
 		{"3", "dashboard.add[0].id", "tile db.staus draws nothing: " + unknown("db.staus")},
 		{"7", "dashboard.hidden[0]", "hidden db.satus hides nothing: " + unknown("db.satus")},
 		{"10", "dashboard.order[1]", "order db.stats@prod places nothing: " + unknown("db.stats")},
-		{"16", "dashboard.views.ops.tiles[1].id", "tile dbstatus (view ops) draws nothing: " + unknown("dbstatus")},
+		{"16", "dashboard.views.ops.tiles[1].id", "tile dbstatus (view ops) draws nothing: unknown capability \"dbstatus\" — did you mean db.status or grant.guard.status?"},
 		{"25", "profiles.staging.dashboard.add[0].id", "tile grant.allow (view staging) draws nothing: grant.allow is not a read, " +
 			"and a tile runs on a timer with no confirmation — only a read can be a tile — `rta explain grant.allow` names its safety class"},
 	}
@@ -88,8 +88,8 @@ func TestConfigCheckNamesAnIDOfAScreenThatIsNoCapability(t *testing.T) {
 	// cut off.
 	onATerminal(t)
 	drawn, _, _ := run("config", "check")
-	if n := strings.Count(drawn, "grant.guard.status"); n != 4 {
-		t.Errorf("four lines are near grant.guard.status and %d say so whole:\n%s", n, drawn)
+	if n := strings.Count(drawn, ".status?"); n != 4 {
+		t.Errorf("four lines are near an ID that ends in status and %d say so whole:\n%s", n, drawn)
 	}
 }
 
@@ -242,7 +242,7 @@ func TestConfigCheckNamesATileThatWouldDrawARefusal(t *testing.T) {
 		{"4", "dashboard.tiles[0].with.port", "tile db.status draws an error: `db.status` takes a whole number from 1 to 65535 for the tile's `port`, not 70000"},
 		{"7", "dashboard.tiles[1].with.sslmode", "tile db.status draws an error: `db.status` takes one of disable, require for the tile's `sslmode`, not \"allow\""},
 		{"9", "dashboard.tiles[2].with.tls", "tile db.status draws an error: `db.status` takes true or false for the tile's `tls`, not text"},
-		{"11", "dashboard.tiles[3].with.prot", "tile db.status draws an error: the tile's `with:` gives db.status \"prot\", an input it does not take — did you mean \"port\"?"},
+		{"11", "dashboard.tiles[3].with.prot", "tile db.status draws an error: the tile's `with:` gives db.status \"prot\", an input it does not take — did you mean port?"},
 		{"14", "dashboard.tiles[4].with.password", "tile db.status: \"password\" is a credential, and a tile's inputs are written into " + config.Path() + " in plaintext"},
 		{"15", "dashboard.tiles[5].id", "tile app.show draws an error: app.show needs name, and a tile has no form to ask with — `with: {name: <value>}` in its dashboard entry"},
 		{"17", "dashboard.tiles[6].with.name", "tile app.show draws an error: app.show needs name, and a tile has no form to ask with"},

@@ -47,7 +47,7 @@ import (
 func newPluginCommand(reg *registry.Registry, version string, opts *globalOpts) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "plugin",
-		Short: "List, write and test plugins",
+		Short: "Find, install, upgrade and write plugins",
 		Long: "A plugin is a program that returns a declaration and serves it over\n" +
 			"gRPC; rta launches it and renders what it declares on every surface.\n" +
 			"rta finds anything named " + pluginhost.Prefix + "* on your $PATH and runs it once\n" +

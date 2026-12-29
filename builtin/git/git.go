@@ -237,7 +237,7 @@ func openAt(req plugin.Request, files *repoFiles, root, path string, what reads)
 		if verr := refusedByTheGate(err); verr != nil {
 			return verr
 		}
-		hint := "run this against a directory inside a git repository, a checkout's own root, or a bare repository's own directory"
+		hint := pathNames(req.Surface()) + " one: a directory inside it, a checkout's own root, or a bare repository's own directory"
 		// Go-git's "repository does not exist" after "is not a git repository"
 		// said the same thing twice, and named the argument as it was typed:
 		// "." for the directory the shell was in. The walk upward found no
@@ -1091,4 +1091,14 @@ func shortHash(h fmt.Stringer) string {
 		return s[:7]
 	}
 	return s
+}
+
+// pathNames opens a sentence that says how a call on sf names a repository. At a
+// terminal it is a command whole: the path is an argument with a default, so whoever
+// ran the bare verb has seen no place to write one.
+func pathNames(sf plugin.Surface) string {
+	if sf == plugin.SurfaceMCP || sf == plugin.SurfaceTUI {
+		return sf.ArgumentName("path") + " names"
+	}
+	return "`" + sf.Call("git.status") + " " + sf.ArgumentName("path") + "` names"
 }

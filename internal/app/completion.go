@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // The completion commands are cobra's, and so was their help: the recipe
@@ -55,6 +56,20 @@ Restart your shell afterwards.`,
 // take a path says so (completeFiles, completeDirs), and a capability's by its type.
 func offerNoFiles(root *cobra.Command) {
 	root.CompletionOptions.SetDefaultShellCompDirective(cobra.ShellCompDirectiveNoFileComp)
+}
+
+// nameCommands spells every capability a flag's text names as the command that runs it
+// (asCommands), where cobra hands that text to the shell as it was declared. Help does
+// it as it draws, and a tab showed the same sentence with an ID nobody types.
+func nameCommands(root *cobra.Command) {
+	var walk func(*cobra.Command)
+	walk = func(c *cobra.Command) {
+		c.Flags().VisitAll(func(f *pflag.Flag) { f.Usage = asCommands(root, f.Usage) })
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+	}
+	walk(root)
 }
 
 // completeFiles leaves what follows each of cmd's flags to the shell, which has the

@@ -396,7 +396,7 @@ func validate(source, as string, colors map[string]string) (map[string]string, [
 			// one letter or one case from the right one.
 			reason := "not a color this rta understands"
 			if guess := near.Word(k, keys()); guess != "" {
-				reason += " — did you mean `" + guess + "`?"
+				reason += " — " + near.Asked(guess)
 			}
 			problems = append(problems, Problem{Source: source, Field: written,
 				Reason: reason, Hint: "one of: " + strings.Join(keys(), ", ")})

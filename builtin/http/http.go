@@ -405,6 +405,9 @@ func credential(req plugin.Request, name string) (string, *view.Error) {
 		return value, verr
 	}
 	data, err := pathin.Read(req, file, maxCredential)
+	if missing := pathin.NoSuchPath("http.auth.file", name+"-file", file, err); missing != nil {
+		return "", missing
+	}
 	var tooLarge *pathin.TooLargeError
 	switch {
 	case errors.As(err, &tooLarge):
@@ -482,6 +485,9 @@ func requestBody(req plugin.Request) (string, *view.Error) {
 			WithHint("give one: " + req.Surface().InputName("data") + " or " + req.Surface().InputName("data-file"))
 	}
 	got, err := pathin.Read(req, file, maxRequestBody)
+	if missing := pathin.NoSuchPath("http.data.file", "data-file", file, err); missing != nil {
+		return "", missing
+	}
 	var tooLarge *pathin.TooLargeError
 	switch {
 	case errors.As(err, &tooLarge):

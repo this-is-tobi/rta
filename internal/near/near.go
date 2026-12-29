@@ -7,7 +7,46 @@
 // rule has to hold in both or one of them suggests what the other would not.
 package near
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/this-is-tobi/rta/pkg/format"
+)
+
+// Asked is the question put to whoever typed a word that is near what there is.
+//
+// One spelling for every surface, for a hint and not for the message: what is wrong
+// is that the word is nothing, which is sure, and what was meant is a guess. The
+// names are bare, since a quote or a backtick round one is a mark somebody pastes
+// back; a caller whose guess is a whole command line marks it as one.
+func Asked(guesses ...string) string { return "did you mean " + format.Or(guesses) + "?" }
+
+// AnotherWord is whether two words are one letter apart by having another letter in
+// the same place, in a word too short for that to say anything: `nope` is one letter
+// from `note`, and `cart` from `cert`, without being either misspelled. A letter
+// dropped, doubled or swapped with its neighbour leaves the letters that were meant,
+// so `gte` is still `get`.
+//
+// Not asked by Word, whose candidates are the few names one place takes: a key of
+// four letters that is none of them is one of them misspelled. It is for a word that
+// may be about anything, typed where a command or a capability is named.
+func AnotherWord(a, b string) bool {
+	ra, rb := []rune(strings.ToLower(a)), []rune(strings.ToLower(b))
+	if len(ra) != len(rb) || len(ra) > shortWord {
+		return false
+	}
+	var differs []int
+	for i := range ra {
+		if ra[i] != rb[i] {
+			differs = append(differs, i)
+		}
+	}
+	return len(differs) == 1
+}
+
+// shortWord is the longest word of which one letter is so much that another in its
+// place makes another word.
+const shortWord = 4
 
 // Distance is the optimal-string-alignment distance between two words:
 // Levenshtein's insertions, deletions and substitutions, and a swap of two

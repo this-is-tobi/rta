@@ -12,6 +12,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/match"
+	"github.com/this-is-tobi/rta/internal/near"
 )
 
 // What a wrong guess is answered with.
@@ -141,7 +142,7 @@ func suggestCommands(group *cobra.Command, word string, likenesses bool) suggest
 	// was meant.
 	items, cmds = commandItems(group, false)
 	var likely []*cobra.Command
-	for _, r := range match.Nearest(word, items) {
+	for _, r := range match.Meant(word, items) {
 		// A likeness is never the other side of the word: `rta mcp uninstall`
 		// was offered `rta mcp install`, two letters away and the reverse of
 		// what was asked. A whole-word match above is left alone, since a
@@ -235,13 +236,12 @@ func suggestionHint(s suggestion, word string, rest []string) string {
 		if args := strings.Join(rest, " "); args != "" && !s.commands[0].HasSubCommands() {
 			lines[0] = "`" + s.commands[0].CommandPath() + " " + args + "`"
 		}
-		return "did you mean " + lines[0] + "?"
 	}
 	if s.more {
 		return "`" + word + "` is under many commands — " + strings.Join(lines[:2], ", ") +
 			" among them; `rta explain` lists every capability"
 	}
-	return "did you mean " + strings.Join(lines[:len(lines)-1], ", ") + " or " + lines[len(lines)-1] + "?"
+	return near.Asked(lines...)
 }
 
 // nearestFlags are the flags of cmd that a mistyped one most likely meant: one

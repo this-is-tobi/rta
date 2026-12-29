@@ -187,7 +187,7 @@ func MissingHint(namespace string, running []plugin.Plugin,
 		return hint
 	}
 	if guess := near.Word(namespace, append(names, FirstPartyNames()...)); guess != "" {
-		return "did you mean `" + guess + "`?"
+		return near.Asked(guess)
 	}
 	return ""
 }

@@ -68,7 +68,7 @@ func (n Nearest) Hint(ns string, spell func(key string) string) string {
 		}
 		return hint
 	case n.Guess != "":
-		return "did you mean " + spell(n.Guess) + "?"
+		return near.Asked(n.Guess)
 	case len(n.Qualified) > 0:
 		spelled := make([]string, len(n.Qualified))
 		for i, q := range n.Qualified {
@@ -125,7 +125,7 @@ func TileWith(c plugin.Capability, renamed map[string]string, with map[string]an
 		case to != "":
 			return verr.WithHint(plugin.Namespace(c.ID) + " takes " + Quoted(to) + " in its place")
 		case near.Word(name, names) != "":
-			return verr.WithHint("did you mean " + Quoted(near.Word(name, names)) + "?")
+			return verr.WithHint(near.Asked(near.Word(name, names)))
 		}
 		return verr.WithHint("`rta explain " + c.ID + "` lists the inputs it takes")
 	}
