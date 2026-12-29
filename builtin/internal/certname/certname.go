@@ -1,5 +1,5 @@
-// Package certname writes what a certificate is named by, for the built-ins that
-// show one, which have to say the same of the same certificate.
+// Package certname writes what a certificate is named by and signed with, for the
+// built-ins that show one, which have to say the same of the same certificate.
 package certname
 
 import (
@@ -122,4 +122,44 @@ func OrEmpty(dn string) string {
 		return "(empty)"
 	}
 	return dn
+}
+
+// RSAPSS is the identifier of an RSA-PSS key and of its signatures.
+var RSAPSS = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 10}
+
+// kindNames are the kinds of key and of signature that crypto/x509 reads a
+// certificate with and has no name for. It prints each of them as 0.
+var kindNames = map[string]string{
+	RSAPSS.String():         "RSA-PSS",
+	"1.2.840.113549.1.1.2":  "MD2-RSA",
+	"1.2.840.113549.1.1.14": "SHA224-RSA",
+	"1.2.840.10045.4.3.1":   "ECDSA-SHA224",
+	"1.3.101.110":           "X25519",
+	"1.3.101.111":           "X448",
+	"1.3.101.113":           "Ed448",
+}
+
+// Kind names an algorithm, or gives the identifier of one that has no name
+// here, which is what a reader can look up.
+func Kind(oid asn1.ObjectIdentifier) string {
+	if name, ok := kindNames[oid.String()]; ok {
+		return name
+	}
+	return oid.String()
+}
+
+// Signature is the algorithm the issuer signed a certificate with.
+func Signature(c *x509.Certificate) string {
+	if c.SignatureAlgorithm != x509.UnknownSignatureAlgorithm {
+		return c.SignatureAlgorithm.String()
+	}
+	var signed struct {
+		TBS       asn1.RawValue
+		Algorithm pkix.AlgorithmIdentifier
+		Signature asn1.BitString
+	}
+	if _, err := asn1.Unmarshal(c.Raw, &signed); err != nil {
+		return "unknown"
+	}
+	return Kind(signed.Algorithm.Algorithm)
 }

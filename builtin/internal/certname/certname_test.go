@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
@@ -164,5 +165,50 @@ func TestAValueIsEscapedAsRFC4514Says(t *testing.T) {
 	// UTF-8; RFC 4514 allows any octet to be written this way.
 	if got, want := Subject(selfSigned(t, one(oidCN, "next\u0085line"))), `CN=next\C2\85line`; got != want {
 		t.Errorf("Subject = %q, want %q", got, want)
+	}
+}
+
+// signed is a certificate that says it is signed with the RSA identifier ending
+// in last, which crypto/x509 will not write: one byte of SHA256-RSA's, both
+// times it stands in the certificate.
+func signed(t *testing.T, last byte) *x509.Certificate {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "k"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const sha256RSA = "\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0b"
+	other := append([]byte(sha256RSA[:len(sha256RSA)-1]), last)
+	c, err := x509.ParseCertificate(bytes.ReplaceAll(der, []byte(sha256RSA), other))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestASignatureGoDoesNotKnowIsTheOneOpenSSLNames(t *testing.T) {
+	for _, c := range []struct {
+		last         byte
+		name, theirs string
+	}{
+		{0x02, "MD2-RSA", "md2WithRSAEncryption"},
+		{0x0e, "SHA224-RSA", "sha224WithRSAEncryption"},
+		{0x0b, "SHA256-RSA", "sha256WithRSAEncryption"},
+	} {
+		cert := signed(t, c.last)
+		if got := Signature(cert); got != c.name {
+			t.Errorf("Signature = %q, want %q", got, c.name)
+		}
+		if text, ok := openssl(t, cert, "-text"); ok && !strings.Contains(text, c.theirs) {
+			t.Errorf("%s: openssl does not call it %s", c.name, c.theirs)
+		}
 	}
 }
