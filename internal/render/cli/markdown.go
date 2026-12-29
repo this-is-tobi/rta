@@ -156,7 +156,7 @@ func markdownPairs(b *strings.Builder, kv view.KeyValue) {
 	kv = kv.WithoutLayout()
 	rows := make([][]string, 0, len(kv.Pairs))
 	for _, p := range kv.Pairs {
-		rows = append(rows, []string{p.Key, p.Value})
+		rows = append(rows, []string{p.Key, orNothingHere(p.Value)})
 	}
 	writeMarkdownGrid(b, []string{"Field", "Value"}, rows)
 }
@@ -175,7 +175,13 @@ func markdownTable(b *strings.Builder, t view.Table) {
 		for i, c := range t.Columns {
 			head[i] = c.Name
 		}
-		writeMarkdownGrid(b, head, t.Rows)
+		rows := evenRows(t)
+		for _, row := range rows {
+			for i := range row {
+				row[i] = orNothingHere(row[i])
+			}
+		}
+		writeMarkdownGrid(b, head, rows)
 	}
 
 	// A paginated table that did not say so would be read as the whole set,

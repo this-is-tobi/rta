@@ -183,6 +183,9 @@ func (g *grid) row(w io.Writer, r int, lines [][]string, marked bool) error {
 			if l < len(lines[n]) {
 				text = lines[n][l]
 			}
+			if text == nothingHere {
+				text = st.glyphs.nothing
+			}
 			styled := len(text)
 			if st.color && t.Columns[c.Index].Kind == view.KindStatus {
 				var painted string
@@ -256,13 +259,16 @@ func (st styles) line(segs []segment, banded bool, band int) string {
 // cellStyle is how the cell of t at row and col is coloured: a status and a usage by
 // their grade (view.Table.Grade), a status on the verdict of its text alone
 // (styles.verdictOnLine), and an id muted, since it is what a
-// program keys the row on and the words beside it are what a person reads. Nothing
-// without colour.
+// program keys the row on and the words beside it are what a person reads. The mark of a
+// cell with nothing in it is muted too, so that a column of few values shows those.
+// Nothing without colour.
 func (st styles) cellStyle(t view.Table, row, col int) lipgloss.Style {
 	if !st.color {
 		return theme.Plain
 	}
 	switch c := t.Columns[col]; {
+	case NoValue(t.Rows[row][col]):
+		return *st.muted
 	case c.Kind == view.KindStatus, c.Kind == view.KindUsage:
 		return theme.CellStyle(t, row, col)
 	case c.Role == view.RoleID:

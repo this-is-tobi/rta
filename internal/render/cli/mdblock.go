@@ -134,7 +134,7 @@ func figures(rows [][]string, col int) bool {
 // asked of the table the view is.
 func (st styles) forTable() styles {
 	return styles{
-		color: st.color, width: st.width, screen: st.screen, ascii: st.ascii, wrap: true,
+		color: st.color, width: st.width, screen: st.screen, ascii: st.ascii, wrap: true, asWritten: true,
 		glyphs: st.glyphs, key: st.key, header: st.header, muted: st.muted, faint: st.faint, warn: st.warn,
 		errBadge: st.errBadge, hintBadge: st.hintBadge,
 	}

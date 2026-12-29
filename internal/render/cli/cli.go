@@ -997,6 +997,10 @@ func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string]
 	drawnAt, figures := figuresOf(kv, width+2, st, trends)
 	for i, p := range kv.Pairs {
 		text, syntax := p.Value, p.Syntax
+		// A line with no name and no value is a blank one, which a page parts its lines with.
+		if strings.TrimSpace(p.Key) != "" {
+			text = orNothingHere(text)
+		}
 		if syntax != "" || p.Status == "" || p.Status == view.GradePlain {
 			text, syntax = st.document(text, syntax, st.width-width-2)
 		}
@@ -1004,6 +1008,9 @@ func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string]
 		if st.color && !document && gradedBesideItsName(kv.Grade(i)) {
 			verdict, _ := grading.Split(val)
 			val = st.paintVerdict(verdict, val, theme.LineStyle(kv, i))
+		}
+		if NoValue(val) && val != "" {
+			val = st.muted.Render(st.glyphs.nothing)
 		}
 		key, line := st.fieldName().Render(pad(p.Key, width)), "%s  %s\n"
 		drawn, beside := figures[i]
@@ -1202,11 +1209,27 @@ func heading(c view.Column, sorted SortMark, g glyphs) string {
 	return h + " " + g.ascending
 }
 
-// NoValue reports whether a cell holds nothing: empty, or the dash a table
-// draws for none.
+// nothingHere is what a cell or a value with nothing in it is drawn as, for a person: in
+// a table, on a page and in a report. A blank there is a question, whether the thing has
+// none or the listing forgot it.
+//
+// Drawn, and never what a capability puts in the cell: whoever does writes it into json,
+// yaml and csv too, where "" and null are how a program is told, and this is one more
+// spelling it has to know, of one column and not of the next. In ASCII it is glyphs.nothing.
+const nothingHere = "—"
+
+// orNothingHere is text, or nothingHere where there is none.
+func orNothingHere(text string) string {
+	if strings.TrimSpace(text) == "" {
+		return nothingHere
+	}
+	return text
+}
+
+// NoValue reports whether a cell holds nothing: empty, or what one is drawn as.
 func NoValue(cell string) bool {
 	cell = strings.TrimSpace(cell)
-	return cell == "" || cell == "—"
+	return cell == "" || cell == nothingHere
 }
 
 // EmptyColumn reports whether no row of rows holds anything in column col.
@@ -1833,8 +1856,11 @@ type styles struct {
 	// lines says a cell keeps its own line breaks rather than having them
 	// joined on its row's line (rowsAsDrawn): Options.Wrap short of Wide, at
 	// any width, a pipe's too.
-	lines  bool
-	glyphs glyphs
+	lines bool
+	// asWritten says the table is one somebody wrote into a text (forTable), where a cell
+	// left empty stays so: what it means is theirs to say, not a listing's.
+	asWritten bool
+	glyphs    glyphs
 	// key is the primary colour, for what stands out in a body: a bar, a tree's
 	// root, a code span, a link and the heading a table is sorted by. header is
 	// any other heading. The names of a fact and of a section are not held here

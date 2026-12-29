@@ -226,7 +226,7 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 	if title < len(row) {
 		name = row[title]
 	}
-	if strings.TrimSpace(name) == "" {
+	if NoValue(name) {
 		name = fmt.Sprintf("(%d)", n+1)
 		if rs.nameless != nil {
 			name = rs.nameless(n)
@@ -258,7 +258,7 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		}
 	}
 	idText := ""
-	if id >= 0 && id < len(row) {
+	if id >= 0 && id < len(row) && !NoValue(row[id]) {
 		idText = strings.TrimSpace(row[id])
 	}
 	// Wrapped before it is styled, and wrapped at all: a record's name is a
@@ -339,11 +339,10 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		if !isField(i) {
 			continue
 		}
-		if rs.foldEmpty && NoValue(row[i]) {
-			empty = append(empty, label(i))
-			continue
-		}
-		if strings.TrimSpace(row[i]) == "" {
+		if NoValue(row[i]) {
+			if rs.foldEmpty {
+				empty = append(empty, label(i))
+			}
 			continue // an empty field is not a fact worth a line
 		}
 		// Graded by the whole value and coloured after it is cut: a grade is
