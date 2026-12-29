@@ -96,9 +96,7 @@ func newKVExecCommand(opts *globalOpts) *cobra.Command {
 			return err
 		},
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
-			// Not ArgsLenAtDash: cobra parses a line it completes with a `--` of
-			// its own at the end, so it answers the same either side of this one.
-			if slices.Contains(os.Args[:len(os.Args)-1], "--") {
+			if inCommandLine() {
 				return nil, cobra.ShellCompDirectiveDefault
 			}
 			return keysNotGiven(cmd, args), cobra.ShellCompDirectiveNoFileComp

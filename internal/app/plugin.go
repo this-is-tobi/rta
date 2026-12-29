@@ -227,6 +227,7 @@ func newPluginAccessAddCommand(opts *globalOpts) *cobra.Command {
 	}
 	cmd.Flags().StringSliceVar(&named, "path", nil,
 		"a directory or file it may read under confine: strict (repeatable)")
+	completeFiles(cmd, "path")
 	return cmd
 }
 
@@ -1041,10 +1042,7 @@ func newPluginNewCommand(version string, opts *globalOpts) *cobra.Command {
 	// Both name a directory, so the shell does the listing. --rta-source also
 	// offers the answer this command would compute for itself, because on most
 	// machines there is exactly one and it is already known.
-	completeFlag(cmd, "dir",
-		func(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
-			return nil, cobra.ShellCompDirectiveFilterDirs
-		})
+	completeDirs(cmd, "dir")
 	completeFlag(cmd, "rta-source",
 		func(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
 			if found := findRta(); found != "" {
@@ -1081,7 +1079,16 @@ func newPluginNewCommand(version string, opts *globalOpts) *cobra.Command {
 func newPluginDevCommand(reg *registry.Registry, version string, opts *globalOpts) *cobra.Command {
 	var keep bool
 	cmd := &cobra.Command{
-		Use:         "dev [dir] [-- command args...]",
+		Use: "dev [dir] [-- command args...]",
+		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+			switch {
+			case inCommandLine():
+				return nil, cobra.ShellCompDirectiveDefault
+			case len(args) == 0:
+				return nil, cobra.ShellCompDirectiveFilterDirs
+			}
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		},
 		Annotations: outputExempt(),
 		Short:       "Build a plugin from source and run it without installing",
 		Long: "Compiles the plugin in [dir] (default: the current directory), loads it\n" +

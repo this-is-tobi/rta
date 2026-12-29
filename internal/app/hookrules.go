@@ -257,6 +257,12 @@ func newHookRulesCheckCommand(opts *globalOpts) *cobra.Command {
 			"call, with its words. A rule that is off is tried as it would answer on, and the page " +
 			"says so. Nothing runs, and nothing is recorded.",
 		Annotations: readOnly(),
+		ValidArgsFunction: func(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
+			if inCommandLine() {
+				return nil, cobra.ShellCompDirectiveDefault
+			}
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			kind, subject, verr := checkedCall(args, mcp, web, read)
 			if verr != nil {
@@ -272,6 +278,7 @@ func newHookRulesCheckCommand(opts *globalOpts) *cobra.Command {
 	cmd.Flags().StringVar(&mcp, "mcp", "", "a tool of an MCP server, as server/tool")
 	cmd.Flags().StringVar(&web, "web", "", "a web page the agent would read")
 	cmd.Flags().StringVar(&read, "read", "", "a file the agent would read")
+	completeFiles(cmd, "read")
 	return cmd
 }
 

@@ -504,10 +504,7 @@ func newMCPInstallCommand(reg *registry.Registry, opts *globalOpts) *cobra.Comma
 			"the directory the client starts the server in")
 	cmd.Flags().StringSliceVar(&areas, "area", nil,
 		"list only the tools of this area, the first word of a tool's name (repeatable; default: every area)")
-	completeFlag(cmd, "root",
-		func(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
-			return nil, cobra.ShellCompDirectiveFilterDirs
-		})
+	completeDirs(cmd, "root")
 	completeFlag(cmd, "area", completeAreas(reg))
 	return cmd
 }

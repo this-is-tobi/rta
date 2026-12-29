@@ -3,6 +3,8 @@ package app
 import (
 	"fmt"
 	"io"
+	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -45,6 +47,40 @@ Restart your shell afterwards.`,
 
 Restart your shell afterwards.`,
 }
+
+// offerNoFiles makes nothing the answer of every flag and argument in the tree that
+// has no completion of its own, where cobra's is the shell's list of file names. A
+// name is offered to be taken: files after `--ttl` or `--note` say that it wants one,
+// and one line for each flag that does not leaves the next flag out. A flag that does
+// take a path says so (completeFiles, completeDirs), and a capability's by its type.
+func offerNoFiles(root *cobra.Command) {
+	root.CompletionOptions.SetDefaultShellCompDirective(cobra.ShellCompDirectiveNoFileComp)
+}
+
+// completeFiles leaves what follows each of cmd's flags to the shell, which has the
+// list of files, and completeDirs the same for one that takes a directory.
+func completeFiles(cmd *cobra.Command, flags ...string) {
+	completeByShell(cmd, cobra.ShellCompDirectiveDefault, flags)
+}
+
+func completeDirs(cmd *cobra.Command, flags ...string) {
+	completeByShell(cmd, cobra.ShellCompDirectiveFilterDirs, flags)
+}
+
+func completeByShell(cmd *cobra.Command, directive cobra.ShellCompDirective, flags []string) {
+	for _, flag := range flags {
+		completeFlag(cmd, flag, func(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
+			return nil, directive
+		})
+	}
+}
+
+// inCommandLine is whether what is being completed is in the command line given
+// after a `--`, which is another program's and takes whatever that one does.
+//
+// Not ArgsLenAtDash: cobra parses a line it completes with a `--` of its own at the
+// end, so it answers the same either side of this one.
+func inCommandLine() bool { return slices.Contains(os.Args[:len(os.Args)-1], "--") }
 
 // shapeCompletion gives the completion commands their recipe, and keeps their
 // script off a terminal. The recipe is each command's long text, so --help and
