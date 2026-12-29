@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	stdhttp "net/http"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -304,7 +305,7 @@ func gradeProvenance(r *findings.Report, affected []component, inv inventory) {
 	}
 	detail := findings.Plural(len(unexplained), "affected package") + " could not be traced to what pulled " +
 		subject + " in, because " + filepath.Base(c.source) + " does not record that"
-	if cmd := whyCommand(c); cmd != "" {
+	if cmd := whyCommand(inv, c); cmd != "" {
 		detail += " — `" + cmd + "` prints it"
 	}
 	r.Add(grpInventory, "provenance", findings.Info, detail, refVulnerableDep)
@@ -318,9 +319,11 @@ func gradeProvenance(r *findings.Report, affected []component, inv inventory) {
 // project's ecosystem is "npm" whichever of four package managers put the
 // tree there, and `npm why` in a pnpm repository is a wasted paste.
 //
-// The name is a word of the shell it is pasted into: a lockfile is whatever the
-// repository's author wrote.
-func whyCommand(c component) string {
+// copies are what is asked about, every version of one package, and the first
+// decides the command. The name is a word of the shell it is pasted into: a
+// lockfile is whatever the repository's author wrote.
+func whyCommand(inv inventory, copies ...component) string {
+	c := copies[0]
 	pkg := plugin.ShellWord(c.name)
 	switch filepath.Base(c.source) {
 	case "go.mod":
@@ -340,7 +343,7 @@ func whyCommand(c component) string {
 	case "Pipfile.lock":
 		return "pipenv graph --reverse"
 	case "Cargo.lock":
-		return "cargo tree --invert --package " + pkg
+		return cargoTree(inv, copies)
 	case "composer.lock":
 		return "composer depends " + pkg
 	case "Gemfile.lock":
@@ -358,7 +361,7 @@ func whyCommand(c component) string {
 	case "PyPI":
 		return "pipdeptree --reverse --packages " + pkg
 	case "crates.io":
-		return "cargo tree --invert --package " + pkg
+		return cargoTree(inv, copies)
 	case "RubyGems":
 		return "gem dependency " + pkg + " --reverse-dependencies"
 	case "Packagist":
@@ -369,6 +372,28 @@ func whyCommand(c component) string {
 		return "dotnet list package --include-transitive"
 	}
 	return ""
+}
+
+// cargoTree is that command for a crate, which cargo refuses as ambiguous where
+// its lockfile holds two versions of the name: each copy asked about is then
+// named with its own. Only those of the first one's file, since a version no
+// package of the workspace has is refused as well.
+//
+// The name alone wherever it is enough, because the lockfile read here can be
+// older than the tree cargo resolves. `uv tree` has no such spelling, and draws
+// every version of a name.
+func cargoTree(inv inventory, copies []component) string {
+	c := copies[0]
+	if !inv.ambiguous[ref(c.ecosystem, c.name)] {
+		return "cargo tree --invert --package " + plugin.ShellWord(c.name)
+	}
+	cmd := "cargo tree --invert"
+	for _, o := range copies {
+		if o.ecosystem == c.ecosystem && (o.source == c.source || slices.Contains(o.also, c.source)) {
+			cmd += " --package " + plugin.ShellWord(o.name+"@"+o.version)
+		}
+	}
+	return cmd
 }
 
 // unreadableManifest is a manifest that was found and could not be read. The

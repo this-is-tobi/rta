@@ -54,6 +54,48 @@ func sectionOf(t *testing.T, v view.View, id string) view.View {
 	return nil
 }
 
+// cargo refuses a name its lockfile holds two versions of, so the command has
+// to give each of them, and only those of the lockfile it is run beside. A name
+// that is one package there is left as it is.
+func TestWhyNamesEachVersionToCargo(t *testing.T) {
+	const crates = "registry+https://github.com/rust-lang/crates.io-index"
+	lock := func(pairs ...string) string {
+		var b strings.Builder
+		for _, p := range pairs {
+			name, version, _ := strings.Cut(p, "@")
+			b.WriteString("[[package]]\nname = \"" + name + "\"\nversion = \"" + version + "\"\nsource = \"" + crates + "\"\n\n")
+		}
+		return b.String()
+	}
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"a": lock("bitflags@2.6.0", "bitflags@2.9.0", "serde@1.0.197"),
+		"b": lock("bitflags@1.3.2", "bitflags@2.6.0"),
+	} {
+		if err := os.MkdirAll(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name, "Cargo.lock"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ path, pkg, want string }{
+		{"a", "bitflags", "cargo tree --invert --package bitflags@2.6.0 --package bitflags@2.9.0"},
+		{"b", "bitflags", "cargo tree --invert --package bitflags@1.3.2 --package bitflags@2.6.0"},
+		{".", "bitflags", "cargo tree --invert --package bitflags@1.3.2 --package bitflags@2.6.0"},
+		{"a", "serde", "cargo tree --invert --package serde"},
+	} {
+		v, err := runWhy(t.Context(), plugin.NewRequest(map[string]any{
+			"path": filepath.Join(dir, tc.path), "package": tc.pkg, "recursive": true}, false, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := pairValue(sectionOf(t, v, "summary").(view.KeyValue), "or run"); got != tc.want {
+			t.Errorf("%s in %s: %q, want %q", tc.pkg, tc.path, got, tc.want)
+		}
+	}
+}
+
 func TestWhyDrawsEveryRouteToAPackage(t *testing.T) {
 	v, err := whyIn(t, npmProject, map[string]any{"package": "lodash"})
 	if err != nil {

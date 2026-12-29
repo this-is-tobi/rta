@@ -1123,7 +1123,7 @@ func TestWhyCommandFollowsTheLockfile(t *testing.T) {
 		{"/x/bom.json", "Maven", "mvn dependency:tree -Dincludes=lodash"},
 		{"/x/bom.json", "", ""},
 	} {
-		got := whyCommand(component{name: "lodash", ecosystem: tc.ecosystem, source: tc.source})
+		got := whyCommand(inventory{}, component{name: "lodash", ecosystem: tc.ecosystem, source: tc.source})
 		if got != tc.want {
 			t.Errorf("whyCommand(%s, %s) = %q, want %q", tc.source, tc.ecosystem, got, tc.want)
 		}
@@ -1138,10 +1138,15 @@ func TestWhyCommandKeepsANameToOneWord(t *testing.T) {
 		{"/x/Cargo.lock", "crates.io", "cargo tree --invert --package 'a; id'"},
 		{"/x/bom.json", "Maven", "mvn dependency:tree -Dincludes='a; id'"},
 	} {
-		got := whyCommand(component{name: "a; id", ecosystem: tc.ecosystem, source: tc.source})
+		got := whyCommand(inventory{}, component{name: "a; id", ecosystem: tc.ecosystem, source: tc.source})
 		if got != tc.want {
 			t.Errorf("whyCommand(%s) = %q, want %q", tc.source, got, tc.want)
 		}
+	}
+	two := inventory{ambiguous: map[string]bool{ref("crates.io", "a"): true}}
+	got := whyCommand(two, component{name: "a", version: "1.0.0;id", ecosystem: "crates.io", source: "/x/Cargo.lock"})
+	if want := "cargo tree --invert --package 'a@1.0.0;id'"; got != want {
+		t.Errorf("whyCommand = %q, want %q", got, want)
 	}
 }
 

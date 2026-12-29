@@ -109,7 +109,7 @@ func runWhy(ctx context.Context, req plugin.Request) (view.View, error) {
 	if cut || inv.structure.truncated {
 		p.Warn(view.Errorf("audit.why.truncated",
 			"the graph is larger than this draws, so some routes are not shown").
-			WithHint("`" + whyCommand(found[0]) + "` prints all of them"))
+			WithHint("`" + whyCommand(inv, found...) + "` prints all of them"))
 	}
 	if len(cov.unreadable) > 0 {
 		p.Warn(view.Errorf("audit.why.unreadable",
@@ -215,7 +215,7 @@ func whySummary(found []component, inv inventory, truncated bool) view.KeyValue 
 	// decides whether the tree below is worth reading at all: a direct
 	// dependency needs no explanation, it needs a version bump.
 	pairs = append(pairs, view.Pair{Key: "relation", Value: whyRelation(found, inv)})
-	if cmd := whyCommand(c); cmd != "" {
+	if cmd := whyCommand(inv, found...); cmd != "" {
 		// Always offered, not only when this could not answer. What rta reads
 		// is a committed file; what the command reads is the resolver's own
 		// state, and where those disagree the command is right and the
