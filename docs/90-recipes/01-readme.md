@@ -300,7 +300,7 @@ rta mcp install claude --as sandbox --root ~/projects --root /tmp/scratch
 rta mcp install claude --as reviewer --area git --area fs --area note
 ```
 
-Every session pays for the whole tool list before the first call, and an agent reading code has no use for the cluster or the databases. `--area` takes the first word of a tool's name, so this registration lists the `git`, `fs` and `note` tools and nothing else, and the handshake names only those three. A call to any other tool is an unknown tool, in [the record](../30-boundary/40-audit-trail.md) like any other probe. It only narrows: what an agent may do in those three areas is still decided by grants, exactly as before. `rta mcp install` refuses an area rta has no tool in, with the nearest to what was typed, and [Offering fewer tools](../30-boundary/20-mcp.md#offering-fewer-tools) has the rest.
+An agent reading code has no use for the cluster or the databases, and a client that loads every tool up front pays for theirs before the first call. `--area` takes the first word of a tool's name, so this registration lists the `git`, `fs` and `note` tools and nothing else, and the handshake names only those three. A call to any other tool is an unknown tool, in [the record](../30-boundary/40-audit-trail.md) like any other probe. It only narrows: what an agent may do in those three areas is still decided by grants, exactly as before. `rta mcp install` refuses an area rta has no tool in, with the nearest to what was typed, and [Offering fewer tools](../30-boundary/20-mcp.md#offering-fewer-tools) has the rest.
 
 ## Be asked instead of refused, while you are at the machine
 
