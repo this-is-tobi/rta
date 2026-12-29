@@ -34,6 +34,7 @@ The words this documentation uses in one particular way, and the acronyms it ass
 - **CA** — certificate authority; the issuer a TLS certificate chains up to.
 - **CAA** — certification authority authorization, the DNS record that says which CAs may issue a certificate for a name; `rta net dns --type CAA` reads it.
 - **CLI** — command-line interface: `rta` typed at a shell.
+- **CNAME** — canonical name, the DNS record that makes a name an alias of another; `rta net dns --type CNAME` reads it.
 - **CNPG** — CloudNativePG, the PostgreSQL operator for Kubernetes that the `cnpg` plugin reads.
 - **CWE** — Common Weakness Enumeration, the numbered weaknesses (`CWE-250`) an `rta audit` finding cites beside its OWASP category.
 - **DSN** — data source name, a database's connection string; a profile spells the same thing as separate `set:` keys.

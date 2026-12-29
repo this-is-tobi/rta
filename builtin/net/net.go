@@ -149,14 +149,14 @@ func Plugin() plugin.Plugin {
 				// configures it.
 				NeedsGrant: true,
 				Scope:      "name",
-				Description: "A `type` of auto (the default) asks the question you usually mean: A, AAAA and CNAME for " +
-					"a name, PTR for an address. The system resolver answers, this machine's hosts file included, " +
+				Description: "A `type` of auto (the default) asks what you usually mean: a name's addresses and what it is " +
+					"an alias of, and an address's PTR. The system resolver answers, its hosts file included, " +
 					"unless the operator has set another: that server is then asked itself, for exactly the name " +
-					"given, and each record comes with its TTL. SOA and CAA go to this machine's first nameserver " +
-					"when none is set. With `detail`: the query, the resolver that answered, and how long it took.",
-				Agent: "A `type` of auto (the default) asks A, AAAA and CNAME for a name, PTR for an address. The system " +
-					"resolver answers, hosts file included, unless the operator set another: that is asked itself " +
-					"and gives TTLs. Without one, SOA and CAA go to the first nameserver here. `detail` says which " +
+					"given, and each record comes with its TTL. CNAME, SOA and CAA go to the first nameserver here " +
+					"if none is set. With `detail`: the query, the resolver that answered, and how long it took.",
+				Agent: "A `type` of auto (the default) asks a name's addresses and alias, an address's PTR. The system " +
+					"resolver answers, hosts file included, unless the operator set another: that is asked itself, " +
+					"with TTLs. Without one, CNAME, SOA and CAA go to the first nameserver here. `detail` says who " +
 					"answered.",
 				Inputs: []plugin.Field{
 					{Name: "name", Type: plugin.String, Positional: true, Required: true,
@@ -460,13 +460,18 @@ var dnsTypes = []string{"A", "AAAA", "CNAME", "MX", "NS", "TXT", "PTR", "SRV", "
 //
 // A server that is named is asked itself, which is what makes "the record is wrong"
 // distinguishable from "my resolver is stale". So is the first one this machine has
-// for SOA and CAA, which the system's resolver has no way to be asked for.
+// for SOA and CAA, which the system's resolver has no way to be asked for, and for
+// CNAME, which it answers with any name of the chain an alias leads to.
+//
+// auto stays with the system's resolver, its alias included: that is the one that
+// knows a name of the hosts file or of a VPN, and the first nameserver would be
+// told of such a name, to say that there is none.
 func serverFor(sf plugin.Surface, named, rtype string) (server, label string, verr *view.Error) {
 	switch {
 	case named != "":
 		server = dnsAddress(named)
 		return server, server, nil
-	case rtype != "SOA" && rtype != "CAA":
+	case rtype != "SOA" && rtype != "CAA" && rtype != "CNAME":
 		return "", "system", nil
 	}
 	own := readDNS()
@@ -500,6 +505,11 @@ func autoTypes(name string) []string {
 //
 // This is the system's resolver and nothing else; a server asked for by its
 // address is askServer's.
+//
+// CNAME is asked of it for auto only, and what it gives is not that record: the
+// end of the chain, or a step on the way there, and for a name of the hosts file
+// the first one on its line. So the row says what is known, that the name is an
+// alias of that one.
 func lookup(ctx context.Context, r *stdnet.Resolver, rtype, name string, add func(string, string)) error {
 	switch rtype {
 	case "A", "AAAA":
@@ -516,7 +526,7 @@ func lookup(ctx context.Context, r *stdnet.Resolver, rtype, name string, add fun
 		cname, err := r.LookupCNAME(ctx, name)
 		// A name with no alias resolves to itself; that is not a CNAME.
 		if err == nil && !strings.EqualFold(strings.TrimSuffix(cname, "."), strings.TrimSuffix(name, ".")) {
-			add("CNAME", cname)
+			add("alias of", cname)
 		}
 		return err
 	case "PTR":
