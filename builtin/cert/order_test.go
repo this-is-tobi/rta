@@ -58,7 +58,7 @@ func printed(t *testing.T, target, which string) (string, []view.Error, error) {
 	return strings.Join(names, " "), v.(view.Text).Warnings, nil
 }
 
-func subjectOf(t *testing.T, target string) (string, []view.Error) {
+func inspected(t *testing.T, target string) (string, []view.Error) {
 	t.Helper()
 	v, err := runInspect(context.Background(), req(map[string]any{"target": target}))
 	if err != nil {
@@ -93,7 +93,7 @@ func TestTheLeafIsFoundWhicheverOrderTheFileIsIn(t *testing.T) {
 		if got, _, _ := printed(t, file, "chain"); got != in {
 			t.Errorf("%s: the chain is printed as %q", in, got)
 		}
-		if got, _ := subjectOf(t, file); got != "CN=leaf" {
+		if got, _ := inspected(t, file); got != "CN=leaf" {
 			t.Errorf("%s: inspect shows %s", in, got)
 		}
 		row := expiryRows(t, req(map[string]any{"targets": []string{file}}).WithSurface(plugin.SurfaceCLI))[0]
@@ -180,6 +180,18 @@ func TestACAOfTheSameNameAndAnotherKeyIsNotTheIssuer(t *testing.T) {
 	}
 }
 
+// A signature of a kind that cannot be checked here says nothing against the
+// issuer that is named.
+func TestASignatureThatCannotBeCheckedLeavesTheName(t *testing.T) {
+	ca, key := issued(t, "lab", 100*day, nil, nil)
+	leaf, _ := issued(t, "leaf", 80*day, ca, key)
+	const ecdsaSHA256, ecdsaSHA224 = "\x2a\x86\x48\xce\x3d\x04\x03\x02", "\x2a\x86\x48\xce\x3d\x04\x03\x01"
+	other := reparsed(t, leaf.Raw, [2]string{ecdsaSHA256, ecdsaSHA224})
+	if tree, _, warnings := drawn(t, bundleFile(t, []*x509.Certificate{ca, other})); tree != "leaf(lab)" || len(warnings) > 0 {
+		t.Errorf("drawn as %s, warnings %v", tree, warnings)
+	}
+}
+
 // Nothing is claimed where the certificates do not tell: they are taken as they
 // came, and the answer says that this is what was done.
 func TestAFileThatDoesNotTellItsLeafKeepsItsOrder(t *testing.T) {
@@ -212,7 +224,7 @@ func TestAFileThatDoesNotTellItsLeafKeepsItsOrder(t *testing.T) {
 				t.Errorf("%s: %s is called unrelated in a file that does not tell: %s", c.tree, name, detail)
 			}
 		}
-		got, warnings := subjectOf(t, file)
+		got, warnings := inspected(t, file)
 		if got != "CN="+c.first {
 			t.Errorf("%s: inspect shows %s", c.tree, got)
 		}
@@ -226,7 +238,7 @@ func TestAFileThatDoesNotTellItsLeafKeepsItsOrder(t *testing.T) {
 		}
 	}
 	// One certificate is the leaf, whatever it says it may do.
-	if _, warnings := subjectOf(t, bundleFile(t, []*x509.Certificate{root})); len(warnings) > 0 {
+	if _, warnings := inspected(t, bundleFile(t, []*x509.Certificate{root})); len(warnings) > 0 {
 		t.Errorf("a file of one certificate has the warnings %v", warnings)
 	}
 }
@@ -245,7 +257,7 @@ func TestTheFirstCertificateAHostSendsIsItsOwn(t *testing.T) {
 	if got, warnings, err := printed(t, addr, "leaf"); got != "server" || len(warnings) > 0 || err != nil {
 		t.Errorf("the leaf is %q, warnings %v, %v", got, warnings, err)
 	}
-	if got, _ := subjectOf(t, addr); got != "CN=server" {
+	if got, _ := inspected(t, addr); got != "CN=server" {
 		t.Errorf("inspect shows %s", got)
 	}
 }

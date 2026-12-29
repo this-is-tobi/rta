@@ -320,7 +320,7 @@ func rowOf(ns, server, state string, seen tlstrust.Seen, at time.Time) []view.Ce
 	}
 	subject, ends := "", view.Plain("")
 	if leaf := seen.Leaf(); leaf != nil {
-		subject = leaf.Subject.String()
+		subject = subjectOf(leaf)
 		text := leaf.NotAfter.Local().Format("2006-01-02")
 		if leaf.NotAfter.Before(at) {
 			text += " (ended)"
@@ -393,15 +393,15 @@ func described(seen tlstrust.Seen) []string {
 	if leaf == nil {
 		return []string{"  sha256   " + seen.Fingerprint()}
 	}
-	issuer := leaf.Issuer.String()
-	if issuer == leaf.Subject.String() {
+	issuer := issuerOf(leaf)
+	if issuer == subjectOf(leaf) {
 		issuer += " (self-signed)"
 	}
 	valid := leaf.NotBefore.Local().Format("2006-01-02") + " to " + leaf.NotAfter.Local().Format("2006-01-02")
 	if leaf.NotAfter.Before(time.Now()) {
 		valid += " — ended"
 	}
-	out := []string{"  subject  " + leaf.Subject.String(), "  issuer   " + issuer, "  valid    " + valid}
+	out := []string{"  subject  " + subjectOf(leaf), "  issuer   " + issuer, "  valid    " + valid}
 	if names := namesOf(leaf); names != "" {
 		out = append(out, "  names    "+names)
 	}

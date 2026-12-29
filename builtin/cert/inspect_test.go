@@ -52,11 +52,13 @@ func selfIssued(t *testing.T, tmpl *x509.Certificate) (der []byte, key *ecdsa.Pr
 func inspectFile(t *testing.T, tmpl *x509.Certificate) map[string]string {
 	t.Helper()
 	der, _ := selfIssued(t, tmpl)
-	path := filepath.Join(t.TempDir(), "cert.pem")
-	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	v, err := runInspect(context.Background(), req(map[string]any{"target": path}))
+	return inspectedRows(t, &x509.Certificate{Raw: der})
+}
+
+// inspectedRows is what cert.inspect says of a PEM file of c, by key.
+func inspectedRows(t *testing.T, c *x509.Certificate) map[string]string {
+	t.Helper()
+	v, err := runInspect(context.Background(), req(map[string]any{"target": bundleFile(t, []*x509.Certificate{c})}))
 	if err != nil {
 		t.Fatal(err)
 	}
