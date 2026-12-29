@@ -13,7 +13,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -716,7 +715,6 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 			// removed on every exit path below: a server nobody ever spoke
 			// to is not an agent, and a file left behind by a crash is
 			// dropped by session.List the first time somebody looks.
-			var connectedOnce sync.Once
 			defer func() { _ = agentsession.End(sessionID) }()
 			// The heartbeat that makes this server count as open. Started
 			// with the server and stopped with it, so a crash stops the
@@ -740,17 +738,15 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 				Agent:   agentName,
 				Session: sessionID,
 				Connected: func(client string) {
-					connectedOnce.Do(func() {
-						wd, _ := os.Getwd()
-						if err := agentsession.Start(agentsession.Record{
-							ID: sessionID, Agent: agentName, Client: client, Since: time.Now(),
-							PID: os.Getpid(), Dir: wd, Ledger: agentlog.Path(),
-							Version: version, Consent: consentOn, Roots: guard.Roots(),
-							Plugins: plugins, Guard: startedUnder,
-						}); err != nil {
-							fmt.Fprintln(cmd.ErrOrStderr(), "rta: could not record this session:", err)
-						}
-					})
+					wd, _ := os.Getwd()
+					if err := agentsession.Start(agentsession.Record{
+						ID: sessionID, Agent: agentName, Client: client, Since: time.Now(),
+						PID: os.Getpid(), Dir: wd, Ledger: agentlog.Path(),
+						Version: version, Consent: consentOn, Roots: guard.Roots(),
+						Plugins: plugins, Guard: startedUnder,
+					}); err != nil {
+						fmt.Fprintln(cmd.ErrOrStderr(), "rta: could not record this session:", err)
+					}
 				},
 				Consent:       consentOn,
 				ConsentWait:   consentWait,

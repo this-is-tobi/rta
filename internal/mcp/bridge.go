@@ -16,6 +16,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -98,6 +99,14 @@ func NewServer(reg *registry.Registry, version string, opts Options) *sdk.Server
 	for _, c := range offered {
 		opts.tools[c.ID] = true
 	}
+	// Once for the server, whichever way a client is first known: what Connected
+	// does is a write, and a call is no place for one more.
+	var met sync.Once
+	meet := func(client *sdk.Implementation) {
+		if opts.Connected != nil {
+			met.Do(func() { opts.Connected(implementationName(client)) })
+		}
+	}
 	server := sdk.NewServer(&sdk.Implementation{
 		Name:    "rta",
 		Title:   "RTA",
@@ -105,8 +114,8 @@ func NewServer(reg *registry.Registry, version string, opts Options) *sdk.Server
 	}, &sdk.ServerOptions{
 		Instructions: handshakeInstructions(offered, opts),
 		// The revisions that open with the handshake, and only those:
-		// everything that knows a client is there hangs off it
-		// (InitializedHandler, below), and 2026-07-28 has none. The SDK's
+		// everything that knows a client is there before it calls hangs off
+		// it (InitializedHandler, below), and 2026-07-28 has none. The SDK's
 		// own client starts with that revision, and called tools for a whole
 		// session while `agent overview` said nothing was connected, `grant
 		// revoke` dropped its still-connected warning and the TUI's lock form
@@ -117,17 +126,15 @@ func NewServer(reg *registry.Registry, version string, opts Options) *sdk.Server
 		SupportedProtocolVersions: handshakeRevisions(),
 		// The handshake is the moment a client exists: before it there is
 		// a process nobody has spoken to, after it an agent that may call.
+		// One that never sends the notice may call too (meetCallers).
 		InitializedHandler: func(_ context.Context, req *sdk.InitializedRequest) {
-			if opts.Connected == nil {
-				return
-			}
 			var info *sdk.Implementation
 			if req != nil && req.Session != nil {
 				if p := req.Session.InitializeParams(); p != nil {
 					info = p.ClientInfo
 				}
 			}
-			opts.Connected(implementationName(info))
+			meet(info)
 		},
 	})
 
@@ -136,8 +143,23 @@ func NewServer(reg *registry.Registry, version string, opts Options) *sdk.Server
 		server.AddTool(toolDef(c, opts), handler(c, opts, reg))
 		known[plugin.ToolName(c.ID)] = true
 	}
-	server.AddReceivingMiddleware(recordUnknownTools(known, opts), followProfiles(server, reg, opts, offered))
+	server.AddReceivingMiddleware(meetCallers(meet), recordUnknownTools(known, opts), followProfiles(server, reg, opts, offered))
 	return server
+}
+
+// meetCallers tells meet of the client a tools/call comes from. The notice that ends
+// the handshake is the client's to send and the SDK answers calls without it, so a
+// client that left it out called tools while everything that says who is connected
+// said nobody was.
+func meetCallers(meet func(client *sdk.Implementation)) sdk.Middleware {
+	return func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			if r, ok := req.(*sdk.CallToolRequest); ok {
+				meet(r.ClientInfo())
+			}
+			return next(ctx, method, req)
+		}
+	}
 }
 
 // recordUnknownTools writes a row for a tools/call naming a tool the
