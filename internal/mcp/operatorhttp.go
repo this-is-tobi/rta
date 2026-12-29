@@ -189,14 +189,13 @@ func (h *operatorHandler) refuse(w http.ResponseWriter, why string) {
 	})
 }
 
-// quoted is what a caller nobody has verified sent, as a line of the log says it: at
-// most n bytes of it, cut before it is quoted, since quoting spells some bytes with
-// four. The caller chooses the text, and the listener takes a megabyte of it from
-// anybody.
+// quoted is what a caller sent of itself, as a line of the log says it: at most n bytes
+// of it, cut before it is quoted, since quoting spells some bytes with four. The caller
+// chooses the text, and the listener takes a megabyte of it from anybody.
 func quoted(sent string, n int) string { return strconv.Quote(agentlog.Clip(sent, n)) }
 
-// maxClaim is the most of a fingerprint or of a verb an envelope claims that is
-// logged before its signature is known to hold. The real ones fit whole.
+// maxClaim is the most of a fingerprint or of a verb that is logged. The real ones
+// fit whole. A signature that holds bounds neither: an enrolled key signs any verb.
 const maxClaim = 64
 
 func (h *operatorHandler) challenge(w http.ResponseWriter, _ *http.Request) {
@@ -239,11 +238,11 @@ func (h *operatorHandler) call(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !h.nonces.Spend(env.Nonce) {
-		h.refuse(w, fmt.Sprintf("nonce already spent: a replay of a call %s (%s) made, verb %q",
-			id.Label, env.Fingerprint, env.Verb))
+		h.refuse(w, fmt.Sprintf("nonce already spent: a replay of a call %s (%s) made, verb %s",
+			id.Label, env.Fingerprint, quoted(env.Verb, maxClaim)))
 		return
 	}
-	called := func() { h.logf("%s (%s) called %s", id.Label, env.Fingerprint, env.Verb) }
+	called := func() { h.logf("%s (%s) called %s", id.Label, env.Fingerprint, quoted(env.Verb, maxClaim)) }
 	goesOn := h.goesOn(env.Fingerprint, env.Verb)
 	if !goesOn {
 		called()
