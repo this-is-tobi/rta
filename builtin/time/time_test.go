@@ -66,6 +66,7 @@ func TestEveryAcceptedSpellingOfOneInstantAgrees(t *testing.T) {
 		"1516242622000",
 		"2018-01-18T02:30:22Z",
 		"2018-01-18T03:30:22+01:00",
+		"2018-01-18 03:30:22 +0100",
 	} {
 		t.Run(when, func(t *testing.T) {
 			if got := value(at(t, map[string]any{"when": when}), "utc"); got != want {

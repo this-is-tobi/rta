@@ -50,8 +50,13 @@ var Zone = func() *time.Location { return time.Local }
 // ISO 8601's own short spelling, and what a datetime-local field and `date
 // +%Y-%m-%dT%H:%M` write. It was refused while the space form of the same
 // minute was read, under a hint that listed the space form beside it.
+//
+// The same short spelling carries an offset as well, and git prints the date of a
+// commit with a space before its own.
 var layouts = []string{
 	time.RFC3339,
+	"2006-01-02T15:04Z07:00",
+	"2006-01-02 15:04:05 -0700",
 	"2006-01-02T15:04:05",
 	"2006-01-02T15:04",
 	"2006-01-02 15:04:05",
@@ -61,6 +66,10 @@ var layouts = []string{
 
 // day is the spelling that names a day and no time in it, which is read as its start.
 const day = "2006-01-02"
+
+// carriesOffset reports whether what is written in layout names its own offset, so
+// that no zone's clock is asked about it.
+func carriesOffset(layout string) bool { return strings.Contains(layout, "07") }
 
 // Unit names the precision a bare number was read at. It is part of the
 // answer, not a detail: see ParseEpoch.
@@ -90,7 +99,7 @@ const (
 const maxSeconds = 1e12
 
 // ParseInstant parses raw as an exact instant. Layouts that carry no zone are
-// read in loc; RFC3339's own offset wins over it, which is the point of
+// read in loc; an offset that raw carries wins over it, which is the point of
 // writing one.
 func ParseInstant(raw string, loc *time.Location) (time.Time, bool) {
 	raw = strings.TrimSpace(raw)
@@ -99,7 +108,7 @@ func ParseInstant(raw string, loc *time.Location) (time.Time, bool) {
 	}
 	for _, l := range layouts {
 		if t, err := time.ParseInLocation(l, raw, loc); err == nil {
-			if l == time.RFC3339 && offsetOutOfRange(raw) != "" {
+			if carriesOffset(l) && offsetOutOfRange(raw) != "" {
 				return time.Time{}, false
 			}
 			if l == day {
@@ -144,13 +153,13 @@ func StartOfDay(y int, m time.Month, d int, loc *time.Location) time.Time {
 // 02:30` in Paris came back as 03:30 CEST with every row correct for an instant
 // the person did not name, and nothing to say it had been moved. An instant read
 // in the wrong hour is the failure this package's other refusals exist to
-// prevent. An RFC3339 stamp carries its own offset and cannot be skipped, and a day
+// prevent. A stamp that carries its own offset cannot be skipped, and a day
 // named alone is skipped only where the zone left out all of it: one with no midnight
 // has a start all the same (StartOfDay).
 func SkippedWallClock(raw string, loc *time.Location) (time.Time, bool) {
 	raw = strings.TrimSpace(raw)
 	for _, l := range layouts {
-		if l == time.RFC3339 {
+		if carriesOffset(l) {
 			continue
 		}
 		read, err := time.ParseInLocation(l, raw, loc)
@@ -196,7 +205,7 @@ func SkippedExample(wall, moved time.Time) string {
 func AmbiguousWallClock(raw string, loc *time.Location) (first, second time.Time, ambiguous bool) {
 	raw = strings.TrimSpace(raw)
 	for _, l := range layouts {
-		if l == time.RFC3339 {
+		if carriesOffset(l) {
 			continue
 		}
 		read, err := time.ParseInLocation(l, raw, loc)
@@ -227,9 +236,9 @@ func AmbiguousWallClock(raw string, loc *time.Location) (first, second time.Time
 	return time.Time{}, time.Time{}, false
 }
 
-// offsetOutOfRange names the part of an RFC3339 offset no zone has: an hour
-// of 24 or more, or a minute of 60 or more. raw must already have parsed as
-// RFC3339, which leaves it ending in `Z` or in `±hh:mm`.
+// offsetOutOfRange names the part of an offset no zone has: an hour of 24 or
+// more, or a minute of 60 or more. raw must already have parsed in a layout that
+// carries one, which leaves it ending in `Z`, in `±hh:mm` or in `±hhmm`.
 //
 // Stricter than Go, deliberately. Its parser refuses only an hour past 24 or
 // a minute past 60, "as some people do write offsets of 24 hours or 60
@@ -238,15 +247,12 @@ func AmbiguousWallClock(raw string, loc *time.Location) (first, second time.Time
 // 24 hours, a rule the accepted one had just broken. No zone in use is
 // further from UTC than 14 hours, so the hint's rule is the one applied.
 func offsetOutOfRange(raw string) string {
-	if len(raw) < len("+00:00") {
+	digits := strings.Replace(raw[strings.LastIndexAny(raw, "+-")+1:], ":", "", 1)
+	if len(digits) != len("0000") {
 		return ""
 	}
-	tail := raw[len(raw)-len("+00:00"):]
-	if (tail[0] != '+' && tail[0] != '-') || tail[3] != ':' {
-		return ""
-	}
-	hour, herr := strconv.Atoi(tail[1:3])
-	minute, merr := strconv.Atoi(tail[4:6])
+	hour, herr := strconv.Atoi(digits[:2])
+	minute, merr := strconv.Atoi(digits[2:])
 	switch {
 	case herr != nil || merr != nil:
 		return ""
@@ -280,7 +286,7 @@ func OutOfRange(raw string, loc *time.Location) string {
 	raw = strings.TrimSpace(raw)
 	for _, l := range layouts {
 		_, err := time.ParseInLocation(l, raw, loc)
-		if err == nil && l == time.RFC3339 {
+		if err == nil && carriesOffset(l) {
 			return offsetOutOfRange(raw)
 		}
 		var pe *time.ParseError
@@ -296,8 +302,8 @@ func OutOfRange(raw string, loc *time.Location) string {
 // "2026-13" do not.
 //
 // The shape is read off a rendering of the layout rather than the layout
-// string, for the reason Examples gives, and in three zones, because RFC3339
-// spells its offset `Z`, `+hh:mm` or `-hh:mm`.
+// string, for the reason Examples gives, and in three zones, because an offset
+// is spelled `Z`, `+hh:mm` or `-hh:mm`.
 //
 // Each rendering is also compared with its hour cut to one digit. Go reads the
 // hour element in one digit or two, so "2026-09-24 9:30" parses, but Format
@@ -369,8 +375,8 @@ const RangeHint = "every part has to exist: months 01 to 12, the days that month
 // Examples rather than the layouts themselves: Go spells a layout as a date in
 // 2006, which reads as an example right up to `Z07:00` — and a hint that hands
 // somebody `2006-01-02T15:04:05Z07:00` has told them to type a string that is
-// not a time. Formatting a real instant produces five spellings that all parse
-// back, which is the property the hint is claiming.
+// not a time. Formatting a real instant produces spellings that all parse back,
+// which is the property the hint is claiming.
 func Examples(t time.Time) []string {
 	out := make([]string, 0, len(layouts))
 	for _, l := range layouts {

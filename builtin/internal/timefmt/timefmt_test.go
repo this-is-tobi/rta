@@ -160,6 +160,39 @@ func TestAZonelessSpellingIsReadInTheGivenLocation(t *testing.T) {
 	}
 }
 
+// An offset written the short way, or after a space as git writes a commit's
+// date, names the instant as well as RFC3339's does: loc is not read, and what
+// its clock skipped or showed twice is no concern of it.
+func TestAShortSpellingKeepsTheOffsetItCarries(t *testing.T) {
+	paris, err := time.LoadLocation("Europe/Paris")
+	if err != nil {
+		t.Skip("no tz database to read Europe/Paris from")
+	}
+	for in, want := range map[string]string{
+		"2026-09-04T12:00Z":           "2026-09-04T12:00:00Z",
+		"2026-09-04T12:00-05:30":      "2026-09-04T17:30:00Z",
+		"2026-09-04 12:00:00 +0200":   "2026-09-04T10:00:00Z",
+		"2026-09-04 12:00:00 -0330":   "2026-09-04T15:30:00Z",
+		"2026-09-04 12:00:00.5 +0000": "2026-09-04T12:00:00.5Z",
+		// Paris had no 02:30 on the first of these days, and two on the second.
+		"2026-03-29T02:30Z":         "2026-03-29T02:30:00Z",
+		"2026-03-29 02:30:00 +0100": "2026-03-29T01:30:00Z",
+		"2026-10-25T02:30+01:00":    "2026-10-25T01:30:00Z",
+		"2026-10-25 02:30:00 +0200": "2026-10-25T00:30:00Z",
+	} {
+		got, ok := ParseInstant(in, paris)
+		if !ok || got.UTC().Format(time.RFC3339Nano) != want {
+			t.Errorf("ParseInstant(%q) = %s, %v, want %s", in, got.UTC().Format(time.RFC3339Nano), ok, want)
+		}
+		if _, skipped := SkippedWallClock(in, paris); skipped {
+			t.Errorf("%q names its offset and is said to be skipped", in)
+		}
+		if _, _, twice := AmbiguousWallClock(in, paris); twice {
+			t.Errorf("%q names its offset and is said to be ambiguous", in)
+		}
+	}
+}
+
 // A date written correctly with a field that does not exist is named by that
 // field; a string that is not written as a date at all is not.
 //
@@ -186,6 +219,11 @@ func TestOutOfRangeNamesTheFieldThatDoesNotExist(t *testing.T) {
 		"2026-13-24T9:00:00Z":           "month",
 		"2026-13-24T9:00:00.250+01:00":  "month",
 		"2026-09-24T9:00:00+25:00":      "time zone offset hour",
+		"2026-13-24T10:00Z":             "month",
+		"2026-09-24T10:61+02:00":        "minute",
+		"2026-02-30 10:00:00 +0200":     "day",
+		"2026-09-24 9:00:61 -0500":      "second",
+		"2026-13-24 10:00:00 +2":        "", // not an offset of any layout
 		"2026-09-24 9:61.5":             "",
 		"2026-09-24 123:00":             "",
 		"2026-13-01 garbage":            "", // not the shape of any layout
@@ -213,6 +251,12 @@ func TestAnOffsetNoZoneHasIsRefusedAndNamed(t *testing.T) {
 		"2026-09-24T10:00:00+05:60":     "time zone offset minute",
 		"2026-09-24T10:00:00+05:61":     "time zone offset minute",
 		"2026-09-24T10:00:00.5+05:60":   "time zone offset minute",
+		"2026-09-24T10:00+24:00":        "time zone offset hour",
+		"2026-09-24T10:00-05:60":        "time zone offset minute",
+		"2026-09-24 10:00:00 +2459":     "time zone offset hour",
+		"2026-09-24 10:00:00 -0560":     "time zone offset minute",
+		"2026-09-24 10:00:00 +1400":     "",
+		"2026-09-24T10:00Z":             "",
 		"2026-09-24T10:00:00+14:00":     "",
 		"2026-09-24T10:00:00-12:00":     "",
 		"2026-09-24T10:00:00+05:59":     "",
