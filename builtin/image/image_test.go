@@ -3,6 +3,7 @@ package image
 import (
 	"crypto/sha256"
 	"fmt"
+	"math"
 	stdnet "net"
 	"net/http"
 	"net/http/httptest"
@@ -175,6 +176,100 @@ func TestAnImageForOnePlatformIsNotAnotherOnes(t *testing.T) {
 	}
 }
 
+// index publishes these platforms, each by the digest after it, as repo's latest.
+func (r *registry) index(repo string, pairs ...string) {
+	var all []string
+	for i := 0; i < len(pairs); i += 2 {
+		all = append(all, `{"platform":`+pairs[i]+`,"digest":"`+pairs[i+1]+`"}`)
+	}
+	r.docs["/v2/"+repo+"/manifests/latest"] = `{"schemaVersion":2,"manifests":[` + strings.Join(all, ",") + `]}`
+}
+
+// An index says which platform an image is for and the image does as well, and an image
+// built for the wrong one is what somebody whose container does not start is looking for.
+func TestAnImageThatIsNotForThePlatformItIsListedForIsSaidSo(t *testing.T) {
+	r := newRegistry(t)
+	amd := r.image("a", `{"os":"linux","architecture":"amd64"}`, 1)
+	r.index("a", `{"os":"linux","architecture":"arm64","variant":"v8"}`, amd, `{"os":"linux","architecture":"amd64"}`, amd,
+		// Few images say their own variant, and the list has it.
+		`{"os":"linux","architecture":"arm","variant":"v7"}`, r.image("a", `{"os":"linux","architecture":"arm"}`, 1))
+	for platform, want := range map[string]int{"linux/arm64": 1, "linux/amd64": 0, "linux/arm": 0} {
+		v, err := runShow(t.Context(), asked(map[string]any{"ref": r.host() + "/a", "platform": platform}), open())
+		if err != nil {
+			t.Fatal(err)
+		}
+		warned := v.(view.Sections).Items[0].View.(view.KeyValue).Warnings
+		if len(warned) != want {
+			t.Errorf("%s: warns %v", platform, warned)
+		}
+		if want == 1 && !strings.Contains(warned[0].Message, "for linux/arm64/v8") {
+			t.Errorf("the warning does not say what it was listed for: %s", warned[0].Message)
+		}
+	}
+}
+
+// One that says no platform is not shown as the answer about the one that was asked for,
+// and in a list the list is what says it.
+func TestAnImageThatSaysNoPlatformIsNotShownForOne(t *testing.T) {
+	r := newRegistry(t)
+	bare := r.image("a", `{"architecture":"amd64"}`, 1)
+	r.tag("a", "latest", bare)
+	_, err := runShow(t.Context(), asked(map[string]any{"ref": r.host() + "/a", "platform": "linux/arm64"}), open())
+	if verr := view.AsError(err, "x"); err == nil || verr.Code != codePlatform || verr.Input != "platform" {
+		t.Errorf("shown for linux/arm64: %v", err)
+	}
+	if got, _ := show(t, map[string]any{"ref": r.host() + "/a"}); got["platform"] != "not said by the image" {
+		t.Errorf("its platform is %q", got["platform"])
+	}
+	r.index("b", `{"os":"linux","architecture":"arm64"}`, r.image("b", `{}`, 1))
+	if got, _ := show(t, map[string]any{"ref": r.host() + "/b"}); got["platform"] != "linux/arm64" {
+		t.Errorf("listed for linux/arm64, its platform is %q", got["platform"])
+	}
+}
+
+// linux/amd64/v3 does not start on every amd64 machine, so it is not what linux/amd64
+// means while there is one of that name.
+func TestAPlatformIsBeforeItsVariants(t *testing.T) {
+	r := newRegistry(t)
+	r.index("a", `{"os":"linux","architecture":"amd64","variant":"v3"}`, r.image("a", `{"os":"linux","architecture":"amd64","variant":"v3"}`, 1),
+		`{"os":"linux","architecture":"amd64"}`, r.image("a", `{"os":"linux","architecture":"amd64"}`, 1))
+	for _, want := range []string{"", "linux/amd64", "Linux/AMD64"} {
+		if got, _ := show(t, map[string]any{"ref": r.host() + "/a", "platform": want}); got["platform"] != "linux/amd64" {
+			t.Errorf("asked for %q, described %s", want, got["platform"])
+		}
+	}
+}
+
+// Whom a container runs as without a word about it is root on Linux and the base image's
+// to say on Windows.
+func TestAnImageOfWindowsWithoutAUserIsNotSaidToRunAsRoot(t *testing.T) {
+	r := newRegistry(t)
+	r.tag("a", "latest", r.image("a", `{"os":"windows","architecture":"amd64"}`, 1))
+	if got, _ := show(t, map[string]any{"ref": r.host() + "/a"}); got["user"] != "not named by the image" {
+		t.Errorf("runs as %q", got["user"])
+	}
+}
+
+// What a stranger's document says is bounded where it is shown: a name of megabytes, a
+// digest that is none and sizes whose sum is past what a number holds.
+func TestWhatARegistrySaysIsBoundedWhereItIsShown(t *testing.T) {
+	r := newRegistry(t)
+	amd := r.image("a", `{"os":"linux","architecture":"amd64"}`, math.MaxInt64, math.MaxInt64)
+	r.index("a", `{"os":"linux","architecture":"amd64"}`, amd,
+		`{"os":"`+strings.Repeat("x", 1<<20)+`","architecture":"a","os.version":"`+strings.Repeat("9", 1<<20)+`"}`, `linux/arm64  sha256:0`)
+	got, platforms := show(t, map[string]any{"ref": r.host() + "/a"})
+	if strings.Contains(got["size"], "-") {
+		t.Errorf("the size is %s", got["size"])
+	}
+	if row := platforms.Rows[1]; len(row[0]) > 300 || row[1] != "not a digest" {
+		t.Errorf("a platform is drawn in %d bytes, with the digest %q", len(row[0]), row[1])
+	}
+	_, err := runShow(t.Context(), asked(map[string]any{"ref": r.host() + "/a", "platform": "linux/s390x"}), open())
+	if verr := view.AsError(err, "x"); err == nil || len(verr.Hint) > 1<<10 {
+		t.Errorf("the platforms there are take %d bytes", len(verr.Hint))
+	}
+}
+
 func TestAnArtifactThatIsNoImageIsSaidToBeOne(t *testing.T) {
 	r := newRegistry(t)
 	digest := r.keep("charts/app", "manifests", `{"schemaVersion":2,"config":{"mediaType":"application/vnd.cncf.helm.config.v1+json","digest":"sha256:0"},`+
@@ -289,6 +384,31 @@ func TestTagsAreListedNewestVersionFirst(t *testing.T) {
 	}
 }
 
+// Of one version the newest build is first, by the number and not by its digits. A number of
+// its own is a version where it leads one, as 22 leads 22.4.1, and a pipeline's otherwise:
+// read as one, 482 stood above every release there was.
+func TestTheNewestBuildOfAVersionIsFirst(t *testing.T) {
+	for given, want := range map[string]string{
+		"1.2.3-1 1.2.3-2 1.2.3-10 1.2.3":                            "1.2.3 1.2.3-10 1.2.3-2 1.2.3-1",
+		"1.2-debian-12-r1 1.2-debian-12-r20 1.2-debian-12-r3":       "1.2-debian-12-r20 1.2-debian-12-r3 1.2-debian-12-r1",
+		"8.4-alpine3.9 8.4-alpine3.21 8.4-bookworm 8.4 8.4-alpine":  "8.4 8.4-alpine 8.4-alpine3.21 8.4-alpine3.9 8.4-bookworm",
+		"3.0.0 3.0.0-RC2 3.0.0-RC1 3.0.0-SNAPSHOT 2.9.0":            "3.0.0 3.0.0-SNAPSHOT 3.0.0-RC2 3.0.0-RC1 2.9.0",
+		"482 1.29.0 481 1.30.0-rc.1 latest":                         "1.30.0-rc.1 1.29.0 482 481 latest",
+		"22 22.4.1 23 20 120 120.0.1 7":                             "120.0.1 120 23 22.4.1 22 20 7",
+		"99 101 100 latest":                                         "101 100 99 latest",
+		"140 139 latest":                                            "140 139 latest",
+		"1.2.3-99999999999999999999 1.2.3-100000000000000000000000": "1.2.3-100000000000000000000000 1.2.3-99999999999999999999",
+	} {
+		if got := strings.Join(newestFirst(strings.Fields(given)), " "); got != want {
+			t.Errorf("%s: listed as\n%s, want\n%s", given, got, want)
+		}
+	}
+	signature := "sha256-" + strings.Repeat("0a", 32) + ".sig"
+	if got := newestFirst([]string{signature, "sha256-short", "web", "latest"}); got[3] != signature {
+		t.Errorf("a signature is before a tag of an image: %s", got)
+	}
+}
+
 // A list that has no end is read as far as it is worth, and is said to be cut.
 func TestAListOfTagsWithoutAnEndIsSaidToBeCut(t *testing.T) {
 	r := newRegistry(t)
@@ -315,6 +435,13 @@ func TestAListOfTagsWithoutAnEndIsSaidToBeCut(t *testing.T) {
 		t.Errorf("past %d tags, read %d pages, more %v", maxTags, len(r.hits), got.More)
 	}
 
+	// What is no tag is not held while the rest is read.
+	r.hits = nil
+	r.docs[at(pageSize)] = `{"tags":["!","..","a b","","1.1000"]}`
+	if _, err = runTags(t.Context(), asked(map[string]any{"ref": r.host() + "/a"}), open()); err != nil || len(r.hits) != maxTags+1 {
+		t.Errorf("what is no tag counts as one: read %d pages, %v", len(r.hits), err)
+	}
+
 	r.docs[at(pageSize)] = `{"tags":["` + strings.Repeat("a", pageCap) + `"]}`
 	if _, err = runTags(t.Context(), asked(map[string]any{"ref": r.host() + "/a"}), open()); err == nil || !strings.Contains(err.Error(), "4 MB cap") {
 		t.Errorf("a page over the cap: %v", err)
@@ -322,19 +449,39 @@ func TestAListOfTagsWithoutAnEndIsSaidToBeCut(t *testing.T) {
 }
 
 // Where a list goes on is read off the header for its query alone, and only from the link
-// that says it is the next page.
+// that says it is the next page, wherever that stands. One that names a next page and no
+// way to ask for it is a list that was not read to its end.
 func TestTheNextPageIsWhatTheLinkSaysIsNext(t *testing.T) {
-	for link, want := range map[string]string{
-		`</v2/a/tags/list?last=b&n=5>; rel="next"`:          "last=b&n=5",
-		`<https://elsewhere.example/v2/x?last=b>; rel=next`: "last=b",
-		`</v2/a/tags/list?last=b&n=5>; rel="prev"`:          "",
-		`</v2/a/tags/list>; rel="next"`:                     "",
-		`</v2/a/tags/list?last=b`:                           "",
-		``:                                                  "",
+	for _, c := range []struct {
+		links []string
+		query string
+		more  bool
+	}{
+		{[]string{`</v2/a/tags/list?last=b&n=5>; rel="next"`}, "last=b&n=5", true},
+		{[]string{`<https://elsewhere.example/v2/x?last=b>; rel=next`}, "last=b", true},
+		{[]string{`</v2/a/tags/list?last=b>; title="a, b; c"; Rel="last NEXT"`}, "last=b", true},
+		{[]string{`</v2/a/tags/list?n=5>; rel="first", </v2/a/tags/list?last=b>; rel="next"`}, "last=b", true},
+		{[]string{`</v2/a/tags/list?n=5>; rel="first"`, `</v2/a/tags/list?last=b>; rel="next"`}, "last=b", true},
+		{[]string{`</v2/a/tags/list?last=b,c>; rel="next"`}, "last=b,c", true},
+		{[]string{`</v2/a/tags/page/2>; rel="next"`}, "", true},
+		{[]string{`<%zz>; rel="next"`}, "", true},
+		{[]string{`</v2/a/tags/list?last=b&n=5>; rel="prev"`}, "", false},
+		{[]string{`</v2/a/tags/list?last=b>; title="rel=next"`}, "", false},
+		{[]string{`</v2/a/tags/list?last=b`}, "", false},
+		{[]string{`</v2/a/tags/list?last=b>`}, "", false},
+		{[]string{``}, "", false},
+		{nil, "", false},
 	} {
-		if got := next(link); got != want {
-			t.Errorf("after %q comes %q, want %q", link, got, want)
+		if query, more := next(c.links); query != c.query || more != c.more {
+			t.Errorf("after %q comes %q (%v), want %q (%v)", c.links, query, more, c.query, c.more)
 		}
+	}
+	r := newRegistry(t)
+	r.docs["/v2/a/tags/list?n=1000"] = `{"tags":["1.0"]}`
+	r.link["/v2/a/tags/list?n=1000"] = `</v2/a/tags/page/2>; rel="next"`
+	v, err := runTags(t.Context(), asked(map[string]any{"ref": r.host() + "/a"}), open())
+	if err != nil || !v.(view.Table).More || len(v.(view.Table).Warnings) != 1 {
+		t.Errorf("a list whose next page cannot be asked for is said to be whole: %v %v", v, err)
 	}
 }
 

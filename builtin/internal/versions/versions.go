@@ -4,6 +4,7 @@ package versions
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 )
 
@@ -19,26 +20,43 @@ import (
 // and read as numbers alone 2.0.0-rc.1 was 2.0.0.0.1, newer than 2.0.0,
 // and PEP 440's 2.0.0rc1 was 2.0.0 itself: the candidate read ok for good
 // once the release it led up to had shipped.
-func Less(a, b string) bool {
-	ra, preA := splitPrerelease(a)
-	rb, preB := splitPrerelease(b)
-	pa, pb := versionParts(ra), versionParts(rb)
-	for i := 0; i < len(pa) && i < len(pb); i++ {
-		if pa[i] != pb[i] {
-			return pa[i] < pb[i]
-		}
-	}
-	if len(pa) != len(pb) {
-		return len(pa) < len(pb)
+func Less(a, b string) bool { return Parse(a).Compare(Parse(b)) < 0 }
+
+// Version is a version read once, for a list of them to be put in order by.
+type Version struct {
+	parts []int
+	pre   []string
+}
+
+// Parse reads any text as a version: what is none is the lowest there is.
+func Parse(v string) Version {
+	release, pre := splitPrerelease(v)
+	return Version{parts: versionParts(release), pre: runs(pre)}
+}
+
+// Compare is the order Less is one half of.
+func (v Version) Compare(o Version) int {
+	if c := slices.Compare(v.parts, o.parts); c != 0 {
+		return c
 	}
 	switch {
-	case preA == "":
-		return false
-	case preB == "":
-		return true
+	case len(v.pre) == 0 || len(o.pre) == 0:
+		return cmp.Compare(len(o.pre), len(v.pre))
 	}
-	return comparePrerelease(preA, preB) < 0
+	return compareRuns(v.pre, o.pre, false)
 }
+
+// Suffix is what a name has after its version, read once: the number of a build, the
+// distribution it is on, or both.
+type Suffix []string
+
+// SuffixOf reads s as one.
+func SuffixOf(s string) Suffix { return runs(s) }
+
+// Newest puts the suffixes of one version as somebody reads them who wants the newest: none
+// before any, the words of them by name, and of two numbers the higher first, r20 before r3
+// and alpine3.21 before alpine3.9.
+func (s Suffix) Newest(o Suffix) int { return compareRuns(s, o, true) }
 
 // splitPrerelease separates a version's release from a pre-release marker
 // after it: semver's 2.0.0-rc.1 and 1.5.0-beta.3, PEP 440's 2.0.0rc1 and
@@ -71,20 +89,25 @@ func splitPrerelease(v string) (release, pre string) {
 	return v, ""
 }
 
-// comparePrerelease orders two markers the way semver orders identifiers:
+// compareRuns orders two markers the way semver orders identifiers:
 // runs of digits by value, runs of letters by spelling, digits before
 // letters, and the shorter first when it is the other's beginning — so
-// rc.1 < rc.2 < rc.10 and alpha < beta < rc, as a1 < b1 < rc1.
-func comparePrerelease(a, b string) int {
-	ta, tb := markerRuns(a), markerRuns(b)
-	for i := 0; i < len(ta) && i < len(tb); i++ {
-		x, y := ta[i], tb[i]
+// rc.1 < rc.2 < rc.10 and alpha < beta < rc, as a1 < b1 < rc1. With
+// highest the runs of digits, and they alone, go the other way.
+func compareRuns(a, b []string, highest bool) int {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		x, y := a[i], b[i]
 		switch xd, yd := isDigit(x[0]), isDigit(y[0]); {
 		case xd && yd:
 			x, y = strings.TrimLeft(x, "0"), strings.TrimLeft(y, "0")
-			if len(x) != len(y) {
-				return cmp.Compare(len(x), len(y))
+			c := cmp.Or(cmp.Compare(len(x), len(y)), strings.Compare(x, y))
+			if highest {
+				c = -c
 			}
+			if c != 0 {
+				return c
+			}
+			continue
 		case xd != yd:
 			if xd {
 				return -1
@@ -95,24 +118,24 @@ func comparePrerelease(a, b string) int {
 			return c
 		}
 	}
-	return cmp.Compare(len(ta), len(tb))
+	return cmp.Compare(len(a), len(b))
 }
 
-// markerRuns splits a marker into its runs of letters and of digits, every
+// runs splits a marker into its runs of letters and of digits, every
 // other character a separator: rc.10 is rc and 10, and rc10 is too.
-func markerRuns(s string) []string {
-	var runs []string
+func runs(s string) []string {
+	var out []string
 	separator := func(r rune) bool { return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') }
 	for _, field := range strings.FieldsFunc(s, separator) {
 		start := 0
 		for i := 1; i <= len(field); i++ {
 			if i == len(field) || isDigit(field[i]) != isDigit(field[start]) {
-				runs = append(runs, field[start:i])
+				out = append(out, field[start:i])
 				start = i
 			}
 		}
 	}
-	return runs
+	return out
 }
 
 func isDigit(c byte) bool  { return c >= '0' && c <= '9' }
