@@ -515,6 +515,62 @@ func TestADownloadThatFailsWhereItWasSentNamesThatHost(t *testing.T) {
 
 // **A digest names one manifest.** A registry that answers with another is not taken at its
 // word: what `rta plugin manifest` reads here is the checksum every later install trusts.
+// The digest goes into the URL of the next request and into the index `rta plugin manifest`
+// writes, and the size is refused before a byte of the layer is asked for.
+func TestWhatARegistrySaysOfALayerIsCheckedBeforeTheLayerIsAskedFor(t *testing.T) {
+	overHTTP(t)
+	hash := strings.Repeat("a", 64)
+	for name, c := range map[string]struct {
+		digest string
+		size   int64
+		says   string
+	}{
+		"as it should be":       {"sha256:" + hash, artifactCap, ""},
+		"one byte over the cap": {"sha256:" + hash, artifactCap + 1, "artifact cap"},
+		"a path for a digest":   {"sha256:" + hash + "/../../other/blobs/sha256:" + hash, 6, "cannot read"},
+		"a query after it":      {"sha256:" + hash + "?to=elsewhere", 6, "cannot read"},
+		"a line after it":       {"sha256:" + hash + "\n", 6, "cannot read"},
+		"a digit short":         {"sha256:" + hash[1:], 6, "cannot read"},
+		"a digit more":          {"sha256:" + hash + "a", 6, "cannot read"},
+		"in capitals":           {"sha256:" + strings.ToUpper(hash), 6, "cannot read"},
+		"no hexadecimal":        {"sha256:" + hash[1:] + "g", 6, "cannot read"},
+		"of another algorithm":  {"sha512:" + hash + hash, 6, "cannot read"},
+		"without its algorithm": {hash, 6, "cannot read"},
+		"none at all":           {"", 6, "cannot read"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newFakeRegistry(t, []byte("plugin"))
+			layer, err := json.Marshal(map[string]any{"digest": c.digest, "size": c.size})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.manifest = `{"schemaVersion":2,"layers":[` + string(layer) + `]}`
+
+			got, verr := ociResolve(context.Background(), r.ref())
+			if c.says == "" {
+				if verr != nil || got.Digest != c.digest || got.Size != c.size {
+					t.Errorf("%+v, %v", got, verr)
+				}
+				return
+			}
+			if verr == nil || !strings.Contains(verr.Message, c.says) {
+				t.Errorf("resolved to %+v, %v, want it to say %q", got, verr, c.says)
+			}
+			into, err := os.Create(filepath.Join(t.TempDir(), "artifact"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer into.Close()
+			if _, verr := Fetch(context.Background(), r.ref(), into); verr == nil {
+				t.Error("and it was fetched")
+			}
+			if len(r.authorized) != 0 {
+				t.Error("the layer was asked for")
+			}
+		})
+	}
+}
+
 func TestAReferenceByDigestIsTheManifestThatHashesToIt(t *testing.T) {
 	r := newFakeRegistry(t, []byte("plugin"))
 	overHTTP(t)
