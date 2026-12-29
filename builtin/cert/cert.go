@@ -29,6 +29,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/certname"
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/builtin/internal/x509check"
@@ -688,8 +689,8 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 	leaf := o.leaf()
 	sum := sha256.Sum256(leaf.Raw)
 	pairs := []view.Pair{
-		{Key: "subject", Value: orEmpty(subjectOf(leaf))},
-		{Key: "issuer", Value: orEmpty(issuerOf(leaf))},
+		{Key: "subject", Value: orEmpty(certname.Subject(leaf))},
+		{Key: "issuer", Value: orEmpty(certname.Issuer(leaf))},
 		{Key: "serial", Value: serialHex(leaf.SerialNumber)},
 		{Key: "not-before", Value: leaf.NotBefore.Format(time.RFC3339)},
 		{Key: "not-after", Value: leaf.NotAfter.Format(time.RFC3339)},
@@ -806,8 +807,8 @@ func nameOf(c *x509.Certificate) string {
 	switch {
 	case c.Subject.CommonName != "":
 		return c.Subject.CommonName
-	case subjectOf(c) != "":
-		return subjectOf(c)
+	case certname.Subject(c) != "":
+		return certname.Subject(c)
 	case len(c.DNSNames) > 0:
 		return c.DNSNames[0]
 	case len(c.IPAddresses) > 0:
