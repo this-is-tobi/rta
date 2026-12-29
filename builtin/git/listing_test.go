@@ -1,11 +1,13 @@
 package git
 
 import (
+	"context"
 	"errors"
 	iofs "io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/go-git/go-billy/v5"
@@ -128,6 +130,75 @@ func TestAListingBelowIsOfWhatIsStillThereToo(t *testing.T) {
 	files.Filesystem = goneOnce(files)
 	if infos, err := files.ReadDir("sub"); err != nil || len(infos) != 1 || infos[0].Name() != "a.txt" {
 		t.Errorf("listed %v, %v, want a.txt alone", infos, err)
+	}
+}
+
+// A lock git left behind when it was stopped, or holds while it writes, is no branch to
+// it, and nor is a file somebody's file manager put there. Read as one, an empty lock
+// failed git.branches until it was taken away, and one with a commit in it was a branch.
+func TestWhatIsBesideTheRefsAndNoRefIsNotReadAsOne(t *testing.T) {
+	dir, repo := testRepo(t)
+	commitFile(t, repo, dir, "a.txt", "v1\n", "initial")
+	byGit(t, dir, "branch", "other")
+	byGit(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	head := byGit(t, dir, "rev-parse", "HEAD")
+	for name, content := range map[string]string{
+		"refs/heads/other.lock": "", "refs/heads/new.lock": head, "refs/heads/.DS_Store": "\x00\x01",
+		"refs/remotes/origin/HEAD.lock": "", "refs/heads/dir.lock/in": head,
+	} {
+		writeFile(t, dir, ".git/"+name, content)
+	}
+	for _, r := range []plugin.Request{
+		req(t, dir, nil).WithSurface(plugin.SurfaceCLI), guarded(t, dir, dir).WithSurface(plugin.SurfaceMCP),
+	} {
+		tbl := table(t, runBranches, r)
+		var names []string
+		for _, row := range tbl.Rows {
+			names = append(names, row[0])
+		}
+		slices.Sort(names)
+		want := strings.Fields(byGit(t, dir, "for-each-ref", "--format=%(refname:short)", "refs/heads"))
+		if !slices.Equal(names, want) {
+			t.Errorf("%v: the branches are %v, git's %v", r.Surface(), names, want)
+		}
+		if _, err := runOverview(context.Background(), r); err != nil {
+			t.Errorf("%v: the overview: %v", r.Surface(), err)
+		}
+	}
+}
+
+// A ref with nothing in it, as a machine that lost its power may leave one, is a fault to
+// say, by the name of the file that has it.
+func TestAnEmptyRefIsNamed(t *testing.T) {
+	dir, repo := testRepo(t)
+	commitFile(t, repo, dir, "a.txt", "v1\n", "initial")
+	writeFile(t, dir, ".git/refs/heads/broken", "")
+	_, err := runBranches(context.Background(), req(t, dir, nil))
+	if err == nil || !strings.Contains(err.Error(), "refs/heads/broken") || !strings.Contains(err.Error(), "empty") {
+		t.Errorf("git.branches = %v, want the empty ref named", err)
+	}
+}
+
+// goneOnceOpened is a filesystem whose files are taken away as they are opened, before
+// they are looked at by name.
+type goneOnceOpened struct{ billy.Filesystem }
+
+func (f goneOnceOpened) OpenFile(name string, flag int, perm os.FileMode) (billy.File, error) {
+	file, err := f.Filesystem.OpenFile(name, flag, perm)
+	if err == nil {
+		err = f.Remove(name)
+	}
+	return file, err
+}
+
+// A branch deleted while the others are read is one that is not there, which go-git passes
+// over only where the error says so itself.
+func TestAFileThatGoesAsItIsOpenedIsNotThere(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "refs/heads/a", "x\n")
+	_, err := regularFiles{Filesystem: goneOnceOpened{hostFilesAt(dir)}, gitDir: true}.Open("refs/heads/a")
+	if !os.IsNotExist(err) {
+		t.Errorf("a file taken away as it was opened = %v, want it not there", err)
 	}
 }
 

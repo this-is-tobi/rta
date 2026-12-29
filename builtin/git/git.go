@@ -22,6 +22,7 @@ import (
 	iofs "io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -696,15 +697,39 @@ type regularFiles struct {
 }
 
 // errNotAFile is why regularFiles refuses a pipe, a socket, a device or a
-// directory where a file was asked for, and errReadOnly why it refuses to
-// write.
+// directory where a file was asked for, errEmptyRef why it refuses a ref that
+// names nothing, which go-git refuses without its name, and errReadOnly why it
+// refuses to write.
 var (
 	errNotAFile = errors.New("not a regular file")
+	errEmptyRef = errors.New("an empty file, where git keeps the commit a ref is at")
 	errReadOnly = errors.New("rta reads a repository and writes nothing to it")
 )
 
 func (f regularFiles) Open(name string) (billy.File, error) {
 	return f.OpenFile(name, os.O_RDONLY, 0)
+}
+
+// ReadDir is the directory name, and among the refs of a git directory only what git
+// takes for one.
+//
+// **git passes over a name that starts with a dot or ends in .lock there, and go-git over
+// neither.** A lock is there while git writes the ref beside it, and stays where git was
+// stopped before it was done. Empty, it failed git.branches until somebody took it away,
+// and with a commit in it, it was one more branch.
+func (f regularFiles) ReadDir(name string) ([]os.FileInfo, error) {
+	infos, err := f.Filesystem.ReadDir(name)
+	if !f.gitDir || !isRef(filepath.Join(name, "ref")) {
+		return infos, err
+	}
+	return slices.DeleteFunc(infos, func(info os.FileInfo) bool {
+		return strings.HasPrefix(info.Name(), ".") || strings.HasSuffix(info.Name(), ".lock")
+	}), err
+}
+
+// isRef reports whether name, in a git directory, is where a ref is kept.
+func isRef(name string) bool {
+	return strings.HasPrefix(filepath.ToSlash(filepath.Clean(name)), "refs/")
 }
 
 func (f regularFiles) OpenFile(name string, flag int, perm os.FileMode) (billy.File, error) {
@@ -716,11 +741,19 @@ func (f regularFiles) OpenFile(name string, flag int, perm os.FileMode) (billy.F
 		return nil, err
 	}
 	info, err := f.statOf(file, name)
-	if err != nil || !info.Mode().IsRegular() {
+	switch {
+	case errors.Is(err, iofs.ErrNotExist):
+		// Taken away since it was opened. As it is, since go-git asks os.IsNotExist, which
+		// looks no deeper than one error into another.
 		_ = file.Close()
-		if err == nil {
-			err = errNotAFile
-		}
+		return nil, err
+	case err == nil && !info.Mode().IsRegular():
+		err = errNotAFile
+	case err == nil && f.gitDir && info.Size() == 0 && isRef(name):
+		err = errEmptyRef
+	}
+	if err != nil {
+		_ = file.Close()
 		return nil, &iofs.PathError{Op: "open", Path: name, Err: err}
 	}
 	limit := readLimit(name, f.gitDir)
