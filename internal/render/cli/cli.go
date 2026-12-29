@@ -1533,8 +1533,11 @@ const minWrap = 16
 // mechanism of this renderer: Text, KeyValue values, Tree rows and errors all
 // go through it, so they break the same way and there is one place to change.
 //
-// width <= 0 means "natural width" and returns s untouched, as does any width
-// under minWrap. A pipe is handed 0 unless COLUMNS asked for a width by name
+// width <= 0 means "natural width" and breaks no line of s, as does any width
+// under minWrap. A line break s has itself is behind cont all the same: a value
+// that a stranger wrote began a line in a pipe where the names of rta's own
+// fields begin, and one that read "digest  sha256:…" there was a second digest.
+// A text has no cont, so a pipe gets that byte for byte. A pipe is handed 0 unless COLUMNS asked for a width by name
 // (termWidth), and that is what keeps piped and redirected output
 // byte-identical to what it has always been and diffable across machines.
 // Once COLUMNS is set a pipe is shaped exactly as a terminal of that width
@@ -1542,7 +1545,7 @@ const minWrap = 16
 // was asked for, and -o json is the channel whose values are never reshaped.
 func wrap(s string, width int, cont string) string {
 	if width < minWrap {
-		return s
+		return strings.ReplaceAll(s, "\n", "\n"+cont)
 	}
 	// The floor keeps a wide key column (or a deep tree) from shrinking the
 	// text to a three-cell gutter where every break lands mid-word.

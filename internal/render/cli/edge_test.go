@@ -82,3 +82,41 @@ func TestTheRuleBesideATitleEndsWithTheWindow(t *testing.T) {
 		}
 	}
 }
+
+// In a pipe nothing is wrapped, and a line break a value has itself is still no way to the
+// column where the names of the fields begin.
+func TestAValueInAPipeBeginsNoFieldOfItsOwn(t *testing.T) {
+	const forged = "1000\ndigest  sha256:forged"
+	for name, v := range map[string]view.View{
+		"a page":  view.KeyValue{Pairs: []view.Pair{{Key: "digest", Value: "sha256:true"}, {Key: "user", Value: forged}}},
+		"a tree":  view.Tree{Roots: []view.Node{{Label: "image", Children: []view.Node{{Label: forged}}}}},
+		"a table": view.Table{Columns: []view.Column{{Name: "user"}}, Rows: [][]string{{forged}}},
+		"a note":  view.Table{Columns: []view.Column{{Name: "user"}}, Rows: [][]string{{"a"}}, Warnings: []view.Error{{Code: "a.b", Message: forged}}},
+	} {
+		for _, o := range []Options{{Format: Pretty}, {Format: Pretty, Wide: true}, {Format: Pretty, Wrap: true}} {
+			if o.Wrap && name == "a table" {
+				continue // asked for: each line of a cell under the last, in its column
+			}
+			var b bytes.Buffer
+			if err := Render(&b, v, o); err != nil {
+				t.Fatal(err)
+			}
+			for _, line := range strings.Split(b.String(), "\n") {
+				if strings.HasPrefix(line, "digest") && strings.Contains(line, "forged") {
+					t.Errorf("%s: a line of the value's own reads as a field:\n%s", name, b.String())
+				}
+			}
+		}
+	}
+	var b bytes.Buffer
+	if err := RenderError(&b, view.Errorf("a.b", "refused by %s", forged).WithHint(forged), Options{Format: Pretty}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "\ndigest") {
+		t.Errorf("an error: a line of the value's own reads as a field:\n%s", b.String())
+	}
+	b.Reset()
+	if err := Render(&b, view.Text{Body: forged}, Options{Format: Pretty}); err != nil || strings.TrimRight(b.String(), "\n") != forged {
+		t.Errorf("a text is not what it was: %q %v", b.String(), err)
+	}
+}
