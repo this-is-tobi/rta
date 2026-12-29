@@ -367,8 +367,8 @@ func TestADERCertificateIsRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if root := chain.(view.Tree).Roots[0]; root.Label != "first" || len(root.Children) != 1 || root.Children[0].Label != "second" {
-		t.Errorf("concatenated DER read as %+v, want a chain of first then second", root)
+	if roots := chain.(view.Tree).Roots; len(roots) != 2 || roots[0].Label != "first" || roots[1].Label != "second" {
+		t.Errorf("concatenated DER read as %+v, want both certificates, first then second", roots)
 	}
 
 	junk := filepath.Join(dir, "junk.cer")
