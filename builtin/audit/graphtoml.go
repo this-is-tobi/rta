@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"slices"
 	"strings"
 )
 
@@ -37,6 +38,9 @@ func tomlGraph(text, ecosystem string, flavour tomlFlavour) graph {
 	}
 	var records []record
 	inArray, inPoetryDeps := false, false
+	// inGroups is whether the lines being read are uv's lists by group: what a
+	// record requires for development, or for an extra somebody turned on.
+	inGroups := false
 	// own is whether the lines being read describe the record itself: the
 	// [[package]] table, or its [package.source]. See parseTOMLLock.
 	own := false
@@ -76,7 +80,7 @@ func tomlGraph(text, ecosystem string, flavour tomlFlavour) graph {
 			records = append(records, record{held.add(from, version), project, deps})
 		}
 		name, version, hasSource, sourceKeys, sourceType, deps = "", "", false, nil, "", nil
-		inArray, inPoetryDeps = false, false
+		inArray, inPoetryDeps, inGroups = false, false, false
 	}
 
 	for _, raw := range strings.Split(text, "\n") {
@@ -95,10 +99,11 @@ func tomlGraph(text, ecosystem string, flavour tomlFlavour) graph {
 			own = true
 			continue
 		case strings.HasPrefix(line, "[package.dependencies]"):
-			inPoetryDeps, own = true, false
+			inPoetryDeps, inGroups, own = true, false, false
 			continue
 		case strings.HasPrefix(line, "[package.") || strings.HasPrefix(line, "[[package."):
 			inPoetryDeps, own = false, line == "[package.source]"
+			inGroups = slices.Contains(uvGroupTables, line)
 			continue
 		case strings.HasPrefix(line, "["):
 			flush()
@@ -125,7 +130,10 @@ func tomlGraph(text, ecosystem string, flavour tomlFlavour) graph {
 		// The record's own keys only, for the reason parseTOMLLock gives: an
 		// extra named `virtual` under [package.optional-dependencies] made a
 		// uv package the project, and its dependencies the direct set.
-		if !own {
+		if inGroups {
+			// The key is the group's name, and the list is one of dependencies.
+			key = "dependencies"
+		} else if !own {
 			continue
 		}
 		switch key {
@@ -189,6 +197,17 @@ const (
 	uvLock
 	poetryLock
 )
+
+// uvGroupTables are the tables of a uv record that list more of what it
+// requires. A person writes them in pyproject.toml as they do its dependencies:
+// left out, pytest was said to be pulled in by something, in a project whose
+// `dev` group names it. The third is what uv also reads for the first.
+//
+// [package.metadata] repeats both with the ranges asked for, which is not what
+// was resolved.
+var uvGroupTables = []string{
+	"[package.dev-dependencies]", "[package.optional-dependencies]", "[package.dependency-groups]",
+}
 
 func hasAny(keys []string, want ...string) bool {
 	for _, k := range keys {
