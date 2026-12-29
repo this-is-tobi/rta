@@ -337,18 +337,31 @@ func (ex dnsExchange) read(msg []byte) (dnsAnswer, error) {
 			}
 			continue
 		}
-		r, err := p.Answer()
-		if err != nil {
-			return dnsAnswer{}, errUnreadable
-		}
 		owner := folded(rh.Name)
 		if rh.Type != ex.question.Type {
-			aliases[owner] = r.Body.(*dnsmessage.CNAMEResource).CNAME
+			r, err := p.CNAMEResource()
+			if err != nil {
+				return dnsAnswer{}, errUnreadable
+			}
+			aliases[owner] = r.CNAME
 			continue
 		}
 		record := dnsRecord{ttl: time.Duration(rh.TTL) * time.Second}
 		var ok bool
-		if record.value, record.rank, ok = recordValue(r.Body); !ok {
+		if _, named := namedFields[rh.Type]; named {
+			r, err := p.UnknownResource()
+			if err != nil {
+				return dnsAnswer{}, errUnreadable
+			}
+			record.value, record.rank, ok = namedValue(msg, r.Data, rh.Type)
+		} else {
+			r, err := p.Answer()
+			if err != nil {
+				return dnsAnswer{}, errUnreadable
+			}
+			record.value, ok = recordValue(r.Body)
+		}
+		if !ok {
 			return dnsAnswer{}, errUnreadable
 		}
 		owned[owner] = append(owned[owner], record)
@@ -389,32 +402,114 @@ func refusal(code dnsmessage.RCode) string {
 	return "the server answered with error " + strconv.Itoa(int(code))
 }
 
-// recordValue is a record's value as dig writes it with its rank, and false for one
-// whose bytes are not of its type.
-func recordValue(body dnsmessage.ResourceBody) (value string, rank uint16, ok bool) {
+// recordValue is the value of a record with no name in it, as dig writes it, and false
+// for one whose bytes are not of its type.
+func recordValue(body dnsmessage.ResourceBody) (value string, ok bool) {
 	switch r := body.(type) {
 	case *dnsmessage.AResource:
-		return netip.AddrFrom4(r.A).String(), 0, true
+		return netip.AddrFrom4(r.A).String(), true
 	case *dnsmessage.AAAAResource:
-		return netip.AddrFrom16(r.AAAA).String(), 0, true
-	case *dnsmessage.CNAMEResource:
-		return nameText(r.CNAME), 0, true
-	case *dnsmessage.NSResource:
-		return nameText(r.NS), 0, true
-	case *dnsmessage.PTRResource:
-		return nameText(r.PTR), 0, true
-	case *dnsmessage.MXResource:
-		return fmt.Sprintf("%d %s", r.Pref, nameText(r.MX)), r.Pref, true
-	case *dnsmessage.SRVResource:
-		return fmt.Sprintf("%d %d %d %s", r.Priority, r.Weight, r.Port, nameText(r.Target)), r.Priority, true
-	case *dnsmessage.SOAResource:
-		return fmt.Sprintf("%s %s %d %d %d %d %d", nameText(r.NS), nameText(r.MBox), r.Serial, r.Refresh, r.Retry, r.Expire, r.MinTTL), 0, true
+		return netip.AddrFrom16(r.AAAA).String(), true
 	case *dnsmessage.TXTResource:
-		return strings.Join(r.TXT, ""), 0, true
+		return strings.Join(r.TXT, ""), true
 	case *dnsmessage.UnknownResource:
-		value, ok = caaValue(r.Data)
+		return caaValue(r.Data)
 	}
-	return value, 0, ok
+	return "", false
+}
+
+// namedFields is what the records that have names in them are made of: so many numbers
+// of two bytes, then so many names, then so many numbers of four.
+//
+// They are read here and not by dnsmessage, which refuses a name with a dot inside a
+// label, since the text it keeps a name as cannot tell that dot from the ones between
+// labels. The mailbox of a zone has one where its address has one before the @, and a
+// service on a network is named in words.
+var namedFields = map[dnsmessage.Type]struct{ short, names, long int }{
+	dnsmessage.TypeCNAME: {names: 1},
+	dnsmessage.TypeNS:    {names: 1},
+	dnsmessage.TypePTR:   {names: 1},
+	dnsmessage.TypeMX:    {short: 1, names: 1},
+	dnsmessage.TypeSRV:   {short: 3, names: 1},
+	dnsmessage.TypeSOA:   {names: 2, long: 5},
+}
+
+// namedValue is the value of a record in msg with a name in it, as dig writes it, with
+// its rank, and false for one whose bytes are not of its type.
+func namedValue(msg, data []byte, code dnsmessage.Type) (value string, rank uint16, ok bool) {
+	has := namedFields[code]
+	if len(data) < 2*has.short {
+		return "", 0, false
+	}
+	var fields []string
+	for i := range has.short {
+		n := binary.BigEndian.Uint16(data)
+		if i == 0 {
+			rank = n
+		}
+		fields, data = append(fields, strconv.FormatUint(uint64(n), 10)), data[2:]
+	}
+	for range has.names {
+		name, rest, ok := nameIn(msg, data)
+		if !ok {
+			return "", 0, false
+		}
+		fields, data = append(fields, name), rest
+	}
+	if len(data) != 4*has.long {
+		return "", 0, false
+	}
+	for ; len(data) > 0; data = data[4:] {
+		fields = append(fields, strconv.FormatUint(uint64(binary.BigEndian.Uint32(data)), 10))
+	}
+	return strings.Join(fields, " "), rank, true
+}
+
+const (
+	// dnsNameMax is the longest a name is, its labels with the length of each and the
+	// empty one it ends with.
+	dnsNameMax = 255
+	// dnsPointers is how many times a name is followed to another part of the answer.
+	// Two pointers can point at each other.
+	dnsPointers = 10
+)
+
+// nameIn is the name that data begins with, as text, and what comes after it. The end of
+// a name may be a pointer to where msg has it already.
+func nameIn(msg, data []byte) (name string, rest []byte, ok bool) {
+	var b strings.Builder
+	at, size, pointers := data, 1, 0
+	for len(at) > 0 {
+		n := int(at[0])
+		switch {
+		case n == 0:
+			if pointers == 0 {
+				rest = at[1:]
+			}
+			if b.Len() == 0 {
+				return ".", rest, true
+			}
+			return b.String(), rest, true
+		case n < 0x40:
+			if size += 1 + n; size > dnsNameMax || len(at) < 1+n {
+				return "", nil, false
+			}
+			b.WriteString(strings.ReplaceAll(escaped(string(at[1:1+n])), ".", `\.`) + ".")
+			at = at[1+n:]
+		case n >= 0xc0 && len(at) > 1:
+			if pointers == 0 {
+				rest = at[2:]
+			}
+			to := (n&0x3f)<<8 | int(at[1])
+			if pointers++; pointers > dnsPointers || to >= len(msg) {
+				return "", nil, false
+			}
+			at = msg[to:]
+		default:
+			return "", nil, false
+		}
+	}
+	return "", nil, false
 }
 
 // caaValue is a CAA record's: its flags, the length of its tag, the tag, and the
