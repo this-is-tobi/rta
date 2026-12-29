@@ -96,12 +96,20 @@ var (
 // nor one go-git would refuse to list for the control character in its name, and fail the
 // status for (controlPathRefusal). Each is noted in whole, with a slash after its name, as
 // one thing that is untracked. tracks says that the index has something in a directory.
+//
+// **Nor is one that git ignores, where the index has nothing in it.** go-git was given every
+// file under it, each to be dropped afterwards: a checkout with its dependencies installed,
+// or a cache of builds in it, has more files there than in all it tracks, and its status was
+// refused for the time that took. git goes into none of it (ignoresRead.dir), and nothing in
+// it can be brought back by a rule. ignored says that a path is ignored, a directory's with a
+// slash after it.
 type statusFiles struct {
 	billy.Filesystem
 	budget  *statusBudget
 	opened  *[]string
 	entryOf func(path string) *index.Entry
 	tracks  func(dir string) bool
+	ignored func(path string) bool
 	nested  nestedRepositories
 	whole   *[]string
 }
@@ -115,13 +123,17 @@ func (f statusFiles) ReadDir(path string) ([]os.FileInfo, error) {
 			return nil, nil
 		}
 	}
+	untracked := f.tracks != nil && pathpkg.Clean(path) != "." && !f.tracks(path)
+	if untracked && f.ignored(path+"/") {
+		return nil, nil
+	}
 	f.budget.dirs++
 	listed, err := f.Filesystem.ReadDir(path)
 	if f.whole == nil {
 		return listed, err
 	}
 	hasGit := slices.ContainsFunc(listed, func(info os.FileInfo) bool { return info.Name() == gitDirName })
-	if hasGit && pathpkg.Clean(path) != "." && !f.tracks(path) && f.nested.at(path) {
+	if hasGit && untracked && f.nested.at(path) {
 		*f.whole = append(*f.whole, path+"/")
 		return nil, nil
 	}

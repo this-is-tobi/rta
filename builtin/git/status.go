@@ -255,7 +255,7 @@ func worktreeStatusAt(ctx context.Context, deadline time.Time, repo *git.Reposit
 	defer look.close()
 	var opened, whole []string
 	reader, err := git.Open(storer, statusFiles{Filesystem: disk, budget: budget, opened: &opened, entryOf: entryOf,
-		tracks: indexHolds(idx), nested: nestedRepositories{root: root, look: look}, whole: &whole})
+		tracks: indexHolds(idx), ignored: read.ignored, nested: nestedRepositories{root: root, look: look}, whole: &whole})
 	if err != nil {
 		return nil, notes, err
 	}
