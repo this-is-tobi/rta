@@ -86,30 +86,6 @@ func TestTheBlockedHintOffersTheFlagOnlyWhereItWorks(t *testing.T) {
 	}
 }
 
-// ::1 is the IPv6 loopback and nothing else: the IPv4-compatible reading that
-// takes the last 32 bits of an address in ::/96 for an IPv4 one made it 0.0.0.1,
-// which is in "this network" and is refused, so the flag that allows a loopback
-// address refused the loopback address `localhost` resolves to on most machines.
-func TestOwnNetworkAllowsExactlyTheIPv6Loopback(t *testing.T) {
-	for ip, want := range map[string]struct{ blocked, own string }{
-		"::1":                {blocked: "a loopback address", own: ""},
-		"127.0.0.1":          {blocked: "a loopback address", own: ""},
-		"::":                 {blocked: "the unspecified address", own: "the unspecified address"},
-		"::2":                {blocked: "IPv4-compatible", own: "IPv4-compatible"},
-		"::a9fe:a9fe":        {blocked: "link-local", own: "link-local"},
-		"::ffff:0:a9fe:a9fe": {blocked: "link-local", own: "link-local"},
-	} {
-		parsed := stdnet.ParseIP(ip)
-		if got := reasonFor(parsed, false); !strings.Contains(got, want.blocked) {
-			t.Errorf("%s refused as %q, want %q", ip, got, want.blocked)
-		}
-		got := reasonFor(parsed, true)
-		if want.own == "" && got != "" || !strings.Contains(got, want.own) {
-			t.Errorf("%s with the flag: %q, want %q", ip, got, want.own)
-		}
-	}
-}
-
 func TestAPersonAtTheTerminalReachesAServiceOnTheIPv6Loopback(t *testing.T) {
 	useRealBlocklist(t)
 	ln, err := stdnet.Listen("tcp6", "[::1]:0")
@@ -153,17 +129,6 @@ func TestLocalhostIsReachedWhicheverAddressTheServiceIsOn(t *testing.T) {
 	}
 	if !strings.Contains(pairsOf(t, v)["body"], "mine") {
 		t.Errorf("the service was not reached: %v", pairsOf(t, v))
-	}
-}
-
-// The reason a refusal gives is the one that refused: under the flag an address
-// is turned away for what the flag does not cover, and "a private address" said
-// of the one AWS serves metadata at over IPv6 contradicted the hint that offered
-// the flag for private addresses.
-func TestARefusalUnderTheFlagNamesWhatTheFlagDoesNotCover(t *testing.T) {
-	e := &blockedAddrError{host: "fd00:ec2::254", ip: stdnet.ParseIP("fd00:ec2::254"), own: true}
-	if got := e.Error(); !strings.Contains(got, "instance metadata") || strings.Contains(got, "private") {
-		t.Errorf("the refusal said %q", got)
 	}
 }
 

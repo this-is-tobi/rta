@@ -19,21 +19,22 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/this-is-tobi/rta/internal/publicnet"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// TestMain relaxes isBlockedIP for this package's whole test binary.
+// TestMain relaxes the guard's blocklist for this package's whole test binary.
 //
 // Every test in this package (this file and its siblings) reaches its
 // target through an httptest.Server, which binds to loopback — exactly
-// what dialGuarded refuses by default. These tests are about the plugin's
+// what the guard refuses by default. These tests are about the plugin's
 // request handling, not its address policy, and need a loopback server to
 // reach at all. The guard's own default behavior is what ssrf_test.go
-// tests, restoring isBlockedIP deliberately around each of those cases.
+// tests, restoring it deliberately around each of those cases.
 func TestMain(m *testing.M) {
-	isBlockedIP = func(stdnet.IP) bool { return false }
+	guard.Refuses = func(stdnet.IP) bool { return false }
 	os.Exit(m.Run())
 }
 
@@ -976,7 +977,7 @@ func TestAURLIsSaidBackWithoutWhatSignsIn(t *testing.T) {
 		t.Errorf("an answer in plain http: %s — %s", plain.Message, plain.Hint)
 	}
 	// As the dial refuses it, which net/http puts the URL in front of.
-	inside := &blockedAddrError{host: "127.0.0.1", ip: stdnet.ParseIP("127.0.0.1")}
+	inside := &publicnet.Blocked{Host: "127.0.0.1", IP: stdnet.ParseIP("127.0.0.1")}
 	blocked := blockedRefusal(plugin.SurfaceCLI, stdhttp.MethodGet, url, &neturl.Error{Op: "Get", URL: url, Err: inside})
 	if want := "GET https://***@127.0.0.1:1/x?access_token=***: " + inside.Error(); blocked == nil || blocked.Message != want {
 		t.Errorf("an address that is not public: %v, want %s", blocked, want)
