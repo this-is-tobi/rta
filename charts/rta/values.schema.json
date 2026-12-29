@@ -903,6 +903,39 @@
               },
               "type": "object"
             },
+            "^image(@[0-9a-f]+)?$": {
+              "additionalProperties": false,
+              "description": "Container images in their registry: digest, platforms, size, user and tags, with no engine",
+              "properties": {
+                "tags": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "limit": {
+                      "default": 30,
+                      "description": "how many tags to list (read by image.tags)",
+                      "maximum": 10000,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
+                "tags.limit": {
+                  "default": 30,
+                  "description": "how many tags to list (read by image.tags)",
+                  "maximum": 10000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "timeout": {
+                  "default": "30s",
+                  "description": "how long the registry has to answer (a duration with its unit, such as 30s, 5m or 2h; from 1s to 10m) (read by image.show, image.tags)",
+                  "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|\u00b5s|\u03bcs|ms|s|m|h|d|w))+)$",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
             "^kv(@[0-9a-f]+)?$": {
               "additionalProperties": false,
               "description": "Encrypted local store for secrets, certificates and key files",

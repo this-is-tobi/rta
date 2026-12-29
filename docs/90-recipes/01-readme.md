@@ -13,6 +13,7 @@ Worked examples. Each one is a real shape rather than a demonstration of a flag.
 | [Dependency findings in code scanning](#dependency-findings-in-code-scanning) | team | a repository on GitHub with Actions | 10 |
 | [Audit every repository a team owns](#audit-every-repository-a-team-owns) | team | the `gh` CLI and `jq` | 10 |
 | [What in the cluster is out of support](#what-in-the-cluster-is-out-of-support) | everyday | `kubectl` with a context | 3 |
+| [Pin an image by its digest](#pin-an-image-by-its-digest) | everyday | nothing | 2 |
 | [Whether a record is wrong or your resolver is stale](#whether-a-record-is-wrong-or-your-resolver-is-stale) | everyday | nothing | 2 |
 | [A security review you can paste into an issue](#a-security-review-you-can-paste-into-an-issue) | everyday | a host name | 3 |
 | [Fill a shell with credentials, without them touching disk](#fill-a-shell-with-credentials-without-them-touching-disk) | everyday | a `kv` store | 2 |
@@ -215,6 +216,19 @@ rta audit kube eol -o json | jq -r '.rows[] | select(.[0] != "overall" and .[1] 
 `audit kube eol` reads the versions a cluster already reports — `kubectl version`, the nodes' kubelets, every pod's image tags — and grades each against endoflife.date the way `rta eol check` grades one product: past its end of life fails, inside `--warn-within` of it warns, and a supported release passes with the date it stops being one. An image is recognised by the catalogue's own names and aliases, so `postgres:15.4` is PostgreSQL 15 and `debian:bookworm-slim` is Debian 12, and a hundred replicas of one image are one row with a count. The piece of a product that is named for the piece is told to the audit in two places: a short table built in covers the images whose tag is their product's release (`cert-manager-controller`, `longhorn-manager`, the `kube-*` images), and the `images` setting is yours, `<repository suffix>=<product>` to grade an image as a product and `<repository suffix>=-` to say an image is yours and not to be graded, which lists it as excluded and does not count it as a check that could not run. A name that merely starts like a tracked product is only suggested, never graded as it. What it cannot grade is not guessed at and not left out: an image the catalogue does not track (your own, most operators'), a floating `latest` tag, a bare digest and a tag that names no release are counted in the overall line as checks that could not run (`images not graded (57 of 71)`), and `--detail` lists each of them in a table of its own, with how many pods run it, a reason code (`no-product`, `suggested`, `floating`, `digest-only`, `no-cycle`, and `unanswered` when endoflife.date did not serve that product's page, which is asked again once when it says to wait and otherwise costs only that product's images) and what would change it.
 
 The same question about the machine you are sitting at is `rta pkg outdated`; about one product, `rta eol check`; about a list you wrote down once, `rta eol watch`.
+
+## Pin an image by its digest
+
+```sh
+rta image tags nginx --match alpine --limit 5      # the newest version first
+rta image show nginx:1.31.11-alpine                # what that tag means now
+```
+
+A tag is a label somebody can move, and `digest` is the image it means at this moment: `nginx:1.31.11-alpine@sha256:…` in a Dockerfile, a chart's values or a manifest keeps meaning that one. The same page says what a review asks of an image before it runs: who it runs as, its entrypoint and ports, when it was built and from which commit, how large it is, and the platforms it is published for, and `rta image show nginx linux/arm64` describes it as the nodes of that kind run it.
+
+Nothing is pulled and no container engine has to run: the registry is asked for three short documents. It reads what `docker pull` reads with nobody signed in, on Docker Hub, GitHub, Quay or any other registry, and a Helm chart kept in one as well. A private image is refused, because rta sends no credential to a registry, and so is one served over plain http. A registry of your own on a private address is reached with `--local-network`.
+
+An agent needs a grant for both, since the registry is of its choosing and the answer is a stranger's text. `rta grant allow image.show ghcr.io/your-org/` lets it read what is published there, and nothing else.
 
 ## Whether a record is wrong or your resolver is stale
 
