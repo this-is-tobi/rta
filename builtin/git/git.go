@@ -28,7 +28,6 @@ import (
 
 	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/cache"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 	"github.com/go-git/go-git/v5/storage/filesystem/dotgit"
@@ -153,12 +152,9 @@ func open(ctx context.Context, req plugin.Request, what reads) (*git.Repository,
 }
 
 // objectsAllHere refuses a repository, which root holds, to a capability that reads its
-// objects, where this reader would find some of them missing and none of them lost: in a
-// packfile it does not open, in another repository, or with the remote of a partial clone.
+// objects, where this reader would find some of them missing and none of them lost: in
+// another repository, or with the remote of a partial clone.
 func objectsAllHere(ctx context.Context, req plugin.Request, repo *git.Repository, root string) *view.Error {
-	if verr := objectsAllReadable(repo, root); verr != nil {
-		return verr
-	}
 	if verr := borrowsNone(repo, root); verr != nil {
 		return verr
 	}
@@ -191,66 +187,6 @@ func release(repo *git.Repository) {
 	if store, ok := storageOf(repo); ok {
 		_ = store.Close()
 	}
-}
-
-// objectsAllReadable refuses a repository whose object database this reader
-// can only see part of.
-//
-// **go-git finds packfiles by their filename and by nothing else.** Its
-// ObjectPacks keeps a file only if it is named `pack-<hash>.pack`, and it
-// takes the hash from that name rather than from the index inside — see
-// storage/filesystem/dotgit. git makes no such promise. `git maintenance run
-// --task=loose-objects`, which `git maintenance start` schedules and which a
-// great many working repositories have therefore run, writes its pack as
-// `loose-<hash>.pack`; every object inside one is simply absent as far as
-// this reader is concerned.
-//
-// Absent, and not an error, which is the whole problem: a subtree that will
-// not load reads as a subtree that was never there. On this project's own
-// checkout — five packs under the expected name and two under git's
-// maintenance name — that turned a clean working tree into `git status`
-// reporting three hundred and seventy-five files as newly staged, and it
-// would truncate a log or a diff the same quiet way, with nothing anywhere
-// saying the answer was partial. Wrong and plausible about the state of
-// somebody's repository is the one answer a boundary must not give, so this
-// is refused instead, with the single command that fixes it for good.
-//
-// The condition is exactly go-git's own skip rule, so it cannot report a
-// pack that is in fact being read: the prefix, and a name whose middle is
-// not a hash (which go-git drops as "badly-formatted" a line further on).
-// An in-memory clone has no pack directory and is left alone.
-func objectsAllReadable(repo *git.Repository, root string) *view.Error {
-	store, ok := storageOf(repo)
-	if !ok {
-		return nil
-	}
-	// The same filesystem dotgit reads, so `.git` files, linked worktrees
-	// and common directories are already resolved rather than re-derived.
-	entries, err := store.Filesystem().ReadDir(filepath.Join("objects", "pack"))
-	if err != nil {
-		return nil //nolint:nilerr // no pack directory is no skipped pack — a repository with nothing packed yet, and not a fault to report
-	}
-	var skipped []string
-	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasSuffix(name, ".pack") {
-			continue
-		}
-		if stem, found := strings.CutPrefix(name, "pack-"); found &&
-			!plumbing.NewHash(strings.TrimSuffix(stem, ".pack")).IsZero() {
-			continue
-		}
-		skipped = append(skipped, name)
-	}
-	if len(skipped) == 0 {
-		return nil
-	}
-	return view.Errorf("git.objects.unreadable",
-		"%s holds %s this reader will not open: %s",
-		root, format.CountOf(len(skipped), "packfile"), strings.Join(skipped, ", ")).
-		WithHint("the objects in them read as missing rather than as an error, which is how a clean " +
-			"checkout comes back as hundreds of staged files — `git repack -ad` rewrites every pack " +
-			"under the name this reads, and the answers here are right again")
 }
 
 // openAt opens the repository at root, an exact path repoRoot found: a
@@ -318,7 +254,7 @@ func openAt(req plugin.Request, files *repoFiles, root, path string, what reads)
 		return nil, notARepo(err)
 	}
 	var wt billy.Filesystem = regularFiles{Filesystem: top}
-	var dot billy.Filesystem = regularFiles{Filesystem: top, gitDir: true}
+	var dot billy.Filesystem = gitFiles(top)
 	info, err := wt.Stat(gitDirName)
 	switch {
 	case err == nil && info.IsDir():
@@ -338,7 +274,7 @@ func openAt(req plugin.Request, files *repoFiles, root, path string, what reads)
 		if err != nil {
 			return nil, notARepo(err)
 		}
-		dot = regularFiles{Filesystem: named, gitDir: true}
+		dot = gitFiles(named)
 	case errors.Is(err, iofs.ErrNotExist):
 		wt = nil
 	default:
@@ -376,7 +312,7 @@ func openAt(req plugin.Request, files *repoFiles, root, path string, what reads)
 		if err != nil {
 			return nil, notARepo(git.ErrRepositoryIncomplete)
 		}
-		common = regularFiles{Filesystem: shared, gitDir: true}
+		common = gitFiles(shared)
 		if _, err := common.Stat(""); err != nil {
 			return nil, notARepo(git.ErrRepositoryIncomplete)
 		}
@@ -694,6 +630,14 @@ type regularFiles struct {
 	// name: a working tree's own config or index is somebody's file, and
 	// its .gitmodules the one it bounds there.
 	gitDir bool
+	// packs is a git directory's packs by the names go-git has them by, nil for a
+	// working tree.
+	packs *packNames
+}
+
+// gitFiles is a git directory, fs, as go-git is to read it.
+func gitFiles(fs billy.Filesystem) regularFiles {
+	return regularFiles{Filesystem: fs, gitDir: true, packs: &packNames{}}
 }
 
 // errNotAFile is why regularFiles refuses a pipe, a socket, a device or a
@@ -710,8 +654,8 @@ func (f regularFiles) Open(name string) (billy.File, error) {
 	return f.OpenFile(name, os.O_RDONLY, 0)
 }
 
-// ReadDir is the directory name, and among the refs of a git directory only what git
-// takes for one.
+// ReadDir is the directory name, the packs of a git directory by the names go-git takes
+// (packNames), and among its refs only what git takes for one.
 //
 // **git passes over a name that starts with a dot or ends in .lock there, and go-git over
 // neither.** A lock is there while git writes the ref beside it, and stays where git was
@@ -719,6 +663,9 @@ func (f regularFiles) Open(name string) (billy.File, error) {
 // and with a commit in it, it was one more branch.
 func (f regularFiles) ReadDir(name string) ([]os.FileInfo, error) {
 	infos, err := f.Filesystem.ReadDir(name)
+	if f.packs != nil && filepath.ToSlash(filepath.Clean(name)) == packDir {
+		return f.packs.listed(infos, f.packChecksum), err
+	}
 	if !f.gitDir || !isRef(filepath.Join(name, "ref")) {
 		return infos, err
 	}
@@ -733,6 +680,11 @@ func isRef(name string) bool {
 }
 
 func (f regularFiles) OpenFile(name string, flag int, perm os.FileMode) (billy.File, error) {
+	return f.open(f.packs.file(name), flag, perm)
+}
+
+// open is OpenFile for name as it is on disk.
+func (f regularFiles) open(name string, flag int, perm os.FileMode) (billy.File, error) {
 	if flag&(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_TRUNC|os.O_APPEND) != 0 {
 		return nil, &iofs.PathError{Op: "open", Path: name, Err: errReadOnly}
 	}
@@ -885,7 +837,10 @@ func (f regularFiles) Chroot(path string) (billy.Filesystem, error) {
 	// A git directory's subdirectory keeps the bounds: the one go-git opens
 	// this way is a submodule's repository under modules/, whose config and
 	// HEAD it reads as it reads the superproject's.
-	return regularFiles{Filesystem: inner, gitDir: f.gitDir}, nil
+	if f.gitDir {
+		return gitFiles(inner), nil
+	}
+	return regularFiles{Filesystem: inner}, nil
 }
 
 // against is p as git resolves it from dir: as it is when absolute, joined

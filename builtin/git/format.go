@@ -468,8 +468,8 @@ func partialClone(ctx context.Context, req plugin.Request, repo *git.Repository,
 // running, or read a tree it lacked as an empty one. git marks the remote it
 // fetches from as a promisor, remote.<name>.promisor, and an older git named
 // it in extensions.partialClone too, which git reads only where the config
-// sets a format version (unsetVersion); either is refused here up front, as a
-// pack this reader cannot open is (objectsAllReadable), naming why. A
+// sets a format version (unsetVersion); either is refused here up front, naming
+// why. A
 // promisor set with no value at all, `promisor` alone on its line, is one git
 // reads as true, and go-git as nothing (valuelessKeys).
 //
