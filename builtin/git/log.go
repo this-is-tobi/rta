@@ -97,7 +97,7 @@ func runLog(ctx context.Context, req plugin.Request) (view.View, error) {
 			older = true
 			return storer.ErrStop
 		}
-		t.Add(view.Plain(shortHash(c.Hash)), view.Plain(c.Author.Name),
+		t.Add(view.Plain(shortHash(c.Hash)), view.Plain(firstLine(c.Author.Name)),
 			view.Ago(c.Author.When), view.Plain(firstLine(c.Message)))
 		return nil
 	})
@@ -252,9 +252,13 @@ func suggestCommits(_ context.Context, req plugin.Request) []string {
 // firstLine is a commit's own summary line — the part every git tool that
 // shows one line per commit already treats as the headline, the rest being
 // a body nobody expects in a table cell.
+//
+// A copy of it, and of no more than maxLine: a part of the message keeps the whole of it,
+// and a log is a thousand of them, of a few megabytes each where somebody has made them so.
 func firstLine(s string) string {
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		return s[:i]
-	}
-	return s
+	line, _, _ := strings.Cut(s, "\n")
+	return strings.Clone(format.Clip(line, maxLine))
 }
+
+// maxLine is how much of a commit's summary line is shown, many times what fits a row.
+const maxLine = 4096
