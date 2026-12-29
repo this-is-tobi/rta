@@ -238,7 +238,7 @@ In a script, the code of the error tells the answers apart. `net.dns.failed` is 
 } > review.md
 ```
 
-Every finding cites the [OWASP](../95-reference/10-glossary.md#acronyms) Top 10 category and the [CWE](../95-reference/10-glossary.md#acronyms) it comes from, so the output is reviewable by somebody who was not in the room.
+Every finding cites the [OWASP](../95-reference/10-glossary.md#acronyms) Top 10 category and the [CWE](../95-reference/10-glossary.md#acronyms) it comes from, so the output is reviewable by somebody who was not in the room. A DNS lookup that `audit mail` could not make is counted in the overall line as a check that could not run, and is never reported as a record the domain is missing.
 
 ## Fill a shell with credentials, without them touching disk
 

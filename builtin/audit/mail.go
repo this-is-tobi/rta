@@ -267,11 +267,19 @@ func (f mailFacts) unanswered() error {
 	return f.apexErr
 }
 
+// mailResolver is what the audit asks of a resolver, which is the system's.
+type mailResolver interface {
+	LookupTXT(ctx context.Context, name string) ([]string, error)
+	LookupMX(ctx context.Context, name string) ([]*stdnet.MX, error)
+	LookupHost(ctx context.Context, host string) ([]string, error)
+}
+
 // lookupMail performs every query the audit makes: one TXT at the apex, one
 // per policy name, one MX. Names are derived from the domain by rule, never
 // guessed — the DKIM selector is the single thing that cannot be, which is
-// why it is asked for rather than searched.
-func lookupMail(ctx context.Context, res *stdnet.Resolver, domain, selector string) mailFacts {
+// why it is asked for rather than searched. Each is asked for in full
+// (inFull).
+func lookupMail(ctx context.Context, res mailResolver, domain, selector string) mailFacts {
 	f := mailFacts{domain: domain, selector: selector}
 	f.apexTXT, f.apexErr = txt(ctx, res, domain)
 	f.dmarc, f.dmarcErr = txt(ctx, res, "_dmarc."+domain)
@@ -281,11 +289,32 @@ func lookupMail(ctx context.Context, res *stdnet.Resolver, domain, selector stri
 		f.dkimName = selector + "._domainkey." + domain
 		f.dkim, f.dkimErr = txt(ctx, res, f.dkimName)
 	}
-	if f.mx, f.mxErr = res.LookupMX(ctx, domain); f.mxErr != nil && notFound(f.mxErr) {
+	if f.mx, f.mxErr = res.LookupMX(ctx, inFull(domain)); f.mxErr != nil && notFound(f.mxErr) {
 		f.mxErr = nil // "this domain receives no mail" is an answer, not a failure
 	}
-	f.mxErr = noanswer.Cause(ctx, "", f.mxErr)
+	f.mxErr = noanswer.Cause(ctx, "", asNamed(f.mxErr))
 	return f
+}
+
+// inFull is name with the dot that ends a name in DNS.
+//
+// **Without it a resolver answers for another name.** What does not end in a dot
+// is tried again under each domain of this machine's search list, after a lookup
+// that failed as after one that found nothing, and the last answer is the one
+// given back. So a domain that does not exist was graded on the records of
+// `<domain>.home`, and a DMARC lookup the server failed was "no such name" by the
+// time it got here, which the report says as a domain with no policy.
+func inFull(name string) string { return name + "." }
+
+// asNamed is err about the name as the report gives it, without inFull's dot.
+func asNamed(err error) error {
+	var failed *stdnet.DNSError
+	if !errors.As(err, &failed) {
+		return err
+	}
+	named := *failed
+	named.Name = strings.TrimSuffix(named.Name, ".")
+	return &named
 }
 
 // gradeMail turns the facts into findings. Pure: same records in, same report
@@ -304,13 +333,13 @@ func gradeMail(f mailFacts) *findings.Report {
 // lookup failed". The difference matters: the first is a finding about the
 // domain, the second is a finding about the network, and reporting one as
 // the other is how an audit tells a confident lie.
-func txt(ctx context.Context, res *stdnet.Resolver, name string) ([]string, error) {
-	got, err := res.LookupTXT(ctx, name)
+func txt(ctx context.Context, res mailResolver, name string) ([]string, error) {
+	got, err := res.LookupTXT(ctx, inFull(name))
 	if err != nil {
 		if notFound(err) {
 			return nil, nil
 		}
-		return nil, noanswer.Cause(ctx, "", err)
+		return nil, noanswer.Cause(ctx, "", asNamed(err))
 	}
 	return got, nil
 }
@@ -823,7 +852,7 @@ func auditMailTransport(r *findings.Report, f mailFacts) {
 // domain now costs its six queries and no more. A typo pays six empty
 // answers before its refusal where it used to pay three, and a typo is the
 // rare case.
-func requireDomain(ctx context.Context, res *stdnet.Resolver, f mailFacts) *view.Error {
+func requireDomain(ctx context.Context, res mailResolver, f mailFacts) *view.Error {
 	// Before settled, which a failed apex lookup satisfies: a failure is not
 	// an absent name, but when every lookup failed there is nothing left to
 	// report — each row would say it could not read its record, under an
@@ -837,12 +866,12 @@ func requireDomain(ctx context.Context, res *stdnet.Resolver, f mailFacts) *view
 	if f.settled() {
 		return nil
 	}
-	_, err := res.LookupHost(ctx, f.domain)
+	_, err := res.LookupHost(ctx, inFull(f.domain))
 	switch {
 	case err == nil:
 		return nil
 	case !notFound(err):
-		return view.Errorf("audit.mail.resolver", "resolving %q: %v", f.domain, noanswer.Cause(ctx, f.domain, err)).
+		return view.Errorf("audit.mail.resolver", "resolving %q: %v", f.domain, noanswer.Cause(ctx, f.domain, asNamed(err))).
 			WithHint("the lookup failed rather than coming back empty — check your resolver, or raise " +
 				f.surface.InputName("timeout"))
 	}

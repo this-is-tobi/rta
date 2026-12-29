@@ -2,11 +2,15 @@ package audit
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"io"
 	stdnet "net"
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/net/dns/dnsmessage"
 
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -836,4 +840,150 @@ func TestADomainWithWhiteSpaceInItIsRefused(t *testing.T) {
 	if _, verr := mailDomain(" example.com"); verr == nil || !strings.Contains(verr.Message, "white space") {
 		t.Errorf("a padded domain is refused without saying why: %v", verr)
 	}
+}
+
+// searching is a resolver on a machine with a search domain, "home", which it treats as
+// Go's does: a name with no dot at its end is asked for as it is and then under that
+// domain, whatever came of the first, and the last answer is the one given back. Its
+// records and the lookups that fail are by the name in full.
+type searching struct {
+	txt    map[string][]string
+	mx     map[string][]*stdnet.MX
+	hosts  map[string][]string
+	broken map[string]bool
+	asked  []string
+}
+
+func lookedFor[T any](s *searching, held map[string][]T, name string) ([]T, error) {
+	s.asked = append(s.asked, name)
+	names := []string{name}
+	if !strings.HasSuffix(name, ".") {
+		names = []string{name + ".", name + ".home."}
+	}
+	var err error
+	for _, full := range names {
+		if got := held[full]; len(got) > 0 {
+			return got, nil
+		}
+		if err = error(&stdnet.DNSError{Err: "no such host", Name: name, IsNotFound: true}); s.broken[full] {
+			err = &stdnet.DNSError{Err: "server misbehaving", Name: name, IsTemporary: true}
+		}
+	}
+	return nil, err
+}
+
+func (s *searching) LookupTXT(_ context.Context, name string) ([]string, error) {
+	return lookedFor(s, s.txt, name)
+}
+
+func (s *searching) LookupMX(_ context.Context, name string) ([]*stdnet.MX, error) {
+	return lookedFor(s, s.mx, name)
+}
+
+func (s *searching) LookupHost(_ context.Context, name string) ([]string, error) {
+	return lookedFor(s, s.hosts, name)
+}
+
+// **The records audited are the domain's own.** Every name was asked for without the dot
+// that ends it, so on a machine with a search domain, which is most of them, what the
+// domain did not answer the search domain did: a domain nobody has was graded on the
+// records of `<domain>.home`, and passed for one that exists.
+func TestTheRecordsAuditedAreNotASearchDomains(t *testing.T) {
+	s := &searching{
+		txt:   map[string][]string{"absent.test.home.": {"v=spf1 +all"}, "_dmarc.absent.test.home.": {"v=DMARC1; p=reject"}},
+		mx:    map[string][]*stdnet.MX{"absent.test.home.": {{Host: "mx.home."}}},
+		hosts: map[string][]string{"absent.test.home.": {"192.0.2.1"}},
+	}
+	f := lookupMail(t.Context(), s, "absent.test", "s1")
+	if len(f.apexTXT)+len(f.dmarc)+len(f.mx) > 0 {
+		t.Errorf("records of another name: %+v", f)
+	}
+	verr := requireDomain(t.Context(), s, f)
+	if verr == nil || verr.Code != "audit.mail.nxdomain" {
+		t.Errorf("a domain that does not exist: %+v, want audit.mail.nxdomain", verr)
+	}
+	want := []string{"absent.test.", "_dmarc.absent.test.", "_mta-sts.absent.test.", "_smtp._tls.absent.test.",
+		"s1._domainkey.absent.test.", "absent.test.", "absent.test."}
+	if !slices.Equal(s.asked, want) {
+		t.Errorf("asked for %q, want %q", s.asked, want)
+	}
+}
+
+// The other half of the same fault: a lookup that failed was tried again under the search
+// domain, and "no such name" there was what the report said of the domain. One that
+// fails among others that answer is a check that did not run, under its own name.
+func TestALookupThatFailsAloneIsNotAMissingRecord(t *testing.T) {
+	for check, name := range map[string]string{
+		"spf": "d.test.", "dmarc": "_dmarc.d.test.", "mta-sts": "_mta-sts.d.test.", "tls-rpt": "_smtp._tls.d.test.",
+		"dkim": "s1._domainkey.d.test.", "mx": "d.test.",
+	} {
+		s := &searching{
+			txt:    map[string][]string{"d.test.": {"v=spf1 -all"}, "_dmarc.d.test.": {"v=DMARC1; p=reject; rua=mailto:r@d.test"}},
+			broken: map[string]bool{name: true},
+		}
+		delete(s.txt, name)
+		f := lookupMail(t.Context(), s, "d.test", "s1")
+		if verr := requireDomain(t.Context(), s, f); verr != nil {
+			t.Errorf("%s: the report was refused: %+v", check, verr)
+		}
+		got := mustFind(t, gradeMail(f), check)
+		if !got.Unchecked || got.Status != findings.Info || !strings.Contains(got.Detail, "failed") ||
+			!strings.Contains(got.Detail, strings.TrimSuffix(name, ".")+": server misbehaving") {
+			t.Errorf("%s whose lookup failed: %+v, want a check that did not run", check, got)
+		}
+	}
+}
+
+// And what Go's resolver makes of a server that says so, which is what the audit is
+// given.
+func TestAServerThatFailsOnTheDMARCNameIsNotAMissingRecord(t *testing.T) {
+	res := pipeResolver(func(msg *dnsmessage.Message) {
+		q := msg.Questions[0]
+		switch q.Name.String() {
+		case "_dmarc.d.test.":
+			msg.RCode = dnsmessage.RCodeServerFailure
+		case "d.test.":
+			if q.Type == dnsmessage.TypeTXT {
+				msg.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: q.Name, Type: q.Type, Class: q.Class},
+					Body: &dnsmessage.TXTResource{TXT: []string{"v=spf1 -all"}}}}
+			}
+		default:
+			msg.RCode = dnsmessage.RCodeNameError
+		}
+	})
+	r := gradeMail(lookupMail(t.Context(), res, "d.test", ""))
+	if got := mustFind(t, r, "dmarc"); !got.Unchecked || !strings.Contains(got.Detail, "lookup of _dmarc.d.test failed") {
+		t.Errorf("dmarc: %+v, want a check that did not run", got)
+	}
+	for check, says := range map[string]string{"spf": "-all", "mta-sts": "no MTA-STS policy", "mx": "no MX records"} {
+		if got := mustFind(t, r, check); got.Unchecked || !strings.Contains(got.Detail, says) {
+			t.Errorf("%s: %+v, want %q", check, got, says)
+		}
+	}
+}
+
+// pipeResolver is Go's resolver asking a server of the test's own over a pipe, whose
+// answer is the question sent back as reply leaves it.
+func pipeResolver(reply func(*dnsmessage.Message)) *stdnet.Resolver {
+	return &stdnet.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (stdnet.Conn, error) {
+		client, server := stdnet.Pipe()
+		go func() {
+			defer server.Close()
+			var size [2]byte
+			if _, err := io.ReadFull(server, size[:]); err != nil {
+				return
+			}
+			query := make([]byte, binary.BigEndian.Uint16(size[:]))
+			var msg dnsmessage.Message
+			if _, err := io.ReadFull(server, query); err != nil || msg.Unpack(query) != nil {
+				return
+			}
+			msg.Response, msg.RecursionAvailable, msg.Additionals = true, true, nil
+			reply(&msg)
+			if out, err := msg.Pack(); err == nil {
+				_, _ = server.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(out))), out...))
+			}
+		}()
+		return client, nil
+	}}
 }

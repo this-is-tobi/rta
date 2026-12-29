@@ -125,7 +125,8 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 					"(policy, rollout percentage, whether anything reports back), DKIM for a given selector, " +
 					"MTA-STS and TLS-RPT (only the TXT record that advertises the policy is read, not the " +
 					"policy file), and MX, including RFC 7505's null MX, a hardening measure rather than an " +
-					"omission. Every finding cites an OWASP Top 10:2025 category and a MITRE CWE. With " +
+					"omission. A lookup that fails is a check that could not run, never a record that is " +
+					"missing. Every finding cites an OWASP Top 10:2025 category and a MITRE CWE. With " +
 					"`detail`: one section per area plus the cited references with lookup URLs. A handful of " +
 					"lookups of names derived from the domain by rule, and nothing is enumerated, which is " +
 					"why DKIM needs its selector.",

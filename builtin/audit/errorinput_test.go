@@ -2,15 +2,15 @@ package audit
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
-	"io"
 	stdnet "net"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/net/dns/dnsmessage"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -188,27 +188,10 @@ func kubectlSaying(t *testing.T, script string) {
 	t.Cleanup(func() { kubectlBin = orig })
 }
 
-// nxResolver answers every question itself, over a pipe rather than the
-// network, that the name does not exist: the question sent back as its own
-// answer, flagged a response (QR, RD and RA) whose code is NXDOMAIN (3).
+// nxResolver says of every name, over a pipe rather than the network, that it does
+// not exist.
 func nxResolver() *stdnet.Resolver {
-	return &stdnet.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (stdnet.Conn, error) {
-		client, server := stdnet.Pipe()
-		go func() {
-			defer server.Close()
-			var size [2]byte
-			if _, err := io.ReadFull(server, size[:]); err != nil {
-				return
-			}
-			msg := make([]byte, binary.BigEndian.Uint16(size[:]))
-			if _, err := io.ReadFull(server, msg); err != nil || len(msg) < 4 {
-				return
-			}
-			msg[2], msg[3] = 0x81, 0x83
-			_, _ = server.Write(append(size[:], msg...))
-		}()
-		return client, nil
-	}}
+	return pipeResolver(func(msg *dnsmessage.Message) { msg.RCode = dnsmessage.RCodeNameError })
 }
 
 // A web request that got no answer is worded for how far it got: a name the
