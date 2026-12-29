@@ -145,6 +145,13 @@ func TestStatusReadsTheIgnoreTheGitmodulesDeclares(t *testing.T) {
 		"all beaten by none in the config":     {named + "\tignore = all\n", "[submodule \"vendored\"]\n\tignore = none\n"},
 		"none beaten by all in the config":     {named + "\tignore = none\n", "[submodule \"vendored\"]\n\tignore = all\n"},
 		"a setting for another name is not it": {named + "\tignore = all\n", "[submodule \"lib\"]\n\tignore = none\n"},
+		"in capitals":                          {named + "\tignore = ALL\n", ""},
+		"of a path with a slash after it":      {strings.ReplaceAll(named, "path = lib", "path = lib/") + "\tignore = all\n", ""},
+		"of a path from the root":              {strings.ReplaceAll(named, "path = lib", "path = ./lib") + "\tignore = all\n", ""},
+		"under a name that leads out":          {strings.ReplaceAll(named, `"vendored"`, `"../x"`) + "\tignore = all\n", ""},
+		"under one that leads out in it":       {strings.ReplaceAll(named, `"vendored"`, `"x/../y"`) + "\tignore = all\n", ""},
+		"under one that ends so":               {strings.ReplaceAll(named, `"vendored"`, `"x\\\\.."`) + "\tignore = all\n", ""},
+		"under one with dots":                  {strings.ReplaceAll(named, `"vendored"`, `"x../..y"`) + "\tignore = all\n", ""},
 	} {
 		if err := os.WriteFile(modules, []byte(c.modules), 0o644); err != nil {
 			t.Fatal(err)
@@ -155,6 +162,39 @@ func TestStatusReadsTheIgnoreTheGitmodulesDeclares(t *testing.T) {
 		want := porcelainRows(t, parent)
 		if got := len(table(t, runStatus, req(t, parent, nil)).Rows); got != want {
 			t.Errorf("%s: %d rows, where git lists %d", name, got, want)
+		}
+	}
+}
+
+// One a merge stopped on says nothing of what to leave out until it is settled.
+func TestStatusReadsNoGitmodulesAMergeStoppedOn(t *testing.T) {
+	parent, lib := checkoutWithSubmodule(t)
+	modules := filepath.Join(parent, ".gitmodules")
+	body, err := os.ReadFile(modules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, lib, "lib.txt", "two\n")
+	for _, side := range []string{"ours", "theirs"} {
+		byGit(t, parent, "checkout", "-q", "-b", side)
+		writeFile(t, parent, ".gitmodules", string(body)+"\tignore = all\n\tbranch = "+side+"\n")
+		byGit(t, parent, "commit", "-qm", side, ".gitmodules")
+		if side == "ours" {
+			byGit(t, parent, "checkout", "-q", "-")
+		}
+	}
+	if out, merged := gitSays(t, parent, "merge", "ours"); merged {
+		t.Fatalf("the merge went through: %s", out)
+	}
+	writeFile(t, parent, ".gitmodules", string(body)+"\tignore = all\n")
+	for _, gone := range []bool{false, true} {
+		if gone {
+			if err := os.Remove(modules); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got, want := porcelain(table(t, runStatus, req(t, parent, nil))), changedByGit(t, parent); got != want {
+			t.Errorf("with the file gone: %v, the status lists\n%swhere git lists\n%s", gone, got, want)
 		}
 	}
 }
