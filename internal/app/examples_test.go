@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,7 +28,7 @@ func commandWords(line string) []string {
 		case r == '"' || r == '\'':
 			quote, inWord = r, true
 		case r == '#' && !inWord:
-			return words
+			return withoutRedirect(words)
 		case r == ' ' || r == '\t':
 			if inWord {
 				words = append(words, cur.String())
@@ -41,6 +42,14 @@ func commandWords(line string) []string {
 	}
 	if inWord {
 		words = append(words, cur.String())
+	}
+	return withoutRedirect(words)
+}
+
+// withoutRedirect is words less what standard input is read from, which is the shell's.
+func withoutRedirect(words []string) []string {
+	if i := slices.Index(words, "<"); i >= 0 && i+1 < len(words) {
+		return slices.Delete(words, i, i+2)
 	}
 	return words
 }
