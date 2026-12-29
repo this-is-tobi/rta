@@ -332,6 +332,10 @@ type Cursor struct {
 
 // Table is tabular data. Rows hold pre-formatted cell values; Total reports
 // how many rows exist overall (>= len(Rows) when paginated).
+//
+// A cell with nothing to hold is empty, and so is such a value of a KeyValue.
+// What a person sees there is the renderer's, which draws a dash; json, yaml,
+// csv and an agent are given it empty.
 type Table struct {
 	Columns []Column   `json:"columns"`
 	Rows    [][]string `json:"rows"`

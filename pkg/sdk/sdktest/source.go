@@ -24,7 +24,8 @@ import (
 // SettingTo or CAHint is an input it declares Local, and every input it
 // gives through InputTo is one an agent gives as an argument (see
 // checkSource). It notes, under RuleCodes and without failing, a code the
-// source spells that ends `.forbidden`, `.unauthorized` or `.unauthenticated`.
+// source spells that ends `.forbidden`, `.unauthorized` or `.unauthenticated`,
+// and, under RuleViews, a dash it writes for a value there is none of.
 //
 // An option rather than the default because Check is not always called from
 // the plugin's own directory: rta runs it over every built-in from the
@@ -55,7 +56,9 @@ func WithSource(dir string) Option {
 // naming helpers, which is what the scan asks for anyway, and none of the
 // official plugins' copies ever needed a waiver.
 //
-// The one thing it only notes is a code (RuleCodes). The host reads a refused
+// It only notes a dash written where there is no value, which in a table or on
+// a page is the renderer's to draw (view.Table) and in a sentence is right, and
+// a code (RuleCodes). The host reads a refused
 // credential from the ending of the code alone (view.Error.CredentialRefused),
 // so a plugin that says it with another word has a dashboard tile that keeps
 // asking with a wrong password, and nothing in the run fails to say so: the
@@ -95,6 +98,11 @@ func checkSource(t reporter, p plugin.Plugin, dir string) {
 			if problem := settingHelpers[st.helper](p, st); problem != "" {
 				t.Errorf("sdktest: %s: %s: %s", RuleSpelling, fset.Position(st.pos), problem)
 			}
+		}
+		for _, pos := range spelling.EmptyMarks(f) {
+			t.Logf("sdktest: %s: %s writes a dash for a value there is none of. Leave the cell, or the value of a "+
+				"page's line, empty: the host draws the dash for a person, and json, yaml and csv say it is empty, "+
+				"where a script would have to know the dash. In a sentence it is right as it is", RuleViews, fset.Position(pos))
 		}
 		for _, c := range wordedRefusals(f) {
 			t.Logf("sdktest: %s: %s spells the code %q, which says a credential was refused in a word the host "+

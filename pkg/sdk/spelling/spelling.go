@@ -23,6 +23,9 @@
 // "rta " is a command line whatever follows: rta's own commands are the
 // names the host reserves for them, and any other word with more after it is
 // a namespace some capability may sit in.
+//
+// EmptyMarks reads for something else, a dash written where there is no value,
+// for the same two readers of a source.
 package spelling
 
 import (
