@@ -1130,6 +1130,21 @@ func TestWhyCommandFollowsTheLockfile(t *testing.T) {
 	}
 }
 
+// A lockfile is whatever its author wrote, and the command is there to be
+// pasted: a name is one word of it, whatever it holds.
+func TestWhyCommandKeepsANameToOneWord(t *testing.T) {
+	for _, tc := range []struct{ source, ecosystem, want string }{
+		{"/x/package-lock.json", "npm", "npm why 'a; id'"},
+		{"/x/Cargo.lock", "crates.io", "cargo tree --invert --package 'a; id'"},
+		{"/x/bom.json", "Maven", "mvn dependency:tree -Dincludes='a; id'"},
+	} {
+		got := whyCommand(component{name: "a; id", ecosystem: tc.ecosystem, source: tc.source})
+		if got != tc.want {
+			t.Errorf("whyCommand(%s) = %q, want %q", tc.source, got, tc.want)
+		}
+	}
+}
+
 func TestStructureSummaryCountsWhatWasStated(t *testing.T) {
 	g := newGraph()
 	g.direct[ref("Go", "a")] = true
