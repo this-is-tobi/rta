@@ -1,6 +1,7 @@
 package lockdown
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -660,5 +661,62 @@ func TestAnUnreadableSealKeyIsNotAMissingOne(t *testing.T) {
 	}
 	if strings.Contains(verr.Message, "not written by rta") || verr.Hint != "" {
 		t.Errorf("an unreadable key was diagnosed as a forgery with a removal hint: %v", verr)
+	}
+}
+
+// A lock placed over one that stands ends it, so a caller that may not lift that
+// one is answered with it, and the file is left as it was.
+func TestALockThatMayNotBeReplacedStands(t *testing.T) {
+	fresh(t)
+	mustAdd(t, "credential", "ci-token", "incident", "")
+	mustAdd(t, "agent", "claude", "", "")
+	before, err := os.ReadFile(Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	shorter, verr := Build("credential", "ci-token", "", "1s", "operator:contractor")
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	var asked []Lock
+	kept, verr := AddIf(shorter, func(l Lock) bool { asked = append(asked, l); return false })
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	if kept == nil || kept.Note != "incident" || kept.By != "terminal" || !kept.Expires.IsZero() {
+		t.Errorf("the lock kept is %+v, want the one that stood", kept)
+	}
+	if len(asked) != 1 || asked[0].Name != "ci-token" {
+		t.Errorf("asked about %+v, want the replaced lock alone", asked)
+	}
+	if after, _ := os.ReadFile(Path()); !bytes.Equal(after, before) {
+		t.Errorf("the file was written:\n%s\nwas\n%s", after, before)
+	}
+
+	// Allowed, it replaces that row and no other.
+	if kept, verr := AddIf(shorter, func(Lock) bool { return true }); kept != nil || verr != nil {
+		t.Fatalf("an allowed replacement answered %+v, %v", kept, verr)
+	}
+	locks, _ := Load()
+	if len(locks) != 2 || match(locks, KindCredential, "ci-token").By != "operator:contractor" || match(locks, KindAgent, "claude") == nil {
+		t.Errorf("the locks are now %+v", locks)
+	}
+}
+
+// A row that has run out stays in the file until the next write, and is no lock:
+// nothing is asked about it, and it keeps no other from its place.
+func TestALockThatRanOutKeepsNoOtherFromItsPlace(t *testing.T) {
+	fresh(t)
+	l := mustAdd(t, "agent", Everyone, "", "1h")
+	stopClock(t, l.Expires.Add(time.Second))
+	next, verr := Build("agent", Everyone, "", "", "operator:contractor")
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	if kept, verr := AddIf(next, func(Lock) bool { return false }); kept != nil || verr != nil {
+		t.Fatalf("a lock that ran out answered %+v, %v", kept, verr)
+	}
+	if locks, _ := Load(); len(locks) != 1 || locks[0].By != "operator:contractor" {
+		t.Errorf("the locks are now %+v, want the new one", locks)
 	}
 }

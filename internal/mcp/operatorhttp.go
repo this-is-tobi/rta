@@ -759,8 +759,12 @@ func (h *operatorHandler) dispatch(env operator.Envelope, label string, role ope
 			return nil, lockScope(l, "lock")
 		}
 		l.Via = h.cfg.URL
-		if verr := lockdown.Add(l); verr != nil {
+		stands, verr := lockdown.AddIf(l, h.mayLift)
+		if verr != nil {
 			return nil, verr
+		}
+		if stands != nil {
+			return nil, lockStands(*stands)
 		}
 		return l, nil
 	case operator.VerbLockRm:
@@ -772,9 +776,7 @@ func (h *operatorHandler) dispatch(env operator.Envelope, label string, role ope
 		if verr != nil {
 			return nil, verr
 		}
-		found, refused, verr := lockdown.RemoveIf(kind, spec.Name, func(l lockdown.Lock) bool {
-			return h.lockOwned(l) || h.placedHere(l)
-		})
+		found, refused, verr := lockdown.RemoveIf(kind, spec.Name, h.mayLift)
 		if verr != nil {
 			return nil, verr
 		}
@@ -880,6 +882,10 @@ func (h *operatorHandler) checkSubmitted(g grant.Grant, label string) *view.Erro
 // applies here as much as anywhere, so it may be placed through any server
 // and is lifted only through the one that placed it, or at the terminal.
 //
+// Placing a lock replaces the one on the same principal, so it is held to the
+// rule of lifting (mayLift): a lock of one second placed over the terminal's
+// open-ended one ended it a second later, and was staging's to lift at once.
+//
 // The grant file is the same kind of file, and the grant verbs answer for this
 // server's own agent alone: grant.list shows the grants naming it, and
 // prepare, issue and revoke refuse a grant naming another. A grant's agent is
@@ -909,6 +915,12 @@ func (h *operatorHandler) placedHere(l lockdown.Lock) bool {
 	return l.Via != "" && l.Via == h.cfg.URL
 }
 
+// mayLift reports whether this server's operators may end l, by lifting it or by
+// placing another over it.
+func (h *operatorHandler) mayLift(l lockdown.Lock) bool {
+	return h.lockOwned(l) || h.placedHere(l)
+}
+
 // lockApplies reports whether l is one this server's operators are shown: what
 // it owns, what it placed, and the machine-wide locks, which hold here too.
 func (h *operatorHandler) lockApplies(l lockdown.Lock) bool {
@@ -923,6 +935,22 @@ func lockScope(l lockdown.Lock, verb string) *view.Error {
 			"and lift a lock on every agent or on a credential only through the server that placed it",
 		l.Kind, l.Name, verb).
 		WithHint("lock or lift it at that machine's terminal, or through the server it belongs to")
+}
+
+// lockStands refuses a lock placed over l, which this server's operators may not
+// lift. It names who placed l and through which server, since both are theirs to
+// read: only a machine-wide lock gets here, and lock.list shows those (lockApplies).
+func lockStands(l lockdown.Lock) *view.Error {
+	by := l.By
+	if l.Via != "" {
+		by += " through " + l.Via
+	}
+	return view.Errorf("core.operator.lock.scope",
+		"%s is already locked (by %s), and that lock stands: this server may not lift it, so it may not replace it either",
+		l.Said(), by).
+		WithHint("it holds on this server too, and `" + plugin.SurfaceCLI.Call("lock.list",
+			plugin.Arg{Name: "server", Value: plugin.Placeholder("name")}) + "` shows how long it stands; " +
+			"change it at that machine's terminal, or through the server it was placed through")
 }
 
 // consentOffered is the guard.Remote() precheck's reasoning one verb

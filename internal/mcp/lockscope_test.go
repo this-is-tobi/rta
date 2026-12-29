@@ -2,8 +2,10 @@ package mcp
 
 import (
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/internal/lockdown"
 	"github.com/this-is-tobi/rta/internal/operator"
@@ -76,4 +78,87 @@ func TestAnOperatorOfOneServerCannotLiftAnotherServersLocks(t *testing.T) {
 	if _, body := call(operator.VerbLockRm, []byte(`{"kind":"agent","name":"*"}`)); errCode(t, body) != "core.operator.lock.scope" {
 		t.Errorf("staging lifted the terminal's lock on every agent: %s", body)
 	}
+}
+
+// Placing a lock over one that stands replaces it, so a server that may not lift a
+// machine-wide lock may not place one over it either: the new one could be shorter,
+// and it would be that server's to lift. What stands keeps its window, its note and
+// who placed it, and the operator is told whose it is.
+func TestAnOperatorOfOneServerCannotReplaceALockItCannotLift(t *testing.T) {
+	const elsewhere = "https://prod.example/rta"
+	for _, c := range []struct{ kind, name, by, via, told string }{
+		{"agent", lockdown.Everyone, "terminal", "", "every agent is already locked (by terminal)"},
+		{"credential", "ci-token", "terminal", "", "credential ci-token is already locked (by terminal)"},
+		{"agent", lockdown.Everyone, "operator:alice", elsewhere, "(by operator:alice through " + elsewhere + ")"},
+		{"credential", "ci-token", "operator:alice", elsewhere, "(by operator:alice through " + elsewhere + ")"},
+	} {
+		t.Run(c.kind+" "+c.by, func(t *testing.T) {
+			t.Setenv("RTA_DATA_DIR", t.TempDir())
+			signer, roster := enrolled(t, "contractor")
+			addr := startOperatorWith(t, OperatorConfig{Roster: roster, Agent: "staging"})
+			standing, verr := lockdown.Build(c.kind, c.name, "incident 42", "", c.by)
+			if verr != nil {
+				t.Fatal(verr)
+			}
+			standing.Via = c.via
+			if verr := lockdown.Add(standing); verr != nil {
+				t.Fatal(verr)
+			}
+			before, _ := lockdown.Load()
+
+			status, body := postEnvelope(t, addr, signer.Sign("http://"+addr, fetchChallenge(t, addr), operator.VerbLockAdd,
+				[]byte(`{"kind":"`+c.kind+`","name":"`+c.name+`","ttl":"1s"}`)))
+			if status != http.StatusForbidden || errCode(t, body) != "core.operator.lock.scope" {
+				t.Errorf("placing over it: %d %s, want core.operator.lock.scope", status, body)
+			}
+			if !strings.Contains(string(body), c.told) {
+				t.Errorf("the refusal does not say %q: %s", c.told, body)
+			}
+			if after, _ := lockdown.Load(); !reflect.DeepEqual(after, before) {
+				t.Errorf("the lock that stood is now %+v, want %+v", after, before)
+			}
+		})
+	}
+}
+
+// What a server may lift it may replace, whoever placed it, and a lock that has run
+// out is none, though its row is on disk until the next write.
+func TestAnOperatorReplacesTheLocksItsServerMayLift(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	signer, roster := enrolled(t, "contractor")
+	addr := startOperatorWith(t, OperatorConfig{Roster: roster, Agent: "staging"})
+	add := func(what, payload string) {
+		t.Helper()
+		status, body := postEnvelope(t, addr, signer.Sign("http://"+addr, fetchChallenge(t, addr), operator.VerbLockAdd, []byte(payload)))
+		if status != http.StatusOK {
+			t.Errorf("%s: %d %s", what, status, body)
+		}
+		locks, _ := lockdown.Load()
+		if len(locks) != 1 || locks[0].Note != "mine" {
+			t.Errorf("%s: the locks are now %+v, want the new one alone", what, locks)
+		}
+		for _, l := range locks {
+			if _, verr := lockdown.Remove(l.Kind, l.Name); verr != nil {
+				t.Fatal(verr)
+			}
+		}
+	}
+	place := func(kind, name, via string, expires time.Time) {
+		t.Helper()
+		l, verr := lockdown.Build(kind, name, "theirs", "", "terminal")
+		if verr != nil {
+			t.Fatal(verr)
+		}
+		l.Via, l.Expires = via, expires
+		if verr := lockdown.Add(l); verr != nil {
+			t.Fatal(verr)
+		}
+	}
+
+	place("agent", "staging", "", time.Time{})
+	add("the terminal's lock on this server's own agent", `{"kind":"agent","name":"staging","note":"mine"}`)
+	place("agent", lockdown.Everyone, "http://"+addr, time.Time{})
+	add("a lock on every agent placed through this server", `{"kind":"agent","name":"*","note":"mine"}`)
+	place("agent", lockdown.Everyone, "", time.Now().Add(-time.Minute))
+	add("a lock of the terminal's that has run out", `{"kind":"agent","name":"*","note":"mine"}`)
 }
