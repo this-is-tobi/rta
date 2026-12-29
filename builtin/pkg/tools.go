@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/this-is-tobi/rta/builtin/internal/versions"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/shutdown"
@@ -128,7 +129,7 @@ type toolState struct {
 }
 
 func (s toolState) behind() bool {
-	return s.compared() && semverLess(s.Installed, s.Latest)
+	return s.compared() && versions.Less(s.Installed, s.Latest)
 }
 
 // compared reports whether the installed version could actually be held

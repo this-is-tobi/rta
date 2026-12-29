@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/this-is-tobi/rta/builtin/internal/versions"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -65,7 +66,7 @@ type osUpdate struct {
 
 func (s osState) kernelBehind() bool {
 	return s.KernelRunning != "" && s.KernelNewest != "" && s.KernelRunning != s.KernelNewest &&
-		semverLess(s.KernelRunning, s.KernelNewest)
+		versions.Less(s.KernelRunning, s.KernelNewest)
 }
 
 // osReader is how the overview and pkg.os read the OS, a seam for the tests so
@@ -144,27 +145,27 @@ func readLinux(ctx context.Context) osState {
 // kernel packages and returns the highest version, in the running kernel's
 // spelling as closely as the package name allows.
 func newestInstalledKernel(ctx context.Context) string {
-	var versions []string
+	var installed []string
 	if _, err := lookPath("dpkg-query"); err == nil {
 		out, verr := run(ctx, "dpkg-query", "-W", "-f", "${Package}\n", "linux-image-*")
 		if verr == nil {
 			for _, line := range lines(out) {
 				if v := strings.TrimPrefix(line, "linux-image-"); v != line && !strings.HasPrefix(v, "generic") && !strings.HasPrefix(v, "amd64") && strings.ContainsAny(v, "0123456789") {
-					versions = append(versions, v)
+					installed = append(installed, v)
 				}
 			}
 		}
 	} else if _, err := lookPath("rpm"); err == nil {
 		out, verr := run(ctx, "rpm", "-q", "kernel", "--qf", "%{VERSION}-%{RELEASE}.%{ARCH}\n")
 		if verr == nil {
-			versions = append(versions, lines(out)...)
+			installed = append(installed, lines(out)...)
 		}
 	}
-	if len(versions) == 0 {
+	if len(installed) == 0 {
 		return ""
 	}
-	sort.Slice(versions, func(i, j int) bool { return semverLess(versions[j], versions[i]) })
-	return versions[0]
+	sort.Slice(installed, func(i, j int) bool { return versions.Less(installed[j], installed[i]) })
+	return installed[0]
 }
 
 func runOS(ctx context.Context, req plugin.Request) (view.View, error) {
