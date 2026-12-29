@@ -488,6 +488,100 @@ source = { registry = "https://pypi.org/simple" }
 	wantChains(t, g, "PyPI", "click", "flask>click")
 }
 
+// What a group or an extra of the project lists is asked for by name in its
+// pyproject.toml, whichever of the two names the group table has. Of any other
+// package, an extra that is turned on is one more thing it requires.
+func TestUvGroupsAndExtrasAreAskedForWhereTheProjectListsThem(t *testing.T) {
+	for _, groups := range []string{"[package.dev-dependencies]", "[package.dependency-groups]"} {
+		g := tomlGraph(`version = 1
+
+[[package]]
+name = "demo"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "flask" },
+]
+
+[package.optional-dependencies]
+db = [
+    { name = "psycopg" },
+]
+
+`+groups+`
+dev = [
+    { name = "coverage", extra = ["toml"] },
+    { name = "pytest" },
+]
+lint = [{ name = "ruff" }]
+
+[package.metadata]
+requires-dist = [
+    { name = "from-metadata", marker = "extra == 'db'" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "from-requires-dev", specifier = ">=7" }]
+
+[[package]]
+name = "coverage"
+version = "7.6.1"
+source = { registry = "https://pypi.org/simple" }
+
+[package.optional-dependencies]
+toml = [
+    { name = "tomli", marker = "python_full_version <= '3.11'" },
+]
+
+[[package]]
+name = "flask"
+version = "3.0.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "from-metadata"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "from-requires-dev"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "psycopg"
+version = "3.2.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "pytest"
+version = "8.3.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "ruff"
+version = "0.6.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "tomli"
+version = "2.0.1"
+source = { registry = "https://pypi.org/simple" }
+`, "PyPI", uvLock)
+		t.Run(groups, func(t *testing.T) {
+			wantRelation(t, g, "PyPI", "flask", "3.0.0", relDirect)
+			wantRelation(t, g, "PyPI", "psycopg", "3.2.0", relDirect)
+			wantRelation(t, g, "PyPI", "coverage", "7.6.1", relDirect)
+			wantRelation(t, g, "PyPI", "pytest", "8.3.0", relDirect)
+			wantRelation(t, g, "PyPI", "ruff", "0.6.0", relDirect)
+			wantRelation(t, g, "PyPI", "from-metadata", "1.0.0", relIndirect)
+			wantRelation(t, g, "PyPI", "from-requires-dev", "1.0.0", relIndirect)
+			wantRelation(t, g, "PyPI", "tomli", "2.0.1", relIndirect)
+			wantChains(t, g, "PyPI", "tomli", "coverage>tomli")
+		})
+	}
+}
+
 // A subtable's keys are other packages' names, or its extras'. Read as the
 // record's own, an extra named `virtual` made flask the project, and its
 // dependencies the direct set.
