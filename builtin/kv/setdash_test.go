@@ -2,6 +2,9 @@ package kv
 
 import (
 	"context"
+	"errors"
+	"io/fs"
+	"os"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -34,5 +37,25 @@ func TestADashIsAValueWhereThereIsNoPipe(t *testing.T) {
 		if got := get(t, "tok"); got != "-" {
 			t.Errorf("%s stored %q, want the dash", sf, got)
 		}
+	}
+}
+
+// **A dash for the file is not a file called that.** `rta kv get tok --out - | …` left the
+// secret in one, and "wrote tok to -" was what went down the pipe.
+func TestADashIsNotTheFileASecretIsWrittenTo(t *testing.T) {
+	setup(t)
+	set(t, "tok", "kept")
+	t.Chdir(t.TempDir())
+	for _, dry := range []bool{false, true} {
+		r := req(map[string]any{"key": "tok", "out": "-"}, dry).WithSurface(plugin.SurfaceCLI)
+		if ve := refusal(t, runGet, r); ve.Code != "kv.out.dash" || ve.Input != "out" || ve.Hint != "leave --out out to print it" {
+			t.Errorf("dry run %v: %+v", dry, ve)
+		}
+	}
+	if _, err := os.Lstat("-"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("there is a file called -: %v", err)
+	}
+	if _, err := runGet(context.Background(), req(map[string]any{"key": "tok", "out": "./-"}, false).WithSurface(plugin.SurfaceCLI)); err != nil {
+		t.Errorf("a file that is meant to be called - is refused: %v", err)
 	}
 }

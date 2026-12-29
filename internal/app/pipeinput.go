@@ -178,10 +178,12 @@ func withoutPiped(c plugin.Capability, f plugin.Field, values map[string]any) st
 //
 // On the refusal, and here rather than where each file is opened: a plugin's path is
 // answered as a built-in's is, and a file that is called `-` is read. The hint the refusal
-// came with stays after it, since a dash may have been no pipe at all: `git status -`.
+// came with stays after it, since a dash may have been no pipe at all: `git status -`. One
+// whose code ends in .dash is about the dash already, and of a path that is written:
+// `kv get tok --out -`.
 func pipeSpelling(c plugin.Capability, values map[string]any, ve *view.Error) *view.Error {
 	f, ok := c.ErrorInput(ve)
-	if !ok || f.Type != plugin.Path || values[f.Name] != "-" {
+	if !ok || f.Type != plugin.Path || values[f.Name] != "-" || strings.HasSuffix(ve.Code, ".dash") {
 		return ve
 	}
 	if _, err := os.Lstat("-"); !errors.Is(err, fs.ErrNotExist) {

@@ -892,7 +892,13 @@ func runChain(ctx context.Context, req plugin.Request) (view.View, error) {
 // runPEM hands back the certificates themselves, in the encoding every other
 // tool on the machine accepts one in.
 func runPEM(ctx context.Context, req plugin.Request) (view.View, error) {
-	target := req.String("target")
+	target, out := req.String("target"), strings.TrimSpace(req.String("out"))
+	// Said before anything is dialled, as kv.get says it: a file of that name was made, and
+	// the receipt went down the pipe the certificates were meant for.
+	if out == "-" {
+		return nil, view.Errorf("cert.out.dash", "%q is not written to standard output, and nothing was written", out).
+			WithHint("leave " + req.Surface().InputName("out") + " out to print it").WithInput("out")
+	}
 	certs, _, err := loadCerts(ctx, req, target, dialTimeout(req))
 	if err != nil {
 		return nil, err
@@ -906,7 +912,6 @@ func runPEM(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr
 	}
 
-	out := strings.TrimSpace(req.String("out"))
 	if out == "" {
 		return view.Text{Body: body}, nil
 	}
