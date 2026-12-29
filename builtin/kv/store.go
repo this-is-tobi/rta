@@ -763,10 +763,15 @@ func writeAtomic(data []byte) *view.Error {
 
 // notFound is the refusal for a key the store does not hold, and its hint is the
 // next step that works from where the caller stands: with no store at all, how
-// one is made; for a name that is a folder (`kv tree` draws them, a grant can be
-// scoped to one), the keys in it, since the name was a reasonable guess at one
-// of them; otherwise the listing. s is the store as loaded, for the hint that
-// reads it.
+// one is made; for a key that was removed, how it comes back; for a name that is
+// a folder (`kv tree` draws them, a grant can be scoped to one), the keys in it,
+// since the name was a reasonable guess at one of them; otherwise the listing. s
+// is the store as loaded, for the hint that reads it.
+//
+// The removed keys are said because the listing does not hold them: "no key tok"
+// over a pointer at a list without it is a secret somebody makes again, over one
+// that was a command away. kv.list hands them to any caller that asks for the
+// removed ones, an agent included, so naming one is no new reach.
 //
 // retry spells the call that was made, on another key: the not-found answer
 // to a call on a key's drawing hands it back on the key (drawnHint).
@@ -774,6 +779,9 @@ func notFound(sf plugin.Surface, s store, key string, retry func(key string) str
 	verr := view.Errorf("kv.notfound", "no key %s", textclean.Record(key)).WithInput("key")
 	if !fileExists(storePath()) {
 		return verr.WithHint("no store yet — " + NoStoreNext(sf, key))
+	}
+	if hint := removedHint(sf, s, key); hint != "" {
+		return verr.WithHint(textclean.Record(key) + hint)
 	}
 	if hint := drawnHint(s, key, retry); hint != "" {
 		return verr.WithHint(hint)
@@ -789,8 +797,43 @@ func notFound(sf plugin.Surface, s store, key string, retry func(key string) str
 	// would make the suggestion change between two identical calls.
 	if nearest := near.Word(key, slices.Sorted(maps.Keys(s.Entries))); nearest != "" {
 		hint = "did you mean " + textclean.Record(nearest) + "? " + hint
+	} else if nearest := near.Word(key, slices.Sorted(maps.Keys(s.Removed))); nearest != "" {
+		hint = "did you mean " + textclean.Record(nearest) + "? It" + removedHint(sf, s, nearest)
 	}
 	return verr.WithHint(hint)
+}
+
+// removedHint says of a key that it was removed, when, and what brings it back, to
+// follow its name; or "" for one that was not.
+func removedHint(sf plugin.Surface, s store, key string) string {
+	r, removed := s.Removed[key]
+	if !removed {
+		return ""
+	}
+	return " was removed " + format.Ago(r.RemovedAt) + " — `" + sf.Call("kv.restore", keyArg(key)) + "` brings it back"
+}
+
+// notRemoved is notFound for the restore of a removed key. The names it can give
+// are the removed ones: a live key, which is what notFound's guess, folder and
+// listing are made of, is one the same call refuses.
+func notRemoved(sf plugin.Surface, s store, key string) *view.Error {
+	verr := view.Errorf("kv.notfound", "no removed key %s", textclean.Record(key)).WithInput("key")
+	if !fileExists(storePath()) {
+		return verr.WithHint("no store yet — " + NoStoreNext(sf, key))
+	}
+	if hint := drawnHint(s, key, restoreRetry(sf, 0)); hint != "" {
+		return verr.WithHint(hint)
+	}
+	hint := "`" + listRemoved(sf) + "` lists what can be restored"
+	if nearest := near.Word(key, slices.Sorted(maps.Keys(s.Removed))); nearest != "" {
+		hint = "did you mean " + textclean.Record(nearest) + "? " + hint
+	}
+	return verr.WithHint(hint)
+}
+
+// listRemoved is the call that lists what kv.rm set aside.
+func listRemoved(sf plugin.Surface) string {
+	return sf.Call("kv.list", plugin.Arg{Name: "removed", Value: true})
 }
 
 // drawnHint hands over the call on the key that key is the drawing of, or ""

@@ -126,7 +126,7 @@ func restoreCapability() plugin.Capability {
 			"rename the live one first, or purge the removed one.",
 		Inputs: unlockFields([]plugin.Field{
 			{Name: "key", Type: plugin.String, Positional: true, Required: true, Help: "key to restore",
-				Suggest: suggestKeys},
+				Suggest: suggestRestorable},
 			{Name: "revision", Type: plugin.Int,
 				Help: "an earlier value to restore, as `kv.history` numbers them; omit to restore a removed key"},
 		}...),
@@ -160,7 +160,7 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 					WithHint("`" + sf.Call("kv.history", keyArg(key)) + "` lists its earlier values; " +
 						sf.InputName("revision") + " brings one back")
 			}
-			return nil, notFound(req.Surface(), s, key, restoreRetry(req.Surface(), n))
+			return nil, notRemoved(sf, s, key)
 		}
 		if _, live := s.Entries[key]; live {
 			return nil, view.Errorf("kv.restore.taken", "%s was removed and then set again", textclean.Record(key)).
