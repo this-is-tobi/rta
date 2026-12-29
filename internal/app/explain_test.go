@@ -825,3 +825,36 @@ func TestACardGradesOnlyWhatItsCapabilityDoes(t *testing.T) {
 		t.Errorf("%d of %d cards grade what the capability does", graded, len(reg.Capabilities()))
 	}
 }
+
+// `rta explain mcp` asked whether s3.object.copy was meant, and `rta explain hook` whether
+// git.hooks was: both are commands of rta, typed by somebody who had just used one. What a
+// command does is on its own page, and the answer is where.
+func TestExplainOfACommandSaysWhereItIsDescribed(t *testing.T) {
+	reg, err := NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line, want := range map[string]string{
+		"mcp":            "`rta mcp` is a command and not a capability: `rta mcp --help` says what it does",
+		"mcp serve":      "`rta mcp serve` is a command",
+		"plugin.upgrade": "`rta plugin upgrade` is a command",
+		"doctor":         "`rta doctor --help`",
+		"hook":           "`rta hook --help`",
+	} {
+		_, errOut, err := run(t, reg, append([]string{"explain"}, strings.Fields(line)...)...)
+		if verr := refusal(t, err); verr.Code != "core.capability.unknown" || !strings.Contains(verr.Hint, want) {
+			t.Errorf("explain %s = %q, want it to say %q", line, verr.Hint, want)
+		}
+		if strings.Contains(errOut, "did you mean") {
+			t.Errorf("explain %s guesses at a capability:\n%s", line, errOut)
+		}
+	}
+	// A word that starts a command's name and is none is still a near miss of a capability,
+	// and what lies under a command that is none is not the command.
+	for _, line := range []string{"sys.cpuu", "mcp.nothing"} {
+		_, _, err := run(t, reg, "explain", line)
+		if verr := refusal(t, err); strings.Contains(verr.Hint, "is a command") {
+			t.Errorf("explain %s = %q", line, verr.Hint)
+		}
+	}
+}
