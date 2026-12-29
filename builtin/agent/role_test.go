@@ -84,7 +84,7 @@ func TestTheLogFiltersAndShowsTheRole(t *testing.T) {
 	if col < 0 {
 		t.Fatalf("no role column: %+v", tbl.Columns)
 	}
-	if len(tbl.Rows) != 3 || tbl.Rows[0][col] != "dev" || tbl.Rows[1][col] != "—" {
+	if len(tbl.Rows) != 3 || tbl.Rows[0][col] != "dev" || tbl.Rows[1][col] != "" {
 		t.Fatalf("rows = %+v", tbl.Rows)
 	}
 	v, err = run(t, "agent.log", map[string]any{"role": "dev"})

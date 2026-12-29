@@ -150,7 +150,7 @@ func TestGradeRowShowsNotAnnouncedWhenThereIsNoEolFromDate(t *testing.T) {
 	r := eolapi.Release{Name: "26", ReleaseDate: "2025-09-15"}
 	r.Latest.Name = "26.6.2"
 	row := gradeRow(r, 90*24*time.Hour, time.Now())
-	want := []string{"26", "2025-09-15", "26.6.2", "-", "not announced", "-", "ok"}
+	want := []string{"26", "2025-09-15", "26.6.2", "", "not announced", "", "ok"}
 	for i := range want {
 		if row[i].Text != want[i] {
 			t.Errorf("column %d: got %q, want %q (row=%v)", i, row[i].Text, want[i], row)
@@ -177,7 +177,7 @@ func TestGradeRowShowsTheDateAndDurationWhenAnnounced(t *testing.T) {
 	if row[4].Text != "2027-11-11" || row[4].Value != "2027-11-11" {
 		t.Errorf("EOL column: got %q valued %q", row[4].Text, row[4].Value)
 	}
-	if row[5].Text == "-" || row[5].Text == "" {
+	if row[5].Text == "" {
 		t.Errorf("In column should be a computed duration, got %q", row[5].Text)
 	}
 	// The end is 679 days off, valued in seconds.
@@ -207,9 +207,9 @@ func TestLtsCellReportsTheScheduledDateWhenNotLtsYet(t *testing.T) {
 	}
 }
 
-func TestLtsCellReportsADashWhenLtsWillNeverApply(t *testing.T) {
-	if got := ltsCell(eolapi.Release{IsLts: false, LtsFrom: nil}); got != "-" {
-		t.Errorf("got %q, want -", got)
+func TestLtsCellIsEmptyWhenLtsWillNeverApply(t *testing.T) {
+	if got := ltsCell(eolapi.Release{IsLts: false, LtsFrom: nil}); got != "" {
+		t.Errorf("got %q, want nothing", got)
 	}
 }
 
@@ -299,7 +299,7 @@ func TestFetchProductDecodesTheNotYetLtsCase(t *testing.T) {
 	if r25.IsLts || r25.LtsFrom != nil {
 		t.Errorf("release 25 decoded wrong: %+v", r25)
 	}
-	if got := ltsCell(r25); got != "-" {
+	if got := ltsCell(r25); got != "" {
 		t.Errorf("release 25 LTS cell: got %q", got)
 	}
 }

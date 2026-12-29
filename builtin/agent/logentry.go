@@ -98,7 +98,7 @@ func entryPage(e agentlog.Entry, terse bool) view.KeyValue {
 		case "at":
 			value = e.At.In(timefmt.Zone()).Format("2006-01-02 15:04:05") + " (" + format.Ago(e.At) + ")"
 		}
-		if value != "" && value != dashed("") {
+		if value != "" {
 			add(value)
 		}
 	}

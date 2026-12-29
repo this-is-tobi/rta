@@ -33,7 +33,7 @@ func aptManager() manager {
 				if len(f) < 2 {
 					continue
 				}
-				current := "-"
+				current := ""
 				if i := strings.Index(line, "upgradable from: "); i >= 0 {
 					current = strings.TrimSuffix(line[i+len("upgradable from: "):], "]")
 				}
@@ -71,7 +71,7 @@ func dnfManager() manager {
 					continue
 				}
 				name, _, _ := strings.Cut(f[0], ".")
-				rows = append(rows, outdated{Manager: "dnf", Name: name, Current: "-", Latest: f[1]})
+				rows = append(rows, outdated{Manager: "dnf", Name: name, Latest: f[1]})
 			}
 			return rows, nil
 		},
@@ -123,7 +123,7 @@ func splitApkName(s string) (name, version string) {
 			return s[:i], s[i+1:]
 		}
 	}
-	return s, "-"
+	return s, ""
 }
 
 func pacmanManager() manager {

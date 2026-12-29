@@ -128,7 +128,7 @@ func TestUsageOfAnEmptyDirectory(t *testing.T) {
 	// something to show.
 	root := fixture(t, map[string]int{"empty.txt": 0})
 	tbl = run(t, runUsage, map[string]any{"path": root, "limit": 20}).(view.Table)
-	if got := rowFor(t, tbl, "empty.txt")[2]; got == "" || strings.Contains(got, "NaN") {
+	if got := rowFor(t, tbl, "empty.txt")[2]; got != "" {
 		t.Errorf("share of a zero total rendered as %q", got)
 	}
 }

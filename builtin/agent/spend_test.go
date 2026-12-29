@@ -206,8 +206,8 @@ func TestSpendSaysWhichModelsHaveNoPrice(t *testing.T) {
 
 	tbl := usagePageSections(t, nil)["spend"].(view.Table)
 	for model, shown := range map[string]string{"claude-unreleased-9": "claude-unreleased-9", "mirai/code": "mirai/code (own key)"} {
-		if row := rowWith(t, tbl, "Model", shown); row["Cost"] != "—" {
-			t.Errorf("%s costs %q, want —", model, row["Cost"])
+		if row := rowWith(t, tbl, "Model", shown); row["Cost"] != "" {
+			t.Errorf("%s costs %q, want nothing", model, row["Cost"])
 		}
 		var said []string
 		for _, w := range tbl.Warnings {
@@ -300,7 +300,7 @@ func TestByDayDrawsALinePerCLI(t *testing.T) {
 }
 
 // By day draws what the Spend total adds up and nothing more: a model the
-// table shows "—" for, because some of its calls have no price, is left out
+// table shows no cost for, because some of its calls have no price, is left out
 // of the lines as it is out of "at least $X", or the chart would sum above
 // the total beside it.
 func TestByDayLeavesOutWhatTheTotalLeavesOut(t *testing.T) {

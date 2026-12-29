@@ -298,7 +298,7 @@ func spendSection(fig spendFigures, rows []usage.Row, since time.Time, detail bo
 		}
 		cells := []view.Cell{view.Plain(labelOf(s.CLI)), view.Plain(model)}
 		if detail {
-			cells = append(cells, view.Plain(cmp.Or(projectName(s.Project), "—")))
+			cells = append(cells, view.Plain(projectName(s.Project)))
 		}
 		cells = append(cells,
 			tokenCell(s.Input), tokenCell(s.Write5m+s.Write1h), tokenCell(s.Read), tokenCell(s.Output))
@@ -308,7 +308,7 @@ func spendSection(fig spendFigures, rows []usage.Row, since time.Time, detail bo
 			priced = true
 			fromTable = fromTable || strings.HasPrefix(s.Applied.Source, "rta's table")
 		} else {
-			cells = append(cells, view.Plain("—"))
+			cells = append(cells, view.Plain(""))
 			unpriced = true
 			if w := [2]string{s.Model, s.Provider}; !warned[w] {
 				warned[w] = true
@@ -381,7 +381,7 @@ func noPrice(prices usage.Prices, k usage.Key) view.Error {
 // tokens it was worked out at.
 func pricesNote(s spendRow) string {
 	if !s.Priced {
-		return "—"
+		return ""
 	}
 	r := s.Applied.Rates
 	if r == (usage.Rates{}) {

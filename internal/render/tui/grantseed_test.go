@@ -149,7 +149,7 @@ func TestARowActionOnAChangedConnectionSeedsTheProfile(t *testing.T) {
 		Columns: []view.Column{{Name: "Capability"}, {Name: "Profile"}, {Name: "Agent"}, {Name: "Record"}},
 		Rows: [][]string{
 			{"kv.get", "staging (changed)", "claude", "any"},
-			{"kv.get", "—", "claude", "db"},
+			{"kv.get", "", "claude", "db"},
 		},
 	}
 	for _, a := range grantRowActions(t, m) {
@@ -198,7 +198,7 @@ func TestTheFormARowOpensRunsOnTheSeededGrant(t *testing.T) {
 }
 
 // A roster row is one grant, and n and x on it act on that grant alone. A
-// row whose record reads "any" and whose profile reads a dash names the
+// row whose record reads "any" and whose profile is empty names the
 // grant naming no record on the base connection, and seeding nothing for
 // those cells left revoke and renew selecting every record and every
 // connection: n extended each kv.get grant claude held. The row's actions
@@ -232,7 +232,7 @@ func TestARowActionOnARowNamingNoRecordActsOnThatGrantAlone(t *testing.T) {
 	for i := range tbl.Rows {
 		record, _ := cellNamed(tbl, tbl.Rows[i], "Record")
 		profile, _ := cellNamed(tbl, tbl.Rows[i], "Profile")
-		if record == "any" && profile == "—" {
+		if record == "any" && profile == "" {
 			row = i
 		}
 	}

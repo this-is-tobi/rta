@@ -423,8 +423,7 @@ func newPluginPruneCommand(opts *globalOpts) *cobra.Command {
 			var total int64
 			for _, p := range pruned {
 				if p.Unclear {
-					t.Rows = append(t.Rows, []string{p.Name, shortAll(p.Kept), "-",
-						"left alone: nothing says which version is current"})
+					t.Rows = append(t.Rows, []string{p.Name, shortAll(p.Kept), "none: nothing says which version is current", ""})
 					continue
 				}
 				total += p.Bytes
@@ -432,7 +431,7 @@ func newPluginPruneCommand(opts *globalOpts) *cobra.Command {
 			}
 			if copies > 0 {
 				total += copied
-				t.Rows = append(t.Rows, []string{"found on $PATH", "-", format.Count(copies, "private copy", "private copies"), format.Bytes(copied)})
+				t.Rows = append(t.Rows, []string{"found on $PATH", "", format.Count(copies, "private copy", "private copies"), format.Bytes(copied)})
 			}
 			t.Rows = append(t.Rows, []string{"total", "", "", format.Bytes(total)})
 			return renderView(cmd, opts, t)
@@ -1206,11 +1205,7 @@ func newPluginIndexCommand(opts *globalOpts) *cobra.Command {
 					// answer than the odd one.
 					shown = "unknown"
 				}
-				pinned := plugindist.IndexPin(cmd.Context(), ix)
-				if pinned == "" {
-					pinned = "—"
-				}
-				t.Rows = append(t.Rows, []string{ix.Name, shown, pinned,
+				t.Rows = append(t.Rows, []string{ix.Name, shown, plugindist.IndexPin(cmd.Context(), ix),
 					fmt.Sprint(len(listed)), fmt.Sprint(len(bad))})
 			}
 			if len(problems) == 0 {

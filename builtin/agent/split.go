@@ -109,7 +109,7 @@ func splitSection(fig spendFigures, rows []usage.Row, detail bool) (view.Section
 		for _, p := range cut.parts {
 			// A kind of token is in every call and has none of its own, and a
 			// search has no tokens.
-			calls, spent := view.Plain("—"), view.Plain("—")
+			calls, spent := view.Plain(""), view.Plain("")
 			if p.calls > 0 {
 				calls = view.Number(thousands(p.calls), float64(p.calls))
 			}

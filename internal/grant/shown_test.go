@@ -113,7 +113,7 @@ func TestARosterRecordReadsBackAsTheRecord(t *testing.T) {
 }
 
 // A connection reads back without the mark saying it changed, and the base
-// connection's dash as none.
+// connection, changed or not, as none.
 func TestARosterProfileReadsBackAsTheProfile(t *testing.T) {
 	for _, c := range []struct {
 		profile string
@@ -124,7 +124,7 @@ func TestARosterProfileReadsBackAsTheProfile(t *testing.T) {
 			t.Errorf("ProfileOfRoster(%q) = %q, %v; want %q", cell, back, ok, c.profile)
 		}
 	}
-	for _, cell := range []string{"", " (changed)"} {
+	for _, cell := range []string{"—", " (changed)"} {
 		if back, ok := ProfileOfRoster(cell); ok {
 			t.Errorf("ProfileOfRoster(%q) = %q, want it refused", cell, back)
 		}

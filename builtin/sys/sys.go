@@ -613,7 +613,8 @@ func runDisk(ctx context.Context, req plugin.Request) (view.View, error) {
 func diskRows(sized []mountAnswer) view.Table {
 	short := slices.ContainsFunc(sized, func(a mountAnswer) bool {
 		share, counted := inodeShare(a.part.Fstype, a.stat)
-		return counted && usageGrade(share) > gradeOK && neverFills(a.part) == ""
+		_, never := neverFills(a.part)
+		return counted && usageGrade(share) > gradeOK && !never
 	})
 	t := view.Table{Columns: []view.Column{
 		{Name: "Mount"},
@@ -629,9 +630,9 @@ func diskRows(sized []mountAnswer) view.Table {
 	t.Columns = append(t.Columns, view.Column{Name: "Status", Kind: view.KindStatus})
 	for _, a := range sized {
 		p, u := a.part, a.stat
-		why := neverFills(p)
-		use, inodes, status := view.Plain("—"), view.Plain("—"), view.Status(why, view.GradePlain)
-		if why == "" {
+		why, never := neverFills(p)
+		use, inodes, status := view.Plain(""), view.Plain(""), view.Status(why, view.GradePlain)
+		if !never {
 			share, counted := inodeShare(p.Fstype, u)
 			cell, _ := diskUsage(u.UsedPercent)
 			use = view.Number(cell, u.UsedPercent)

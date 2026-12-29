@@ -88,9 +88,9 @@ func TestARowForEachGrantTheRefusalsAskFor(t *testing.T) {
 	}
 	// How long ago is left to the clock: a busy machine takes a second to get here.
 	want := [][]string{
-		{"note.rm", "2", "claude", "—", "4"},
+		{"note.rm", "2", "claude", "", "4"},
 		{"kv.get", "wifi", "copilot", "prod", "3"},
-		{"kv.rename", "app/db-old", "claude", "—", "2"},
+		{"kv.rename", "app/db-old", "claude", "", "2"},
 	}
 	asked := func(row, want []string) bool {
 		last := len(row) - 1
@@ -215,17 +215,17 @@ func TestAnAgentsWordsAreDrawnAndHandedOnApart(t *testing.T) {
 	}
 }
 
-// A server given no name is a dash: what its client calls itself is nobody's to
+// A server given no name has none here: what its client calls itself is nobody's to
 // issue a grant to, and nothing else on the page is.
-func TestAServerWithNoNameIsADashAndNotWhatItsClientSays(t *testing.T) {
+func TestAServerWithNoNameHasNoneAndNotWhatItsClientSays(t *testing.T) {
 	isolate(t)
 	unnamed := refusedForAGrant("note.rm", "2")
 	unnamed.Agent, unnamed.Client = "", "claude-ai 0.1.0"
 	appendAll(t, unnamed)
 	tbl := neededGrants(t)
 	agent := slices.Index(headings(tbl), "Agent")
-	if got := tbl.Rows[0][agent]; got != "—" || tbl.Value(0, agent) != "" {
-		t.Errorf("the agent is %q valued %q, want a dash that hands on nothing", got, tbl.Value(0, agent))
+	if got := tbl.Rows[0][agent]; got != "" || tbl.Value(0, agent) != "" {
+		t.Errorf("the agent is %q valued %q, want an empty cell that hands on nothing", got, tbl.Value(0, agent))
 	}
 }
 

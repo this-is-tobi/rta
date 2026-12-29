@@ -351,7 +351,7 @@ func sessionTable(sessions []activity.Session, refs []string, projects projectNa
 			view.Plain(id),
 			view.Time(format.RelativeAt(s.Started, now), s.Started),
 			view.Plain(shortLabelOf(s.CLI)),
-			view.Plain(orDash(projects.of(s.Cwd))),
+			view.Plain(projects.of(s.Cwd)),
 			view.Count(s.Turns),
 			view.Count(s.Calls),
 		}
@@ -360,8 +360,8 @@ func sessionTable(sessions []activity.Session, refs []string, projects projectNa
 		}
 		cells = append(cells, []view.Cell{
 			failedCell(s),
-			view.Plain(orDash(did)),
-			view.Plain(orDash(modesOf(s))),
+			view.Plain(did),
+			view.Plain(modesOf(s)),
 			marks[i].cell(),
 			view.Time(last, s.Last),
 		}...)
@@ -370,7 +370,7 @@ func sessionTable(sessions []activity.Session, refs []string, projects projectNa
 			if s.Cwd != "" {
 				cwd = shownPath(env, s.Cwd)
 			}
-			cells = append(cells, view.Plain(orDash(cwd)), view.Plain(orDash(s.Model)))
+			cells = append(cells, view.Plain(cwd), view.Plain(s.Model))
 		}
 		t.Add(cells...)
 	}
@@ -788,12 +788,12 @@ func timeline(sf plugin.Surface, s activity.Session, of timelineOf, now time.Tim
 				subject = strings.TrimSpace(subject + ` "` + e.Title + `"`)
 			}
 		case activity.EventPrompt:
-			what, subject = "prompt", "—"
+			what = "prompt"
 			if e.Title != "" {
 				subject = `"` + e.Title + `"`
 			}
 		case activity.EventCall:
-			what, outcome = orDash(e.Kind), outcomeCell(e, of.rows[i], i >= open)
+			what, outcome = e.Kind, outcomeCell(e, of.rows[i], i >= open)
 			if !of.whole {
 				subject = doneBy(e)
 			}
@@ -824,7 +824,7 @@ func timeline(sf plugin.Surface, s activity.Session, of timelineOf, now time.Tim
 		row := []view.Cell{
 			view.Time(e.At.Local().Format(layout), e.At),
 			view.Plain(what),
-			view.Plain(orDash(subject)),
+			view.Plain(subject),
 			outcome,
 			took,
 		}
@@ -911,12 +911,12 @@ func tookText(d time.Duration) string {
 	return format.Duration(d)
 }
 
-// failedCell is a session's count of failed calls, or a dash when none is
+// failedCell is a session's count of failed calls, or nothing when none is
 // known to have failed and some ended without their CLI saying how: a 0 there
 // would claim that nothing failed.
 func failedCell(s activity.Session) view.Cell {
 	if s.Failed == 0 && s.Untold > 0 {
-		return view.Plain("—")
+		return view.Plain("")
 	}
 	return view.Count(s.Failed)
 }
@@ -1120,6 +1120,8 @@ func short(id string) string {
 	return id
 }
 
+// orDash is s in a sentence, or the mark for none. A cell with nothing in it is left empty:
+// what that is drawn as is the renderer's to say.
 func orDash(s string) string {
 	if s == "" {
 		return "—"

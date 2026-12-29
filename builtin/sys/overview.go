@@ -224,7 +224,8 @@ func fullestDisk(ctx context.Context) diskFact {
 		if lost.add(a) || a.err != nil || a.stat.Total == 0 {
 			continue
 		}
-		u, readOnly := a.stat, neverFills(a.part) != ""
+		u := a.stat
+		_, readOnly := neverFills(a.part)
 		if readOnly && !best.readOnly {
 			continue
 		}

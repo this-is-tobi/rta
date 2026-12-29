@@ -104,7 +104,7 @@ func TestSessionListShowsEachSessionsCost(t *testing.T) {
 		hookEvent(at, "claude", "bbbb2222-none", activity.EventSessionStart, nil))
 	claudeReplyIn(t, home, "aaaa1111-cost", at, "a", "claude-opus-5-5", map[string]any{"input_tokens": 1_000_000})
 	table := listSessions(t, nil)
-	for _, c := range []struct{ id, want string }{{"aaaa1111", "$4.00"}, {"bbbb2222", "—"}} {
+	for _, c := range []struct{ id, want string }{{"aaaa1111", "$4.00"}, {"bbbb2222", ""}} {
 		for i := range table.Rows {
 			if strings.HasPrefix(cell(t, table, i, "Session"), c.id) {
 				if got := cell(t, table, i, "Cost"); got != c.want {

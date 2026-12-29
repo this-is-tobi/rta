@@ -689,7 +689,7 @@ func TestOnAMacAllStillListsTheSealedRootWithItsOwnFigures(t *testing.T) {
 		rows[row[0]] = row[2:]
 	}
 	for mount, want := range map[string][]string{
-		"/":                    {"926.4 GiB", "11.7 GiB", "14.0 GiB", "—", "read-only"},
+		"/":                    {"926.4 GiB", "11.7 GiB", "14.0 GiB", "", "read-only"},
 		"/System/Volumes/Data": {"926.4 GiB", "865.5 GiB", "14.0 GiB", "98%", "ERROR >90%"},
 	} {
 		if !slices.Equal(rows[mount], want) {

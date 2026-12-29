@@ -55,10 +55,10 @@ func TestTheCostIsCutByCallerPromptAndKindOfToken(t *testing.T) {
 		{"caller", "subagents", "30", "33M", "$80.00", "80%"},
 		{"prompt", "up to 100K tokens", "10", "1.2M", "$20.00", "20%"},
 		{"prompt", "200K to 500K tokens", "30", "33M", "$80.00", "80%"},
-		{"tokens", "input", "—", "1M", "$10.00", "10%"},
-		{"tokens", "cache write", "—", "2.1M", "$30.00", "30%"},
-		{"tokens", "cache read", "—", "30M", "$30.00", "30%"},
-		{"tokens", "output", "—", "600K", "$30.00", "30%"},
+		{"tokens", "input", "", "1M", "$10.00", "10%"},
+		{"tokens", "cache write", "", "2.1M", "$30.00", "30%"},
+		{"tokens", "cache read", "", "30M", "$30.00", "30%"},
+		{"tokens", "output", "", "600K", "$30.00", "30%"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("rows:\n got %q\nwant %q", got, want)
@@ -193,7 +193,7 @@ func TestACutNothingIsKnownForIsLeftOut(t *testing.T) {
 	}
 }
 
-// The parts add up to the total Spend says over its table, so a model it shows "—" for is in
+// The parts add up to the total Spend says over its table, so a model it shows no cost for is in
 // neither, and the title says which one is missing.
 func TestTheCutsLeaveOutWhatTheTotalLeavesOut(t *testing.T) {
 	rows := twentyAndEighty()
@@ -221,7 +221,7 @@ func TestASearchIsAKindOfItsOwn(t *testing.T) {
 	row := usage.Row{Hour: time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC), Key: usage.Key{CLI: "claude", Model: "claude-opus-5-5"},
 		Counts: usage.Counts{Calls: 1, Output: 1_000_000, Searches: 1}}
 	got, _ := splitRows(usage.NewPrices(nil), []usage.Row{row}, false)
-	if len(got) != 2 || !slices.Equal(got[1], []string{"tokens", "web searches", "—", "—", "$0.01", "<1%"}) {
+	if len(got) != 2 || !slices.Equal(got[1], []string{"tokens", "web searches", "", "", "$0.01", "<1%"}) {
 		t.Errorf("rows %q, want the output and then the search", got)
 	}
 }

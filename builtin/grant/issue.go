@@ -807,19 +807,12 @@ func planTable(prepared []core.Grant, replaces []string) view.Table {
 		{Name: "Expires In", Kind: view.KindDuration}, {Name: "Budget"}, {Name: "Replaces"},
 	}}
 	for i, g := range prepared {
-		t.Add(view.Plain(g.Target), view.Plain(core.ShownRecord(g.Scope, "—")), view.Plain(dash(g.Profile)),
+		t.Add(view.Plain(g.Target), view.Plain(core.ShownRecord(g.Scope, "")), view.Plain(g.Profile),
 			view.Duration(format.Duration(g.Expires.Sub(g.Issued)), g.Expires.Sub(g.Issued)),
-			view.Plain(budgetLeft(g, g.Issued)), view.Plain(dash(replaces[i])))
+			view.Plain(budgetLeft(g, g.Issued)), view.Plain(replaces[i]))
 	}
 	t.Total = len(t.Rows)
 	return t
-}
-
-func dash(s string) string {
-	if s == "" {
-		return "—"
-	}
-	return s
 }
 
 func runRoles(_ context.Context, req plugin.Request, catalog func() []plugin.Capability) (view.View, error) {
@@ -847,7 +840,7 @@ func runRoles(_ context.Context, req plugin.Request, catalog func() []plugin.Cap
 		{Name: "Role"}, {Name: "From", Priority: 1}, {Name: "Agent"}, {Name: "TTL"}, {Name: "Grants", Whole: true},
 	}}
 	for _, s := range all {
-		t.Rows = append(t.Rows, []string{s.Name, sourceWord(s), dash(s.Role.Agent), windowWords(s), strings.Join(s.Role.Grants, "\n")})
+		t.Rows = append(t.Rows, []string{s.Name, sourceWord(s), s.Role.Agent, windowWords(s), strings.Join(s.Role.Grants, "\n")})
 		t.Warnings = append(t.Warnings, reachWarnings(catalog, s)...)
 	}
 	t.Total = len(t.Rows)

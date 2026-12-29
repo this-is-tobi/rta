@@ -174,11 +174,11 @@ func outdatedTable(l listing) view.Table {
 	}}
 	for _, r := range l.rows {
 		if r.Broken != "" {
-			t.Add(view.Plain(r.Manager), view.Plain(r.Name), view.Plain("-"), view.Plain("-"), view.Plain("fail "+r.Manager+": "+r.Broken), view.Plain("-"))
+			t.Add(view.Plain(r.Manager), view.Plain(r.Name), view.Plain(""), view.Plain(""), view.Plain("fail "+r.Manager+": "+r.Broken), view.Plain(""))
 			continue
 		}
 		if r.Pinned != "" {
-			t.Add(view.Plain(r.Manager), view.Plain(r.Name), view.Plain(r.Current), view.Plain(r.Latest), view.Plain("info pinned at "+r.Pinned), view.Plain("-"))
+			t.Add(view.Plain(r.Manager), view.Plain(r.Name), view.Plain(r.Current), view.Plain(r.Latest), view.Plain("info pinned at "+r.Pinned), view.Plain(""))
 			continue
 		}
 		m, _ := managerByName(r.Manager)
@@ -194,11 +194,11 @@ func outdatedTable(l listing) view.Table {
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		t.Add(view.Plain(n), view.Plain("-"), view.Plain("-"), view.Plain("-"), view.Plain("fail "+l.failed[n].Message), view.Plain("-"))
+		t.Add(view.Plain(n), view.Plain(""), view.Plain(""), view.Plain(""), view.Plain("fail "+l.failed[n].Message), view.Plain(""))
 	}
 	if len(t.Rows) == 0 {
 		for _, m := range l.present {
-			t.Add(view.Plain(m.name), view.Plain("-"), view.Plain("-"), view.Plain("-"), view.Plain("ok"), view.Plain("-"))
+			t.Add(view.Plain(m.name), view.Plain(""), view.Plain(""), view.Plain(""), view.Plain("ok"), view.Plain(""))
 		}
 	}
 	t.Total = len(t.Rows)

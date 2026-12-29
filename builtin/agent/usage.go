@@ -272,7 +272,7 @@ func runUsage(_ context.Context, req plugin.Request) (view.View, error) {
 			without.Pairs = append(without.Pairs, view.Pair{Key: r.CLI, Value: r.Note})
 			continue
 		}
-		used, resets, seen := view.Plain("—"), view.Plain("—"), view.Plain("—")
+		used, resets, seen := view.Plain(""), view.Plain(""), view.Plain("")
 		switch {
 		case r.State == plans.StateResetSince:
 			resets = view.Time("reset since "+format.ClockAt(r.Resets, now), r.Resets)

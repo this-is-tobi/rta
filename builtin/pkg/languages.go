@@ -103,7 +103,7 @@ func brokenVenvs(st status) []outdated {
 		rows = append(rows, outdated{Manager: "pipx", Name: name, Broken: line})
 	}
 	if len(rows) == 0 {
-		rows = append(rows, outdated{Manager: "pipx", Name: "-",
+		rows = append(rows, outdated{Manager: "pipx",
 			Broken: firstLine(st.reason, fmt.Sprintf("exited %d and said nothing on stderr", st.code))})
 	}
 	return rows

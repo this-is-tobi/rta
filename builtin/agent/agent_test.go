@@ -206,7 +206,7 @@ func TestShowSaysWhyThereIsNoPreviewRatherThanNothing(t *testing.T) {
 // A call that names no record reaches the queue with the empty one, which is
 // how the gate compares a call about the capability itself. Shown as a record
 // it read `("")` and `""` on every line a person answers by, while the grant it
-// would issue lists as `any` and the receipt as a dash.
+// would issue lists as `any` and the receipt as nothing.
 func TestACallNamingNoRecordIsNotShownAsAnEmptyOne(t *testing.T) {
 	isolate(t)
 	r := park(t, "kv.set", "")
@@ -216,8 +216,8 @@ func TestACallNamingNoRecordIsNotShownAsAnEmptyOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := v.(view.Table).Rows[0]
-	if got := row[2]; got != "—" {
-		t.Errorf("pending's record cell reads %q, want a dash", got)
+	if got := row[2]; got != "" {
+		t.Errorf("pending's record cell reads %q, want an empty cell", got)
 	}
 
 	v, err = run(t, "agent.show", map[string]any{"id": r.ID})
@@ -1295,14 +1295,14 @@ func TestTheLogShowsWhichCredentialAuthenticatedEachCall(t *testing.T) {
 	if got := cell(t, table, 1, "credential"); got != "gateway-token" {
 		t.Fatalf("credential column = %q, want the token label", got)
 	}
-	if got := cell(t, table, 0, "credential"); got != "—" {
-		t.Fatalf("credential column for a stdio call = %q, want the placeholder", got)
+	if got := cell(t, table, 0, "credential"); got != "" {
+		t.Fatalf("credential column for a stdio call = %q, want it empty", got)
 	}
 
 	// The full table keeps the column when nothing on this connection ever
-	// carried a bearer credential, as a dash: a shipper reads the field by
-	// name, and the compact listing is the one that leaves a column of dashes
-	// out (TestWhoColumnsJoinTheCompactLogOnlyWhenThereIsMoreThanOne).
+	// carried a bearer credential, empty: a shipper reads the field by name, and
+	// the compact listing is the one that leaves out a column that holds nothing
+	// (TestWhoColumnsJoinTheCompactLogOnlyWhenThereIsMoreThanOne).
 	isolate(t)
 	if err := agentlog.Append(agentlog.Entry{Cap: "sys.cpu", Outcome: agentlog.Ran, Auth: agentlog.Open}); err != nil {
 		t.Fatal(err)
@@ -1311,8 +1311,8 @@ func TestTheLogShowsWhichCredentialAuthenticatedEachCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cell(t, v.(view.Table), 0, "credential"); got != "—" {
-		t.Fatalf("credential column of a stdio-only record = %q, want it there as a dash", got)
+	if got := cell(t, v.(view.Table), 0, "credential"); got != "" {
+		t.Fatalf("credential column of a stdio-only record = %q, want it there and empty", got)
 	}
 }
 
@@ -1338,7 +1338,7 @@ func TestTheLogShowsTheRecordsEachCallNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	table := v.(view.Table)
-	for row, want := range []string{"—", strconv.Quote(padded), "a.local b.local"} {
+	for row, want := range []string{"", strconv.Quote(padded), "a.local b.local"} {
 		if got := cell(t, table, row, "record"); got != want {
 			t.Errorf("row %d record = %q, want %q", row, got, want)
 		}
@@ -1360,8 +1360,8 @@ func TestTheLogShowsTheRecordsEachCallNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cell(t, v.(view.Table), 0, "record"); got != "—" {
-		t.Fatalf("record column of a call that named none = %q, want it there as a dash", got)
+	if got := cell(t, v.(view.Table), 0, "record"); got != "" {
+		t.Fatalf("record column of a call that named none = %q, want it there and empty", got)
 	}
 }
 

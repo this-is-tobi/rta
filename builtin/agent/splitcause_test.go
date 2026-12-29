@@ -32,10 +32,10 @@ func TestTheCostIsCutByCause(t *testing.T) {
 	got, title := splitRows(roundPrices(), withCauses(), false)
 	got = slices.DeleteFunc(got, func(r []string) bool { return r[0] != "cause" })
 	want := [][]string{
-		{"cause", "first prompt of a session, 45K", "—", "90K", "$0.90", "1%"},
-		{"cause", "first prompt of a subagent, 18K", "—", "10M", "$10.50", "11%"},
-		{"cause", "sent again after a pause", "—", "500K", "$6.25", "6%"},
-		{"cause", "everything else", "—", "23M", "$82.35", "82%"},
+		{"cause", "first prompt of a session, 45K", "", "90K", "$0.90", "1%"},
+		{"cause", "first prompt of a subagent, 18K", "", "10M", "$10.50", "11%"},
+		{"cause", "sent again after a pause", "", "500K", "$6.25", "6%"},
+		{"cause", "everything else", "", "23M", "$82.35", "82%"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("rows:\n got %q\nwant %q", got, want)

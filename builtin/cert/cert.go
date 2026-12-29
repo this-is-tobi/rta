@@ -1159,7 +1159,7 @@ func unreachableRows(rows [][]string) int {
 func expiryRow(ctx context.Context, req plugin.Request, target string, within, timeout time.Duration) expiryResult {
 	chain, state, verr := expiryChain(ctx, req, target, timeout)
 	if verr != nil {
-		return expiryResult{cells: []string{textclean.Address(target), "-", "-", "ERROR: " + verr.Message}, failing: true}
+		return expiryResult{cells: []string{textclean.Address(target), "", "", "ERROR: " + verr.Message}, failing: true}
 	}
 	decider, status := gradeChain(chain, time.Now(), within)
 	// A retired protocol is the host's weakness, graded beside its
@@ -1301,8 +1301,8 @@ func runTLS(ctx context.Context, req plugin.Request) (view.View, error) {
 	return view.KeyValue{Pairs: []view.Pair{
 		{Key: "version", Value: protocolOf(state.Version)},
 		{Key: "cipher", Value: tls.CipherSuiteName(state.CipherSuite)},
-		{Key: "alpn", Value: orDash(state.NegotiatedProtocol)},
-		{Key: "server-name", Value: orDash(state.ServerName)},
+		{Key: "alpn", Value: state.NegotiatedProtocol},
+		{Key: "server-name", Value: state.ServerName},
 	}}, nil
 }
 
@@ -1323,13 +1323,6 @@ func orEmpty(dn string) string {
 		return "(empty)"
 	}
 	return dn
-}
-
-func orDash(s string) string {
-	if s == "" {
-		return "-"
-	}
-	return s
 }
 
 func humanUntil(t time.Time) string { return untilAt(t, time.Now()) }

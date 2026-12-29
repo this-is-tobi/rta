@@ -310,7 +310,7 @@ func suggestCyclesAt(ctx context.Context, req plugin.Request, base string) []str
 // and the duration is computed only from a date that parses. Both dates are
 // days, valued as days: the API gives no time and no zone for either.
 func gradeRow(r eolapi.Release, within time.Duration, now time.Time) []view.Cell {
-	eol, in := view.Plain("not announced"), view.Plain("-")
+	eol, in := view.Plain("not announced"), view.Plain("")
 	if r.EolFrom != nil {
 		eol = view.Plain(*r.EolFrom)
 		if eolDate, ok := eolapi.EolDate(r); ok {
@@ -339,7 +339,7 @@ func ltsCell(r eolapi.Release) string {
 	case r.LtsFrom != nil:
 		return "from " + *r.LtsFrom
 	default:
-		return "-"
+		return ""
 	}
 }
 

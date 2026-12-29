@@ -93,13 +93,13 @@ func showLine(names []string) string {
 	return "`rta hook install " + strings.Join(names, " ") + " --dry-run` shows the line that puts your plan's use there"
 }
 
-// statusLineCell is c's cell in the Status Line column: "—" for a CLI with no
+// statusLineCell is c's cell in the Status Line column: empty for a CLI with no
 // status line rta can be, or one not on this machine. One that is not rta's is a choice
 // and nothing to fix, as the doctor says of it (doctorStatusLine).
 func statusLineCell(env hook.Env, c hook.CLI, here bool, p hook.Params) view.Cell {
 	s, ok := c.StatusLineIn(env, p)
 	if !ok || !here {
-		return view.Plain("—")
+		return view.Plain("")
 	}
 	grade := view.GradeInfo
 	switch s.State {

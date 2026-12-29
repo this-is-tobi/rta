@@ -60,9 +60,9 @@ func TestAFilesystemNothingCanBeWrittenToIsNotGraded(t *testing.T) {
 	}
 	for i, want := range [][]string{
 		{"/", "ext4", "500.0 GiB", "200.0 GiB", "300.0 GiB", "40%", "ok"},
-		{"/mnt/installer", "iso9660", "4.0 GiB", "4.0 GiB", "0 B", "—", "read-only"},
-		{"/snap/core/1", "squashfs", "1.0 GiB", "1.0 GiB", "0 B", "—", "read-only"},
-		{"/dev", "devfs", "202.0 KiB", "202.0 KiB", "0 B", "—", "—"},
+		{"/mnt/installer", "iso9660", "4.0 GiB", "4.0 GiB", "0 B", "", "read-only"},
+		{"/snap/core/1", "squashfs", "1.0 GiB", "1.0 GiB", "0 B", "", "read-only"},
+		{"/dev", "devfs", "202.0 KiB", "202.0 KiB", "0 B", "", ""},
 		{"/run", "tmpfs", "2.0 GiB", "1.9 GiB", "148.0 MiB", "93%", "ERROR >90%"},
 	} {
 		if !slices.Equal(tbl.Rows[i], want) {
@@ -70,7 +70,7 @@ func TestAFilesystemNothingCanBeWrittenToIsNotGraded(t *testing.T) {
 		}
 		for col := range tbl.Columns {
 			graded := tbl.Grade(i, col) != view.GradePlain
-			if fills := want[5] != "—" && col >= 5; graded != fills {
+			if fills := want[5] != "" && col >= 5; graded != fills {
 				t.Errorf("%s: the cell %q is graded %q", want[0], tbl.Rows[i][col], tbl.Grade(i, col))
 			}
 		}
@@ -81,7 +81,7 @@ func TestAFilesystemNothingCanBeWrittenToIsNotGraded(t *testing.T) {
 }
 
 // Every inode of a snap is used, and that is no host short of inodes: the column is
-// there for a filesystem that can run out of them, and then an image has a dash in it.
+// there for a filesystem that can run out of them, and then an image has nothing in it.
 func TestAnImageWithNoInodeLeftIsNotShortOfThem(t *testing.T) {
 	onKernel(t, "linux")
 	noReadsUnderWay(t)
@@ -95,7 +95,7 @@ func TestAnImageWithNoInodeLeftIsNotShortOfThem(t *testing.T) {
 	if at < 0 {
 		t.Fatalf("columns = %+v, want the inodes of a root that is short of them", tbl.Columns)
 	}
-	for i, want := range []string{"97%", "—", "—", "—", "10%"} {
+	for i, want := range []string{"97%", "", "", "", "10%"} {
 		if row := tbl.Rows[i]; len(row) != len(tbl.Columns) || row[at] != want {
 			t.Errorf("row %d = %v, want inodes %s", i, row, want)
 		}
