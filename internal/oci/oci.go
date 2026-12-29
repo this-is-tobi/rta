@@ -44,11 +44,14 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/internal/redirect"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -70,7 +73,7 @@ type Ref struct {
 //
 // tagRe is compiled on first use; pinRef in internal/plugindist says why.
 var (
-	repoRe   = regexp.MustCompile(`^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*$`)
+	repoRe   = regexp.MustCompile(`^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*$`)
 	tagRe    = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`) })
 	digestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
@@ -93,8 +96,12 @@ type Client struct {
 	// Transport is net/http's own when nil. The registry, its realm and where a
 	// blob is stored are reached through it alike.
 	Transport http.RoundTripper
-	// Hint is what to do about a request that was not answered, the proxy's when nil.
-	Hint func(error) string
+	// Input is the caller's input that names what is read, for a refusal that is
+	// about it. "" where none does.
+	Input string
+	// Unanswered is the refusal of a request for asked that got no answer. The
+	// client's own when nil, which knows of a proxy's address and nothing else.
+	Unanswered func(asked string, err error) *view.Error
 
 	mu   sync.Mutex
 	held pass
@@ -123,11 +130,10 @@ func (c *Client) keep(p pass) {
 func (c *Client) scheme() string { return cmp.Or(c.Scheme, "https") }
 
 func (c *Client) unanswered(asked string, err error) *view.Error {
-	hint := proxyenv.Hint(err, "")
-	if c.Hint != nil {
-		hint = c.Hint(err)
+	if c.Unanswered != nil {
+		return c.Unanswered(asked, err)
 	}
-	return view.Errorf(c.Code, "reaching %s: %v", asked, redirect.Cause(asked, err)).WithHint(hint)
+	return view.Errorf(c.Code, "reaching %s: %v", asked, redirect.Cause(asked, err)).WithHint(proxyenv.Hint(err, ""))
 }
 
 // manifestCap bounds the JSON. A manifest is a few hundred bytes and this
@@ -291,12 +297,22 @@ func (c *Client) answer(resp *http.Response, target string, ref Ref) (*http.Resp
 			"%s will not serve %s anonymously", ref.Host, ref.Repo).
 			WithHint("rta sends no credential to a registry, so it reads public " +
 				"artifacts only — a private one has to be mirrored somewhere this " +
-				"machine may read, or published publicly")
+				"machine may read, or published publicly; a registry may answer the " +
+				"same for a name that nothing is published under").WithInput(c.Input)
 	case code == http.StatusNotFound:
-		return nil, view.Errorf(c.Code,
-			"%s has no %s at %s", ref.Host, ref.Repo, ref.Name).
+		what := ref.Repo
+		if ref.Name != "" {
+			what += " at " + ref.Name
+		}
+		return nil, view.Errorf(c.Code, "%s has no %s", ref.Host, what).
 			WithHint("registries answer an unauthorized read with 404 as readily as " +
-				"401, so this is either a wrong reference or one you may not see")
+				"401, so this is either a wrong reference or one you may not see").WithInput(c.Input)
+	case code == http.StatusTooManyRequests:
+		hint := "a registry counts the reads of everyone who sends no credential by their address, and answers again later"
+		if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && secs > 0 && secs < 7*24*3600 {
+			hint += ": it says in " + format.FormatDuration(time.Duration(secs)*time.Second)
+		}
+		return nil, view.Errorf(c.Code, "%s answers no more anonymous reads of %s for now", ref.Host, ref.Repo).WithHint(hint)
 	default:
 		return nil, view.Errorf(c.Code, "fetching %s: %s", target, resp.Status)
 	}
@@ -344,7 +360,7 @@ func (c *Client) issued(ctx context.Context, challenge string, ref Ref) (string,
 			"%s will not issue an anonymous pull token for %s: %s",
 			ref.Host, ref.Repo, redirect.Status(realm, resp)).
 			WithHint("rta sends no credential to a registry, so it reads public " +
-				"artifacts only")
+				"artifacts only").WithInput(c.Input)
 	}
 	var body struct {
 		Token       string `json:"token"`
