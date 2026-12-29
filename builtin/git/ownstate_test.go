@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/pathguard"
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // rta's own state is refused by name wherever it sits, and a name is not
@@ -181,5 +183,56 @@ func TestADataDirectoryMovedIntoTheWorkingTreeShowsNothingOfIt(t *testing.T) {
 	status := fmt.Sprint(table(t, runStatus, rs).Rows)
 	if strings.Contains(status, "backup/") || !strings.Contains(status, ".zshrc") {
 		t.Errorf("the status listed the moved directory, or not the change beside it: %s", status)
+	}
+}
+
+// Each file of a diff is put to the gate, and all of them as the many paths of one call, for
+// which where rta keeps its state is looked for once: for each it was most of what the gate
+// cost a diff of thousands.
+func TestADiffPutsItsFilesToTheGateAsTheManyPathsOfOneCall(t *testing.T) {
+	machineConfig(t, "")
+	dir, _ := testRepo(t)
+	asked := func(values map[string]any) (alone, among int) {
+		t.Helper()
+		g, err := pathguard.New(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := g.Bounds()
+		each := b.Each
+		b.Each = func(field, path string) (string, *view.Error) {
+			among++
+			return each(field, path)
+		}
+		text(t, runDiff, req(t, dir, values).WithConfinement(func(field, path string) (string, *view.Error) {
+			alone++
+			return g.Derived(field, path)
+		}).WithBounds(b).WithSurface(plugin.SurfaceMCP))
+		return alone, among
+	}
+	for name, values := range map[string]map[string]any{"what is uncommitted": nil, "a commit": {"commit": "HEAD"}} {
+		t.Run(name, func(t *testing.T) {
+			var alone [2]int
+			for i, files := range []int{1, 40} {
+				change := func(content string) {
+					for n := range files {
+						writeFile(t, dir, fmt.Sprintf("%d.txt", n), content)
+					}
+				}
+				change(fmt.Sprintf("%s, one of %d\n", name, files))
+				byGit(t, dir, "add", ".")
+				byGit(t, dir, "commit", "-q", "-m", "files")
+				if values == nil {
+					change("changed\n")
+				}
+				var among int
+				if alone[i], among = asked(maps.Clone(values)); among < files {
+					t.Errorf("%d files of a diff were put to the gate %d times", files, among)
+				}
+			}
+			if alone[0] != alone[1] {
+				t.Errorf("a diff of forty files put %d paths to the gate by themselves, and one of a file %d", alone[1], alone[0])
+			}
+		})
 	}
 }
