@@ -10,10 +10,10 @@ import (
 )
 
 // orphanedConfig lists the config locations that still name a plugin after
-// it is gone: `plugins.<ns>@<digest>` sections and profile entries. Named,
-// never removed — the config file is the operator's, may be shared across
-// machines, and `rta doctor` already reports orphans as problems; what an
-// uninstall owes is telling them at the moment they can still connect the
+// it is gone: `plugins.<ns>@<digest>` sections, the lines of `logins:` and
+// profile entries. Named, never removed — the config file is the operator's,
+// may be shared across machines, and `rta doctor` already reports orphans as
+// problems; what an uninstall owes is telling them at the moment they can still connect the
 // dots (found while walking the install path end to end: "nothing offered to clean it up
 // because nothing knew an uninstall had happened").
 func orphanedConfig(name string) []string {
@@ -25,6 +25,11 @@ func orphanedConfig(name string) []string {
 	for key := range cfg.Plugins {
 		if config.PluginNamespace(key) == name {
 			out = append(out, "plugins."+key)
+		}
+	}
+	for key := range cfg.Logins {
+		if config.PluginNamespace(key) == name {
+			out = append(out, "logins."+key)
 		}
 	}
 	for pname, p := range cfg.Profiles {

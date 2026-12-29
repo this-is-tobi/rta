@@ -148,6 +148,21 @@ func configProblems(reg *registry.Registry, path string, data []byte) []configPr
 		}
 		out = append(out, configProblem{Key: key, Line: lines[key], Text: text, Refused: refused})
 	}
+	logins, agreed := pluginconf.ResolveLogins(cfg, withTrust{reg})
+	for _, p := range agreed {
+		text := p.Reason
+		if p.Hint != "" {
+			text += " (" + p.Hint + ")"
+		}
+		// Refused is a call to a server of the line, which is made with the login it
+		// agrees to or not at all.
+		ns := config.PluginNamespace(p.Section)
+		refused := slices.ContainsFunc(logins.Unapplied(ns), func(server string) bool {
+			why, _ := logins.Withheld(ns, server)
+			return why == p
+		})
+		out = append(out, configProblem{Key: p.Heading(), Line: lines[p.Heading()], Text: text, Refused: refused})
+	}
 	for _, p := range profileProblems(profile.Check(cfg, withTrust{reg}), lines) {
 		p.Refused = true
 		out = append(out, p)

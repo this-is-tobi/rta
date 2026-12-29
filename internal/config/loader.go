@@ -186,6 +186,12 @@ func (c Config) clone() Config {
 			out.Plugins[k] = cloneValues(v)
 		}
 	}
+	if c.Logins != nil {
+		out.Logins = make(map[string][]string, len(c.Logins))
+		for k, servers := range c.Logins {
+			out.Logins[k] = slices.Clone(servers)
+		}
+	}
 	if c.Profiles != nil {
 		out.Profiles = make(map[string]Profile, len(c.Profiles))
 		for k, p := range c.Profiles {

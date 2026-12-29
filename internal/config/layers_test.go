@@ -107,6 +107,7 @@ func TestEachKindOfUnitIsRefusedTwice(t *testing.T) {
 		"theme":     "theme:\n  primary: \"#112233\"\n",
 		"role":      "roles:\n  day:\n    grants: [\"kv.get\"]\n",
 		"plugin":    "plugins:\n  pg:\n    limit: 5\n",
+		"login":     "logins:\n  github: [github.com]\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			layout(t, map[string]string{"config.yaml": text, "config.d/10-x.yaml": text})

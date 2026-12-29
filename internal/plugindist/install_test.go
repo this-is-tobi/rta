@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -524,6 +525,7 @@ func TestRemoveUninstallsAndNamesOrphans(t *testing.T) {
 	pin := "hello@" + rep.Digest[:12]
 	if err := config.Write(config.Config{
 		Plugins: map[string]map[string]any{pin: {"lang": "fr"}},
+		Logins:  map[string][]string{pin: {"git.example.com"}},
 		Profiles: map[string]config.Profile{
 			"staging": {Plugins: map[string]config.Connection{pin: {}}},
 		},
@@ -550,8 +552,8 @@ func TestRemoveUninstallsAndNamesOrphans(t *testing.T) {
 	if _, held := LockedFor("hello"); held {
 		t.Error("the lock entry survived remove")
 	}
-	want := []string{"plugins." + pin, "profiles.staging." + pin}
-	if len(removed.Orphans) != 2 || removed.Orphans[0] != want[0] || removed.Orphans[1] != want[1] {
+	want := []string{"logins." + pin, "plugins." + pin, "profiles.staging." + pin}
+	if !slices.Equal(removed.Orphans, want) {
 		t.Fatalf("orphans = %v, want %v", removed.Orphans, want)
 	}
 

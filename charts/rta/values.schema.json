@@ -507,6 +507,21 @@
           },
           "type": "array"
         },
+        "logins": {
+          "additionalProperties": {
+            "items": {
+              "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)*(:[0-9]+)?$",
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "description": "The servers your own calls of a plugin act on with the login another program holds: gh's for github, glab's for gitlab. The key is namespace@digest, the value the servers agreed to; the program is rta's to know and is not stated. Never used for an agent, and counts only in your own config file: a working-directory .rta.yaml may not state one.",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9-]*(@[0-9a-f]+)?$"
+          },
+          "type": "object"
+        },
         "output": {
           "description": "Default --output format when the flag is not given.",
           "enum": [

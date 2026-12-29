@@ -28,6 +28,7 @@
 package pluginconf
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -53,17 +54,102 @@ type Resolver struct {
 	// displaced is the namespaces a run gave another artifact than the one
 	// their section was matched to (Without).
 	displaced map[string]bool
+	// pins is what the sections were matched against, for the other block of the
+	// file that names an artifact and is read at each call (ResolveLogins).
+	pins Pins
 }
 
-// repinTail is what a hint about a section's pin adds for an installed plugin:
+// Origin is what is registered under namespace now, and whether anything is.
+func (r *Resolver) Origin(namespace string) (registry.Origin, bool) {
+	if r == nil || r.pins == nil {
+		return registry.Origin{}, false
+	}
+	return r.pins.Origin(namespace)
+}
+
+// block is one of the blocks of the file that name a plugin by its artifact, in the
+// words a problem with one of its headings is said in.
+type block struct {
+	// name is the block's key, and entry what one heading of it is.
+	name, entry string
+	// holds is what an entry says of the plugin.
+	holds string
+}
+
+var (
+	sectionBlock = block{name: "plugins", entry: "section", holds: "config"}
+	loginBlock   = block{name: "logins", entry: "line", holds: "login"}
+)
+
+// named is the plugin heading names and whether it is registered, with the problem
+// of one that does not name the artifact registered under it: nil is a heading whose
+// entry applies.
+//
+// One reading for both blocks, because what it decides is which bytes an operator's
+// statement was about, and two would disagree the day one was corrected.
+func (b block) named(cat Pins, heading string) (ns string, p *Problem, known bool) {
+	ns, pin, pinned := strings.Cut(heading, "@")
+	o, known := cat.Origin(ns)
+	problem := func(reason, hint string) *Problem {
+		return &Problem{Block: b.name, Section: heading, Reason: reason, Hint: hint}
+	}
+	switch {
+	case !known:
+		hint := "`rta plugin list` shows what is installed"
+		if a, ok := cat.(advising); ok {
+			if advice := a.MissingHint(ns); advice != "" {
+				hint = advice
+			}
+		}
+		return ns, problem(fmt.Sprintf("no plugin named %q is registered", ns), hint), false
+	case !o.External():
+		// Built-in. A pin would name an artifact that has no separate
+		// identity, so accepting one would imply a check that is not
+		// happening.
+		if pinned {
+			return ns, problem(fmt.Sprintf("%q is built in and has no artifact to pin", ns), "write it as `"+ns+":`"), true
+		}
+	case !pinned:
+		reason := fmt.Sprintf("%q is an installed plugin, so its %s must name the artifact it is for", ns, b.holds)
+		hint := "write it as `" + ns + "@" + o.Short() + ":`" + b.repinTail(ns, o)
+		if o.Dev {
+			reason = o.Called(ns) + " is not built in, so its " + b.holds + " must name the artifact it is for"
+			hint = o.Which(ns) + "; pin the " + b.entry + " to the build you install"
+		}
+		return ns, problem(reason, hint), true
+	case len(pin) < registry.MinPinLen:
+		// Below the floor every digest-prefix match shares
+		// (registry.MinPinLen): short enough to be cheap to grind, which
+		// turns "survives a rebuild without silently re-trusting a
+		// different artifact" — pinning's whole point — back into
+		// trusting whatever currently answers to the name. An empty pin
+		// is the extreme case of this, not a separate one.
+		return ns, problem(fmt.Sprintf("this pin for %q is too short to trust", ns),
+			o.Which(ns)+" — at least "+strconv.Itoa(registry.MinPinLen)+" hex characters"+b.repinTail(ns, o)), true
+	case !strings.HasPrefix(o.Digest, pin):
+		// A stale pin is the ordinary case after an upgrade, and saying
+		// which digest is installed is the whole point.
+		return ns, problem("this pin does not match "+o.Called(ns), o.Which(ns)+b.repinTail(ns, o)), true
+	}
+	return ns, nil, true
+}
+
+// repinTail is what a hint about an entry's pin adds for an installed plugin:
 // the command that writes the installed pin into the heading. Not for a build
-// made for one run, which no section should be pinned to, and which the same
+// made for one run, which no entry should be pinned to, and which the same
 // command, typed in that run, refuses.
-func repinTail(ns string, o registry.Origin) string {
+func (b block) repinTail(ns string, o registry.Origin) string {
 	if o.Dev {
 		return ""
 	}
-	return "; `rta config repin --plugin " + ns + "` points the section at it"
+	return "; `rta config repin --plugin " + ns + "` points the " + b.entry + " at it"
+}
+
+// unhonoured is the problem of an entry of a file nobody named.
+func (b block) unhonoured(heading string) Problem {
+	return Problem{Block: b.name, Section: heading,
+		Reason: "read from a working-directory config file, so it is not honoured",
+		Hint:   "set $RTA_CONFIG to name this file deliberately"}
 }
 
 // Problem is one stated thing rta could not honour, and what to do about it.
@@ -73,6 +159,8 @@ func repinTail(ns string, o registry.Origin) string {
 // not installed it yet, or is sharing one file across machines — and refusing
 // to start over it would make config a liability. `rta doctor` prints these.
 type Problem struct {
+	// Block is the key of the file Section stands under, "" for `plugins:`.
+	Block   string
 	Section string
 	// Key is the config key the problem is about, as the section states it,
 	// and "" for a problem with the section as a whole. What a caller finds the
@@ -87,15 +175,24 @@ type Problem struct {
 
 func (p Problem) String() string {
 	if p.Hint == "" {
-		return fmt.Sprintf("plugins.%s: %s", p.Section, p.Reason)
+		return fmt.Sprintf("%s: %s", p.Heading(), p.Reason)
 	}
-	return fmt.Sprintf("plugins.%s: %s (%s)", p.Section, p.Reason, p.Hint)
+	return fmt.Sprintf("%s: %s (%s)", p.Heading(), p.Reason, p.Hint)
 }
+
+// Heading is the line of the file the problem is about, as a key of it.
+func (p Problem) Heading() string { return cmp.Or(p.Block, sectionBlock.name) + "." + p.Section }
 
 // Origin is what Resolve needs to know about a namespace: where it came from,
 // and whether rta has heard of it at all. registry.Registry.Origin has this
 // shape, and so does mcp.Options.Origin — one accessor, three readers.
 type Origin func(namespace string) (registry.Origin, bool)
+
+// Pins is what an entry's pin is matched against: where each plugin came from, and
+// whether there is one. *registry.Registry is one.
+type Pins interface {
+	Origin(namespace string) (registry.Origin, bool)
+}
 
 // Catalogue is what Resolve reads of what is installed: where each plugin
 // came from, to match a section's pin, and what each declares, to hold a
@@ -103,7 +200,7 @@ type Origin func(namespace string) (registry.Origin, bool)
 // ones it refuses, whose keys an operator has as much reason to state (Unused).
 // *registry.Registry is one.
 type Catalogue interface {
-	Origin(namespace string) (registry.Origin, bool)
+	Pins
 	Plugins() []plugin.Plugin
 	RefusedBy(namespace string) []registry.Refused
 }
@@ -136,7 +233,7 @@ type advising interface {
 // where it stands and used by nothing until then (Unused).
 func Resolve(cfg config.Config, cat Catalogue) (*Resolver, []Problem) {
 	r := &Resolver{sections: map[string]map[string]any{}, headings: map[string]string{},
-		withheld: map[string]Problem{}, displaced: map[string]bool{}}
+		withheld: map[string]Problem{}, displaced: map[string]bool{}, pins: cat}
 	var problems []Problem
 
 	// Sorted, so `rta doctor` prints the same order twice running and a
@@ -171,9 +268,7 @@ func Resolve(cfg config.Config, cat Catalogue) (*Resolver, []Problem) {
 	// fixes nothing.
 	if !cfg.Trusted() {
 		for _, section := range names {
-			problems = append(problems, Problem{Section: section,
-				Reason: "read from a working-directory config file, so it is not honoured",
-				Hint:   "set $RTA_CONFIG to name this file deliberately"})
+			problems = append(problems, sectionBlock.unhonoured(section))
 		}
 		return r, problems
 	}
@@ -221,55 +316,14 @@ func Resolve(cfg config.Config, cat Catalogue) (*Resolver, []Problem) {
 		r.sections[ns], r.headings[ns] = flat, section
 	}
 	for _, section := range names {
-		ns, pin, pinned := strings.Cut(section, "@")
-		o, known := cat.Origin(ns)
+		ns, p, known := sectionBlock.named(cat, section)
 		switch {
-		case !known:
-			hint := "`rta plugin list` shows what is installed"
-			if a, ok := cat.(advising); ok {
-				if advice := a.MissingHint(ns); advice != "" {
-					hint = advice
-				}
-			}
-			problems = append(problems, Problem{Section: section,
-				Reason: fmt.Sprintf("no plugin named %q is registered", ns), Hint: hint})
-		case !o.External():
-			// Built-in. A pin would name an artifact that has no separate
-			// identity, so accepting one would imply a check that is not
-			// happening.
-			if pinned {
-				refuse(ns, Problem{Section: section,
-					Reason: fmt.Sprintf("%q is built in and has no artifact to pin", ns),
-					Hint:   "write it as `" + ns + ":`"})
-				continue
-			}
+		case p == nil:
 			apply(ns, section)
-		case !pinned:
-			reason := fmt.Sprintf("%q is an installed plugin, so its config must name the artifact it is for", ns)
-			hint := "write it as `" + ns + "@" + o.Short() + ":`" + repinTail(ns, o)
-			if o.Dev {
-				reason = o.Called(ns) + " is not built in, so its config must name the artifact it is for"
-				hint = o.Which(ns) + "; pin the section to the build you install"
-			}
-			refuse(ns, Problem{Section: section, Reason: reason, Hint: hint})
-		case len(pin) < registry.MinPinLen:
-			// Below the floor every digest-prefix match shares
-			// (registry.MinPinLen): short enough to be cheap to grind, which
-			// turns "survives a rebuild without silently re-trusting a
-			// different artifact" — pinning's whole point — back into
-			// trusting whatever currently answers to the name. An empty pin
-			// is the extreme case of this, not a separate one.
-			refuse(ns, Problem{Section: section,
-				Reason: fmt.Sprintf("this pin for %q is too short to trust", ns),
-				Hint:   o.Which(ns) + " — at least " + strconv.Itoa(registry.MinPinLen) + " hex characters" + repinTail(ns, o)})
-		case !strings.HasPrefix(o.Digest, pin):
-			// A stale pin is the ordinary case after an upgrade, and saying
-			// which digest is installed is the whole point.
-			refuse(ns, Problem{Section: section,
-				Reason: "this pin does not match " + o.Called(ns),
-				Hint:   o.Which(ns) + repinTail(ns, o)})
+		case known:
+			refuse(ns, *p)
 		default:
-			apply(ns, section)
+			problems = append(problems, *p)
 		}
 	}
 	// A plugin with a section that applied is not withheld for a second one
@@ -369,6 +423,7 @@ func (r *Resolver) Without(namespace string) *Resolver {
 		headings:  make(map[string]string, len(r.headings)),
 		withheld:  make(map[string]Problem, len(r.withheld)),
 		displaced: map[string]bool{namespace: true},
+		pins:      r.pins,
 	}
 	for ns, section := range r.sections {
 		if ns != namespace {
