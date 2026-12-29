@@ -3,7 +3,6 @@ package audit
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	stdnet "net"
@@ -15,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/this-is-tobi/rta/builtin/internal/certname"
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/builtin/internal/viaproxy"
 	"github.com/this-is-tobi/rta/builtin/internal/x509check"
@@ -395,7 +395,8 @@ func auditTLS(r *findings.Report, state *tls.ConnectionState, host string) {
 		r.Add(grpTransport, "cert-expiry", findings.OK, fmt.Sprintf("valid until %s (%dd)",
 			leaf.NotAfter.Format("2006-01-02"), format.DaysBetween(time.Now(), leaf.NotAfter)), refCertValidation)
 	}
-	r.Add(grpTransport, "cert-signature", sigAlgGrade(leaf.SignatureAlgorithm), leaf.SignatureAlgorithm.String(), refWeakCrypto)
+	signature := certname.Signature(leaf)
+	r.Add(grpTransport, "cert-signature", sigAlgGrade(signature), signature, refWeakCrypto)
 }
 
 // cipherGrade favors AEAD suites (GCM, ChaCha20-Poly1305) — TLS 1.3 offers
@@ -418,10 +419,11 @@ func cipherGrade(id uint16) string {
 }
 
 // sigAlgGrade flags a certificate signed with a broken or deprecated hash —
-// SHA-1 collisions have been practical since 2017, MD5/MD2 far longer.
-func sigAlgGrade(alg x509.SignatureAlgorithm) string {
-	switch alg {
-	case x509.MD2WithRSA, x509.MD5WithRSA, x509.SHA1WithRSA, x509.DSAWithSHA1, x509.ECDSAWithSHA1:
+// SHA-1 collisions have been practical since 2017, MD5/MD2 far longer. By name,
+// since crypto/x509 has no SignatureAlgorithm for an MD2 certificate it parses.
+func sigAlgGrade(name string) string {
+	switch name {
+	case "MD2-RSA", "MD5-RSA", "SHA1-RSA", "DSA-SHA1", "ECDSA-SHA1":
 		return findings.Fail
 	default:
 		return findings.OK

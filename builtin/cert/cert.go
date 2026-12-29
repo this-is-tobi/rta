@@ -696,7 +696,7 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 		{Key: "not-after", Value: leaf.NotAfter.Format(time.RFC3339)},
 		{Key: "expires-in", Value: humanUntil(leaf.NotAfter)},
 		{Key: "sha256", Value: hex.EncodeToString(sum[:])},
-		{Key: "sig-alg", Value: signatureOf(leaf)},
+		{Key: "sig-alg", Value: certname.Signature(leaf)},
 		{Key: "public-key", Value: publicKeyOf(leaf)},
 	}
 	pairs = append(pairs, usagePairs(leaf)...)

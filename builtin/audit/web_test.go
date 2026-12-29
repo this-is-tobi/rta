@@ -1,9 +1,11 @@
 package audit
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -1189,6 +1191,45 @@ func TestAHostGivenWithAPasswordIsRefusedWithoutIt(t *testing.T) {
 	for _, host := range given {
 		if _, mail := mailDomain(host); mail == nil || strings.Contains(mail.Message+mail.Hint, word) || !strings.Contains(mail.Message, "***") {
 			t.Errorf("%q for a mail domain: %v", host, mail)
+		}
+	}
+}
+
+// crypto/x509 has no name for some signatures and printed 0 for them, graded ok,
+// the oldest and weakest of them among those.
+func TestASignatureGoDoesNotKnowIsNamedAndGraded(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "k"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(90 * 24 * time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// SHA256-RSA's identifier, whose last byte says which RSA signature it is.
+	const sha256RSA = "\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0b"
+	for _, c := range []struct {
+		last         byte
+		name, status string
+	}{
+		{0x02, "MD2-RSA", findings.Fail},
+		{0x05, "SHA1-RSA", findings.Fail},
+		{0x0e, "SHA224-RSA", findings.OK},
+		{0x0b, "SHA256-RSA", findings.OK},
+	} {
+		other := append([]byte(sha256RSA[:len(sha256RSA)-1]), c.last)
+		leaf, err := x509.ParseCertificate(bytes.ReplaceAll(der, []byte(sha256RSA), other))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := &findings.Report{}
+		auditTLS(r, &tls.ConnectionState{Version: tls.VersionTLS13, PeerCertificates: []*x509.Certificate{leaf}}, "k")
+		if f := mustFind(t, r, "cert-signature"); f.Detail != c.name || f.Status != c.status {
+			t.Errorf("cert-signature = %s %q, want %s %q", f.Status, f.Detail, c.status, c.name)
 		}
 	}
 }
