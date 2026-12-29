@@ -525,7 +525,7 @@ func TestAKeyThatKeepsLookingIsLoggedOnce(t *testing.T) {
 		h.ServeHTTP(answered, httptest.NewRequest(http.MethodPost, "/operator/v1/call", bytes.NewReader(body)))
 		return answered.Code
 	}
-	said := func(verb string) int { return strings.Count(log.String(), "called "+verb+"\n") }
+	said := func(verb string) int { return strings.Count(log.String(), `called "`+verb+"\"\n") }
 	for range 3 {
 		call(operator.VerbStatus, nil)
 		call(operator.VerbLockList, nil)

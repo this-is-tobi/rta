@@ -70,6 +70,39 @@ func TestAStrangerWritesNoMoreThanALineOfTheOperatorLog(t *testing.T) {
 	}
 }
 
+// A key that is enrolled says its verb there too, a read-only or a locked one's included:
+// one line, however long the verb is and whatever is in it, for the call and for a replay
+// of it by anybody who saw it go by.
+func TestAnEnrolledKeysVerbIsOneLineOfTheLog(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	signer, roster := enrolledAs(t, "dash", " role=read")
+	var log strings.Builder
+	const url = "https://staging.example/rta"
+	h := NewOperatorHandler(OperatorConfig{Roster: roster, URL: url, Agent: "staging", Stderr: &log})
+	post := func(path string, body []byte) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader(string(body))))
+		return w
+	}
+	for _, verb := range []string{longWord, "status\nrta: operator: tobi (0a1b2c3d) called lock.rm"} {
+		var minted struct{ Nonce string }
+		if err := json.Unmarshal(post("/operator/v1/challenge", nil).Body.Bytes(), &minted); err != nil {
+			t.Fatal(err)
+		}
+		env, err := json.Marshal(signer.Sign(url, minted.Nonce, verb, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, says := range []string{"dash (" + signer.Fingerprint() + ") called ", "nonce already spent"} {
+			log.Reset()
+			post("/operator/v1/call", env)
+			if log.Len() > longestLine || strings.Count(log.String(), "\n") != 1 || !strings.Contains(log.String(), says) {
+				t.Errorf("a verb of %d bytes put %d in the log, want one line that says %s: %.300s", len(verb), log.Len(), says, log.String())
+			}
+		}
+	}
+}
+
 // Nor does a token nobody has checked, whose header and claims go-oidc quotes in its
 // reasons, nor one the issuer signed for somebody the operator did not allow.
 func TestARefusedTokenWritesNoMoreThanALineOfTheLog(t *testing.T) {
