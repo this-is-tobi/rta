@@ -96,7 +96,7 @@ func only(file *ast.File) (ast.Node, error) {
 
 // Refused tells what this package will not read from what the parser could not.
 func Refused(err error) bool {
-	for _, refused := range []error{ErrAnchors, ErrNesting, ErrPaths, ErrLeft, ErrRuns, ErrTags, ErrTokens, ErrDocuments} {
+	for _, refused := range []error{ErrAnchors, ErrNesting, ErrPaths, ErrLeft, ErrRuns, ErrTabs, ErrTags, ErrTokens, ErrDocuments} {
 		if errors.Is(err, refused) {
 			return true
 		}

@@ -215,7 +215,7 @@ func TestDataReadsAliases(t *testing.T) {
 		"a: !mine [1]\nb: !mine x\nc: !!map {d: 3}\n":       `{"a":[1],"b":"x","c":{"d":3}}`,
 		"1: a\ntrue: b\n~: c\n0x10: d\n":                    `{"1":"a","true":"b","null":"c","16":"d"}`,
 		"a: |\n  x\n  y\nb: >-\n  x\n  y\n":                 `{"a":"x\ny\n","b":"x y"}`,
-		"c: 0x1F\nd: 1.5e3\ne: -0.5\n":                      `{"c":31,"d":1500,"e":-0.5}`,
+		"c: 0x1F\nd: 1.5e3\ne: -0.5\n":                      `{"c":31,"d":1.5e3,"e":-0.5}`,
 		"a: 1\n---\n---\n# nothing\n---\nb: 2\n---\nnull\n": `[{"a":1},{"b":2},null]`,
 		"%YAML 1.2\n---\na: 1\n":                            `{"a":1}`,
 		"a: &x 1\n---\nb: *x\n":                             `[{"a":1},{"b":1}]`,

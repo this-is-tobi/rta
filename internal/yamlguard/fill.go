@@ -1,6 +1,7 @@
 package yamlguard
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -21,7 +22,8 @@ import (
 //
 // What it makes of the tokens has to be what it would have made of the text,
 // so whatever is not certain here is left to it (leave), and the tests hold the
-// two to the same tree over text of every kind. Two things are refused that were
+// two to the same tree over text of every kind, but for the two places where it
+// reads what YAML does not say (takes). Two things are refused that were
 // not: a name on its own in braces, given twice, which with a colon it says of
 // any key, and a tag it would lose what comes next over (swallows).
 
@@ -31,6 +33,8 @@ type missing struct {
 	what what
 	by   *token.Token
 	at   int
+	// own is one the parser would not have put there (nesting.takes).
+	own bool
 }
 
 type what int
@@ -42,6 +46,9 @@ const (
 	aColon
 	// aDefault is what the tag by stands for with no value after it.
 	aDefault
+	// aBlank is that where `!!` has another meaning, and the parser reads what
+	// comes after any tag as a text, a null too.
+	aBlank
 	// anEnd stops the parser's recursion. Reading a block mapping, it goes into
 	// itself for the next key, and comes back at a closing brace in the column
 	// of the keys, which it passes over: the end of a flow mapping written under
@@ -65,6 +72,9 @@ func (m missing) token() *token.Token {
 	case aDefault:
 		at.Column++
 		return empty[token.ReservedTagKeyword(m.by.Value)].token(&at)
+	case aBlank:
+		at.Column++
+		return empty[token.StringTag].token(&at)
 	}
 	at.Column++
 	tk := token.New("null", " null", &at)
@@ -322,6 +332,65 @@ func (n *nesting) emptyTag(i int, of entry) {
 	default:
 		n.add(aDefault, tag, i)
 	}
+}
+
+// taker is what the parser would give the next thing for its value, whatever that is.
+type taker int
+
+const (
+	aTag taker = iota + 1
+	aDash
+)
+
+// takes is what stands before tk with no value and would take tk for it, to the
+// parser and not to YAML: prev is the token before, and of the key or the dash it
+// belongs to.
+//
+// A tag takes the next thing wherever that stands, so one with nothing after it
+// (`emoji: !!python/name:a.b` in the settings of a documentation site, `ports:
+// !reset` in a Compose file) took every key below it into itself; and a dash takes
+// a key in its own column, so a blank last item of a list that is not indented
+// took the rest of the mapping that the list is in. Neither is refused, and what
+// is read is another document than the one that was written. These are the only
+// places where what is filled in is not what the parser would have put there.
+func (n *nesting) takes(tk, prev *token.Token, of entry) taker {
+	if of.mark == nil || tk.Position.Line == prev.Position.Line || tk.Type == token.MappingValueType {
+		// The last of these begins no value.
+		return 0
+	}
+	same, inList := tk.Position.Column == of.column, of.dash == of.column
+	ends := tk.Position.Column < of.column || same && (inList || tk.Type != token.SequenceEntryType)
+	by := aTag
+	switch tag := token.ReservedTagKeyword(prev.Value); {
+	case n.marks == 0, n.marks == 1 && prev.Type == token.AnchorType:
+		// Without a tag the parser goes by the column, but for this one.
+		by, ends = aDash, same && inList && tk.Type != token.SequenceEntryType && (n.marks > 0 || prev == of.mark)
+	case tag == token.SequenceTag, tag == token.OrderedMapTag:
+		// The parser takes these for a list with nothing in it.
+		return 0
+	case prev.Position.Column <= of.column:
+		return 0
+	}
+	if !ends || slices.ContainsFunc(n.open, func(l level) bool { return l.flow }) {
+		// In brackets the lines and the columns say nothing.
+		return 0
+	}
+	return by
+}
+
+// emptied puts what stands for no value before the token at an index: after a
+// tag, or after the dash whose item is blank. Not by add, for either takes what
+// comes next whatever is odd before it.
+func (n *nesting) emptied(mark *token.Token, at int) {
+	what := aNull
+	if mark.Type == token.TagType {
+		if _, has := empty[token.ReservedTagKeyword(mark.Value)]; n.retagged {
+			what = aBlank
+		} else if has {
+			what = aDefault
+		}
+	}
+	n.missing = append(n.missing, missing{what: what, by: mark, at: at, own: true})
 }
 
 // redefinesTags reports whether the directive at an index gives `!!` another
