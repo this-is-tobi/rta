@@ -1,6 +1,7 @@
 package git
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/binary"
 	"errors"
@@ -94,7 +95,8 @@ func (s onDisk) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbing.
 	return o, nil
 }
 
-// Index is the index as go-git reads it, where its paths take no more than this reads.
+// Index is the index as go-git reads it, a sparse one in full (inFull), where its paths take
+// no more than this reads.
 func (s onDisk) Index() (_ *index.Index, err error) {
 	idx := &index.Index{Version: 2}
 	fs := s.Filesystem()
@@ -127,13 +129,21 @@ func (s onDisk) Index() (_ *index.Index, err error) {
 		}
 		content = bytes.NewReader(all)
 	}
-	err = index.NewDecoder(content).Decode(idx)
+	// The one the decoder reads through, so that what it leaves is still to be read.
+	left := bufio.NewReader(content)
+	err = index.NewDecoder(left).Decode(idx)
 	switch {
 	case errors.Is(err, index.ErrInvalidChecksum) && hasNoChecksum(f):
 		// The checksum is the last of the file, so all that comes before it was read.
 	case errors.Is(err, index.ErrUnknownExtension):
-		return nil, errIndexNotWhole
+		// As are all the entries, which come before what it does not know.
+		if err := sparseAlone(f, left); err != nil {
+			return nil, err
+		}
 	case err != nil:
+		return nil, err
+	}
+	if idx.Entries, err = s.inFull(idx.Entries); err != nil {
 		return nil, err
 	}
 	paths := 0
@@ -146,13 +156,11 @@ func (s onDisk) Index() (_ *index.Index, err error) {
 }
 
 // errIndexNotWhole is why an index is not read that git marks as one that cannot be read
-// without its other half (link), or that has a directory in place of the files in it (sdir):
-// the two extensions a reader may not pass over.
-var errIndexNotWhole = errors.New("its index is a split or a sparse one, which this reader does not read")
+// without its other half (link).
+var errIndexNotWhole = errors.New("its index is a split one, which this reader does not read")
 
 // indexWayOut is what can be done about one.
-const indexWayOut = "`git update-index --no-split-index` writes a split one whole, and " +
-	"`git sparse-checkout reapply --no-sparse-index` a sparse one; git.log and git.branches answer here either way"
+const indexWayOut = "`git update-index --no-split-index` writes it whole; git.log and git.branches answer here either way"
 
 // hasNoChecksum reports whether the index in f ends in zeros where its checksum goes, which
 // is how git writes one that index.skipHash, or feature.manyFiles, has it write without. git

@@ -160,8 +160,7 @@ func (s lostTrees) refusal(what string) *view.Error {
 		return nil
 	}
 	return view.Errorf(treeTooLarge, "%s: a commit has %s", what, errTreeEntries).
-		WithHint(fmt.Sprintf("it compares %d files and directories, and one held many times over counts each time; "+
-			"git.log and git.branches answer here either way", maxTreeEntries))
+		WithHint(treeTooLargeWayOut())
 }
 
 func (s lostTrees) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbing.EncodedObject, error) {
