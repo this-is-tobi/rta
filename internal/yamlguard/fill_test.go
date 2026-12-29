@@ -119,7 +119,7 @@ func TestWhatIsFilledInIsWhatTheParserWouldHave(t *testing.T) {
 		"  a:\n!t b: 1\n", "? !!map a\nb: 1\n", "&x ? \n  >\n : a: 1", "{\na: 1\n:}", "[x\ny:\n]", "%TAG !! !x\n---\n[!!int, !!int, 1]\n",
 		"{? !!int\"q\": ...\n\n  k5:\n}", "a: 1\n<<: \n  k2:\n!t k4:\n", "[!!map a\n  b:\n]", "[\na:\n&x !!str, ]", "[!t &x !!int, 1]",
 		"{? a\n&x !!null\n : }", "{!!str, a}", "{!t !u, a}", "[? !t, ? !!int, 1]", "a: !!str &x b\nc:\nd:\ne:\nf: 1\n",
-		"& :", "&", "* :", "{& : 1}", "[&]", "? &", "&x", "!t", "a: &", "- *",
+		"& :", "&", "* :", "{& : 1}", "[&]", "? &", "a: &", "- *",
 		"? *\n? 0", "? *\r? 0", "q:\n &|\nz:\ny:", "p:\nq:\n*|\n:", "q:\n0: {7:\n-\n0:\n}\ny:", "o:\n  2:\nb:\n4: !!seq\n  5:\n7:",
 	} {
 		if got, want := asFilled(text), asGiven(text); got != want {
@@ -164,6 +164,35 @@ func TestATagOrADashWithNoValueTakesNothing(t *testing.T) {
 		"%TAG !! !x\n---\na: !!int\nb: 1\nc: 2\n": `a:"" b:1 c:2`,
 		"%TAG !! !x\n---\na: !y\nb: 1\n":          `a:"" b:1`,
 		"%TAG !! !x\n---\na:\n- !!int\nb: 1\n":    `a:[""] b:1`,
+		// The marks in either order.
+		"a: !x &k\nb: 1\n":        "a:null b:1",
+		"a: !!str &k\nb: 1\n":     `a:"" b:1`,
+		"a: !!null &k\nb: 1\n":    "a:null b:1",
+		"- !!int &k\n- 1\n":       "[0 1]",
+		"a: !!bool &k\n...\n":     "a:false",
+		"a:\n  b: !x &k\nc: 1\n":  "a:{b:null} c:1",
+		"a:\n- !!str &k\n!t b: 1": `a:[""] b:1`,
+		// In brackets, where a comma or the bracket is what comes next.
+		"[!x , !!str , &k , &l !x , !x &m , !!str &n , 1]":     `[null "" null null null "" 1]`,
+		"[[!x ], [!!str ], [&k ], [&l !!str ], [!!str &m ]]":   `[[null] [""] [null] [""] [""]]`,
+		"{a: !x , b: !!str , c: &k , d: &l !x , e: !!int &m }": `a:null b:"" c:null d:null e:0`,
+		"{a: !!str }":                  `a:""`,
+		"{a: {b: !x }, c: !!bool\n}":   "a:{b:null} c:false",
+		"[a: !x , b: &k ]":             "[{a:null} {b:null}]",
+		"[\na: !x\n]":                  "[{a:null}]",
+		"[!!foo , 1]":                  "[null 1]",
+		"[1, !!seq ]":                  "[1 []]",
+		"%TAG !! !x\n---\n[1, !!int ]": `[1 ""]`,
+		// A key after a ?.
+		"? !!str\n": `:null`, "{? !x , ? &k !!str , ? !!int &m }": "null:null :null 0:null",
+		// At the end of the text, with a line break or without.
+		"a: !!bool\n": "a:false", "a: !!bool": "a:false", "a: !!str # why\n": `a:""`, "a: !!str": `a:""`, "a:\t!!str": `a:""`, "é: &k !!str": `é:""`,
+		"a: !x &k\n": "a:null", "a: &k !x": "a:null", "a: &k\n": "a:null", "a: &k": "a:null", "- 1\n- !!str &k": `[1 ""]`,
+		"!!str": `""`, "&k": "null", "a: !!map\n": "a:null", "a: !!seq\n": "a:null",
+		"%TAG !! !x\n---\na: !!int\n": `a:""`,
+		"a: &k !x\n...\n":             "a:null",
+		// The last word is a text's, though a tag is written like it.
+		"a: b !!str": `a:"b !!str"`, "a: |\n  !!str": `a:"!!str"`, "[b !x]": `["b !x"]`, "{a: 'b !x'}": `a:"b !x"`, "a: 1 # !x": "a:1", "a: b\t!x": `a:"b\t!x"`,
 	} {
 		var v any
 		if err := Unmarshal([]byte(text), &v, yaml.UseOrderedMap()); err != nil && !errors.Is(err, ErrAnchors) {
@@ -183,10 +212,56 @@ func TestATagOrADashWithNoValueTakesNothing(t *testing.T) {
 		t.Error("a second colon was read as a mapping under the tag before it")
 	}
 	// Which mapping this is of is not for rta to say.
-	for _, text := range []string{"a: !x !y\nb: 1\n", "a: !x &k\nb: 1\n", "a: &k !x !y\nb: 1\n"} {
+	for _, text := range []string{"a: !x !y\nb: 1\n", "a: !!map &k\nb: 1\n", "a: &k !x !y\nb: 1\n", "a: !x &k !y\nb: 1\n"} {
 		if _, err := Parse([]byte(text)); !errors.Is(err, ErrTags) {
 			t.Errorf("%q: %v, want ErrTags", text, err)
 		}
+	}
+}
+
+// What a tag or an anchor in brackets is not the end of, or not alone at, is the
+// parser's to refuse as it did.
+func TestABlankInBracketsIsOnlyFilledInWhereItIsOne(t *testing.T) {
+	for _, text := range []string{"[!!map , 1]", "{a: !!map }", "{!x }", "{&k , a: 1}", "[!x", "[1, &k", "a: !x ]\n", "[& , 1]", "a: 'x' !!str", "a: !!str\tx"} {
+		if file, err := ParseWithAliases([]byte(text), unbounded); err == nil {
+			t.Errorf("%q is read as %s", text, treeOf(file, nil))
+		}
+	}
+}
+
+// **The last tag is read with a line break after it or without.** The lexer drops
+// the one without, and what only looks like a tag, in a text or a comment, is not
+// one more.
+func TestATagThatEndsTheTextIsATag(t *testing.T) {
+	last := func(text string) string {
+		tokens := tokenize(text)
+		if len(tokens) == 0 || tokens[len(tokens)-1].Type != token.TagType {
+			return fmt.Sprint(len(tokens), " and no tag")
+		}
+		tag := tokens[len(tokens)-1]
+		return fmt.Sprintf("%d and %s on line %d", len(tokens), tag.Value, tag.Position.Line)
+	}
+	before := []string{"", "a ", "'a ", "\"a ", "# ", "[a ", "{a: ", "[ ", "&k ", "- ", "|\n  ", ">-\n a\n\n ", "*k ", "? ", "\"\\x41 ", "\r\n", "é "}
+	words := []string{"!x", "!!str", "!", "!x]", "!x\"", "!x'", "!x:", "!x,y", "!é", "!<tag:a,b>", "![[", "!#", "!{"}
+	tags := 0
+	for seed := range uint64(4000) {
+		r := rand.New(rand.NewPCG(seed, 29))
+		// The lexer counts some of the lines that end in both marks twice.
+		text := strings.ReplaceAll(anyText(r)+[]string{"", " ", "\n"}[r.IntN(3)]+before[r.IntN(len(before))], "\r", "")
+		if strings.Trim(text[max(len(text)-1, 0):], " \t\n") != "" {
+			text += " "
+		}
+		text += words[r.IntN(len(words))]
+		got, want := last(text), last(text+"\n")
+		if got != want {
+			t.Fatalf("%q ends in %s, and with a line break in %s", text, got, want)
+		}
+		if !strings.Contains(got, "no tag") {
+			tags++
+		}
+	}
+	if tags < 1000 || tags > 3500 {
+		t.Fatalf("%d of the texts ended in a tag, so little was compared", tags)
 	}
 }
 

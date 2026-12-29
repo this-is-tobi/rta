@@ -31,10 +31,10 @@ func TestADocumentThatCrashesTheDecoderIsAnError(t *testing.T) {
 }
 
 // The library's parser panics on some of what the decoder never gets to see, and
-// reads the same files: a tag with no value, where the document has given `!!`
-// another meaning. Every way in answers it.
+// reads the same files: a list that is a tag and no more, where the document has
+// given `!!` another meaning. Every way in answers it.
 func TestADocumentThatCrashesTheParserIsAnError(t *testing.T) {
-	for _, doc := range []string{"%TAG !! !x\n---\na: !!int\n", "%TAG !! !x\n---\n[!!int\n", "a: 1\n...\n%TAG !! !x\n---\n!!str\n"} {
+	for _, doc := range []string{"%TAG !! !x\n---\na: !!seq\n", "%TAG !! !x\n---\n[!!seq\n", "a: 1\n...\n%TAG !! !x\n---\n!!map\n"} {
 		var v any
 		_, one := Parse([]byte(doc))
 		_, all := ParseWithAliases([]byte(doc), unbounded)

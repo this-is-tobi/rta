@@ -149,9 +149,9 @@ func costly(doc string) error {
 // read.
 func TestAValueTheParserWouldLoseAKeyOverIsRefused(t *testing.T) {
 	for _, text := range []string{
-		"a: !!str &x\n  v\nb: 1\n", "a: !!int !!str\n  1\nb: 1\n", "a: !!null &x\nb: 1\n", "- !!str &x\n  v\n- 1\n", "[!!null &x\n1]",
+		"a: !!str &x\n  v\nb: 1\n", "a: !!int !!str\n  1\nb: 1\n", "- !!str &x\n  v\n- 1\n", "[!!null &x\n1]",
 		"a: !!str !!str !!str v\nb: 1\n", "a: !!str &x\n  !t v\nb: 1\n", "a: !!str !t &x v\nb: 1\n",
-		"[!!null &x]", "a: !!str &x {c: 1}\nb: 1\n", "!!null &x <<: {a: 1}\nb: 1\n",
+		"a: !!str &x {c: 1}\nb: 1\n", "!!null &x <<: {a: 1}\nb: 1\n",
 		"[" + filled(60<<10, "[!!null &x\n1],"),
 	} {
 		var err error
@@ -305,6 +305,10 @@ func (d *document) key(i int) string {
 
 func (d *document) flow(depth int) string {
 	if depth == 0 {
+		if d.tags && d.IntN(8) == 0 {
+			// What comes next, a comma or a bracket, would be in the name without a space.
+			return strings.TrimSuffix(d.blank(d.pick("!!null", "&x", "&x !!null", "!!null &x", "!t &x"), " null"), "\n") + " "
+		}
 		return d.scalar()
 	}
 	var parts []string
@@ -338,7 +342,7 @@ func (d *document) block(depth, indent int) {
 		case 3:
 			d.b.WriteString(d.blank("", " null"))
 		case 4:
-			tag := d.pick(" !!null", " &x !!null")
+			tag := d.pick(" !!null", " &x !!null", " !!null &x", " !t &x", " &x")
 			if !d.tags {
 				tag = ""
 			}
