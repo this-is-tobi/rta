@@ -1,5 +1,65 @@
 # Changelog
 
+## [0.92.0](https://github.com/this-is-tobi/rta/compare/v0.91.0...v0.92.0) (2026-12-29)
+
+
+### Features
+
+* **audit:** a go.mod is checked for the standard library too ([7d3957d](https://github.com/this-is-tobi/rta/commit/7d3957d006d23f9649e3cf2f4939f6c4e0890613))
+* **codec:** codec data writes one part of a document, and a value bare ([02161ad](https://github.com/this-is-tobi/rta/commit/02161ad3649ecfa96553ed1d66f645bc7e6ec6bb))
+* **git:** a partial clone is read for what it holds ([1e03c9f](https://github.com/this-is-tobi/rta/commit/1e03c9f4daed2a409eee0c474ae8f7dc1703c765))
+* **git:** a sparse index is read ([cc65355](https://github.com/this-is-tobi/rta/commit/cc65355a100a295e757478dae8684a79099621dc))
+* **http:** get picks one value out of a JSON answer ([253482f](https://github.com/this-is-tobi/rta/commit/253482f3f8d568d317d946636a2a7685965c1a40))
+* **image:** what an image is and which tags it has, from its registry ([67daadd](https://github.com/this-is-tobi/rta/commit/67daadd9f7843182b05bf4db152c35e4f68cd3b0))
+* **net:** when a domain ends, and who it is registered with ([75bc182](https://github.com/this-is-tobi/rta/commit/75bc182e9b51a112f6fb25bde0c45041937d3194))
+* **plugin:** an upgrade names what you wrote of a capability that is gone ([f09e081](https://github.com/this-is-tobi/rta/commit/f09e081d202e6e5df26c51c7291ea51913daec52))
+* **sys:** ps says whose a process is and since when it runs ([cb5ada5](https://github.com/this-is-tobi/rta/commit/cb5ada5646dd0e97a8436da8b6a4d46c2fd19010))
+
+
+### Bug Fixes
+
+* **audit:** a domain with no record is there, unless a nameserver says it is not ([6c09eb8](https://github.com/this-is-tobi/rta/commit/6c09eb80046f93d84df9d536793f1fdc1ea85828))
+* **audit:** a package-lock.json of version 1 says what requires a package ([a69e471](https://github.com/this-is-tobi/rta/commit/a69e471a8aeabf02475eb08cb18beb45aa39182a))
+* **audit:** a package's name is one word of the command to paste ([ad6dc4b](https://github.com/this-is-tobi/rta/commit/ad6dc4b758f6f2238a21ba7a2db46349a49ae824))
+* **audit:** a project of ranges only is told which they are ([e400157](https://github.com/this-is-tobi/rta/commit/e4001578b2f74e283faab9d3eb7d987e940a7b5c))
+* **audit:** an alias that several advisories share is asked for once ([c1eea5d](https://github.com/this-is-tobi/rta/commit/c1eea5d8dcb95b1f2f5a5d6d76d1144385153238))
+* **audit:** cargo is asked about each version of a crate by its own ([f7007f5](https://github.com/this-is-tobi/rta/commit/f7007f5c05057cbed2a1765f2263f88408d9391a))
+* **audit:** name a certificate signature Go has no name for and fail MD2 ([d6d1917](https://github.com/this-is-tobi/rta/commit/d6d1917f5e87ce38fb08b1c4b657ae4363157cbb))
+* **audit:** what a group or an extra of a uv.lock lists is counted ([450ad24](https://github.com/this-is-tobi/rta/commit/450ad24efe2d8d3a9870a376219d836673370713))
+* **cert:** name the attributes of a subject as openssl does and escape control characters ([6e8a264](https://github.com/this-is-tobi/rta/commit/6e8a26481e7ba42fa1824db3d7c17d057f0a19cf))
+* **cert:** no name in a certificate begins a line of the card to trust it by ([d69b265](https://github.com/this-is-tobi/rta/commit/d69b265f5f5ea8e8ccec6e790c390792de12713f))
+* **codec:** name the certificate of a key as cert inspect does ([45864d7](https://github.com/this-is-tobi/rta/commit/45864d7c4605a785db7c4cd14af4d6d38f185c8a))
+* **codec:** say that a token date in milliseconds is not in seconds ([3bb8443](https://github.com/this-is-tobi/rta/commit/3bb8443831551261074478a43bfc10a93d6977b0))
+* **fs:** the size beside a checksum is what was hashed ([3e31152](https://github.com/this-is-tobi/rta/commit/3e311522c98f97c7f40539183e828979b4a170e4))
+* **git:** a branch whose file holds no commit is not read as it was ([5a995c9](https://github.com/this-is-tobi/rta/commit/5a995c902867d6cfd3377c72845ba94cd312f450))
+* **git:** a repack while a repository is read loses nothing of it ([aaa605e](https://github.com/this-is-tobi/rta/commit/aaa605e4e448fad0e5dafd0cf17df09279d693db))
+* **git:** an index that git wrote without its checksum is read ([4cbb5b5](https://github.com/this-is-tobi/rta/commit/4cbb5b5bf4013aa587cb072da0998eeca6c8c5e6))
+* **git:** config that git reads is read, and as git reads it ([4fe26cf](https://github.com/this-is-tobi/rta/commit/4fe26cfe15a7fe99321683f8727341e033bbddf7))
+* **git:** nothing of the git directory is in a status or a diff ([5a126f7](https://github.com/this-is-tobi/rta/commit/5a126f747f575c136edcfb54b6994e78f387222f))
+* **git:** one odd file, name or ref no longer fails the reading of a repository ([914c7cd](https://github.com/this-is-tobi/rta/commit/914c7cdad47f6f42e1ee0587ee4d9946ae7a3b96))
+* **grant:** a name that is gone is answered with what does its work ([f4fb1e5](https://github.com/this-is-tobi/rta/commit/f4fb1e5e49f57520e3c1f94d95fddaea96c4dab6))
+* **image:** say which image, build and page of tags an answer is about ([8b611ee](https://github.com/this-is-tobi/rta/commit/8b611ee031c9716e61601d75dcd20c18f668477a))
+* **keys:** refuse a dash as the path of a new key ([f9791a1](https://github.com/this-is-tobi/rta/commit/f9791a1e344a1ea72bddbcb7ae5584f1e688b8e7))
+* **net:** a CNAME is the record of the name asked ([67537d1](https://github.com/this-is-tobi/rta/commit/67537d1966a996fce35383fdd7a4490b21e86904))
+* **net:** a dot inside a label of a DNS answer is read ([f0b3d41](https://github.com/this-is-tobi/rta/commit/f0b3d41c20b0956df829211818d917c415ae77f9))
+* **plugin:** a registry that limits anonymous reads is said to ([1ea97d3](https://github.com/this-is-tobi/rta/commit/1ea97d37359fb102829cf1338a704f5eedeef6e8))
+* **render:** a value's own line break begins no field in a pipe ([877db22](https://github.com/this-is-tobi/rta/commit/877db22b4d9ed34394b2f00134c7a02fa8a68352))
+* **time:** read an offset written without its colon or as hours alone ([5bdb8e7](https://github.com/this-is-tobi/rta/commit/5bdb8e7eda0b1d0376bccc61b15c54c5e0fad951))
+* **yaml:** a tag or an anchor with nothing after it is read wherever it stands ([7ff23eb](https://github.com/this-is-tobi/rta/commit/7ff23ebb51b6288c090cff1e9c781a6362d459c4))
+
+
+### Performance Improvements
+
+* **git:** a diff over MCP looks for rta's own state once, not once per file ([eef9bfd](https://github.com/this-is-tobi/rta/commit/eef9bfdca13022d35e4ecab51bdaa8c9f229f991))
+
+
+### Code Refactoring
+
+* **http:** the guard on where a call connects is a package ([adb98c4](https://github.com/this-is-tobi/rta/commit/adb98c4145af4c7a68f6313bb357b41cbcf517ea))
+* **http:** what to do about a request without an answer is shared ([9990c49](https://github.com/this-is-tobi/rta/commit/9990c49308445493fdece720b6a6056639be1a52))
+* **pkg:** the order of versions is a package ([086b536](https://github.com/this-is-tobi/rta/commit/086b5368ae9d0a3b7729a3c4c100b25e560d4377))
+* **plugin:** what reads from a registry is a package ([3cf10b9](https://github.com/this-is-tobi/rta/commit/3cf10b90a74e8b568d8ae8f6fcf63a798710f3fe))
+
 ## [0.91.0](https://github.com/this-is-tobi/rta/compare/v0.90.0...v0.91.0) (2026-12-29)
 
 
