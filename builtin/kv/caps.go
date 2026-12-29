@@ -150,6 +150,13 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	// screen: see view.Table.Empty.
 	if len(t.Rows) == 0 {
 		t.Empty = emptyList(req.Surface(), len(s.Entries), len(s.Removed), folder, kindFilter, req.String("match"))
+		if req.Surface() == plugin.SurfaceTUI && len(s.Entries)+len(s.Removed) == 0 {
+			// The key this page answers, where a tree and an environment have none.
+			t.Empty = "No keys stored yet — press a to add one"
+			if !fileExists(storePath()) {
+				t.Empty = "No keys stored yet — " + firstEntry(req.Surface())
+			}
+		}
 	}
 	return t, nil
 }

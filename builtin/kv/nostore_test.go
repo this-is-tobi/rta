@@ -186,3 +186,38 @@ func TestAPageAboutNoStoreNamesTheKeyThatMakesOne(t *testing.T) {
 		}
 	}
 }
+
+// The list answers a on a screen, so an empty one names that key and not a call to go
+// and type; at a terminal and to an agent it is the command.
+func TestAnEmptyListOnAScreenNamesItsKey(t *testing.T) {
+	setup(t)
+	empty := func(sf plugin.Surface) string {
+		t.Helper()
+		v, err := runList(context.Background(), req(nil, false).WithSurface(sf))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.(view.Table).Empty
+	}
+	if got := empty(plugin.SurfaceTUI); got != "No keys stored yet — press a to add the first key, and choose the passphrase or the key file that locks it" {
+		t.Errorf("with no store: %q", got)
+	}
+	set(t, "k", "v")
+	text(t, runRemove, map[string]any{"key": "k", "purge": true}, false)
+	if got := empty(plugin.SurfaceTUI); got != "No keys stored yet — press a to add one" {
+		t.Errorf("with a store that is empty: %q", got)
+	}
+	if got := empty(plugin.SurfaceCLI); got != "No keys stored yet — `rta kv set` adds one" {
+		t.Errorf("at a terminal: %q", got)
+	}
+	// A tree and an environment have no such key.
+	for name, h := range map[string]plugin.Handler{"tree": runTree, "env": runEnv} {
+		v, err := h(context.Background(), req(nil, false).WithSurface(plugin.SurfaceTUI))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if said := fmt.Sprintf("%+v", v); strings.Contains(said, "press a") || !strings.Contains(said, "No keys stored yet") {
+			t.Errorf("kv.%s: %s", name, said)
+		}
+	}
+}
