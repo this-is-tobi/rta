@@ -2,8 +2,8 @@ package git
 
 import (
 	"container/heap"
+	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/go-git/go-git/v5"
@@ -66,29 +66,15 @@ func distanceOf(repo *git.Repository, tip, other plumbing.Hash) distance {
 	if tip == other {
 		return distance{}
 	}
-	commits, err := commitsOf(repo)
+	w, err := walkFrom(repo, tip, other)
 	if err != nil {
 		return distance{cut: true}
 	}
-	w := commitWalk{repo: repo, last: commits.last, met: map[plumbing.Hash]*walked{}}
-	w.reach(tip, ours)
-	w.reach(other, theirs)
 	followed := w.follow()
+	if w.cut() {
+		return distance{cut: true}
+	}
 	var d distance
-	beyond := map[plumbing.Hash]side{}
-	for _, c := range w.met {
-		if c.absent && c.from != both {
-			return distance{cut: true}
-		}
-		for _, parent := range c.beyond {
-			beyond[parent] |= c.from
-		}
-	}
-	for _, from := range beyond {
-		if from != both {
-			return distance{cut: true}
-		}
-	}
 	for _, c := range followed {
 		switch c.from {
 		case ours:
@@ -102,6 +88,35 @@ func distanceOf(repo *git.Repository, tip, other plumbing.Hash) distance {
 		d.behindMore = d.behindMore || c.from == theirs
 	}
 	return d
+}
+
+// cut reports whether the two histories end, in what is here, before they meet.
+func (w *commitWalk) cut() bool {
+	beyond := map[plumbing.Hash]side{}
+	for _, c := range w.met {
+		if c.absent && c.from != both {
+			return true
+		}
+		for _, parent := range c.beyond {
+			beyond[parent] |= c.from
+		}
+	}
+	for _, from := range beyond {
+		if from != both {
+			return true
+		}
+	}
+	return false
+}
+
+// endBeforeTheyMeet is cut, of two commits.
+func endBeforeTheyMeet(ctx context.Context, repo *git.Repository, tip, other plumbing.Hash) (bool, error) {
+	w, err := walkFrom(repo, tip, other)
+	if err != nil {
+		return false, err
+	}
+	w.followTo(ctx, maxLogRead)
+	return w.cut(), ctx.Err()
 }
 
 // known reports whether n, the count of one side, says something of it: it does,
@@ -143,15 +158,39 @@ type commitWalk struct {
 	last  map[plumbing.Hash]bool // where the history ends (commitStore)
 	met   map[plumbing.Hash]*walked
 	queue newestFirst[*walked] // what was met and is not followed, but for the absent
+	order int                  // of the last commit it was given to (dated)
+	apart int                  // how many of the queue are reached from one side alone
+}
+
+// walkFrom is the walk of one commit's history, and of those of the others beside it.
+func walkFrom(repo *git.Repository, tip plumbing.Hash, others ...plumbing.Hash) (*commitWalk, error) {
+	commits, err := commitsOf(repo)
+	if err != nil {
+		return nil, err
+	}
+	w := &commitWalk{repo: repo, last: commits.last, met: map[plumbing.Hash]*walked{}}
+	w.reach(tip, ours)
+	for _, other := range others {
+		w.reach(other, theirs)
+	}
+	return w, nil
 }
 
 // follow takes the commits of the queue in order, the newest first, until there is
 // nothing more to find or distanceLimit of them were.
 func (w *commitWalk) follow() []*walked {
+	return w.followTo(context.Background(), distanceLimit)
+}
+
+// followTo is follow, to a limit of its own and for as long as ctx lasts.
+func (w *commitWalk) followTo(ctx context.Context, limit int) []*walked {
 	var followed []*walked
-	for len(w.queue) > 0 && len(followed) < distanceLimit && !w.settled(followed) {
+	for len(w.queue) > 0 && len(followed) < limit && ctx.Err() == nil && !w.settled(followed) {
 		c := heap.Pop(&w.queue).(*walked)
 		c.followed = true
+		if c.from != both {
+			w.apart--
+		}
 		followed = append(followed, c)
 		for _, parent := range c.parents {
 			w.reach(parent, c.from)
@@ -165,7 +204,7 @@ func (w *commitWalk) follow() []*walked {
 // the last may still be above a commit that was counted, which is common: a rebase
 // writes all of its commits in one second.
 func (w *commitWalk) settled(followed []*walked) bool {
-	if len(followed) == 0 || slices.ContainsFunc(w.queue, func(c *walked) bool { return c.from != both }) {
+	if len(followed) == 0 || w.apart > 0 {
 		return false
 	}
 	return w.queue[0].when.Before(followed[len(followed)-1].when)
@@ -191,12 +230,23 @@ func (w *commitWalk) reach(h plumbing.Hash, s side) {
 			if w.last[h] {
 				c.parents, c.beyond = nil, c.parents
 			}
-			c.order = len(w.met)
+			w.order++
+			c.order = w.order
 			heap.Push(&w.queue, c)
+			if s != both {
+				w.apart++
+			}
 		case c.from|s != c.from:
 			c.from |= s
-			if c.followed {
+			switch {
+			case c.followed:
+				// Gone through before the other side came to it, it is one git goes back to
+				// (mergeBases).
+				w.order++
+				c.order = w.order
 				todo = append(todo, c.parents...)
+			case !c.absent:
+				w.apart--
 			}
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
@@ -34,8 +35,11 @@ type visited struct {
 	// parents are the ones the walk goes on to: not always all it has (simplified).
 	parents []plumbing.Hash
 	held    *heldAt
-	// read says its fields above are filled, and seen that it was in the queue.
-	read, seen bool
+	// read says its fields above are filled, seen that it was in the queue, and queued that it
+	// is in it now.
+	read, seen, queued bool
+	// out says the commit whose history is left out reaches it, and tip that it is that one.
+	out, tip bool
 }
 
 // heldAt is what a commit has at a path: its kind and content, and neither where it has nothing.
@@ -55,12 +59,22 @@ type logWalk struct {
 	path    string // "" for every commit
 	met     map[plumbing.Hash]*visited
 	queue   newestFirst[*visited]
-	queued  int
+	order   int
+	// open is how many of the queue are not left out, and limited says that any may be.
+	open    int
+	limited bool
 	// more is asked before each commit is read, and says why no more is to be.
 	more  func() error
 	reads int
-	// ended says a commit was read that a shallow clone's history ends at.
+	// ended says a commit was read that a shallow clone's history ends at, and lost is one of
+	// the history left out that is not here.
 	ended bool
+	lost  error
+	// found is what the log lists so far, oldest the date of the oldest of them, and skewed how
+	// many commits were gone through since nothing was left that is newer (done).
+	found  []*visited
+	oldest time.Time
+	skewed int
 }
 
 func newLogWalk(ctx context.Context, commits *commitStore, path string) *logWalk {
@@ -112,30 +126,75 @@ func (w *logWalk) enqueue(h plumbing.Hash) error {
 	if err != nil || c.seen {
 		return err
 	}
-	w.queued++
-	c.seen, c.order = true, w.queued
+	w.order++
+	c.seen, c.queued, c.order = true, true, w.order
 	heap.Push(&w.queue, c)
+	if !c.out {
+		w.open++
+	}
 	return nil
 }
 
-// step goes through the newest commit of the queue, and gives it where the log lists it. It
-// gives one beside an error as well: that one was found before its parents were read.
-func (w *logWalk) step() (*visited, error) {
+// enqueueOut is enqueue for a commit whose history is left out. One that is not here ends that
+// history and stops nothing, as in git: it is an error only where the log may be wrong for it.
+func (w *logWalk) enqueueOut(h plumbing.Hash) error {
+	w.leaveOut(h)
+	err := w.enqueue(h)
+	if errors.Is(err, plumbing.ErrObjectNotFound) {
+		w.lost = err
+		return nil
+	}
+	for _, p := range w.at(h).parents {
+		w.leaveOut(p)
+	}
+	return err
+}
+
+// leaveOut takes h out of the log, and what is known to be reached from it. A commit is often
+// met first by the other side, and its parents gone through by then.
+func (w *logWalk) leaveOut(h plumbing.Hash) {
+	for todo := []plumbing.Hash{h}; len(todo) > 0; {
+		c := w.at(todo[len(todo)-1])
+		todo = todo[:len(todo)-1]
+		if c.out {
+			continue
+		}
+		c.out = true
+		if c.queued {
+			w.open--
+		}
+		todo = append(todo, c.parents...)
+	}
+}
+
+// step goes through the newest commit of the queue, and lists it where it is to be.
+func (w *logWalk) step() error {
 	c := heap.Pop(&w.queue).(*visited)
+	c.queued = false
+	if c.out {
+		for _, p := range c.parents {
+			if err := w.enqueueOut(p); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	w.open--
 	same, err := w.simplified(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	listed := c
-	if same {
-		listed = nil
+	if !same {
+		if w.found = append(w.found, c); len(w.found) == 1 || c.when.Before(w.oldest) {
+			w.oldest = c.when
+		}
 	}
 	for _, p := range c.parents {
 		if err := w.enqueue(p); err != nil {
-			return listed, err
+			return err
 		}
 	}
-	return listed, nil
+	return nil
 }
 
 // simplified reports whether c has at the path what its parents have there, so that a log of
@@ -143,6 +202,8 @@ func (w *logWalk) step() (*visited, error) {
 //
 // A merge that took the path whole from one parent is followed to that one alone, which is
 // how git tells where a file came from: what the other side did with it is not in the file.
+// Not to a parent that is left out, which would end the log there, unless it is the commit the
+// range begins at; and what a merge has from one like that is no news where it has another.
 func (w *logWalk) simplified(c *visited) (same bool, _ error) {
 	if w.path == "" {
 		return false, nil
@@ -154,6 +215,7 @@ func (w *logWalk) simplified(c *visited) (same bool, _ error) {
 	if len(c.parents) == 0 {
 		return here == heldAt{}, nil
 	}
+	inside, news, newsOutside := false, false, false
 	for _, h := range c.parents {
 		p, err := w.read(h)
 		if err != nil {
@@ -163,12 +225,22 @@ func (w *logWalk) simplified(c *visited) (same bool, _ error) {
 		if err != nil {
 			return false, err
 		}
-		if there == here {
+		in := !p.out || p.tip
+		inside = inside || in
+		switch {
+		case there == here && in:
 			c.parents = []plumbing.Hash{h}
 			return true, nil
+		case there != here && in:
+			news = true
+		case there != here:
+			newsOutside = true
 		}
 	}
-	return false, nil
+	if inside {
+		return !news, nil
+	}
+	return !newsOutside, nil
 }
 
 // emptyTree is the directory with nothing in it, which git does not tell from none.
@@ -202,32 +274,88 @@ func (w *logWalk) heldBy(c *visited) (heldAt, error) {
 // listing is what a log lists.
 type listing struct {
 	commits []plumbing.Hash // the newest first
+	// total is how many there are, where the walk came to the end of them and nothing below
+	// says that there may be others.
+	total int
 	// more says there is another commit, past as many as were asked for.
 	more bool
-	// ended says it goes on past the commits a shallow clone holds.
+	// ended says a shallow clone's history ends before that of the log does.
 	ended bool
 	// stopped is how many commits were read, where there were more to read than a log reads.
 	stopped int
 }
 
-// listCommits lists as many as limit of the commits head reaches, only those that changed
-// what is at path where it is not "".
-func listCommits(ctx context.Context, commits *commitStore, head plumbing.Hash, path string, limit int) (listing, error) {
-	w := newLogWalk(ctx, commits, path)
-	var l listing
-	err := w.enqueue(head)
-	for err == nil && len(w.queue) > 0 && len(l.commits) <= limit {
-		var c *visited
-		if c, err = w.step(); c != nil {
-			l.commits = append(l.commits, c.hash)
-		}
+// skewRead is how many commits a log goes on through once all that is left is older than what
+// it lists, and is left out.
+//
+// **A commit may be older than its parent**, where a clock was wrong, and one that is listed be
+// reached from what is left out by way of such a one, which comes last. git goes on for five
+// commits and lists what it has not come to by then. This many are read in some milliseconds.
+const skewRead = 1000
+
+// done reports whether the walk is over: where nothing is left out, once more than limit are
+// found, and otherwise when what is left to go through can take none of them out.
+func (w *logWalk) done(limit int) bool {
+	switch {
+	case len(w.queue) == 0:
+		return true
+	case !w.limited:
+		return len(w.found) > limit
+	case w.open > 0:
+		return false
+	case len(w.found) == 0:
+		return true
+	case !w.queue[0].when.Before(w.oldest):
+		return false
 	}
+	w.skewed++
+	return w.skewed > skewRead
+}
+
+// listCommits lists as many as limit of the commits head reaches, only those that changed what
+// is at path where it is not "", and without the ones that without reaches where that is one.
+//
+// Which those are is known when nothing else is left to go through, so all of a range is read
+// before the first commit of it is listed, and it is counted.
+func listCommits(ctx context.Context, repo *git.Repository, commits *commitStore, head, without plumbing.Hash, path string, limit int) (listing, error) {
+	w := newLogWalk(ctx, commits, path)
+	var err error
+	if w.limited = !without.IsZero(); w.limited {
+		w.at(without).tip = true
+		err = w.enqueueOut(without)
+	}
+	if err == nil {
+		err = w.enqueue(head)
+	}
+	for err == nil && !w.done(limit) {
+		err = w.step()
+	}
+	var l listing
 	if errors.Is(err, errReadEnough) {
 		l.stopped, err = w.reads, nil
 	}
-	if l.more = len(l.commits) > limit; l.more {
-		l.commits = slices.Clip(l.commits[:limit])
+	if err != nil {
+		return l, err
 	}
-	l.ended = w.ended
+	w.found = slices.DeleteFunc(w.found, func(c *visited) bool { return c.out })
+	l.more, l.ended = len(w.found) > limit, w.ended
+	switch {
+	case w.limited:
+		// What the last commits here go back to matters where one side alone reaches them.
+		l.ended = false
+		if (w.ended || w.lost != nil) && !w.at(head).out {
+			if l.ended, err = endBeforeTheyMeet(ctx, repo, head, without); err == nil && l.ended {
+				err = w.lost
+			}
+		}
+	case l.more:
+		l.ended, l.stopped = false, 0
+	}
+	if !l.ended && l.stopped == 0 && (w.limited || !l.more) {
+		l.total = len(w.found)
+	}
+	for _, c := range w.found[:min(limit, len(w.found))] {
+		l.commits = append(l.commits, c.hash)
+	}
 	return l, err
 }

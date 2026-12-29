@@ -37,15 +37,17 @@ func diffCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:           "git.diff",
 		Title:        "Diff",
-		Summary:      "Line-level changes — uncommitted, or one commit against its parent",
+		Summary:      "Line-level changes — uncommitted, of one commit, or between two",
 		Safety:       plugin.Read,
 		HostSpecific: true,
 		Idempotent:   true,
 		Description: "Unified diff text. With no `commit`, every uncommitted change, staged and unstaged, " +
 			"against HEAD, refused as git.status.timeout past two seconds. " +
 			"`commit` diffs that commit against its parent, the root commit and the last one a shallow clone " +
-			"holds against the empty tree, a merge against its first parent; two arbitrary commits are not compared. " +
-			"`file` narrows either to one file or directory, and names the repository too: the one it is in, " +
+			"holds against the empty tree, a merge against its first parent. " +
+			"`range` compares two: `main..feature` the one with the other as they are, `main...feature` feature with the " +
+			"commit it left main at, which is refused where a shallow clone ends before it. " +
+			"`file` narrows any of these to one file or directory, and names the repository too: the one it is in, " +
 			"or itself where it is one, unless `path` names another. " +
 			"One diff reads at most 16 MiB of a file and 64 MiB in all, looks at no more than 10000 files and " +
 			"spends two seconds matching lines; the lines after the patch name each file left out, one git reads " +
@@ -56,8 +58,8 @@ func diffCapability() plugin.Capability {
 			"ignore file `git.status` did not apply is named, never shown. Over MCP a link in the working tree " +
 			"is diffed only where it names a place under the roots.",
 		Agent: "Unified diff text: every uncommitted change, staged and unstaged, against HEAD, or with " +
-			"`commit` that commit against its parent (a merge's first, the empty tree for the root); two " +
-			"arbitrary commits are not compared. Limits: 16 MiB per file, 64 MiB and 10000 files in all, two " +
+			"`commit` that commit against its parent (a merge's first, the empty tree for the root), or with " +
+			"`range` two commits. Limits: 16 MiB per file, 64 MiB and 10000 files in all, two " +
 			"seconds (then refused as git.status.timeout); lines after the patch name each file left out or " +
 			"diffed coarsely. A working-tree link is diffed only where it names a place under the roots.",
 		Inputs: []plugin.Field{
@@ -67,19 +69,37 @@ func diffCapability() plugin.Capability {
 				Help: "the repository, when not the one file is in; a remote URL is cloned in memory, not over MCP"},
 			{Name: "commit", Type: plugin.String, Suggest: suggestCommits,
 				Help: "diff this commit against its own parent, instead of the working tree against HEAD"},
+			{Name: "range", Type: plugin.String, Suggest: suggestRanges,
+				Help: "main...feature for what feature changed since it left main, or main..feature for the two compared"},
 		},
 		Run: runDiff,
 	}
 }
 
 func runDiff(ctx context.Context, req plugin.Request) (view.View, error) {
+	var r revRange
+	ranged := req.String("range") != ""
+	if ranged {
+		var verr *view.Error
+		if r, verr = rangeOf(req); verr != nil {
+			return nil, verr
+		}
+		if req.String("commit") != "" {
+			sf := req.Surface()
+			return nil, view.Errorf("git.range.invalid", "a diff is of one commit or of a range, and both were given").
+				WithHint("leave out " + sf.InputName("commit") + " or " + sf.InputName("range")).WithInput("range")
+		}
+	}
 	repo, done, only, verr := openNarrowed(ctx, req)
 	if verr != nil {
-		return nil, verr
+		return nil, orRange(req.Surface(), verr)
 	}
 	defer done()
 
 	gate := pathGate(req, repo)
+	if ranged {
+		return diffRange(ctx, req, repo, r, only, gate)
+	}
 	if commit := req.String("commit"); commit != "" {
 		// git.blame's own mark for a commit it stopped at, which is no part of the
 		// name: a row of it is copied, and opened, as it is shown.
@@ -88,7 +108,11 @@ func runDiff(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		return diffCommit(ctx, req, repo, commit, only, gate)
 	}
-	return diffWorktree(ctx, repo, only, gate, req)
+	v, err := diffWorktree(ctx, repo, only, gate, req)
+	if verr := (*view.Error)(nil); errors.As(err, &verr) {
+		return nil, orRange(req.Surface(), verr)
+	}
+	return v, err
 }
 
 // interrupted is a diff the caller stopped waiting for, which answers nothing
@@ -237,7 +261,71 @@ func notDiffed(large []string, skipped []withheld) string {
 	return b.String()
 }
 
+// diffCommit is what one commit changed in the tree of its first parent.
 func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, spec string, only narrowed,
+	gate func(string) *view.Error,
+) (view.View, error) {
+	commits, err := commitsOf(repo)
+	if err != nil {
+		return nil, view.Errorf("git.diff.failed", "reading where this shallow clone's history ends: %v", err)
+	}
+	commit, err := revision(ctx, repo, commits, spec)
+	switch {
+	case ctx.Err() != nil:
+		return nil, interrupted(spec)
+	case err != nil:
+		return nil, unresolvedRevision(ctx, req, repo, "git.diff.unresolved", "commit", spec, err)
+	}
+	hash := shortHash(commit.Hash)
+	c := compared{to: commit, asked: spec, name: hash, where: hash, command: "git show " + hash,
+		// It named a change only in a mode as one of the reasons, and go-git
+		// renders that — `old mode`, `new mode` — as `git show` does. What is left
+		// is a commit whose tree is its first parent's: an empty one, or a merge
+		// that kept that parent's side.
+		same: hash + " changed nothing this can show — an empty commit, or a merge that kept its first parent's tree"}
+	// The root commit is diffed against the empty tree — a nil one, which
+	// DiffTree reads as having nothing in it — so every file it holds is
+	// shown added, as `git show` does. It answered a sentence saying it had
+	// no parent, which every format carried where the patch goes: `rta git
+	// diff --commit <root> > root.patch` wrote prose into the patch.
+	if len(commit.ParentHashes) > 0 {
+		if c.from, err = parentOf(commits, commit, 0); err != nil {
+			return nil, stoppedBy(ctx, req, repo, err, view.Errorf("git.diff.failed", "finding %s's parent: %v", spec, unnamed(err)))
+		}
+	}
+	// **A merge is shown against its first parent, and says so.** That is
+	// `git diff <merge>^1 <merge>`: what the merge brought into the branch it
+	// was made on. `git show` prints a combined diff of only the files both
+	// sides touched instead, which this does not, and a reader told nothing took
+	// the patch for everything the merge changed. Only where there is a patch:
+	// a merge that kept its first parent's tree is the empty answer, whose
+	// sentence already says why.
+	if commit.NumParents() > 1 {
+		c.notes = fmt.Sprintf("%s is a merge: this is its diff against its first parent %s, as `git diff %s^1 %s` "+
+			"shows it, not the combined diff `git show` prints\n", hash, shortHash(c.from.Hash), hash, hash)
+	}
+	// Said, as a merge's parent is: the patch reads as a commit that wrote every
+	// file it holds, which is what git shows of it and not what it did.
+	if commits.last[commit.Hash] {
+		c.notes += fmt.Sprintf("%s is where this shallow clone's history ends: its parent is not here to compare it with, "+
+			"so each file it holds is shown as added, as `git show` shows it\n", hash)
+	}
+	return diffTrees(ctx, req, repo, commits, c, only, gate)
+}
+
+// compared is two commits whose trees are compared, and what the answer calls them.
+type compared struct {
+	from, to *object.Commit // from is nil where to is compared with nothing
+	asked    string         // as the input has it
+	name     string         // what was compared
+	where    string         // what a file that is in neither is not in
+	command  string         // of git's, that shows the same
+	same     string         // the answer where nothing is different
+	notes    string         // of what was compared with what, a line each, under a patch
+}
+
+// diffTrees is the patch from one tree to the other, read through commits.
+func diffTrees(ctx context.Context, req plugin.Request, repo *git.Repository, commits *commitStore, c compared, only narrowed,
 	gate func(string) *view.Error,
 ) (view.View, error) {
 	deadline := matchDeadline(ctx)
@@ -246,41 +334,17 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	// lines of the files it pairs have the other half to be matched in. And
 	// beneath it through the store that ends a shallow clone's history where
 	// git does, whose last commit is then one with no parent, and diffed as one.
-	commits, err := commitsOf(repo)
-	if err != nil {
-		return nil, view.Errorf("git.diff.failed", "reading where this shallow clone's history ends: %v", err)
-	}
 	renames := &renameReads{EncodedObjectStorer: commits, left: maxTotalDiffBytes,
 		deadline: earlier(deadline, time.Now().Add(matchTime/2))}
-	commit, err := revision(ctx, repo, commits, spec)
-	if err == nil {
-		commit, err = object.GetCommit(renames, commit.Hash)
-	}
-	switch {
-	case ctx.Err() != nil:
-		return nil, interrupted(spec)
-	case err != nil:
-		return nil, unresolvedRevision(ctx, req, repo, "git.diff.unresolved", "commit", spec, err)
-	}
-	last := commits.last[commit.Hash]
-	toTree, err := commit.Tree()
+	toTree, err := object.GetTree(renames, c.to.TreeHash)
 	if err != nil {
-		return nil, stoppedBy(ctx, req, repo, err, treeUnread(spec, commit, err))
+		return nil, stoppedBy(ctx, req, repo, err, treeUnread(c.asked, c.to, err))
 	}
-	// The root commit is diffed against the empty tree — a nil one, which
-	// DiffTree reads as having nothing in it — so every file it holds is
-	// shown added, as `git show` does. It answered a sentence saying it had
-	// no parent, which every format carried where the patch goes: `rta git
-	// diff --commit <root> > root.patch` wrote prose into the patch.
 	var fromTree *object.Tree
-	parent, err := commit.Parent(0)
-	switch {
-	case err == nil:
-		if fromTree, err = parent.Tree(); err != nil {
-			return nil, stoppedBy(ctx, req, repo, err, treeUnread(spec, parent, err))
+	if c.from != nil {
+		if fromTree, err = object.GetTree(renames, c.from.TreeHash); err != nil {
+			return nil, stoppedBy(ctx, req, repo, err, treeUnread(c.asked, c.from, err))
 		}
-	case !errors.Is(err, object.ErrParentNotFound):
-		return nil, stoppedBy(ctx, req, repo, err, view.Errorf("git.diff.failed", "finding %s's parent: %v", spec, unnamed(err)))
 	}
 	// From here on, and not for the two trees above: without one of them there is
 	// nothing to compare, and without a directory in one there is the rest.
@@ -296,14 +360,14 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	// root commit is often a whole codebase imported at once, and a caller
 	// that has stopped waiting for it should not leave the diff running.
 	changes, err := object.DiffTreeWithOptions(ctx, fromTree, toTree, nil)
-	if verr := trees.refusal("diffing " + spec); verr != nil {
+	if verr := trees.refusal("diffing " + c.asked); verr != nil {
 		return nil, verr
 	}
 	var byHash string
 	var bumps []string
 	var lost lostDirs
 	if err == nil {
-		changes, lost = trees.between(parent, commit, changes)
+		changes, lost = trees.between(c.from, c.to, changes)
 		lost = only.lost(lost)
 		bumps = submoduleBumps(only.changes(changes))
 		// Before the diff is narrowed: a file that moved is one change of two
@@ -313,27 +377,27 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	}
 	switch {
 	case ctx.Err() != nil:
-		return nil, interrupted(shortHash(commit.Hash))
+		return nil, interrupted(c.name)
 	case err != nil:
 		return nil, stoppedBy(ctx, req, repo, err,
-			readFailed("git.diff.failed", "diffing "+spec, committedWayOut(shortHash(commit.Hash)), err))
+			readFailed("git.diff.failed", "diffing "+c.asked, committedWayOut(c.command), err))
 	}
 	if !only.whole() && len(changes) == 0 && len(lost) == 0 {
-		if verr := only.unknown(req, repo, shortHash(commit.Hash), toTree, fromTree); verr != nil {
+		if verr := only.unknown(req, repo, c.where, toTree, fromTree); verr != nil {
 			return nil, verr
 		}
-		return view.Text{Syntax: "diff", Empty: shortHash(commit.Hash) + " changed nothing in " + only.to}, nil
+		return view.Text{Syntax: "diff", Empty: c.name + " changed nothing in " + only.to}, nil
 	}
 	for _, names := range []iter.Seq[string]{maps.Keys(lost), changeNames(changes)} {
 		if name, found := firstControlPath(names); found {
-			return nil, controlPathRefusal("diffing "+spec, name, committedWayOut(shortHash(commit.Hash)))
+			return nil, controlPathRefusal("diffing "+c.asked, name, committedWayOut(c.command))
 		}
 	}
 	changes, large, refused, cut, unseen := boundChanges(repo, changes, gate)
 	shown, unread := shownByAttributes(ctx, req, repo, changes)
 	body, coarse, failed := commitPatch(ctx, repo, changes, shown, deadline)
 	if ctx.Err() != nil {
-		return nil, interrupted(shortHash(commit.Hash))
+		return nil, interrupted(c.name)
 	}
 	missing := len(lost) > 0
 	for path, err := range failed {
@@ -355,23 +419,8 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 		}
 		body += strings.Join(bumps, "\n") + "\n"
 	}
-	// **A merge is shown against its first parent, and says so.** That is
-	// `git diff <merge>^1 <merge>`: what the merge brought into the branch it
-	// was made on. `git show` prints a combined diff of only the files both
-	// sides touched instead, which this does not, and a reader told nothing took
-	// the patch for everything the merge changed. Only where there is a patch:
-	// a merge that kept its first parent's tree is the empty answer, whose
-	// sentence already says why.
-	if body != "" && commit.NumParents() > 1 {
-		body += fmt.Sprintf("%s is a merge: this is its diff against its first parent %s, as `git diff %s^1 %s` "+
-			"shows it, not the combined diff `git show` prints\n", shortHash(commit.Hash), shortHash(parent.Hash),
-			shortHash(commit.Hash), shortHash(commit.Hash))
-	}
-	// Said, as a merge's parent is: the patch reads as a commit that wrote every
-	// file it holds, which is what git shows of it and not what it did.
-	if body != "" && last {
-		body += fmt.Sprintf("%s is where this shallow clone's history ends: its parent is not here to compare it with, "+
-			"so each file it holds is shown as added, as `git show` shows it\n", shortHash(commit.Hash))
+	if body != "" {
+		body += c.notes
 	}
 	// Named in the diff's own shape, as the worktree diff names what it
 	// did not read.
@@ -386,13 +435,7 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	// told in its place (view.Text.Empty), for the reason a clean working
 	// tree's is: as the body, `rta git diff --commit <empty> > x.patch` wrote
 	// it into the patch, and -o json handed it to a script as the diff.
-	//
-	// It named a change only in a mode as one of the reasons, and go-git
-	// renders that — `old mode`, `new mode` — as `git show` does. What is left
-	// is a commit whose tree is its first parent's: an empty one, or a merge
-	// that kept that parent's side.
-	return view.Text{Body: body, Syntax: "diff", Empty: shortHash(commit.Hash) + " changed nothing this can show — " +
-		"an empty commit, or a merge that kept its first parent's tree"}, nil
+	return view.Text{Body: body, Syntax: "diff", Empty: c.same}, nil
 }
 
 // treeUnread is the refusal of a diff of the commit spec names where the whole tree of

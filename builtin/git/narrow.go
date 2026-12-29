@@ -209,29 +209,39 @@ func knownHere(ctx context.Context, req plugin.Request, file string, at func(str
 		return false
 	}
 	defer done()
-	commit := strings.TrimPrefix(req.String("commit"), "^")
-	if rel, verr := repoFile(repo, file, req.Surface(), ""); verr == nil && (narrowed{to: rel}).recorded(ctx, repo, commit) {
+	names := comparedIn(req)
+	if rel, verr := repoFile(repo, file, req.Surface(), ""); verr == nil && (narrowed{to: rel}).recorded(ctx, repo, names) {
 		return true
 	}
 	fromRoot := narrowed{to: file}
-	return fromRoot.recorded(ctx, repo, commit) || fromRoot.onDisk(req, repo)
+	return fromRoot.recorded(ctx, repo, names) || fromRoot.onDisk(req, repo)
 }
 
-// recorded reports whether repo holds what n names: staged, in the last commit, or in
-// the one spec names and the one before it, which a diff of that is made of.
-func (n narrowed) recorded(ctx context.Context, repo *git.Repository, spec string) bool {
+// comparedIn are the commits a diff req asks for is made of, as they are named: the one it
+// names and the one before it, or the two of a range. None is the diff of the working tree.
+func comparedIn(req plugin.Request) []string {
+	if commit := strings.TrimPrefix(req.String("commit"), "^"); commit != "" {
+		return []string{commit, commit + "~1"}
+	}
+	if r, verr := rangeOf(req); verr == nil && r.dots != "" {
+		return []string{r.from, r.to}
+	}
+	return nil
+}
+
+// recorded reports whether repo holds what n names: staged, in the last commit, or in one of
+// those names name.
+func (n narrowed) recorded(ctx context.Context, repo *git.Repository, names []string) bool {
 	if idx, err := repo.Storer.Index(); err == nil {
 		if _, err := idx.Entry(n.to); err == nil {
 			return true
 		}
 	}
 	trees := []*object.Tree{headTree(repo)}
-	if commits, err := commitsOf(repo); spec != "" && err == nil {
-		if commit, err := revision(ctx, repo, commits, spec); err == nil {
-			tree, _ := commit.Tree()
-			trees = append(trees, tree)
-			if parent, err := commit.Parent(0); err == nil {
-				tree, _ := parent.Tree()
+	if commits, err := commitsOf(repo); err == nil {
+		for _, name := range names {
+			if commit, err := revision(ctx, repo, commits, name); err == nil {
+				tree, _ := commit.Tree()
 				trees = append(trees, tree)
 			}
 		}
@@ -270,7 +280,7 @@ func recordedHere(ctx context.Context, req plugin.Request, file string, at func(
 	if verr != nil {
 		return nil, nil, narrowed{}, false
 	}
-	if only.recorded(ctx, repo, "") {
+	if only.recorded(ctx, repo, nil) {
 		return repo, done, only, true
 	}
 	done()

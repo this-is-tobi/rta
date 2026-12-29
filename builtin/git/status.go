@@ -579,10 +579,10 @@ func controlPathRefusal(what, name, wayOut string) *view.Error {
 // is committed, and a status lists it until then.
 const trackedWayOut = "`git ls-files` shows the path, `git mv` renames it, and this reads once that is committed"
 
-// committedWayOut is for a path of the commit called hash: nothing renames a file
-// in a commit that is made, and the rest of it can be read.
-func committedWayOut(hash string) string {
-	return "`git show " + hash + "` shows the path, and `file` narrows this to what else the commit changed"
+// committedWayOut is for a path of a commit, which command shows: nothing renames a
+// file in a commit that is made, and the rest of it can be read.
+func committedWayOut(command string) string {
+	return "`" + command + "` shows the path, and `file` narrows this to what else changed"
 }
 
 // firstControlPath is the first of names, in the order strings sort, that

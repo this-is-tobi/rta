@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/transport"
@@ -30,18 +31,22 @@ func logCapability() plugin.Capability {
 		HostSpecific: true,
 		Idempotent:   true,
 		Description: "The most recent commits reaching HEAD, newest first — hash, author, date and " +
-			"the message's own first line, each a table row rather than text to parse. `file` " +
-			"narrows it to commits that touched one path — a file, or anything beneath a " +
+			"the message's own first line, each a table row rather than text to parse. `range` names " +
+			"another branch, tag or commit to list the history of, or two of them as git takes them: " +
+			"`main..feature` is what feature has and main has not, counted, and HEAD stands for a side left " +
+			"out. `file` " +
+			"narrows any of these to commits that touched one path — a file, or anything beneath a " +
 			"directory — the structured equivalent of `git log -- <path>`. In a shallow clone it ends " +
 			"where the clone does, and says so. It reads 100000 commits at most, for ten seconds, and says " +
 			"where it stopped.",
-		Agent: "The most recent commits reaching HEAD, newest first: hash, author, date and the message's first " +
-			"line. `file` narrows it to commits that touched a file, or anything beneath a directory.",
+		Agent: "Commits reaching HEAD, or of `range`, newest first: hash, author, date and the message's first line.",
 		Inputs: []plugin.Field{
 			pathField("repository path, or a subdirectory of one"),
 			{Name: "limit", Type: plugin.Int, Config: "log.limit", Default: defaultLogLimit, Min: 1, Max: maxLogLimit,
 				Help: "how many of the most recent commits to show"},
 			{Name: "file", Type: plugin.Path, Help: fileHelp("commits touching this file or directory")},
+			{Name: "range", Type: plugin.String, Suggest: suggestRanges,
+				Help: "a branch, tag or commit in place of HEAD, or main..feature for what feature adds to main"},
 		},
 		Actions: []plugin.Action{openPatch("")},
 		Run:     runLog,
@@ -51,7 +56,7 @@ func logCapability() plugin.Capability {
 func runLog(ctx context.Context, req plugin.Request) (view.View, error) {
 	repo, done, verr := openRepo(ctx, req)
 	if verr != nil {
-		return nil, verr
+		return nil, orRange(req.Surface(), verr)
 	}
 	defer done()
 
@@ -61,6 +66,17 @@ func runLog(ctx context.Context, req plugin.Request) (view.View, error) {
 		{Name: "Date", Kind: view.KindTimestamp},
 		{Name: "Message", Role: view.RoleTitle},
 	}, Empty: "no commits yet"}
+	asked := req.String("range") != ""
+	r := revRange{to: "HEAD"}
+	if asked {
+		if r, verr = rangeOf(req); verr != nil {
+			return nil, verr
+		}
+		if r.dots == "..." {
+			return nil, view.Errorf("git.range.invalid", "%s is what either side has and the other has not, and a log lists one side", r).
+				WithHint(r.from + ".." + r.to + " lists what " + r.to + " has and " + r.from + " has not").WithInput("range")
+		}
+	}
 	path, narrowed := "", ""
 	if file := req.String("file"); file != "" {
 		rel, verr := repoFile(repo, file, req.Surface(), req.Surface().InputName("file"))
@@ -68,29 +84,40 @@ func runLog(ctx context.Context, req plugin.Request) (view.View, error) {
 			return nil, verr.WithInput("file")
 		}
 		if path = rel; rel != "." {
-			t.Empty = "no commit reaching HEAD touched " + rel
 			narrowed = rel
 		}
-	}
-	// A repository with no commits yet has an empty history, as git.branches
-	// answers it has no branches, rather than go-git's "reference not found".
-	head, err := repo.Head()
-	if errors.Is(err, plumbing.ErrReferenceNotFound) {
-		t.Empty = "no commits yet"
-		return t, nil
-	}
-	if verr := brokenHead(err); verr != nil {
-		return nil, verr
-	}
-	if err != nil {
-		return nil, view.Errorf("git.log.failed", "reading log: %v", err)
 	}
 	commits, err := commitsOf(repo)
 	if err != nil {
 		return nil, view.Errorf("git.log.failed", "reading where this shallow clone's history ends: %v", err)
 	}
+	stopped := view.Errorf("git.log.cancelled", "the log was interrupted")
+	var tip, without plumbing.Hash
+	if asked {
+		from, to, verr := r.ends(ctx, req, repo, commits, "git.log.unresolved", stopped)
+		if verr != nil {
+			return nil, verr
+		}
+		if tip = to.Hash; from != nil {
+			without = from.Hash
+		}
+	} else {
+		// A repository with no commits yet has an empty history, as git.branches
+		// answers it has no branches, rather than go-git's "reference not found".
+		head, err := repo.Head()
+		if errors.Is(err, plumbing.ErrReferenceNotFound) {
+			return t, nil
+		}
+		if verr := brokenHead(err); verr != nil {
+			return nil, verr
+		}
+		if err != nil {
+			return nil, view.Errorf("git.log.failed", "reading log: %v", err)
+		}
+		tip = head.Hash()
+	}
 	limit := req.Int("limit")
-	list, err := listCommits(ctx, commits, head.Hash(), path, limit)
+	list, err := listCommits(ctx, repo, commits, tip, without, path, limit)
 	for _, h := range list.commits {
 		c, unread := object.GetCommit(commits, h)
 		if err = cmp.Or(err, unread); err != nil {
@@ -101,24 +128,26 @@ func runLog(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	switch {
 	case ctx.Err() != nil:
-		return nil, view.Errorf("git.log.cancelled", "the log was interrupted")
+		return nil, stopped
 	case err != nil:
 		return nil, stoppedBy(ctx, req, repo, err, view.Errorf("git.log.failed", "walking log: %v", unnamed(err)))
-	case list.more:
-		t.More = true
-		t.Warnings = append(t.Warnings, olderCommits(req.Surface(), len(t.Rows), limit, narrowed != ""))
-	case list.stopped > 0:
-		if narrowed != "" {
-			t.Empty = "none of the newest " + format.CountOf(list.stopped, "commit") + " touched " + narrowed
+	}
+	t.Total, t.More, t.Empty = list.total, list.more, r.none(list, narrowed)
+	if list.more {
+		older := olderCommits(req.Surface(), len(t.Rows), limit, narrowed != "")
+		if asked {
+			older.Message = r.String() + " continues past its newest " + format.CountOf(len(t.Rows), "commit")
 		}
+		t.Warnings = append(t.Warnings, older)
+	}
+	if list.stopped > 0 {
 		t.Warnings = append(t.Warnings, stoppedLog(list.stopped))
+	}
+	switch {
+	case list.ended && r.dots != "":
+		t.Warnings = append(t.Warnings, shallowRange(r))
 	case list.ended:
-		if narrowed != "" {
-			t.Empty = "no commit this shallow clone holds touched " + narrowed
-		}
 		t.Warnings = append(t.Warnings, shallowHistory())
-	default:
-		t.Total = len(t.Rows)
 	}
 	return t, nil
 }
@@ -159,10 +188,13 @@ func openPatch(section string) plugin.Action {
 // is no number: the total is absent when the list was cut and exact when the
 // walk ran out of commits first.
 //
-// An advisory warning and no cursor: the commits shown are all there, and a
-// cursor would need an input that starts the walk somewhere else, a feature
-// this list has not been asked for. `limit` reaches five hundred back and
-// `file` follows one path as far as it goes.
+// An advisory warning and no cursor: the commits shown are all there, and no
+// input goes on from the last of them. `range` starts at another commit, and what
+// that one reaches is not the rest of the list where two branches are in it.
+// `limit` reaches five hundred back and `file` follows one path as far as it goes.
+//
+// A range that leaves commits out is counted all the same, since which those are is
+// known once every one was read (listCommits): its total is beside the warning.
 //
 // The way on is what the call has not already used. A log already narrowed to
 // one path, at the most `limit` allows, was told to narrow it by the one input
@@ -211,12 +243,17 @@ const suggestCommitLimit = 20
 // A revision is the one input in this plugin that nobody retypes correctly,
 // and the answer is entirely local: the object store on this machine, no
 // network and no process.
+func suggestCommits(ctx context.Context, req plugin.Request) []string {
+	return offered(req, func(repo *git.Repository) []string { return recentCommits(ctx, repo) })
+}
+
+// offered is what from finds to offer in the repository being asked about.
 //
 // Deliberately not openRepo, which clones a remote endpoint into memory. That
 // is right for a run somebody asked for and wrong on a keystroke — a --path
 // naming a URL simply offers nothing rather than fetching a repository because
 // somebody pressed tab.
-func suggestCommits(ctx context.Context, req plugin.Request) []string {
+func offered(req plugin.Request, from func(*git.Repository) []string) []string {
 	path, file := req.String("path"), req.String("file")
 	if path == "" {
 		path = cmp.Or(file, ".")
@@ -244,6 +281,11 @@ func suggestCommits(ctx context.Context, req plugin.Request) []string {
 		return nil
 	}
 	defer release(repo)
+	return from(repo)
+}
+
+// recentCommits are the newest commits HEAD reaches, as completion offers them.
+func recentCommits(ctx context.Context, repo *git.Repository) []string {
 	head, err := repo.Head()
 	if err != nil {
 		return nil
@@ -252,7 +294,7 @@ func suggestCommits(ctx context.Context, req plugin.Request) []string {
 	if err != nil {
 		return nil
 	}
-	list, _ := listCommits(ctx, commits, head.Hash(), "", suggestCommitLimit)
+	list, _ := listCommits(ctx, repo, commits, head.Hash(), plumbing.ZeroHash, "", suggestCommitLimit)
 	var out []string
 	for _, h := range list.commits {
 		if c, err := object.GetCommit(commits, h); err == nil {

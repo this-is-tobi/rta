@@ -28,6 +28,7 @@ var (
 	errPastShallow    = errors.New("it counts back past the last commit this shallow clone holds")
 	errNotOfACommit   = errors.New("it names something in a commit, or more than one, and not a commit")
 	errNotLookedUp    = errors.New("what @{...} stands for is not looked up here, and the branch or commit it stands for can be given")
+	errNoCommitYet    = errors.New("the branch it is on has no commit yet")
 	errNoSuchMessage  = errors.New("no commit it reaches has a message with that in it")
 )
 
@@ -72,6 +73,9 @@ func namedCommit(ctx context.Context, repo *git.Repository, commits *commitStore
 		ref, err := storer.ResolveReference(repo.Storer, full)
 		if broken := refOfNothing(""); errors.As(err, &broken) {
 			return nil, err
+		}
+		if err != nil && full == plumbing.HEAD {
+			return nil, errNoCommitYet
 		}
 		if err != nil {
 			continue
@@ -217,7 +221,7 @@ func saying(ctx context.Context, commits *commitStore, c *object.Commit, text st
 		if err != nil || match.MatchString(c.Message) {
 			return c, err
 		}
-		_, err = w.step()
+		err = w.step()
 	}
 	return nil, cmp.Or(err, errNoSuchMessage)
 }

@@ -288,6 +288,8 @@ rta git status -o json | jq '.rows'
 rta git blame internal/grant/grant.go
 rta git diff internal/grant                   # what is uncommitted in one file or directory
 rta git diff go.mod --commit HEAD~3           # what one commit did to one file
+rta git log --range main..feature             # the commits feature adds to main
+rta git diff --range main...feature           # what they change, as a pull request shows it
 ```
 
 `git overview` opens with a `status` row, `ok` or `warn — …` when the next command depends on something: a rebase, a merge or a sequence of picks left half-finished, paths left unmerged, an upstream that is gone. Under it:
@@ -301,6 +303,8 @@ rta git diff go.mod --commit HEAD~3           # what one commit did to one file
 For a script, `-o json` carries the counts under `numbers`: `ahead`, `behind`, `unmerged`, `staged`, `modified`, `untracked` and `stash`. One that is not known is not there, so `null` is a branch with nothing to compare it with or a tree that could not be read, and `0` is that there are none. `ahead` and `behind` are counted to 500, so 500 is that many or more.
 
 `git diff` finds the repository from the file it is given, so a checkout elsewhere needs no second argument: `rta git diff ~/src/shop` is everything uncommitted in that one, and `rta git diff ~/src/shop/go.mod` one file of it. A name that neither the working tree nor the commit holds is refused, where an empty answer means a file with no change in it. In the TUI, `enter` on a row of `git status` opens the diff of that file, and on a commit of `git log` or a line of `git blame` the patch of that commit, in the repository the list was read from.
+
+`--range` is read as git reads one. In `git log`, a branch, a tag or a commit by itself is listed in place of `HEAD`, and `main..feature` is what `feature` has and `main` has not, with a `total` whatever the limit. In `git diff`, `main..feature` compares the two as they are, and `main...feature` compares `feature` with the commit it left `main` at. A side left out is `HEAD`, so `main..` is what the branch you are on adds. A shallow clone may end before the two meet: the log then says that commits may be on both sides, and the diff with three dots is refused rather than made from another commit. One log reads 100,000 commits at most, for ten seconds, and says so when it stopped there.
 
 A partial clone, as `git clone --filter=blob:none` makes one, is read for what it holds: the status, the log, the branches and what is uncommitted are the answers a whole clone gives. A blame, or what an older commit did, may need a version that git left with the remote. rta fetches nothing, so it names what is missing and says that asking git the same brings it here, after which rta answers too.
 
