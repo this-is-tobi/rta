@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"io"
 	stdnet "net"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -204,7 +206,7 @@ func answerRows(t *testing.T, v view.View, verr *view.Error) []string {
 func TestANamedResolverIsAskedAndNotTheHostsFile(t *testing.T) {
 	s := serveZone(t, map[string][]dnsmessage.Resource{"localhost.": {aRecord("localhost.", 7)}})
 	v, verr := ask(t, s, "localhost", "A", nil)
-	if got := answerRows(t, v, verr); !slices.Equal(got, []string{"A 10.9.8.7"}) {
+	if got := answerRows(t, v, verr); !slices.Equal(got, []string{"A 10.9.8.7 5m"}) {
 		t.Errorf("localhost of a server that has it at 10.9.8.7: %q", got)
 	}
 	if got := s.asked(); !slices.Equal(got, []string{"A localhost."}) {
@@ -229,7 +231,7 @@ func TestTheNameAskedForIsTheOneTyped(t *testing.T) {
 		{"2001:db8::1", "AUTO", "PTR 1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.",
 			"1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa."},
 		{"1.2.0.192.in-addr.arpa", "PTR", "PTR 1.2.0.192.in-addr.arpa.", ""},
-		{".", "NS", "NS .", ""},
+		{".", "SOA", "SOA .", ""},
 	} {
 		s := serveDNS(t, func(msg dnsmessage.Message, _ bool) [][]byte {
 			msg.Answers = []dnsmessage.Resource{rr(msg.Questions[0].Name.String(), msg.Questions[0].Type, anyBody(msg.Questions[0].Type))}
@@ -263,6 +265,8 @@ func anyBody(code dnsmessage.Type) dnsmessage.ResourceBody {
 		return &dnsmessage.NSResource{NS: n}
 	case dnsmessage.TypeSRV:
 		return &dnsmessage.SRVResource{Target: n}
+	case dnsmessage.TypeSOA:
+		return &dnsmessage.SOAResource{NS: n, MBox: n}
 	}
 	return &dnsmessage.PTRResource{PTR: n}
 }
@@ -312,7 +316,7 @@ func TestACNAMEIsTheRecordOfTheNameAsked(t *testing.T) {
 	})
 	for range 5 {
 		v, verr := ask(t, s, "WWW.test", "CNAME", nil)
-		if got := answerRows(t, v, verr); !slices.Equal(got, []string{"CNAME a.test."}) {
+		if got := answerRows(t, v, verr); !slices.Equal(got, []string{"CNAME a.test. 5m"}) {
 			t.Fatalf("the CNAME of www.test: %q", got)
 		}
 	}
@@ -321,7 +325,7 @@ func TestACNAMEIsTheRecordOfTheNameAsked(t *testing.T) {
 	}
 	// The address behind it is what the A record is asked for.
 	v, verr := ask(t, s, "www.test", "auto", nil)
-	if got := answerRows(t, v, verr); !slices.Equal(got, []string{"A 10.9.8.1", "CNAME a.test."}) {
+	if got := answerRows(t, v, verr); !slices.Equal(got, []string{"A 10.9.8.1 5m", "CNAME a.test. 5m"}) {
 		t.Errorf("the address of www.test: %q", got)
 	}
 }
@@ -381,7 +385,7 @@ func TestOneTypeThatFailedLeavesTheRecordsUnknown(t *testing.T) {
 		return [][]byte{packed(t, msg)}
 	})
 	v, verr := ask(t, s, "half.test", "auto", nil)
-	if got := answerRows(t, v, verr); len(got) != 2 || got[0] != "A 10.9.8.1" || !strings.Contains(got[1], "SERVFAIL") {
+	if got := answerRows(t, v, verr); len(got) != 2 || got[0] != "A 10.9.8.1 5m" || !strings.Contains(got[1], "SERVFAIL") {
 		t.Errorf("A has a record and AAAA failed: %q", got)
 	} else if table := v.(view.Table); len(table.Rows[1]) != len(table.Columns) {
 		t.Errorf("a row of %d cells under %d columns", len(table.Rows[1]), len(table.Columns))
@@ -400,6 +404,7 @@ func TestANameThatIsNotThereAndOneWithoutTheRecordAreToldApart(t *testing.T) {
 		{"gone.test", "auto", "net.dns.nxdomain", "gone.test does not exist, says " + s.addr},
 		{"192.0.2.1", "auto", "net.dns.norecords", "192.0.2.1 has no PTR record, says " + s.addr},
 		{"here.test", "MX", "net.dns.norecords", "here.test exists and has no MX records, says " + s.addr},
+		{"here.test", "SOA", "net.dns.norecords", "here.test exists and has no SOA records, says " + s.addr},
 		{"dangling.test", "A", "net.dns.norecords", "dangling.test is an alias of gone.test., which does not exist"},
 		{"www.test", "MX", "net.dns.norecords", "www.test is an alias of here.test., and " + s.addr + " gives no MX records for that"},
 	} {
@@ -416,8 +421,9 @@ func TestANameThatIsNotThereAndOneWithoutTheRecordAreToldApart(t *testing.T) {
 	}
 }
 
-// Every type as a zone file writes it.
-func TestEachRecordIsWrittenAsAZoneFileWritesIt(t *testing.T) {
+// Every type as a zone file writes it, and how long it may be kept for in a column of
+// its own, in seconds to a program.
+func TestEachRecordIsWrittenAsAZoneFileWritesItWithItsTTL(t *testing.T) {
 	n := dnsmessage.MustNewName
 	s := serveZone(t, map[string][]dnsmessage.Resource{"z.test.": {
 		aRecord("z.test.", 1),
@@ -426,14 +432,20 @@ func TestEachRecordIsWrittenAsAZoneFileWritesIt(t *testing.T) {
 		rr("z.test.", dnsmessage.TypeNS, &dnsmessage.NSResource{NS: n("ns_1.test.")}),
 		rr("z.test.", dnsmessage.TypeTXT, &dnsmessage.TXTResource{TXT: []string{"v=spf1 ", "-all"}}),
 		rr("z.test.", dnsmessage.TypeSRV, &dnsmessage.SRVResource{Priority: 1, Weight: 5, Port: 81, Target: n("p.test.")}),
+		rr("z.test.", dnsmessage.TypeSOA, &dnsmessage.SOAResource{NS: n("ns.test."), MBox: n("admin.test."), Serial: 7, Refresh: 1, Retry: 2, Expire: 3, MinTTL: 4}),
+		rr("z.test.", typeCAA, &dnsmessage.UnknownResource{Type: typeCAA, Data: []byte("\x80\x05issueca.test; a=\"b\"")}),
 	}})
 	for rtype, want := range map[string]string{
 		"A": "10.9.8.1", "AAAA": "::ffff:1.2.3.4", "MX": "10 mx.test.", "NS": "ns_1.test.", "TXT": "v=spf1 -all",
-		"SRV": "1 5 81 p.test.",
+		"SRV": "1 5 81 p.test.", "SOA": "ns.test. admin.test. 7 1 2 3 4", "CAA": `128 issue "ca.test; a=\"b\""`,
 	} {
 		v, verr := ask(t, s, "z.test", rtype, nil)
-		if got := answerRows(t, v, verr); !slices.Equal(got, []string{rtype + " " + want + ""}) {
+		if got := answerRows(t, v, verr); !slices.Equal(got, []string{rtype + " " + want + " 5m"}) {
 			t.Errorf("%s: %q, want %q", rtype, got, want)
+			continue
+		}
+		if table := v.(view.Table); table.Columns[2].Kind != view.KindDuration || table.Values[0][2] != "300" {
+			t.Errorf("%s: the TTL is %+v, valued %q", rtype, table.Columns[2], table.Values[0])
 		}
 	}
 }
@@ -446,12 +458,49 @@ func TestMailExchangersComeInTheOrderTheyAreTried(t *testing.T) {
 	}
 	s := serveZone(t, map[string][]dnsmessage.Resource{"z.test.": {mx(20, "c."), mx(5, "b."), mx(5, "a."), aRecord("z.test.", 9), aRecord("z.test.", 1)}})
 	v, verr := ask(t, s, "z.test", "MX", nil)
-	if got := answerRows(t, v, verr); !slices.Equal(got, []string{"MX 5 b.", "MX 5 a.", "MX 20 c."}) {
+	if got := answerRows(t, v, verr); !slices.Equal(got, []string{"MX 5 b. 5m", "MX 5 a. 5m", "MX 20 c. 5m"}) {
 		t.Errorf("the mail exchangers: %q", got)
 	}
 	v, verr = ask(t, s, "z.test", "A", nil)
-	if got := answerRows(t, v, verr); !slices.Equal(got, []string{"A 10.9.8.9", "A 10.9.8.1"}) {
+	if got := answerRows(t, v, verr); !slices.Equal(got, []string{"A 10.9.8.9 5m", "A 10.9.8.1 5m"}) {
 		t.Errorf("the addresses: %q", got)
+	}
+}
+
+// SOA and CAA are not among what the system's resolver can be asked for, so the first
+// nameserver this machine has is asked instead, and the page says which one that is.
+func TestSOAWithoutAResolverIsAskedOfThisMachinesNameserver(t *testing.T) {
+	s := serveZone(t, map[string][]dnsmessage.Resource{"z.test.": {rr("z.test.", dnsmessage.TypeSOA, anyBody(dnsmessage.TypeSOA))}})
+	old := resolvConf
+	t.Cleanup(func() { resolvConf = old })
+	resolvConf = filepath.Join(t.TempDir(), "resolv.conf")
+	holds := func(conf string) {
+		if err := os.WriteFile(resolvConf, []byte(conf), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	holds("search home\nnameserver " + s.addr + "\nnameserver 192.0.2.1\n")
+	v, verr := ask(t, nil, "z.test", "SOA", map[string]any{"detail": true})
+	if verr != nil || pair(v, "resolver") != s.addr+", this machine's first nameserver" || pair(v, "records") != "1" {
+		t.Errorf("the SOA of z.test: %+v, %v", v, verr)
+	}
+	if got := s.asked(); !slices.Equal(got, []string{"SOA z.test."}) {
+		t.Errorf("the nameserver was asked %q", got)
+	}
+	// Every other type is the system's resolver's to answer.
+	if server, label, verr := serverFor(plugin.SurfaceCLI, "", "A"); server != "" || label != "system" || verr != nil {
+		t.Errorf("an A record is asked of %q, %q, %v", server, label, verr)
+	}
+	holds("search home\n")
+	for _, conf := range []string{resolvConf, filepath.Join(t.TempDir(), "none")} {
+		resolvConf = conf
+		_, verr := ask(t, nil, "z.test", "CAA", nil)
+		if verr == nil || verr.Code != "net.dns.noserver" || verr.Input != "resolver" || !strings.Contains(verr.Message, conf) {
+			t.Errorf("no nameserver in %s: %+v, want net.dns.noserver", conf, verr)
+		}
+	}
+	if _, _, verr := serverFor(plugin.SurfaceMCP, "", "CAA"); verr == nil || verr.Input != "" || !strings.Contains(verr.Hint, "the operator's") {
+		t.Errorf("an agent is told %+v", verr)
 	}
 }
 
@@ -508,7 +557,7 @@ func TestAnAnswerToAnotherQuestionIsNotBelieved(t *testing.T) {
 		return append(strays, packed(t, msg))
 	})
 	v, verr := ask(t, s, "z.test", "A", nil)
-	if got := answerRows(t, v, verr); !slices.Equal(got, []string{"A 10.9.8.1"}) {
+	if got := answerRows(t, v, verr); !slices.Equal(got, []string{"A 10.9.8.1 5m"}) {
 		t.Errorf("the answer after seven that are not: %q", got)
 	}
 
@@ -581,13 +630,15 @@ func TestAnAnswerThatStopsComingEndsWithTheTimeout(t *testing.T) {
 	}
 }
 
-// What a server sends is anybody's, and is read as that: aliases that go round, an
-// answer that stops in the middle, and names holding what a terminal acts on.
+// What a server sends is anybody's, and is read as that: aliases that go round, a
+// record shorter than it says it is, and names holding what a terminal acts on.
 func TestAnAnswerMadeToHarmIsReadAsText(t *testing.T) {
 	s := serveDNS(t, func(msg dnsmessage.Message, _ bool) [][]byte {
 		switch q := msg.Questions[0]; q.Name.String() {
 		case "ring.test.":
 			msg.Answers = []dnsmessage.Resource{alias("ring.test.", "a.test."), alias("a.test.", "ring.test.")}
+		case "short.test.":
+			msg.Answers = []dnsmessage.Resource{rr("short.test.", typeCAA, &dnsmessage.UnknownResource{Type: typeCAA, Data: []byte("\x00\xffissue")})}
 		case "missing.test.":
 			msg.Answers = []dnsmessage.Resource{aRecord("missing.test.", 1), aRecord("missing.test.", 2)}
 			out := packed(t, msg)
@@ -600,12 +651,14 @@ func TestAnAnswerMadeToHarmIsReadAsText(t *testing.T) {
 	if _, verr := ask(t, s, "ring.test", "A", nil); verr == nil || verr.Code != "net.dns.norecords" {
 		t.Errorf("aliases that go round: %+v", verr)
 	}
-	if _, verr := ask(t, s, "missing.test", "A", nil); verr == nil || verr.Code != "net.dns.failed" || !strings.Contains(verr.Message, "cannot be read") {
-		t.Errorf("an answer that stops: %+v, want one that cannot be read", verr)
+	for name, rtype := range map[string]string{"short.test": "CAA", "missing.test": "A"} {
+		if _, verr := ask(t, s, name, rtype, nil); verr == nil || verr.Code != "net.dns.failed" || !strings.Contains(verr.Message, "cannot be read") {
+			t.Errorf("%s: %+v, want an answer that cannot be read", name, verr)
+		}
 	}
 	const clean = `a\027[31m\032\\\226\128\174b.test.`
 	v, verr := ask(t, s, "z.test", "CNAME", nil)
-	if got := answerRows(t, v, verr); !slices.Equal(got, []string{"CNAME " + clean + ""}) {
+	if got := answerRows(t, v, verr); !slices.Equal(got, []string{"CNAME " + clean + " 5m"}) {
 		t.Errorf("a name holding an escape: %q", got)
 	}
 	if _, verr := ask(t, s, "z.test", "A", nil); verr == nil || !strings.Contains(verr.Message, clean) {
@@ -617,10 +670,14 @@ func TestAnAnswerMadeToHarmIsReadAsText(t *testing.T) {
 // record's is the one value handed on as it came, for the renderer to clean.
 func FuzzADNSAnswer(f *testing.F) {
 	name := dnsmessage.MustNewName("z.test.")
-	for _, code := range []dnsmessage.Type{dnsmessage.TypeA, dnsmessage.TypeMX, dnsmessage.TypeSRV} {
+	for code := range map[dnsmessage.Type]bool{dnsmessage.TypeA: true, dnsmessage.TypeMX: true, dnsmessage.TypeSOA: true, typeCAA: true} {
+		body := anyBody(code)
+		if code == typeCAA {
+			body = &dnsmessage.UnknownResource{Type: typeCAA, Data: []byte("\x00\x05issueca.test")}
+		}
 		msg := dnsmessage.Message{Header: dnsmessage.Header{ID: 1, Response: true, RecursionAvailable: true},
 			Questions: []dnsmessage.Question{{Name: name, Type: code, Class: dnsmessage.ClassINET}},
-			Answers:   []dnsmessage.Resource{alias("z.test.", "a.test."), rr("a.test.", code, anyBody(code))}}
+			Answers:   []dnsmessage.Resource{alias("z.test.", "a.test."), rr("a.test.", code, body)}}
 		seed, err := msg.Pack()
 		if err != nil {
 			f.Fatal(err)

@@ -152,10 +152,12 @@ func Plugin() plugin.Plugin {
 				Description: "A `type` of auto (the default) asks the question you usually mean: A, AAAA and CNAME for " +
 					"a name, PTR for an address. The system resolver answers, this machine's hosts file included, " +
 					"unless the operator has set another: that server is then asked itself, for exactly the name " +
-					"given. With `detail`: the query, the resolver that answered, and how long it took.",
+					"given, and each record comes with its TTL. SOA and CAA go to this machine's first nameserver " +
+					"when none is set. With `detail`: the query, the resolver that answered, and how long it took.",
 				Agent: "A `type` of auto (the default) asks A, AAAA and CNAME for a name, PTR for an address. The system " +
-					"resolver answers, hosts file included, unless the operator set another: that is asked itself. " +
-					"`detail` says which answered.",
+					"resolver answers, hosts file included, unless the operator set another: that is asked itself " +
+					"and gives TTLs. Without one, SOA and CAA go to the first nameserver here. `detail` says which " +
+					"answered.",
 				Inputs: []plugin.Field{
 					{Name: "name", Type: plugin.String, Positional: true, Required: true,
 						Suggest: suggestHostnames, Help: "name or IP address to resolve"},
@@ -449,20 +451,38 @@ func Plugin() plugin.Plugin {
 
 // dnsTypes are the record types net.dns knows how to ask for. "auto" is not
 // listed: it expands to a set, chosen from the shape of the query.
-var dnsTypes = []string{"A", "AAAA", "CNAME", "MX", "NS", "TXT", "PTR", "SRV"}
+var dnsTypes = []string{"A", "AAAA", "CNAME", "MX", "NS", "TXT", "PTR", "SRV", "SOA", "CAA"}
 
-// serverFor is the server to ask and a label naming it. The server is "" where
-// none is named and the system's resolver answers: the hosts file and, on macOS,
-// the resolvers of a VPN are part of what a program here gets for the name.
+// serverFor is the server to ask for rtype records and a label naming it. The
+// server is "" where none is named and the system's resolver answers: the hosts
+// file and, on macOS, the resolvers of a VPN are part of what a program here gets
+// for the name.
 //
 // A server that is named is asked itself, which is what makes "the record is wrong"
-// distinguishable from "my resolver is stale".
-func serverFor(named string) (server, label string) {
-	if named == "" {
-		return "", "system"
+// distinguishable from "my resolver is stale". So is the first one this machine has
+// for SOA and CAA, which the system's resolver has no way to be asked for.
+func serverFor(sf plugin.Surface, named, rtype string) (server, label string, verr *view.Error) {
+	switch {
+	case named != "":
+		server = dnsAddress(named)
+		return server, server, nil
+	case rtype != "SOA" && rtype != "CAA":
+		return "", "system", nil
 	}
-	server = dnsAddress(named)
-	return server, server
+	own := readDNS()
+	if len(own.servers) == 0 {
+		why := "has no nameserver in it"
+		if own.err != nil {
+			why = "could not be read: " + errnoOf(own.err)
+		}
+		verr = view.Errorf("net.dns.noserver", "%s records are asked of this machine's first nameserver, and %s %s", rtype, resolvConf, why)
+		if sf == plugin.SurfaceMCP {
+			return "", "", verr.WithHint("which resolver answers is the operator's to change")
+		}
+		return "", "", verr.WithHint("name one in " + sf.InputName("resolver")).WithInput("resolver")
+	}
+	server = dnsAddress(own.servers[0])
+	return server, server + ", this machine's first nameserver", nil
 }
 
 // autoTypes picks the records that answer "where does this point": a PTR for
@@ -645,16 +665,23 @@ func runDNS(ctx context.Context, req plugin.Request) (view.View, error) {
 		types = autoTypes(name)
 	}
 	sf, named := req.Surface(), req.String("resolver")
-	server, label := serverFor(named)
+	server, label, verr := serverFor(sf, named, rtype)
+	if verr != nil {
+		return nil, verr
+	}
 	var question dnsmessage.Name
 	if server != "" {
-		var verr *view.Error
 		if question, verr = questionFor(sf, name, types[0]); verr != nil {
 			return nil, verr
 		}
 	}
 
 	t := view.Table{Columns: []view.Column{{Name: "Type"}, {Name: "Value"}}}
+	if server != "" {
+		// Only a server that is asked itself gives one: the system's resolver
+		// keeps it to itself.
+		t.Columns = append(t.Columns, view.Column{Name: "TTL", Kind: view.KindDuration, Priority: 1})
+	}
 
 	start := time.Now()
 	failures := map[string]error{}
@@ -671,7 +698,7 @@ func runDNS(ctx context.Context, req plugin.Request) (view.View, error) {
 				missed = append(missed, got)
 			}
 			for _, r := range got.records {
-				t.Add(view.Plain(rt), view.Plain(r.value))
+				t.Add(view.Plain(rt), view.Plain(r.value), view.Duration(format.FormatDuration(r.ttl), r.ttl))
 			}
 		}
 		if err != nil {
@@ -716,7 +743,8 @@ func runDNS(ctx context.Context, req plugin.Request) (view.View, error) {
 	// still reports an error rather than a table of apologies.
 	answers := len(t.Rows)
 	for _, row := range dnsFailureRows(failures, types) {
-		t.Add(view.PlainRow(row...)...)
+		// Padded to the columns there are: what failed has no TTL.
+		t.Add(view.PlainRow(append(row, make([]string, len(t.Columns)-len(row))...)...)...)
 	}
 	t.Total = len(t.Rows)
 	if !req.Bool("detail") {

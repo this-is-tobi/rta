@@ -29,18 +29,21 @@ import (
 //
 // Go's resolver is the machine's, whatever server it is made to dial: it reads
 // the hosts file first, tries a name again under each domain of the search list,
-// follows an alias to its end and calls that the CNAME, and says of a wildcard that
-// it is not found without asking. All of it is right for reaching a host. It is
-// wrong for what naming a resolver is for, which is what that server says of that
-// name: the hosts file's answer was shown as the server's, on the one call made to
-// find out whether the two differ. So the question is written here, sent to that
-// server and no other, and the answer is read here.
+// follows an alias to its end and calls that the CNAME, says of a wildcard that it
+// is not found without asking, and drops the TTL. All of it is right for reaching
+// a host. It is wrong for what naming a resolver is for, which is what that server
+// says of that name: the hosts file's answer was shown as the server's, on the one
+// call made to find out whether the two differ. So the question is written here,
+// sent to that server and no other, and the answer is read here.
+
+// typeCAA is RFC 8659's, which dnsmessage has no name for.
+const typeCAA dnsmessage.Type = 257
 
 // dnsCodes are the record types by the number a question carries.
 var dnsCodes = map[string]dnsmessage.Type{
 	"A": dnsmessage.TypeA, "AAAA": dnsmessage.TypeAAAA, "CNAME": dnsmessage.TypeCNAME,
 	"MX": dnsmessage.TypeMX, "NS": dnsmessage.TypeNS, "TXT": dnsmessage.TypeTXT,
-	"PTR": dnsmessage.TypePTR, "SRV": dnsmessage.TypeSRV,
+	"PTR": dnsmessage.TypePTR, "SRV": dnsmessage.TypeSRV, "SOA": dnsmessage.TypeSOA, "CAA": typeCAA,
 }
 
 const (
@@ -66,6 +69,7 @@ const (
 // and dig write it.
 type dnsRecord struct {
 	value string
+	ttl   time.Duration
 	// rank is what an MX and an SRV record are tried in the order of, lowest first.
 	rank uint16
 }
@@ -325,7 +329,7 @@ func (ex dnsExchange) read(msg []byte) (dnsAnswer, error) {
 			aliases[owner] = r.Body.(*dnsmessage.CNAMEResource).CNAME
 			continue
 		}
-		var record dnsRecord
+		record := dnsRecord{ttl: time.Duration(rh.TTL) * time.Second}
 		var ok bool
 		if record.value, record.rank, ok = recordValue(r.Body); !ok {
 			return dnsAnswer{}, errUnreadable
@@ -386,10 +390,24 @@ func recordValue(body dnsmessage.ResourceBody) (value string, rank uint16, ok bo
 		return fmt.Sprintf("%d %s", r.Pref, nameText(r.MX)), r.Pref, true
 	case *dnsmessage.SRVResource:
 		return fmt.Sprintf("%d %d %d %s", r.Priority, r.Weight, r.Port, nameText(r.Target)), r.Priority, true
+	case *dnsmessage.SOAResource:
+		return fmt.Sprintf("%s %s %d %d %d %d %d", nameText(r.NS), nameText(r.MBox), r.Serial, r.Refresh, r.Retry, r.Expire, r.MinTTL), 0, true
 	case *dnsmessage.TXTResource:
 		return strings.Join(r.TXT, ""), 0, true
+	case *dnsmessage.UnknownResource:
+		value, ok = caaValue(r.Data)
 	}
-	return "", 0, false
+	return value, 0, ok
+}
+
+// caaValue is a CAA record's: its flags, the length of its tag, the tag, and the
+// value up to the end.
+func caaValue(data []byte) (string, bool) {
+	if len(data) < 2 || data[1] == 0 || len(data) < 2+int(data[1]) {
+		return "", false
+	}
+	tag, value := data[2:2+int(data[1])], data[2+int(data[1]):]
+	return fmt.Sprintf("%d %s %q", data[0], escaped(string(tag)), value), true
 }
 
 // nameText is a name from an answer as text.
