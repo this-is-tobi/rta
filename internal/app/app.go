@@ -31,6 +31,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/hostport"
 	"github.com/this-is-tobi/rta/internal/match"
+	"github.com/this-is-tobi/rta/internal/near"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
 	"github.com/this-is-tobi/rta/internal/passkey"
 	"github.com/this-is-tobi/rta/internal/plugindist"
@@ -841,9 +842,9 @@ func groupRunE(cmd *cobra.Command, args []string) error {
 // — and on a line of its own at the root. The suggestion is the useful half
 // of the message and it was the half the stray character landed on.
 //
-// So a near miss is one sentence, which is both what a renderer can put on
-// one line and what a reader takes in at a glance. Unpunctuated, as every
-// error message here is. It reaches the reader coded as CodeUsage.
+// So the message is one sentence, unpunctuated as every error message here is,
+// and what the word was near is asked in the hint, as it is of any other name.
+// It reaches the reader coded as CodeUsage.
 func unknownCommand(cmd *cobra.Command, arg string, rest ...string) error {
 	return unknownWord(cmd, arg, rest, false)
 }
@@ -896,29 +897,38 @@ func unknownWord(cmd *cobra.Command, arg string, rest []string, topic bool) erro
 	// The suggestion is what turns a typo into a one-keystroke fix instead of
 	// a trip through --help: `rta sy cpu` suggested `sys` while `rta sys
 	// cpuu` only said unknown, until every group came through here.
-	near := plausibleSuggestions(arg, cmd.SuggestionsFor(arg))
+	names := plausibleSuggestions(arg, cmd.SuggestionsFor(arg))
+	// Under a group the word can only be a verb, and at the root it may be about
+	// anything.
+	if !cmd.HasParent() {
+		names = slices.DeleteFunc(names, func(n string) bool { return near.AnotherWord(arg, n) })
+	}
 	// A word that is a plugin's name is not a typo for a command that shares
 	// its length: `rta pg` is not "pkg", and `rta docker` is not "doctor".
 	if _, isPlugin := pluginWordHint(commandsOf(cmd), arg); isPlugin && !cmd.HasParent() {
-		near = nil
+		names = nil
 	}
-	if len(near) > 0 {
-		quoted := make([]string, len(near))
-		for i, n := range near {
-			quoted[i] = strconv.Quote(n)
-		}
-		msg = fmt.Sprintf("%s — the closest %s %s", msg,
-			format.Plural(len(near), "match is", "matches are"), strings.Join(quoted, ", "))
-	} else if len(guess.commands) > 0 {
+	if len(names) == 0 && (topic || len(guess.commands) > 0) {
 		return &view.Error{Code: CodeUsage, Message: msg, Hint: unknownHint(guess, arg, rest, topic)}
 	}
-	if topic {
-		return &view.Error{Code: CodeUsage, Message: msg, Hint: unknownHint(suggestion{}, arg, nil, true)}
+	var meant suggestion
+	for _, c := range cmd.Commands() {
+		if slices.Contains(names, c.Name()) {
+			meant.commands = append(meant.commands, c)
+		}
 	}
-	if hint := notACommandHint(cmd, arg, near); hint != "" {
-		return &view.Error{Code: CodeUsage, Message: msg, Hint: hint}
+	// Without what was typed after it, unlike a command the word names: this is a
+	// guess at a slip of the hand, and what follows `kv ste` may be a value.
+	hint := unknownHint(meant, arg, nil, topic)
+	if !topic {
+		if more := notACommandHint(cmd, arg, names); more != "" {
+			hint = strings.TrimPrefix(hint+" · "+more, " · ")
+		}
 	}
-	return errors.New(msg)
+	if hint == "" {
+		return errors.New(msg)
+	}
+	return &view.Error{Code: CodeUsage, Message: msg, Hint: hint}
 }
 
 // unknownHint is what a refused word is told: the commands it probably meant,
@@ -947,7 +957,7 @@ func helpRunE(cmd *cobra.Command, args []string) error {
 	return target.Help()
 }
 
-// plausibleSuggestions drops the near matches that are not near.
+// plausibleSuggestions drops the names that are not near.
 //
 // cobra offers anything within two edits, and two edits are the whole of a
 // two-letter name and half of a four-letter one: `rta pg query` was told the
@@ -960,11 +970,11 @@ func helpRunE(cmd *cobra.Command, args []string) error {
 // word is never kept (opposite): `uninstall` is two letters from `install` and
 // the reverse of it, so a closest match that offers one for the other is a
 // wrong answer given with a straight face.
-func plausibleSuggestions(arg string, near []string) []string {
+func plausibleSuggestions(arg string, names []string) []string {
 	arg = strings.ToLower(arg)
 	allowed := max(1, len([]rune(arg))/3)
 	var kept []string
-	for _, n := range near {
+	for _, n := range names {
 		lower := strings.ToLower(n)
 		if opposite(arg, lower) {
 			continue
@@ -991,14 +1001,14 @@ func plausibleSuggestions(arg string, near []string) []string {
 // the plugin the person just built, and the step they skipped is `rta plugin
 // trust`.
 //
-// A word that is plainly a half-typed command (`rta sy`, near is [sys]) keeps
+// A word that is plainly a half-typed command (`rta sy`, names is [sys]) keeps
 // to the suggestion; so does a longer one with a neighbour. A short word with
 // only a distant neighbour does not, since the service names are the short
 // ones — pg, s3 — and a neighbour two letters from a two-letter word is chance.
 //
 // "" for a word that is neither, and for any group below the root, where the
 // word can only be a verb that is not there.
-func notACommandHint(cmd *cobra.Command, arg string, near []string) string {
+func notACommandHint(cmd *cobra.Command, arg string, names []string) string {
 	if cmd.HasParent() {
 		return ""
 	}
@@ -1018,7 +1028,7 @@ func notACommandHint(cmd *cobra.Command, arg string, near []string) string {
 	if hint, ok := pluginWordHint(commandsOf(cmd), arg); ok {
 		return hint
 	}
-	if len(near) > 0 && (len([]rune(arg)) > 3 || slices.ContainsFunc(near, func(n string) bool {
+	if len(names) > 0 && (len([]rune(arg)) > 3 || slices.ContainsFunc(names, func(n string) bool {
 		return strings.HasPrefix(strings.ToLower(n), strings.ToLower(arg))
 	})) {
 		return ""
@@ -1101,6 +1111,7 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 		// should be written in is known. See checkCommandLine.
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 			if cmd.Name() == cobra.ShellCompRequestCmd || cmd.Name() == cobra.ShellCompNoDescRequestCmd {
+				nameCommands(cmd.Root())
 				return nil
 			}
 			opts.sarif = typedSARIF(cmd)
@@ -1630,16 +1641,16 @@ func flagValueError(cmd *cobra.Command, err error, c *plugin.Capability) error {
 			return &view.Error{Code: CodeUsage, Message: err.Error(),
 				Hint: hint + " — `" + cmd.CommandPath() + " --help` lists what it takes"}
 		}
-		if near := nearestFlags(cmd, typed); len(near) > 0 {
+		if flags := nearestFlags(cmd, typed); len(flags) > 0 {
 			return &view.Error{Code: CodeUsage, Message: err.Error(),
-				Hint: "did you mean " + strings.Join(near, " or ") + "? `" + cmd.CommandPath() + " --help` lists what it takes"}
+				Hint: near.Asked(flags...) + " `" + cmd.CommandPath() + " --help` lists what it takes"}
 		}
 		if named := helpWordFlag(cmd, typed); named != "" {
 			// The help up to its first aside: "hash algorithm (one of: …)" in
 			// parentheses of its own read as a sentence that lost its way.
 			usage, _, _ := strings.Cut(cmd.Flags().Lookup(strings.TrimPrefix(named, "--")).Usage, " (")
 			return &view.Error{Code: CodeUsage, Message: err.Error(),
-				Hint: "did you mean " + named + " (" + strings.ToLower(usage[:1]) + usage[1:] + ")? `" + cmd.CommandPath() + " --help` lists what it takes"}
+				Hint: near.Asked(named+" ("+strings.ToLower(usage[:1])+asCommands(cmd.Root(), usage[1:])+")") + " `" + cmd.CommandPath() + " --help` lists what it takes"}
 		}
 	}
 	return usageError(cmd, err)

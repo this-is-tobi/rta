@@ -178,7 +178,7 @@ func TestAMisspeltSectionKeyWithholdsTheSectionSayingWhatItWasMeantFor(t *testin
 		return r, p, withheld
 	}
 	r, p, withheld := withheldOf(map[string]any{"prot": 80, "host": "db"})
-	if !withheld || p.Key != "prot" || !strings.Contains(p.Hint, `did you mean "port"?`) || r.For("sys") != nil {
+	if !withheld || p.Key != "prot" || !strings.Contains(p.Hint, `did you mean port?`) || r.For("sys") != nil {
 		t.Fatalf("withheld %v, %+v, applied %v", withheld, p, r.For("sys"))
 	}
 	if verr := p.Refusal(); verr.Code != "core.config.unapplied" || !strings.Contains(verr.Message, `nothing in "sys" reads "prot"`) {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
@@ -209,7 +210,7 @@ func parseThemeFlags(pairs []string) (map[string]string, *view.Error) {
 		if !slices.Contains(slots, slot) {
 			hint := "one of: " + strings.Join(offered, ", ")
 			if guess := theme.NearestSlot(slot); guess != "" {
-				hint = "did you mean `" + guess + "`? — " + hint
+				hint = near.Asked(guess) + " " + hint
 			}
 			return nil, view.Errorf("core.profile.theme.slot", "%q is not a colour of the palette", slot).WithHint(hint)
 		}

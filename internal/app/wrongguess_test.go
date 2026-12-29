@@ -66,8 +66,8 @@ func TestAWordNamedSomewhereElseInTheTreeIsAnsweredWithWhereItIs(t *testing.T) {
 		if !strings.Contains(ve.Hint, want) {
 			t.Errorf("`rta %s` was told %q, which does not name %s", line, ve.Hint, want)
 		}
-		if strings.Contains(ve.Message, "closest match") {
-			t.Errorf("`rta %s` was also told a neighbour: %q", line, ve.Message)
+		if strings.Count(ve.Hint, "did you mean") > 1 {
+			t.Errorf("`rta %s` was also told a neighbour: %q", line, ve.Hint)
 		}
 	}
 }
@@ -108,7 +108,7 @@ func TestASynonymOfACommandIsNotToldItMightBeAService(t *testing.T) {
 func TestAWordThatOnlyBeginsLikeACommandIsNotOfferedIt(t *testing.T) {
 	for word, not := range map[string]string{"postgres": "rta http post", "login": "rta agent log"} {
 		ve := hintFor(t, word)
-		if strings.Contains(ve.Hint, not) || strings.Contains(ve.Message, "closest") {
+		if strings.Contains(ve.Hint, not) || strings.Contains(ve.Hint, "did you mean") {
 			t.Errorf("`rta %s` was offered %q: %s / %s", word, not, ve.Message, ve.Hint)
 		}
 	}
@@ -118,16 +118,17 @@ func TestAWordThatOnlyBeginsLikeACommandIsNotOfferedIt(t *testing.T) {
 }
 
 // A word that reverses a command is not a typo of it: `rta mcp uninstall` was
-// told the closest match was install, which does the opposite of what it asks.
+// asked whether it meant install, which does the opposite of what it asks.
 func TestAWordThatUndoesACommandIsNotOfferedIt(t *testing.T) {
-	for _, line := range []string{"mcp uninstall", "kv unset", "net hosts unadd"} {
-		ve := hintFor(t, strings.Fields(line)...)
-		if strings.Contains(ve.Message, "closest") {
-			t.Errorf("`rta %s` was told %q", line, ve.Message)
+	for line, undoes := range map[string]string{
+		"mcp uninstall": "`rta mcp install", "kv unset": "`rta kv set", "net hosts unadd": "`rta net hosts add",
+	} {
+		if ve := hintFor(t, strings.Fields(line)...); strings.Contains(ve.Hint, undoes) {
+			t.Errorf("`rta %s` was told %q", line, ve.Hint)
 		}
 	}
-	if ve := hintFor(t, "mcp", "instal"); !strings.Contains(ve.Message, `"install"`) {
-		t.Errorf("a typo of install was told %q", ve.Message)
+	if ve := hintFor(t, "mcp", "instal"); ve.Hint != "did you mean `rta mcp install`?" {
+		t.Errorf("a typo of install was told %q", ve.Hint)
 	}
 }
 
@@ -364,12 +365,12 @@ func TestAnUnknownProfileSaysHowToCreateOne(t *testing.T) {
 
 // An empty word is an unset variable in a script, not a misspelling of every
 // command there is: the refusal names the verbs in its hint and lists none of
-// them as the closest matches.
+// them as what was meant.
 func TestAnEmptyWordIsNotNearEveryCommand(t *testing.T) {
 	for _, args := range [][]string{{""}, {"sys", ""}, {"kv", " "}} {
 		ve := hintFor(t, args...)
-		if strings.Contains(ve.Message, "closest") {
-			t.Errorf("`rta %q` says %q, which offers every command as a near miss", args, ve.Message)
+		if strings.Contains(ve.Hint, "did you mean") {
+			t.Errorf("`rta %q` says %q, which offers every command as a near miss", args, ve.Hint)
 		}
 		if ve.Hint == "" {
 			t.Errorf("`rta %q` has no hint", args)
@@ -398,9 +399,6 @@ func TestLsAtTheRootIsAnsweredLikeList(t *testing.T) {
 	list, ls := hintFor(t, "list"), hintFor(t, "ls")
 	if !strings.Contains(ls.Hint, "`ls` is under many commands") {
 		t.Errorf("`rta ls` was told %q, not that it is under many commands", ls.Hint)
-	}
-	if ls.Message != `unknown command "ls" for "rta"` || strings.Contains(ls.Message, "closest") {
-		t.Errorf("`rta ls` was also told a neighbour: %q", ls.Message)
 	}
 	if got, want := strings.ReplaceAll(ls.Hint, "`ls`", "`list`"), list.Hint; got != want {
 		t.Errorf("`rta ls` was told %q, `rta list` %q", ls.Hint, list.Hint)

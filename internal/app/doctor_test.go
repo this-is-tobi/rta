@@ -579,7 +579,7 @@ func TestDoctorNamesADashboardTileWhoseCapabilityIsGone(t *testing.T) {
 	if len(warns) != 2 {
 		t.Fatalf("dashboard warnings = %q, want one for demo.item.lst and one for net.info", warns)
 	}
-	if !strings.Contains(warns[0], "demo.item.lst") || !strings.Contains(warns[0], "did you mean: demo.item.list") {
+	if !strings.Contains(warns[0], "demo.item.lst") || !strings.Contains(warns[0], "did you mean demo.item.list") {
 		t.Errorf("first warning = %q, want the typo and the id it nearly is", warns[0])
 	}
 	if !strings.Contains(warns[1], "net.info") {

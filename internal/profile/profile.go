@@ -1272,7 +1272,7 @@ func connectionKeysHint(unknown []string) string {
 func guessed(unknown, keys []string) string {
 	for _, key := range unknown {
 		if guess := near.Word(key, keys); guess != "" {
-			return fmt.Sprintf("did you mean %q?", guess)
+			return near.Asked(guess)
 		}
 	}
 	return ""

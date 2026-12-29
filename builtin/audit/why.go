@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -152,10 +153,10 @@ func matching(all []component, name string) []component {
 // near misses that are usually what was meant, and otherwise with the call
 // that lists what it does have, as sf, the surface asking, makes it.
 func notInstalled(sf plugin.Surface, name string, inv inventory) *view.Error {
-	near := nearby(name, inv.all)
+	misses := nearby(name, inv.all)
 	err := view.Errorf("audit.why.absent", "nothing in this project declares %q", name).WithInput("package")
-	if len(near) > 0 {
-		return err.WithHint("did you mean: " + strings.Join(near, ", "))
+	if len(misses) > 0 {
+		return err.WithHint(near.Asked(misses...))
 	}
 	return err.WithHint(strconv.Itoa(len(inv.all)) + " dependencies were read from " +
 		manifestSummary(".", inv.manifests) + " — " + sf.CapabilityWith("audit.deps", "offline") + " lists them")

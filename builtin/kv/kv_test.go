@@ -999,8 +999,9 @@ func TestSetNoValueIsCoded(t *testing.T) {
 func TestSetUnreadableFileIsCoded(t *testing.T) {
 	setup(t)
 	_, err := runSet(context.Background(), req(map[string]any{"key": "x", "file": "/no/such/file"}, false))
-	if ve := view.AsError(err, "z"); ve.Code != "kv.file.unreadable" {
-		t.Errorf("want kv.file.unreadable, got %+v", ve)
+	if ve := view.AsError(err, "z"); ve.Code != "kv.file.unreadable" || ve.Message != "no such path: /no/such/file" ||
+		!strings.HasPrefix(ve.Hint, "check its spelling") {
+		t.Errorf("want kv.file.unreadable saying the path is none, got %+v", ve)
 	}
 }
 

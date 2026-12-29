@@ -297,6 +297,9 @@ func unknownPluginKey(reg *registry.Registry, ns, key string, readers map[string
 	spell := func(k string) string { return "`plugins." + ns + "." + k + "`" }
 	nearest := pluginconf.NearestKey(pluginconf.RenamedIn(reg.Plugins(), ns), readers,
 		pluginconf.Waits(reg.RefusedBy(ns), readers), key)
+	if nearest.Guess != "" {
+		return verr.WithHint(near.Asked("plugins." + ns + "." + nearest.Guess))
+	}
 	if hint := nearest.Hint(ns, spell); hint != "" {
 		return verr.WithHint(hint)
 	}
@@ -350,12 +353,12 @@ func unknownConfigKey(reg *registry.Registry, raw string) *view.Error {
 	if !strings.Contains(raw, ".") {
 		for _, n := range names {
 			if strings.HasSuffix(n, "."+raw) && !strings.HasPrefix(n, "plugins.") {
-				return verr.WithHint("did you mean `" + n + "`?")
+				return verr.WithHint(near.Asked(n))
 			}
 		}
 	}
 	if guess := near.Word(raw, names); guess != "" {
-		return verr.WithHint("did you mean `" + guess + "`?")
+		return verr.WithHint(near.Asked(guess))
 	}
 	return verr.WithHint("`rta config set --help` lists the keys, and `rta explain <capability>` the ones a plugin reads")
 }

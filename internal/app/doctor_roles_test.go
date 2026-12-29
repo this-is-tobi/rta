@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/registry"
 )
 
@@ -58,5 +59,31 @@ func TestDoctorNamesRolesDefinedTwiceInTheSameOrderEveryTime(t *testing.T) {
 		if !strings.HasPrefix(said, "error: "+want) || strings.Index(said, `"charlie"`) > strings.Index(said, `"delta"`) {
 			t.Fatalf("the roles row = %q, want the names in order", said)
 		}
+	}
+}
+
+// Neither a role nor a grant is read past a policy file that does not, and each of
+// their rows said the policy's own sentence again: one mistake was three errors, and
+// none of them what to write in its place.
+func TestDoctorSaysAPolicyThatDoesNotReadOnce(t *testing.T) {
+	_, configDir := isolate(t)
+	t.Setenv("RTA_POLICY", "")
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile(filepath.Join(configDir, "policy.yaml"), []byte("max-ttl: soon\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, refused := grant.Ceiling()
+	if refused == nil || refused.Hint == "" {
+		t.Fatalf("the policy is refused with %+v, want a hint", refused)
+	}
+	var said []string
+	for _, r := range doctorTable(testRegistry(t), false).Rows {
+		if r[1] == "error" {
+			said = append(said, r[0]+": "+r[2])
+		}
+	}
+	if len(said) != 1 || !strings.HasPrefix(said[0], "team policy: ") || !strings.Contains(said[0], `max-ttl "soon"`) ||
+		!strings.Contains(said[0], refused.Hint) || !strings.Contains(said[0], "roles and agent grants are not known") {
+		t.Errorf("doctor's errors are %q, want one that says the hint and what is not known", said)
 	}
 }

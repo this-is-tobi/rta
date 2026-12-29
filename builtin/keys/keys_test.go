@@ -523,8 +523,9 @@ func TestBackupRejectsAnRSAKeyByName(t *testing.T) {
 
 func TestBackupOfAMissingFileErrorsClearly(t *testing.T) {
 	_, err := runBackup(context.Background(), req(map[string]any{"key": "/no/such/key"}))
-	if errCode(err) != "keys.backup.unreadable" {
-		t.Errorf("code = %q, want keys.backup.unreadable", errCode(err))
+	if ve := view.AsError(err, ""); ve.Code != "keys.backup.unreadable" || ve.Message != "no such path: /no/such/key" ||
+		!strings.HasPrefix(ve.Hint, "check its spelling") {
+		t.Errorf("err = %+v, want keys.backup.unreadable saying the path is none", ve)
 	}
 }
 

@@ -1178,7 +1178,7 @@ func Resolve(spec string) (Listed, *view.Error) {
 		// pgg` was answered as though the person had asked for something
 		// nobody makes, with no word about pg.
 		if guess := near.Word(name, nameCandidates(search)); guess != "" {
-			hint = "did you mean " + guess + "? `rta plugin install " + guess + "` installs it; " + hint
+			hint = near.Asked(guess) + " `rta plugin install " + guess + "` installs it; " + hint
 		}
 		return Listed{}, view.Errorf("plugin.install.unknown", "no attached index carries %q", name).
 			WithHint(hint)

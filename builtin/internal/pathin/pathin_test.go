@@ -90,3 +90,26 @@ func TestOnlyAWrongPathNamesItsInput(t *testing.T) {
 		}
 	}
 }
+
+// A path that names nothing is refused in one sentence, under the code and the input
+// of whoever was given it, and a path through a file names nothing either. A file that
+// is there and cannot be read is left to its caller.
+func TestAPathThatNamesNothingIsRefusedInOneSentence(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{file + "-absent", filepath.Join(file, "under")} {
+		_, err := Read(on(plugin.SurfaceCLI), path, 1)
+		got := NoSuchPath("area.file", "key-file", path, err)
+		if got == nil || got.Code != "area.file" || got.Message != "no such path: "+path || got.Input != "key-file" ||
+			got.Hint != "check its spelling, and that it exists on the machine running rta" {
+			t.Errorf("%s: %+v", path, got)
+		}
+	}
+	for _, err := range []error{nil, fs.ErrPermission, &NotAFileError{}} {
+		if got := NoSuchPath("area.file", "key-file", file, err); got != nil {
+			t.Errorf("%v: refused as a path that is none: %+v", err, got)
+		}
+	}
+}

@@ -398,7 +398,7 @@ func TestConfigCheckHoldsAProfilesOwnScreenToAViewsKeys(t *testing.T) {
 	})
 	out, errOut, err := runConfigAt(t, configRegistry(t), path, "config", "check", "-o", "pretty")
 	if err == nil || !strings.Contains(out+errOut, "profiles.shop.dashboard.tile") ||
-		!strings.Contains(out+errOut, "20-shop.yaml") || !strings.Contains(out+errOut, `did you mean "tiles"`) {
+		!strings.Contains(out+errOut, "20-shop.yaml") || !strings.Contains(out+errOut, `did you mean tiles`) {
 		t.Errorf("the typo in the block was not named: %v\n%s%s", err, out, errOut)
 	}
 	_, path = split(t, map[string]string{"config.yaml": "output: json\n", "config.d/20-shop.yaml": shopEntry})

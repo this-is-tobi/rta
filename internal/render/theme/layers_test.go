@@ -394,12 +394,12 @@ func TestAMiscasedSlotIsMetWithTheOneItNearlyIs(t *testing.T) {
 		t.Errorf("NearestSlot(zzzzzz) = %q, a guess nothing supports", got)
 	}
 	_, problems := Resolve(global(map[string]string{"LABEL": "#C792EA"}))
-	if len(problems) != 1 || !strings.Contains(problems[0].Reason, "did you mean `label`?") ||
+	if len(problems) != 1 || !strings.Contains(problems[0].Reason, "did you mean label?") ||
 		!strings.Contains(problems[0].Hint, "one of: ") {
 		t.Errorf("problems = %v, want the near slot in the reason and the list in the hint", problems)
 	}
 	if _, problems = Resolve(own(map[string]string{"Muted": "#C792EA"})); len(problems) != 1 ||
-		!strings.Contains(problems[0].Reason, "did you mean `muted`?") {
+		!strings.Contains(problems[0].Reason, "did you mean muted?") {
 		t.Errorf("a guarded layer's typo was not helped either: %v", problems)
 	}
 	// Nothing near enough is the list alone, as it was.

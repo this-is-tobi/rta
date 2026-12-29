@@ -166,7 +166,7 @@ func unknownKey(path, key string) *view.Error {
 	hint := "max-ttl, never, never-profile, require-scope, require-repo-policy, roles — a key rta does not read " +
 		"would be a bound that is not there"
 	if guess := near.Word(key, slices.Sorted(maps.Keys(policyKeys))); guess != "" {
-		hint = "did you mean `" + guess + "`? " + hint
+		hint = near.Asked(guess) + " " + hint
 	}
 	return refusal.WithHint(hint)
 }

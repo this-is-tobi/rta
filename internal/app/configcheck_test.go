@@ -45,11 +45,11 @@ func TestConfigCheckNamesWhatDoesNotApplyAndExitsNonZero(t *testing.T) {
 		t.Fatalf("exit %d, %v", ExitCode(err), err)
 	}
 	for _, want := range []string{
-		"dashboard.widht", `did you mean "width"?`,
-		"plugins.net.timout", `did you mean "timeout"?`,
+		"dashboard.widht", `did you mean width?`,
+		"plugins.net.timout", `did you mean timeout?`,
 		"plugins.gen.password.symbols", "stated twice, as one key and inside a block",
 		"theme.good", "is not a color",
-		"roles.morning.grnts", `did you mean "grants"?`,
+		"roles.morning.grnts", `did you mean grants?`,
 		`role "morning" in`, "grants nothing",
 	} {
 		if !strings.Contains(out, want) {
@@ -163,7 +163,7 @@ func TestConfigCheckNamesTheKeyWhoseValueStopsTheFile(t *testing.T) {
 		"profiles:\n  shop:\n    dashboard: [1, 2]\n":      {"3", "profiles.shop.dashboard", "is a list of something other than names, and takes the name of a view, a list of names or a block of keys: tiles, add, hidden, order, width, height, refresh, sections"},
 		"output:json\n":                                    {"1", "", "the file is text, and takes a block of keys: output, "},
 		"dashboard:\n\twidth: 3\n":                         {"2", "", "a tab indents this line, and YAML takes spaces only"},
-		"profiles:\n  shop:\n    plugin:\n      net: {}\n": {"2", "profiles.shop", `has plugin, which nothing reads (did you mean "plugins"? a profile takes `},
+		"profiles:\n  shop:\n    plugin:\n      net: {}\n": {"2", "profiles.shop", `has plugin, which nothing reads (did you mean plugins? a profile takes `},
 	} {
 		out, _, _, err := configRun(t, configRegistry(t), text, "config", "check", "-o", "json")
 		if ExitCode(err) != 1 {

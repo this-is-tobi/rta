@@ -14,7 +14,7 @@ func TestAMisspeltSetKeyIsToldWhatItWasMeantFor(t *testing.T) {
 		t.Fatalf("want one problem, got %v", problems)
 	}
 	if !strings.Contains(problems[0].Reason, `nothing in db reads "mdoe"`) ||
-		!strings.Contains(problems[0].Hint, `did you mean "mode"?`) {
+		!strings.Contains(problems[0].Hint, `did you mean mode?`) {
 		t.Errorf("got %q / %q", problems[0].Reason, problems[0].Hint)
 	}
 }

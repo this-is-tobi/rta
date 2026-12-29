@@ -2,6 +2,7 @@ package match
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -289,5 +290,24 @@ func TestATitleFindsAnItemAndAnExactIDStillComesFirst(t *testing.T) {
 	}
 	if got := ids(segments, Find("grant", segments)); len(got) == 0 || got[0] != "grant.list" {
 		t.Errorf("grant finds %v, want the ID's own segment first", got)
+	}
+}
+
+// A search that found nothing lists what a word of four letters may be a slip of, and a
+// question asks only about a slip that leaves no other word: `nope` is not note.
+func TestAQuestionIsAskedOfFewerWordsThanASearchLists(t *testing.T) {
+	items := []Item{{ID: "cert.pem", Summary: "Print it"}, {ID: "note.add", Summary: "Write one down"}, {ID: "kv.get", Summary: "Read it"}}
+	for _, c := range []struct{ typed, listed, asked string }{
+		{"cett", "cert.pem", ""},
+		{"nope", "note.add", ""},
+		{"gte", "kv.get", "kv.get"},
+		{"certt", "cert.pem", "cert.pem"},
+	} {
+		if got := strings.Join(ids(items, Nearest(c.typed, items)), " "); got != c.listed {
+			t.Errorf("a search for %q lists %q, want %q", c.typed, got, c.listed)
+		}
+		if got := strings.Join(ids(items, Meant(c.typed, items)), " "); got != c.asked {
+			t.Errorf("%q is asked about %q, want %q", c.typed, got, c.asked)
+		}
 	}
 }

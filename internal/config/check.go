@@ -227,7 +227,7 @@ func unknownKey(pair *ast.MappingValueNode, s *shape, path, full string) Finding
 		return f
 	}
 	if guess := near.Word(key, s.names); guess != "" {
-		f.Hint = fmt.Sprintf("did you mean %q?", guess)
+		f.Hint = near.Asked(guess)
 		return f
 	}
 	if home, ok := keyHomes()[key]; ok && home != path {

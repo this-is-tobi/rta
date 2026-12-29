@@ -23,6 +23,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/plugintrust"
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // helloOnce builds examples/plugin-hello once for the package — pluginhost's
@@ -556,6 +557,27 @@ func TestRemoveUninstallsAndNamesOrphans(t *testing.T) {
 
 	if _, verr := Remove("hello"); verr == nil || verr.Code != "plugin.remove.unknown" {
 		t.Fatalf("removing what is not there: %v", verr)
+	}
+}
+
+// A name one slip from a plugin rta installed is that one misspelled, to rm and to
+// upgrade alike, and upgrade does not name an install of what nobody has beside it. A
+// name near none keeps the hint that says where a plugin rta does not manage stands.
+func TestAMisspelledInstalledPluginIsAskedAbout(t *testing.T) {
+	testData(t)
+	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
+	attach(t, helloManifest(t, hello(t), ""))
+	if _, verr := Install(context.Background(), "hello"); verr != nil {
+		t.Fatal(verr)
+	}
+	for typed, want := range map[string]string{"helo": "did you mean hello? `rta plugin list` shows ", "ghost": "`rta plugin "} {
+		_, removed := Remove(typed)
+		_, upgraded := Upgrade(context.Background(), typed)
+		for code, verr := range map[string]*view.Error{"plugin.remove.unknown": removed, "plugin.upgrade.unknown": upgraded} {
+			if verr == nil || verr.Code != code || !strings.HasPrefix(verr.Hint, want) {
+				t.Errorf("%s: %+v, want %s with a hint that opens %q", typed, verr, code, want)
+			}
+		}
 	}
 }
 

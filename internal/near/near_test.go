@@ -71,3 +71,32 @@ func TestQualifiedFindsTheDottedKeysAWordEnds(t *testing.T) {
 		t.Errorf("the case of the word is not held against it: %v", got)
 	}
 }
+
+// A letter in the place of another makes a word of a word when there are few of them,
+// and says nothing about what was meant. The letters that were meant, with one too
+// many, one missing or two swapped, still do.
+func TestAnotherWordIsAShortOneWithALetterChanged(t *testing.T) {
+	for _, c := range []struct {
+		typed, name string
+		want        bool
+	}{
+		{"nope", "note", true}, {"CART", "cert", true}, {"nst", "net", true},
+		{"gte", "get", false}, {"kvv", "kv", false}, {"nte", "note", false}, {"note", "note", false},
+		{"vaurt", "vault", false},
+	} {
+		if got := AnotherWord(c.typed, c.name); got != c.want {
+			t.Errorf("AnotherWord(%q, %q) = %v, want %v", c.typed, c.name, got, c.want)
+		}
+	}
+}
+
+func TestAskedNamesEveryGuessBare(t *testing.T) {
+	for want, guesses := range map[string][]string{
+		"did you mean output?":           {"output"},
+		"did you mean kv.get or kv.set?": {"kv.get", "kv.set"},
+	} {
+		if got := Asked(guesses...); got != want {
+			t.Errorf("Asked(%q) = %q, want %q", guesses, got, want)
+		}
+	}
+}

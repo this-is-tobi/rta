@@ -258,13 +258,13 @@ func TestConfigSetRefusalsAreNotWordedForProfileSet(t *testing.T) {
 func TestConfigSetNamesTheKeyItWasNearlyGivenWhenItIsNone(t *testing.T) {
 	reg := configRegistry(t)
 	for _, c := range []struct{ typed, want string }{
-		{"oputput", "`output`"},
-		{"width", "`dashboard.width`"},
-		{"primary", "`theme.primary`"},
-		{"dashboard.widht", "`dashboard.width`"},
-		{"plugins.net.timout", "`plugins.net.timeout`"},
-		{"plugin.net.timeout", "`plugins.net.timeout`"},
-		{"plugins.nt.timeout", "`net`"},
+		{"oputput", "output?"},
+		{"width", "dashboard.width?"},
+		{"primary", "theme.primary?"},
+		{"dashboard.widht", "dashboard.width?"},
+		{"plugins.net.timout", "plugins.net.timeout?"},
+		{"plugin.net.timeout", "plugins.net.timeout?"},
+		{"plugins.nt.timeout", "net?"},
 	} {
 		_, errOut, _, err := configRun(t, reg, "", "config", "set", c.typed, "1")
 		if err == nil || !strings.Contains(errOut, "did you mean "+c.want) {

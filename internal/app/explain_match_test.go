@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,8 +33,8 @@ func TestExplainSuggestsByTheWordsTypedAndByTheirSpelling(t *testing.T) {
 			t.Errorf("`rta explain %s` answered %v, want an unknown capability", query, err)
 			continue
 		}
-		hint, _ := strings.CutPrefix(ve.Hint, "did you mean: ")
-		if !strings.Contains(", "+hint+",", ", "+want+",") {
+		asked, _ := strings.CutPrefix(ve.Hint, "did you mean ")
+		if !slices.Contains(strings.Split(strings.ReplaceAll(strings.TrimSuffix(asked, "?"), " or ", ", "), ", "), want) {
 			t.Errorf("`rta explain %s` hints %q, want %s among the suggestions", query, ve.Hint, want)
 		}
 	}
@@ -98,5 +99,24 @@ func TestExplainDoesNotOfferWhatOnlyBeginsLikeTheWordTyped(t *testing.T) {
 	}
 	if strings.Contains(ve.Hint, "audit.why") || strings.Contains(ve.Hint, "grant.revoke") {
 		t.Errorf("`rta explain backup` hints %q, which offers a capability for a word it only begins like", ve.Hint)
+	}
+}
+
+// A word of a few letters with another letter in the place of one is another word:
+// `nope` was asked whether it meant note.add. And what one half of an ID found is no
+// guess at the whole, beside what both halves found.
+func TestExplainAsksOnlyAboutWhatIsNear(t *testing.T) {
+	reg, err := NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for typed, want := range map[string]string{
+		"nope":   "run `rta explain` to list all capabilities",
+		"kv.gte": "did you mean kv.get?",
+	} {
+		_, _, err := run(t, reg, "explain", typed)
+		if hint := view.AsError(err, "").Hint; hint != want {
+			t.Errorf("`rta explain %s` hints %q, want %q", typed, hint, want)
+		}
 	}
 }

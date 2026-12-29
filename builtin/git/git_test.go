@@ -69,6 +69,16 @@ func TestAPathThatIsNoRepositoryIsNamedForWhatItIs(t *testing.T) {
 	if err == nil || verr.Code != "git.notarepo" || verr.Message != dir+" is not inside a git repository" {
 		t.Errorf("a directory outside any repository: %v, want git.notarepo naming it once", err)
 	}
+	for sf, want := range map[plugin.Surface]string{
+		plugin.SurfaceCLI: "`rta git status <path>` names one: a directory inside it",
+		plugin.SurfaceMCP: `the "path" argument names one: a directory inside it`,
+		plugin.SurfaceTUI: "the path box names one: a directory inside it",
+	} {
+		_, err := runStatus(context.Background(), req(t, dir, nil).WithSurface(sf))
+		if hint := view.AsError(err, "x").Hint; !strings.HasPrefix(hint, want) {
+			t.Errorf("%s: the hint is %q, want it to open %q", sf, hint, want)
+		}
+	}
 
 	missing := filepath.Join(dir, "missing")
 	_, err = runStatus(context.Background(), req(t, missing, nil))

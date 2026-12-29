@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -204,7 +205,7 @@ func resolveAll(req plugin.Request, cat *catalogue, asked []string) ([]entry, *v
 		case unknown:
 			hint := req.Surface().CapabilityName("gitignore.list") + " lists the ones that exist"
 			if len(refs) > 0 {
-				hint = "did you mean " + strings.Join(refs, ", ") + "? " + hint
+				hint = near.Asked(refs...) + " " + hint
 			}
 			return nil, view.Errorf("gitignore.template.unknown", "no template is called %q", name).WithHint(hint).WithInput("templates")
 		}

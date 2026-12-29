@@ -39,7 +39,7 @@ func TestThePaneSaysHowToGetAPluginThatIsNotHereAsTheCommandLineDoes(t *testing.
 		inner := paneText(plain(m.connsView()))
 		for name, fix := range map[string]string{
 			"weather": "weather is a plugin in the lab index — `rta plugin install weather` installs it",
-			"rediss":  "did you mean `redis`?",
+			"rediss":  "did you mean redis?",
 			"pg":      "pg is a first-party plugin — `rta plugin install pg` installs it",
 			"ghost":   "`rta plugin list` shows what is installed, including anything found and not run",
 		} {

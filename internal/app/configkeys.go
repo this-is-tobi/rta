@@ -464,7 +464,7 @@ func capabilityListKey(reg *registry.Registry, name, help, def string, field fun
 					ids = append(ids, c.ID)
 				}
 				if guess := near.Word(id, ids); guess != "" {
-					return nil, verr.WithHint("did you mean `" + guess + "`?")
+					return nil, verr.WithHint(near.Asked(guess))
 				}
 				return nil, verr.WithHint("`rta explain` lists every one")
 			}

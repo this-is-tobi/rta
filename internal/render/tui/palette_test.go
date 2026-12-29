@@ -425,11 +425,11 @@ func TestTheProfilesPaneNoteMeetsAMiscasedSlotWithTheOneItNearlyIs(t *testing.T)
 	m := profileModel(t, cfg)
 	m.mode = modeProfiles
 	for _, row := range m.profiles {
-		if row.name == "staging" && (!row.valid() || !strings.Contains(row.note, "did you mean `label`?")) {
+		if row.name == "staging" && (!row.valid() || !strings.Contains(row.note, "did you mean label?")) {
 			t.Errorf("staging: valid = %v, note = %q, want a warning that says what Label nearly is", row.valid(), row.note)
 		}
 	}
-	if pane := plain(m.profilesView()); !strings.Contains(pane, "did you mean `label`?") {
+	if pane := plain(m.profilesView()); !strings.Contains(pane, "did you mean label?") {
 		t.Errorf("the pane does not say what Label nearly is:\n%s", pane)
 	}
 }

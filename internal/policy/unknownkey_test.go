@@ -48,7 +48,7 @@ func TestAnOldSpellingIsToldItsNewOneAndATypoItsNearestKey(t *testing.T) {
 	for body, hint := range map[string]string{
 		"maxTTL: 1h\n":                   "`maxTTL` is spelled `max-ttl` now, like every key rta reads; a team that shares this file upgrades rta together",
 		"requireRepoPolicy: true\n":      "`requireRepoPolicy` is spelled `require-repo-policy` now",
-		"max-ttl: 1h\nnevr: [pg.dump]\n": "did you mean `never`?",
+		"max-ttl: 1h\nnevr: [pg.dump]\n": "did you mean never?",
 	} {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)

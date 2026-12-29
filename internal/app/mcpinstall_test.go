@@ -51,8 +51,8 @@ func argvOf(t *testing.T, file string) []string {
 func TestATypoOfAKnownClientIsAnsweredWithTheOneItWasNear(t *testing.T) {
 	_, _, err := run(t, testRegistry(t), "mcp", "install", "cluade")
 	var ve *view.Error
-	if !errors.As(err, &ve) || ve.Code != CodeUsage || !strings.Contains(ve.Message, `"claude"`) {
-		t.Fatalf("err = %#v, want a usage refusal naming claude", err)
+	if !errors.As(err, &ve) || ve.Code != CodeUsage || !strings.HasPrefix(ve.Hint, "did you mean claude? ") {
+		t.Fatalf("err = %#v, want a usage refusal that asks about claude", err)
 	}
 	for _, name := range []string{"antigravity", "claude", "codex", "copilot", "cursor", "gemini", "opencode", "vscode"} {
 		if !strings.Contains(ve.Hint, name) {

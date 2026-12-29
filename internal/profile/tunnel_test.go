@@ -439,7 +439,7 @@ func TestTunnelTLSForAPluginThatTakesNoURLIsRefusedAndTheOldSpellingNamed(t *tes
 
 	cfg = load(t, "profiles:\n  lab:\n    plugins:\n      redis:\n        kube: homelab/databases/svc/redis:6379\n        tunnelTLS: true\n")
 	if _, verr := Lookup(cfg, c, "lab", reg); verr == nil || verr.Code != "core.profile.unknownkey" ||
-		!strings.Contains(verr.Hint, `did you mean "tunnel-tls"?`) {
+		!strings.Contains(verr.Hint, `did you mean tunnel-tls?`) {
 		t.Fatalf("the old spelling: %v", verr)
 	}
 }

@@ -198,7 +198,7 @@ func TestConfigEditSavesAKeyRtaIgnoresAndNamesIt(t *testing.T) {
 	if !strings.Contains(file, "widht: 3") {
 		t.Errorf("the file was not saved:\n%s", file)
 	}
-	for _, want := range []string{"dashboard.widht", `did you mean "width"?`, "1 problem"} {
+	for _, want := range []string{"dashboard.widht", `did you mean width?`, "1 problem"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the receipt lacks %q:\n%s", want, out)
 		}

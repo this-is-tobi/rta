@@ -144,7 +144,7 @@ func TestDoctorNamesARoleThatCannotBeIssued(t *testing.T) {
 	doctorRoles(reg, func(_, status, detail string) { said = append(said, status+" "+detail) })
 	want := []string{
 		`error role "dev", line "db.staus --profile prod": "db.staus" does not name a registered capability or plugin`,
-		"warn roles.dev.grants[1]: no plugin named \"dbb\" is registered — did you mean `db`?",
+		"warn roles.dev.grants[1]: no plugin named \"dbb\" is registered — did you mean db?",
 	}
 	if !slices.Equal(said, want) {
 		t.Errorf("doctor says %q\nwant %q", said, want)

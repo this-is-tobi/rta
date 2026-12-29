@@ -90,7 +90,7 @@ func TestExplainListsWhatIsUnderAPluginOrAPrefix(t *testing.T) {
 	// sys.temp, sys.ps`.
 	_, errOut, err := run(t, reg, "explain", "sys.zz")
 	var ve *view.Error
-	if !errors.As(err, &ve) || ve.Hint != "did you mean: sys.cpu, sys.disk, sys.host" {
+	if !errors.As(err, &ve) || ve.Hint != "did you mean sys.cpu, sys.disk or sys.host?" {
 		t.Errorf("tied suggestions for sys.zz: %v (stderr %q)", err, errOut)
 	}
 }

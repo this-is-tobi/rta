@@ -23,18 +23,18 @@ func TestCheckNamesTheKeysOfTheFileRtaIgnores(t *testing.T) {
 		want       []string
 	}{
 		{"a typo at the top", "oputput: json\n",
-			[]string{`oputput (line 1): is not a key rta reads (did you mean "output"?)`}},
+			[]string{`oputput (line 1): is not a key rta reads (did you mean output?)`}},
 		{"a typo inside the dashboard", "dashboard:\n  widht: 3\n  hiden: [note.list]\n",
 			[]string{
-				`dashboard.widht (line 2): is not a key rta reads (did you mean "width"?)`,
-				`dashboard.hiden (line 3): is not a key rta reads (did you mean "hidden"?)`,
+				`dashboard.widht (line 2): is not a key rta reads (did you mean width?)`,
+				`dashboard.hiden (line 3): is not a key rta reads (did you mean hidden?)`,
 			}},
 		{"a typo in a flow mapping", "dashboard: {widht: 3}\n",
-			[]string{`dashboard.widht (line 1): is not a key rta reads (did you mean "width"?)`}},
+			[]string{`dashboard.widht (line 1): is not a key rta reads (did you mean width?)`}},
 		{"a typo in a tile, counted from the tile's index", "dashboard:\n  add:\n    - id: note.list\n    - id: sys.cpu\n      widht: 2\n",
-			[]string{`dashboard.add[1].widht (line 5): is not a key rta reads (did you mean "width"?)`}},
+			[]string{`dashboard.add[1].widht (line 5): is not a key rta reads (did you mean width?)`}},
 		{"a typo in a role", "roles:\n  morning:\n    grnts: [a]\n    ttl: 8h\n",
-			[]string{`roles.morning.grnts (line 3): is not a key rta reads (did you mean "grants"?)`}},
+			[]string{`roles.morning.grnts (line 3): is not a key rta reads (did you mean grants?)`}},
 		{"a key that lives in another block", "width: 3\n",
 			[]string{"width (line 1): is not a key rta reads (width belongs under `dashboard:`)"}},
 		{"a top-level key written inside the dashboard", "dashboard:\n  output: json\n",
@@ -49,9 +49,9 @@ func TestCheckNamesTheKeysOfTheFileRtaIgnores(t *testing.T) {
 				"(write it nested, `plugins: {gen: {password: {symbols: <value>}}}`, " +
 				"or let `rta config set plugins.gen.password.symbols <value>` do it)"}},
 		{"a typo in a model's price, whatever the model is called", "hooks:\n  prices:\n    mirai/code:\n      inptu: 0.2\n",
-			[]string{`hooks.prices.mirai/code.inptu (line 4): is not a key rta reads (did you mean "input"?)`}},
+			[]string{`hooks.prices.mirai/code.inptu (line 4): is not a key rta reads (did you mean input?)`}},
 		{"a typo under plans", "hooks:\n  plans:\n    copilt: 1000 credits\n",
-			[]string{`hooks.plans.copilt (line 3): is not a key rta reads (did you mean "copilot"?)`}},
+			[]string{`hooks.plans.copilt (line 3): is not a key rta reads (did you mean copilot?)`}},
 		{"a misplaced credential is not echoed", "plugins.pg.password: hunter2\n",
 			[]string{"plugins.pg.password (line 1): is a dotted path written as one key, and the file nests it " +
 				"(write it nested, `plugins: {pg: {password: <value>}}`, " +

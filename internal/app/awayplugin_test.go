@@ -64,7 +64,7 @@ roles:
 		return `no plugin named "` + name + `" is registered, so what names it is not checked (` + at + ") — " + hint
 	}
 	want := []string{
-		note("dbb", "config.yaml line 4, dashboard.tiles[1].id", "did you mean `db`?"),
+		note("dbb", "config.yaml line 4, dashboard.tiles[1].id", "did you mean db?"),
 		note("pg", "config.yaml line 8, dashboard.views.ops.add[0].id", "pg is a first-party plugin — `rta plugin install pg` installs it"),
 		note("ghost", "config.yaml line 13, roles.dev.grants[1]", "`rta plugin list` shows what is installed"),
 		note("redis", "config.d/10-night.yaml line 3, roles.night.grants[1]", "redis is a first-party plugin — `rta plugin install redis` installs it"),
@@ -79,7 +79,7 @@ roles:
 	if rows := checkRows(t, run); len(rows) != 0 {
 		t.Errorf("a note is listed as a problem:\n%s", rowLines(rows))
 	}
-	if out, _, _ := run("config", "check", "-o", "pretty"); !strings.Contains(out, "did you mean `db`?") {
+	if out, _, _ := run("config", "check", "-o", "pretty"); !strings.Contains(out, "did you mean db?") {
 		t.Errorf("a person is told\n%s", out)
 	}
 }
@@ -90,7 +90,7 @@ func TestConfigEditSavesATileOfAPluginThatIsNotHereWithTheNote(t *testing.T) {
 	if err != nil || !strings.Contains(file, "nett.ping") {
 		t.Fatalf("not saved: %v\n%s\n%s", err, errOut, file)
 	}
-	if !strings.Contains(out, "(line 3, dashboard.add[0].id)") || !strings.Contains(out, "did you mean `net`?") || strings.Contains(out, "problem") {
+	if !strings.Contains(out, "(line 3, dashboard.add[0].id)") || !strings.Contains(out, "did you mean net?") || strings.Contains(out, "problem") {
 		t.Errorf("the receipt is\n%s\nwant the note, and no problem", out)
 	}
 }

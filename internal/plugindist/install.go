@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/plugintrust"
@@ -562,6 +563,17 @@ type Removed struct {
 	Orphans []string
 }
 
+// nearestManaged is the plugin rta installed that name was most likely meant as, ""
+// when none is near.
+func nearestManaged(name string) string {
+	entries := ReadLock()
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name
+	}
+	return near.Word(name, names)
+}
+
 // Remove uninstalls a managed plugin: the store, the trust entries for every
 // stored digest, and the lockfile record.
 func Remove(name string) (Removed, *view.Error) {
@@ -585,9 +597,12 @@ func remove(name string, dryRun bool) (Removed, *view.Error) {
 		return Removed{}, verr
 	}
 	if len(digests) == 0 && !locked {
-		return Removed{}, view.Errorf("plugin.remove.unknown", "%s is not managed by rta", name).
-			WithHint("`rta plugin list` shows what is loadable; a plugin you copied onto " +
-				"$PATH yourself is yours to remove the same way")
+		hint := "`rta plugin list` shows what is loadable; a plugin you copied onto " +
+			"$PATH yourself is yours to remove the same way"
+		if guess := nearestManaged(name); guess != "" {
+			hint = near.Asked(guess) + " " + hint
+		}
+		return Removed{}, view.Errorf("plugin.remove.unknown", "%s is not managed by rta", name).WithHint(hint)
 	}
 	if dryRun {
 		return Removed{Name: name, Digests: digests, Orphans: orphanedConfig(name)}, nil
@@ -710,9 +725,13 @@ func upgrade(ctx context.Context, name string, dryRun, guard bool, agreed string
 	}
 	if !held {
 		shown := textclean.Address(name)
-		return Upgraded{}, view.Errorf("plugin.upgrade.unknown", "%s is not managed by rta", shown).
-			WithHint("`rta plugin install " + shown + "` installs it; a copy you put on $PATH " +
-				"yourself upgrades the same way it arrived")
+		hint := "`rta plugin install " + shown + "` installs it; a copy you put on $PATH " +
+			"yourself upgrades the same way it arrived"
+		// Not beside the install, which for a misspelled name is of a plugin nobody has.
+		if guess := nearestManaged(name); guess != "" {
+			hint = near.Asked(guess) + " `rta plugin list` shows what is installed"
+		}
+		return Upgraded{}, view.Errorf("plugin.upgrade.unknown", "%s is not managed by rta", shown).WithHint(hint)
 	}
 	listed, verr := Resolve(locked.Index + "/" + name)
 	if verr != nil {
