@@ -44,7 +44,7 @@ func TestHelpListsTheFlagsOfACommandApartFromTheOnesEveryCommandHas(t *testing.T
 		path string
 		own  []string
 	}{
-		{"git log", []string{"--file", "--limit"}},
+		{"git log", []string{"--file", "--limit", "--range"}},
 		{"note rm", []string{"--dry-run", "--purge", "--yes"}},
 		{"kv", nil},
 		{"doctor", []string{"--detail", "--strict"}},
