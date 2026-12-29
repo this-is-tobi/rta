@@ -307,7 +307,7 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	}
 	// From here on, and not for the two trees above: without one of them there is
 	// nothing to compare, and without a directory in one there is the rest.
-	trees := treesOf(repo.Storer)
+	trees := treesOf(repo.Storer, nil)
 	commits.EncodedObjectStorer = trees
 	trees.shutIn(toTree)
 	if fromTree != nil {
@@ -319,6 +319,9 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	// root commit is often a whole codebase imported at once, and a caller
 	// that has stopped waiting for it should not leave the diff running.
 	changes, err := object.DiffTreeWithOptions(ctx, fromTree, toTree, nil)
+	if verr := trees.refusal("diffing " + spec); verr != nil {
+		return nil, verr
+	}
 	var byHash string
 	var bumps []string
 	var lost lostDirs

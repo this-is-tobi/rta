@@ -213,7 +213,8 @@ type boundedHistory struct {
 	deadline time.Time
 }
 
-// errPastDeadline is a blame reading its history past the call's deadline.
+// errPastDeadline is a blame reading its history past the call's deadline, or past the
+// entries one comparison of two trees reads (maxTreeEntries).
 var errPastDeadline = errors.New("the blame ran past its time")
 
 // maxBlameBytes bounds what one blame reads of the history in all: the
@@ -654,6 +655,7 @@ func changedFiles(ctx context.Context, store storer.EncodedObjectStorer, from, t
 		}
 	}
 	var changes object.Changes
+	seen := 0
 	// The last one found is the next read, so that no more wait than are beside the ones on
 	// the way down to it: a tree may hold one directory many times over, at every level.
 	for left := []directory{root}; len(left) > 0; {
@@ -689,6 +691,9 @@ func changedFiles(ctx context.Context, store storer.EncodedObjectStorer, from, t
 				continue
 			}
 			path := dir.path + name
+			if seen += weighs(len(path)); seen > maxTreeEntries {
+				return nil, errPastDeadline
+			}
 			var in [2]*plumbing.Hash
 			var files [2]object.ChangeEntry
 			for i, e := range both {
