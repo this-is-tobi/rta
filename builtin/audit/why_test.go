@@ -213,6 +213,30 @@ func TestWhyShowsEveryVersionItFound(t *testing.T) {
 	}
 }
 
+// A lockfile whose shape spends the budget of the lookup leaves edges without
+// their copy, and a root with nothing beneath it then reads as a package nothing
+// requires.
+func TestWhySaysWhenTheReadersLeftEdgesOut(t *testing.T) {
+	const depth, requires = 4000, 4000
+	deps, below := make([]string, requires), make([]string, requires)
+	for i := range deps {
+		deps[i] = `"d` + itoa(i) + `": "1"`
+		below[i] = `"node_modules/x/node_modules/d` + itoa(i) + `": {"version": "1.0.0"}`
+	}
+	v, err := whyIn(t, `{"lockfileVersion": 3, "packages": {"": {}, `+strings.Join(below, ", ")+`, "`+
+		strings.Repeat("w/", depth)+`node_modules/y": {"version": "1.0.0", "dependencies": {`+strings.Join(deps, ", ")+`}}}}`,
+		map[string]any{"package": "y"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range v.(view.Sections).Warnings {
+		if w.Code == "audit.why.truncated" {
+			return
+		}
+	}
+	t.Error("the tree is missing edges and the answer does not say so")
+}
+
 func pairValue(kv view.KeyValue, key string) string {
 	for _, p := range kv.Pairs {
 		if p.Key == key {

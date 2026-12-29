@@ -20,12 +20,25 @@ import (
 // the workspace entry Berry records and v1 does not, the `files = [` array
 // Poetry puts between a package and its dependency table.
 
+// chains is every chain to a package of one copy, in the names alone.
 func chains(t *testing.T, g graph, eco, name string) []string {
 	t.Helper()
+	target := ref(eco, name)
+	for from, to := range g.requires {
+		for _, node := range append([]string{from}, to...) {
+			if r, _ := copyOf(node); r == ref(eco, name) {
+				if _, version := copyOf(target); version != "" && node != target {
+					t.Fatalf("two copies of %s: ask about one", name)
+				}
+				target = node
+			}
+		}
+	}
 	var out []string
-	for _, c := range g.via(ref(eco, name), maxWhyChains, maxWhyDepth) {
+	for _, c := range g.via(target, maxWhyChains, maxWhyDepth) {
 		names := make([]string, 0, len(c))
-		for _, r := range c {
+		for _, node := range c {
+			r, _ := copyOf(node)
 			names = append(names, refName(r))
 		}
 		out = append(out, strings.Join(names, ">"))
@@ -176,8 +189,8 @@ snapshots:
 		t.Run(name, func(t *testing.T) {
 			wantRelation(t, g, "npm", "lodash", "4.17.15", relDirect)
 			wantRelation(t, g, "npm", "string-width", "4.2.3", relIndirect)
-			chains := g.via(ref("npm", "string-width"), 1, maxWhyDepth)
-			if len(chains) != 1 || chains[0][0] != ref("npm", "@isaacs/cliui") {
+			chains := g.via(at(ref("npm", "string-width"), "4.2.3"), 1, maxWhyDepth)
+			if len(chains) != 1 || chains[0][0] != at(ref("npm", "@isaacs/cliui"), "8.0.2") {
 				t.Errorf("string-width is explained by %v, want a chain from @isaacs/cliui", chains)
 			}
 		})
@@ -191,8 +204,8 @@ snapshots:
 "string-width-cjs@npm:string-width@^4.2.0":
   version "4.2.3"
 `)
-	if chains := g.via(ref("npm", "string-width"), 1, maxWhyDepth); len(chains) != 1 ||
-		chains[0][0] != ref("npm", "@isaacs/cliui") {
+	if chains := g.via(at(ref("npm", "string-width"), "4.2.3"), 1, maxWhyDepth); len(chains) != 1 ||
+		chains[0][0] != at(ref("npm", "@isaacs/cliui"), "8.0.2") {
 		t.Errorf("yarn v1: string-width is explained by %v, want a chain from @isaacs/cliui", chains)
 	}
 }
@@ -502,10 +515,11 @@ func TestComposerRequireSkipsPlatformPackages(t *testing.T) {
 	wantChains(t, g, "Packagist", "psr/log", "monolog/monolog>psr/log", "phpunit/phpunit>psr/log")
 	// `php` and `ext-json` are the runtime, not packages. A chain through
 	// "php" explains nothing and Packagist has never heard of it.
-	if _, ok := g.requires[ref("Packagist", "php")]; ok {
-		t.Error("a platform requirement became a package")
+	required := g.requires[at(ref("Packagist", "monolog/monolog"), "2.9.1")]
+	if len(required) == 0 {
+		t.Error("monolog requires nothing")
 	}
-	for _, to := range g.requires[ref("Packagist", "monolog/monolog")] {
+	for _, to := range required {
 		if strings.Contains(to, "ext-") || strings.HasSuffix(to, "/php") {
 			t.Errorf("platform requirement kept as an edge: %q", to)
 		}
@@ -666,16 +680,19 @@ func TestMergePrefersDirect(t *testing.T) {
 // ancestor: a workspace entry four thousand directories deep declaring four
 // thousand packages built sixty gigabytes of them, from a 55 KB file. The walk
 // spends a budget and says when it ran out; a real workspace spends nothing
-// worth counting and still resolves from an ancestor's node_modules.
+// worth counting and still resolves from an ancestor's node_modules. Only a
+// package installed somewhere below the top is walked to, so the file names one
+// of each there.
 func TestTheNpmResolutionWalkIsBoundedOnADeepWorkspace(t *testing.T) {
 	lockfile := func(depth, declares int) []byte {
 		deep := strings.TrimSuffix(strings.Repeat("w/", depth), "/")
-		deps := make([]string, declares)
+		deps, below := make([]string, declares), make([]string, declares)
 		for i := range deps {
 			deps[i] = `"d` + itoa(i) + `": "1"`
+			below[i] = `"node_modules/x/node_modules/d` + itoa(i) + `": {}`
 		}
-		return []byte(`{"lockfileVersion": 3, "packages": {"": {}, "node_modules/d0": {"version": "1.0.0"}, "` +
-			deep + `": {"dependencies": {` + strings.Join(deps, ", ") + `}}}}`)
+		return []byte(`{"lockfileVersion": 3, "packages": {"": {}, "node_modules/d0": {"version": "1.0.0"}, ` +
+			strings.Join(below, ", ") + `, "` + deep + `": {"dependencies": {` + strings.Join(deps, ", ") + `}}}}`)
 	}
 
 	var before, after runtime.MemStats
@@ -771,7 +788,7 @@ func TestEveryWalkOverAGraphSharesOneBudget(t *testing.T) {
 		name := "t" + itoa(j)
 		for i := 0; i < k; i++ {
 			x := ref("npm", "x"+itoa(j)+"-"+itoa(i))
-			g.require(x, ref("npm", name))
+			g.require(x, at(ref("npm", name), "1.0.0"))
 			g.require(hub, x)
 		}
 		affected = append(affected, component{ecosystem: "npm", name: name, version: "1.0.0",
@@ -1231,7 +1248,7 @@ func TestAnEdgeIsRecordedOnce(t *testing.T) {
 	    "node_modules/qs": { "version": "6.7.0" }
 	  }
 	}`))
-	if got := g.requires[ref("npm", "express")]; len(got) != 1 {
+	if got := g.requires[at(ref("npm", "express"), "4.17.1")]; len(got) != 1 {
 		t.Errorf("express requires %v, want qs once", got)
 	}
 	// And merging a graph with itself does not double it either.
@@ -1657,25 +1674,29 @@ func TestAnAmbiguousNameIsNotClaimedDirect(t *testing.T) {
 	}
 }
 
-// And the reader is told, because "pulled in by express" reads as a fact about
-// the version in front of them when the file only records the name.
+// And the reader is told, because what they go looking for is the name, and the
+// first lodash they find need not be the one with the advisory.
 func TestChainsSayWhenTheNameIsAmbiguous(t *testing.T) {
+	lodash := ref("npm", "lodash")
 	g := newGraph()
-	g.indirect[ref("npm", "lodash")] = true
-	g.require(ref("npm", "express"), ref("npm", "lodash"))
+	g.indirect[lodash] = true
+	g.require(ref("npm", "express"), at(lodash, "3.10.1"))
+	g.require(ref("npm", "jest"), at(lodash, "4.17.21"))
 	inv := inventory{
 		structure: g,
-		ambiguous: map[string]bool{ref("npm", "lodash"): true},
-		copies:    map[string]int{ref("npm", "lodash"): 2},
+		ambiguous: map[string]bool{lodash: true},
+		copies:    map[string]int{lodash: 2},
 		all: []component{
 			{ecosystem: "npm", name: "lodash", version: "3.10.1"},
 			{ecosystem: "npm", name: "lodash", version: "4.17.21"},
 		},
 	}
-	got := whereFrom(inv, inv.all[0])
-	for _, want := range []string{"one of 2 copies here", "pulled in by express"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("whereFrom = %q, missing %q", got, want)
+	for i, want := range []string{
+		"indirect, one of 2 copies here, pulled in by express",
+		"indirect, one of 2 copies here, pulled in by jest",
+	} {
+		if got := whereFrom(inv, inv.all[i]); got != want {
+			t.Errorf("lodash %s: whereFrom = %q, want %q", inv.all[i].version, got, want)
 		}
 	}
 }

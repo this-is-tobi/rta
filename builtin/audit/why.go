@@ -101,9 +101,11 @@ func runWhy(ctx context.Context, req plugin.Request) (view.View, error) {
 
 	p := plugin.NewPage(ctx, req)
 	p.PutAs("summary", "summary", whySummary(found, inv, cov.truncated || inv.truncated))
-	tree, cut := whyTree(inv.structure, found)
+	tree, cut := whyTree(inv, found)
 	p.PutAs("reached from", "reached from", tree)
-	if cut {
+	// An edge the readers' own bound left out is a route missing from the tree
+	// just as much as one there was no room to draw.
+	if cut || inv.structure.truncated {
 		p.Warn(view.Errorf("audit.why.truncated",
 			"the graph is larger than this draws, so some routes are not shown").
 			WithHint("`" + whyCommand(found[0]) + "` prints all of them"))
@@ -211,17 +213,7 @@ func whySummary(found []component, inv inventory, truncated bool) view.KeyValue 
 	// The relation first among the things that vary, because it is the one that
 	// decides whether the tree below is worth reading at all: a direct
 	// dependency needs no explanation, it needs a version bump.
-	switch inv.relation(c) {
-	case relDirect:
-		pairs = append(pairs, view.Pair{Key: "relation",
-			Value: "direct — this project asks for it by name"})
-	case relIndirect:
-		pairs = append(pairs, view.Pair{Key: "relation",
-			Value: "indirect — something else pulled it in"})
-	default:
-		pairs = append(pairs, view.Pair{Key: "relation",
-			Value: "not stated — " + filepath.Base(c.source) + " does not record which dependencies are direct"})
-	}
+	pairs = append(pairs, view.Pair{Key: "relation", Value: whyRelation(found, inv)})
 	if cmd := whyCommand(c); cmd != "" {
 		// Always offered, not only when this could not answer. What rta reads
 		// is a committed file; what the command reads is the resolver's own
@@ -236,6 +228,37 @@ func whySummary(found []component, inv inventory, truncated bool) view.KeyValue 
 	return view.KeyValue{Pairs: pairs}
 }
 
+// whyRelation is how the project came by the package, for every copy found: one
+// sentence where they agree, and the versions on each side where the project
+// asks for one copy and something else brought another. The first copy's answer
+// given for all of them called a dependency direct that nobody here asked for.
+func whyRelation(found []component, inv inventory) string {
+	by := map[string][]string{}
+	for _, c := range found {
+		relation := inv.relation(c)
+		by[relation] = append(by[relation], c.version)
+	}
+	if len(by) == 1 {
+		switch inv.relation(found[0]) {
+		case relDirect:
+			return "direct — this project asks for it by name"
+		case relIndirect:
+			return "indirect — something else pulled it in"
+		}
+		return "not stated — " + filepath.Base(found[0].source) + " does not record which dependencies are direct"
+	}
+	var parts []string
+	for _, side := range []struct{ relation, says string }{
+		{relDirect, "direct"}, {relIndirect, "indirect"}, {relUnstated, "not stated"},
+	} {
+		if versions := by[side.relation]; len(versions) > 0 {
+			sort.Strings(versions)
+			parts = append(parts, side.says+" for "+strings.Join(versions, ", "))
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
 // whyTree draws the package at the root and what requires it beneath, upwards
 // until every branch reaches something the project asked for.
 //
@@ -247,55 +270,112 @@ func whySummary(found []component, inv inventory, truncated bool) view.KeyValue 
 // ends, which is where the actionable answer usually is — "four things need
 // it, and all four go through webpack".
 //
+// A root per copy, each with the routes to that copy. Drawn by name, the two
+// roots of a package held twice had the same routes beneath them, and the one
+// with the advisory blamed every package that uses the other.
+//
 // The bool reports that a bound was hit, so the caller can say so rather than
 // let a cut branch read like a complete one.
-func whyTree(g graph, found []component) (view.Tree, bool) {
+func whyTree(inv inventory, found []component) (view.Tree, bool) {
+	g := inv.structure
 	requiredBy := g.requiredBy()
 
-	nodes := 0
-	cut := false
-	var build func(r string, seen map[string]bool, depth int) []view.Node
-	build = func(r string, seen map[string]bool, depth int) []view.Node {
-		var out []view.Node
-		for _, p := range requiredBy[r] {
-			// A cycle is ordinary in an npm or Cargo graph; a branch that
-			// revisits what it came from is not a route, it is a loop.
-			if seen[p] {
-				continue
-			}
-			if nodes >= maxTreeNodes || depth >= maxTreeDepth {
-				cut = true
-				return append(out, view.Node{Label: deeper, Detail: "more routes not shown"})
-			}
-			nodes++
-			branch := make(map[string]bool, len(seen)+1)
-			for k := range seen {
-				branch[k] = true
-			}
-			branch[p] = true
-			node := view.Node{Label: refName(p), Children: build(p, branch, depth+1)}
-			if g.direct[p] {
-				// Where a branch ends is the actionable part: this is the one
-				// the project asked for, so this is the one to change.
-				node.Detail = "← asked for by this project"
-			}
-			out = append(out, node)
+	var draw func(r *route) view.Node
+	draw = func(r *route) view.Node {
+		node := view.Node{Label: inv.label(r.copy)}
+		for _, above := range r.above {
+			node.Children = append(node.Children, draw(above))
 		}
-		return out
+		var detail []string
+		if g.relationAt(r.copy, inv.ambiguous) == relDirect {
+			// Where a branch ends is the actionable part: this is the one
+			// the project asked for, so this is the one to change.
+			detail = append(detail, "← asked for by this project")
+		}
+		if r.to != nil && g.unsaid[edge{r.copy, r.to.copy}] {
+			detail = append(detail, "perhaps: "+unsaidCopy)
+		}
+		if r.cut {
+			detail = append(detail, moreRoutes)
+		}
+		node.Detail = strings.Join(detail, "; ")
+		return node
 	}
 
+	left, cut := maxTreeNodes, false
 	roots := make([]view.Node, 0, len(found))
-	for _, c := range found {
-		r := ref(c.ecosystem, c.name)
-		label := c.name + " " + c.version
-		root := view.Node{Label: label, Children: build(r, map[string]bool{r: true}, 0)}
+	for i, c := range found {
+		top := &route{copy: at(ref(c.ecosystem, c.name), c.version)}
+		// A share of what is left for each copy, and what one does not use for
+		// those after it: a copy half the tree requires took all there was, and
+		// the one beside it said nothing of what brought it in.
+		drawn, short := top.climb(requiredBy, left/(len(found)-i))
+		left -= drawn
+		cut = cut || short
+		root := draw(top)
+		root.Label = c.name + " " + c.version
 		switch {
-		case g.direct[r]:
+		case inv.relation(c) == relDirect:
 			root.Detail = "asked for by this project"
+		case top.cut:
+			root.Detail = ""
 		case len(root.Children) == 0:
 			root.Detail = "nothing read records what requires it"
+		}
+		if top.cut {
+			root.Detail = strings.TrimPrefix(root.Detail+"; "+moreRoutes, "; ")
 		}
 		roots = append(roots, root)
 	}
 	return view.Tree{Roots: roots}, cut
+}
+
+// moreRoutes marks a copy that more requires than is drawn above it.
+const moreRoutes = "more routes not shown"
+
+// route is one copy on the way up from the package asked about.
+type route struct {
+	copy  string
+	to    *route // the copy it requires, one step nearer to the package
+	depth int
+	above []*route
+	cut   bool
+}
+
+// passes reports whether p is on the way from r to the package already. A cycle
+// is ordinary in an npm or Cargo graph; a branch that revisits what it came from
+// is not a route, it is a loop.
+func (r *route) passes(p string) bool {
+	for ; r != nil; r = r.to {
+		if r.copy == p {
+			return true
+		}
+	}
+	return false
+}
+
+// climb finds what leads to r, at most most copies, and returns how many it found
+// and whether there were more.
+//
+// **Nearest first, over the whole tree and not one branch at a time.** What
+// requires the package itself is most of the answer, and a branch followed to its
+// end spends the bound on the first of them.
+func (r *route) climb(requiredBy map[string][]string, most int) (drawn int, cut bool) {
+	for queue := []*route{r}; len(queue) > 0; queue = queue[1:] {
+		r := queue[0]
+		for _, p := range requiredBy[r.copy] {
+			if r.passes(p) {
+				continue
+			}
+			if drawn >= most || r.depth >= maxTreeDepth {
+				r.cut, cut = true, true
+				break
+			}
+			drawn++
+			above := &route{copy: p, to: r, depth: r.depth + 1}
+			r.above = append(r.above, above)
+			queue = append(queue, above)
+		}
+	}
+	return drawn, cut
 }

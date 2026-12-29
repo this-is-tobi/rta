@@ -395,19 +395,24 @@ func parseComposerLock(data []byte, source string) ([]component, error) {
 	}
 	var out []component
 	for _, p := range append(append([]composerPkg{}, lock.Packages...), lock.PackagesDev...) {
-		// Composer records "v1.2.3"; Packagist advisories in OSV are indexed
-		// without the prefix, and a version that does not match returns no
-		// vulnerabilities rather than an error.
-		version := p.Version
-		if len(version) > 1 && version[0] == 'v' && version[1] >= '0' && version[1] <= '9' {
-			version = version[1:]
-		}
+		version := composerVersion(p.Version)
 		if p.Name == "" || version == "" {
 			continue
 		}
 		out = append(out, component{ecosystem: "Packagist", name: p.Name, version: version, source: source})
 	}
 	return out, nil
+}
+
+// composerVersion is the version a composer.lock records, as OSV spells it.
+// Composer records "v1.2.3"; Packagist advisories in OSV are indexed without the
+// prefix, and a version that does not match returns no vulnerabilities rather
+// than an error.
+func composerVersion(version string) string {
+	if len(version) > 1 && version[0] == 'v' && version[1] >= '0' && version[1] <= '9' {
+		return version[1:]
+	}
+	return version
 }
 
 // pipfileLock pins with the same "==" requirements.txt uses.
@@ -440,14 +445,19 @@ func parsePipfileLock(data []byte, source string) ([]component, error) {
 	return out, nil
 }
 
-// parseGemfileLock reads the GEM specs block. Indentation is the grammar
-// here: four spaces is a gem, six is one of that gem's requirements, and a
-// requirement carries a range rather than the resolved version.
-//
-// What follows the first dash of a version is the platform the gem was built for, as
+// gemVersion is the version in what follows a gem's name on its line, `1.18.9)`: what
+// follows the first dash of it is the platform the gem was built for, as
 // Bundler itself reads the line: `1.18.9-x86_64-linux-gnu` is 1.18.9. Asked about whole it
 // is a version no advisory knows, which OSV orders before its own release, so a gem that
 // has the fix was reported as critical. A prerelease has no dash here: `1.0.0.rc1`.
+func gemVersion(rest string) string {
+	version, _, _ := strings.Cut(strings.TrimSuffix(strings.TrimSpace(rest), ")"), "-")
+	return version
+}
+
+// parseGemfileLock reads the GEM specs block. Indentation is the grammar
+// here: four spaces is a gem, six is one of that gem's requirements, and a
+// requirement carries a range rather than the resolved version.
 func parseGemfileLock(text, source string) []component {
 	var out []component
 	inSpecs := false
@@ -467,7 +477,7 @@ func parseGemfileLock(text, source string) []component {
 		if !ok {
 			continue
 		}
-		version, _, _ := strings.Cut(strings.TrimSuffix(strings.TrimSpace(rest), ")"), "-")
+		version := gemVersion(rest)
 		if name == "" || !isVersionish(version) {
 			continue
 		}

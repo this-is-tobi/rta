@@ -29,13 +29,16 @@ import (
 //     composer.json). Where the manifest does not say, this says it does not
 //     say. "indirect" printed from a file that never mentioned the
 //     distinction is a fact invented in a security report.
-//   - **Edges are between names, not versions.** A lockfile edge records the
-//     *range* the dependant asked for; which version satisfied it is a
-//     resolution this deliberately does not reproduce. So a chain says "qs is
-//     required by express", which is what the file states, and it does not
-//     claim to know which copy of qs in a tree that holds two of them. Where
-//     that matters the report shows every chain it found rather than picking
-//     one.
+//   - **Edges are between copies, and one the file does not state is marked.**
+//     A tree that holds qs 6.5.1 for express and 6.11.0 for everything else
+//     has two answers to "what pulled qs in", and an edge between names gives
+//     both of them for both copies: an advisory on 6.5.1 sent somebody to
+//     upgrade a package that never loads it. Most lockfiles state the copy —
+//     by its version, by the range that is an entry's own key, or by where
+//     Node finds it. poetry.lock and pip-compile's annotations state a
+//     package alone, and no range is resolved here to make up for it: with
+//     one copy in the file that is the copy, and with several the edge is
+//     kept to each of them and marked as not stated (see graph.unsaid).
 //   - **Shallow, and separate from the component parsers.** parseComponents
 //     and parseGraph read the same bytes and share nothing. A mistake here
 //     costs a missing explanation; a mistake there would report the wrong
@@ -69,8 +72,14 @@ type graph struct {
 	// ambiguous.
 	directAt map[string]bool
 	pinned   map[string]bool
-	// requires maps a package to the packages it requires, by ref.
+	// requires maps a copy to the copies it requires, each keyed as at keys
+	// it: by ref and version, or by ref alone where the file records no
+	// version for it.
 	requires map[string][]string
+	// unsaid holds the edges of requires whose file names the package and not
+	// the copy, in a tree that holds several: one of them is what is required,
+	// and which one is not written down.
+	unsaid map[edge]bool
 	// count is how many edges requires holds.
 	//
 	// Kept rather than computed, and that is a correctness matter and not a
@@ -94,7 +103,10 @@ type graph struct {
 	wide map[string]map[string]bool
 }
 
-// upward is what requires a package, each list sorted: the index every walk
+// edge is one copy requiring another.
+type edge struct{ from, to string }
+
+// upward is what requires a copy, each list sorted: the index every walk
 // from a vulnerable package up to the project reads.
 //
 // Built on demand rather than kept alongside: it is only ever wanted for the
@@ -148,9 +160,10 @@ func (g graph) requiredBy() map[string][]string {
 // measured, and a bound that is announced when it fires.
 const maxEdges = 200000
 
-// ref names a package inside its ecosystem. Versionless, per the second rule
-// above, and ecosystem-qualified because a monorepo holds `redis` on npm and
-// `redis` on PyPI and they are not the same package.
+// ref names a package inside its ecosystem. Versionless, since a manifest's
+// direct set can be, and ecosystem-qualified because a monorepo holds `redis`
+// on npm and `redis` on PyPI and they are not the same package. at names one
+// copy of it.
 func ref(ecosystem, name string) string {
 	if ecosystem == "PyPI" {
 		name = normalizePyPI(name)
@@ -199,12 +212,65 @@ func newGraph() graph {
 		directAt: map[string]bool{},
 		pinned:   map[string]bool{},
 		requires: map[string][]string{},
+		unsaid:   map[edge]bool{},
 		up:       &upward{},
 	}
 }
 
-// at keys a package's ref together with the version installed.
-func at(r, version string) string { return r + "@" + version }
+// at keys a package's ref together with the version installed, or the ref
+// alone where the file records no version: that is a copy nothing else is
+// known about, and no component of the inventory answers to it.
+//
+// Divided by a byte that is in no name and no version rather than by the @
+// people write, which a scoped name starts with.
+func at(r, version string) string {
+	if version == "" {
+		return r
+	}
+	return r + "\x00" + version
+}
+
+// copyOf is at's inverse.
+func copyOf(node string) (r, version string) {
+	r, version, _ = strings.Cut(node, "\x00")
+	return r, version
+}
+
+// copies is every copy one manifest holds, by the package's ref: what decides
+// which copy an edge means when the file names the package alone.
+//
+// Each manifest's own, and never the inventory's. Two projects under one scan
+// share no node_modules, and an edge the first project's file leaves open is
+// not an edge to a copy only the second one has.
+type copies struct {
+	of   map[string][]string
+	seen map[string]bool
+}
+
+func newCopies() copies { return copies{of: map[string][]string{}, seen: map[string]bool{}} }
+
+// add records that the manifest holds this version of r, and returns its key.
+func (c copies) add(r, version string) string {
+	node := at(r, version)
+	if !c.seen[node] {
+		c.seen[node] = true
+		c.of[r] = append(c.of[r], node)
+	}
+	return node
+}
+
+// named returns the copies a manifest can mean by r and version, which is ""
+// where it gives none: the one it names, or every one it holds. A package it
+// holds no copy of is returned as the bare name it was given.
+func (c copies) named(r, version string) []string {
+	if version != "" {
+		return []string{at(r, version)}
+	}
+	if held := c.of[r]; len(held) > 0 {
+		return held
+	}
+	return []string{r}
+}
 
 // pin records that the project asked for this exact version of this package.
 func (g *graph) pin(r, version string) {
@@ -247,6 +313,20 @@ func (a asked) found(r, version string) {
 // missing records a declaration of r that no installed entry answers, which
 // disqualifies the name from being pinned at all.
 func (a asked) missing(r string) { a.partial[r] = true }
+
+// among records a declaration of r by its name and the version the file gives
+// it, which is "" where the file gives none: answered then by the only copy
+// the file holds, and by nothing when it holds several.
+func (a asked) among(held copies, r, version string) {
+	if meant := held.named(r, version); len(meant) == 1 {
+		_, version = copyOf(meant[0])
+	}
+	if version == "" {
+		a.missing(r)
+		return
+	}
+	a.found(r, version)
+}
 
 // apply promotes the complete answers to pins and leaves the rest name-keyed.
 func (a asked) apply(g *graph) {
@@ -308,7 +388,11 @@ func (g *graph) merge(o graph) {
 	}
 	for from, to := range o.requires {
 		for _, t := range to {
-			g.require(from, t)
+			if o.unsaid[edge{from, t}] {
+				g.mayRequire(from, t)
+			} else {
+				g.require(from, t)
+			}
 		}
 	}
 	g.truncated = g.truncated || o.truncated
@@ -333,9 +417,14 @@ const (
 // not something the file records. A format that pinned the version answers
 // exactly and never reaches that case.
 func (g graph) relation(c component, ambiguous map[string]bool) string {
-	r := ref(c.ecosystem, c.name)
-	if g.pinned[r] && c.version != "" {
-		if g.directAt[at(r, c.version)] {
+	return g.relationAt(at(ref(c.ecosystem, c.name), c.version), ambiguous)
+}
+
+// relationAt is relation for a copy by its key.
+func (g graph) relationAt(node string, ambiguous map[string]bool) string {
+	r, version := copyOf(node)
+	if g.pinned[r] && version != "" {
+		if g.directAt[node] {
 			return relDirect
 		}
 		// Pinned to a different version: this copy is something else's, and
@@ -354,8 +443,9 @@ func (g graph) relation(c component, ambiguous map[string]bool) string {
 	return relUnstated
 }
 
-// via returns the chains that lead to target, shortest first: each chain runs
-// from a package the project asked for down to target, named at every step.
+// via returns the chains that lead to target, a copy by its key, shortest
+// first: each chain runs from a copy the project asked for down to target,
+// keyed at every step.
 //
 // Breadth-first upwards from the target, so the shortest explanation — the
 // one somebody can act on soonest — is the one reported. A chain never
@@ -438,7 +528,12 @@ func (g graph) via(target string, maxChains, maxDepth int) [][]string {
 		// The top of a chain: the project asked for this by name, or nothing
 		// in any manifest requires it. Both are explanations worth printing,
 		// and the caller can tell them apart because it has the relation.
-		if g.direct[head] || len(requiredBy[head]) == 0 {
+		//
+		// The target itself is a top only for having nothing above it. What is
+		// asked about has a relation of its own, and where the file names a
+		// direct dependency without its copy, stopping here would withhold
+		// the routes that are written down.
+		if len(requiredBy[head]) == 0 || len(cur.chain) > 1 && g.relationAt(head, nil) == relDirect {
 			emit(cur.chain)
 			continue
 		}
