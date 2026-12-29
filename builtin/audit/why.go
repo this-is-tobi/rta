@@ -204,11 +204,15 @@ func whySummary(found []component, inv inventory, truncated bool) view.KeyValue 
 	}
 	sort.Strings(versions)
 
+	declared := filepath.Base(c.source)
+	if c.line != "" {
+		declared += ", on its `" + c.line + "` line"
+	}
 	pairs := []view.Pair{
 		{Key: "package", Value: c.name},
 		{Key: "version", Value: strings.Join(versions, ", ")},
 		{Key: "ecosystem", Value: strings.Join(slices.Sorted(maps.Keys(ecos)), ", ")},
-		{Key: "declared in", Value: filepath.Base(c.source)},
+		{Key: "declared in", Value: declared},
 	}
 
 	// The relation first among the things that vary, because it is the one that

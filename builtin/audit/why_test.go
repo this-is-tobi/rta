@@ -182,6 +182,28 @@ func TestWhySaysWhenTheManifestDoesNotRecordEdges(t *testing.T) {
 	}
 }
 
+// The standard library is no require, so what declares it is a line, and what
+// says which one is in use is Go itself.
+func TestWhyNamesTheLineOfTheStandardLibrary(t *testing.T) {
+	dir := t.TempDir()
+	body := "module example.com/x\n\ngo 1.24.0\n\ntoolchain go1.24.9\n"
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v, err := runWhy(t.Context(), plugin.NewRequest(map[string]any{"path": dir, "package": "stdlib"}, false, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kv := sectionOf(t, v, "summary").(view.KeyValue)
+	for key, want := range map[string]string{
+		"version": "1.24.9", "declared in": "go.mod, on its `toolchain` line", "or run": "go version",
+	} {
+		if got := pairValue(kv, key); got != want {
+			t.Errorf("%s is %q, want %q", key, got, want)
+		}
+	}
+}
+
 // The mistake this catches is not a typo — it is a scope left off or a module
 // path shortened — so the error offers what is actually installed.
 func TestWhyOffersNearMissesForAPackageThatIsNotThere(t *testing.T) {

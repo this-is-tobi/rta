@@ -106,8 +106,8 @@ func runDeps(ctx context.Context, req plugin.Request) (view.View, error) {
 		// nothing at all. The deadline is the one the caller already set for
 		// the whole query, so grading cannot make an audit run longer than it
 		// was asked to.
-		if ids := everyAdvisory(vulns); len(ids) > 0 {
-			records, capped = detailOSV(qctx, client, ids)
+		if packages, stdlib := everyAdvisory(vulns); len(packages)+len(stdlib) > 0 {
+			records, capped = detailOSV(qctx, client, packages, stdlib)
 		}
 	}
 
@@ -157,6 +157,12 @@ const (
 // package in any file that was read. Saying nothing there is the point —
 // see graph.go's first rule.
 func whereFrom(inv inventory, c component) string {
+	switch c.line {
+	case "go":
+		return "the oldest the `go` line allows"
+	case "toolchain":
+		return "from the `toolchain` line"
+	}
 	r := ref(c.ecosystem, c.name)
 	chains := inv.structure.via(at(r, c.version), maxWhyChains, maxWhyDepth)
 	// Another copy of the package is in the tree, and what pulled this one in
@@ -324,6 +330,9 @@ func gradeProvenance(r *findings.Report, affected []component, inv inventory) {
 // lockfile is whatever the repository's author wrote.
 func whyCommand(inv inventory, copies ...component) string {
 	c := copies[0]
+	if c.ecosystem == "Go" && c.name == goStdlib {
+		return "go version" // the one it is built with, which go.mod is only the least of
+	}
 	pkg := plugin.ShellWord(c.name)
 	switch filepath.Base(c.source) {
 	case "go.mod":
@@ -530,19 +539,26 @@ func read(fsys fs.FS, names, shown []string) inventory {
 // everyAdvisory is the distinct identifiers across every affected package,
 // which is what a detail pass has to ask about — the same advisory naming
 // four packages is one request, not four.
-func everyAdvisory(vulns map[string][]string) []string {
+//
+// Those of Go's standard library are apart, to be asked about last. A release
+// a few months old is named in dozens, which one upgrade answers, and they
+// spent the whole budget before the module beside it had its grade.
+func everyAdvisory(vulns map[string][]string) (packages, stdlib []string) {
 	seen := map[string]bool{}
-	var out []string
-	for _, ids := range vulns {
+	for key, ids := range vulns {
 		for _, id := range ids {
-			if !seen[id] {
-				seen[id] = true
-				out = append(out, id)
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			if strings.HasPrefix(key, ref("Go", goStdlib)+"@") {
+				stdlib = append(stdlib, id)
+			} else {
+				packages = append(packages, id)
 			}
 		}
 	}
-	sort.Strings(out)
-	return out
+	return packages, stdlib
 }
 
 // gradeDeps files what the scan found in r. sf is the surface asking, for
@@ -563,6 +579,13 @@ func gradeDeps(r *findings.Report, inv inventory, vulns map[string][]string,
 	}
 
 	for _, u := range inv.unchecked {
+		if filepath.Base(u.path) == "go.mod" {
+			r.AddUnchecked(grpInventory, "standard library", u.path+" says "+listed(u.names)+" and no release of it, "+
+				"so the advisories of Go's own packages were not asked for — a `toolchain` line names one",
+				refUnpinnedDep)
+			r.InFile(u.path)
+			continue
+		}
 		r.Add(grpInventory, "unpinned", findings.Warn,
 			u.path+" lists "+findings.Plural(len(u.names), "requirement")+" this does not check — a range or a URL "+
 				"names no version, and an included file is read only if it is found itself: "+listed(u.names), refUnpinnedDep)

@@ -1,9 +1,11 @@
 package audit
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	goversion "go/version"
 	"io/fs"
 	"net/url"
 	"path"
@@ -39,6 +41,7 @@ type component struct {
 	version   string
 	source    string   // the file it was read from, so a finding can be acted on
 	also      []string // the other files that name it (dedupe)
+	line      string   // the directive of go.mod the version is from, for goStdlib
 }
 
 func (c component) key() string { return c.ecosystem + "/" + c.name + "@" + c.version }
@@ -311,8 +314,13 @@ func parseManifest(fsys fs.FS, name, shown string) ([]component, graph, []string
 		return nil, graph{}, nil, err
 	}
 	var gaps []string
-	if format == "requirements.txt" {
+	switch format {
+	case "requirements.txt":
 		gaps = requirementGaps(string(data))
+	case "go.mod":
+		if version, _, release := goModGo(string(data)); version != "" && !release {
+			gaps = []string{"go " + version}
+		}
 	}
 	return comps, parseGraph(format, data), gaps, nil
 }
@@ -411,9 +419,15 @@ func parseComponents(base string, data []byte, path string) ([]component, error)
 // v0.38.0 while the build ran v0.5.0 — and the Kubernetes pattern of
 // requiring k8s.io/api v0.0.0 and replacing it asked about a version that does
 // not exist. See goModBuilds for which replace applies.
+//
+// The standard library is listed with them: no require names it, and OSV has
+// advisories of it as of any module.
 func parseGoMod(text, source string) []component {
 	replaced := goModReplaces(text)
 	var out []component
+	if version, line, release := goModGo(text); release {
+		out = append(out, component{ecosystem: "Go", name: goStdlib, version: version, source: source, line: line})
+	}
 	goModLines(text, func(verb, line, _ string) {
 		fields := strings.Fields(line)
 		if verb != "require" || len(fields) < 2 || !strings.HasPrefix(fields[1], "v") {
@@ -424,6 +438,42 @@ func parseGoMod(text, source string) []component {
 		}
 	})
 	return out
+}
+
+// goStdlib is the name OSV files the standard library's advisories under.
+const goStdlib = "stdlib"
+
+// goModGo is the version of Go a go.mod names and the directive that names it:
+// `toolchain` where there is one, since that is the Go the project is to be
+// built with, and `go` otherwise, which is the oldest that builds it. The Go in
+// use can be newer than either, which is why the line is reported beside the
+// version.
+//
+// release is false for a version of the language, `go 1.24`: every release from
+// 1.24.0 on, so a range, and like one in a requirements.txt it is not asked
+// about. Read as 1.24.0, a project built with the latest of them failed for each
+// advisory fixed since. A toolchain is always one release, `go1.20` being the
+// first of its family.
+//
+// What a vendor adds to a toolchain's name is dropped, as the go command drops
+// it to compare two, and `toolchain default` names no version. Checked for its
+// shape before it is sent: OSV answers `go1.24.3` too, with every advisory
+// there has been.
+func goModGo(text string) (version, line string, release bool) {
+	goModLines(text, func(verb, rest, _ string) {
+		if verb != "go" && verb != "toolchain" || line == "toolchain" {
+			return
+		}
+		named := rest // `toolchain` has the name whole, and `go` the version in it
+		if verb == "go" {
+			named = "go" + rest
+		}
+		if goversion.IsValid(named) {
+			version, _, _ = strings.Cut(strings.TrimPrefix(named, "go"), "-")
+			line, release = verb, verb == "toolchain" || goversion.Lang(named) != named
+		}
+	})
+	return version, line, release
 }
 
 // goModLines calls fn with each directive in a go.mod: its verb, the rest of
@@ -880,6 +930,7 @@ func dedupe(in []component) []component {
 		}
 		if first := &out[at]; c.source != first.source && !slices.Contains(first.also, c.source) {
 			first.also = append(first.also, c.source)
+			first.line = cmp.Or(first.line, c.line)
 		}
 	}
 	return out

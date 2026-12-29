@@ -277,74 +277,82 @@ func affectsClause(rec osvRecord, name, ecosystem string) string {
 // must not become an error because a second request failed. The identifier is
 // still reported, ungraded, which is exactly what this capability said before
 // any of this existed.
-func detailOSV(ctx context.Context, client *stdhttp.Client, ids []string) (map[string]osvRecord, bool) {
-	return detailOSVAt(ctx, client, osvVulnURL, ids)
+func detailOSV(ctx context.Context, client *stdhttp.Client, groups ...[]string) (map[string]osvRecord, bool) {
+	return detailOSVAt(ctx, client, osvVulnURL, groups...)
 }
 
 // detailOSVAt is detailOSV with the endpoint named, so both waves and the cap
 // are testable against a server that answers slowly, partially or not at all —
 // which is the interesting half of this, since every one of those has to leave
 // a usable report rather than an error.
-func detailOSVAt(ctx context.Context, client *stdhttp.Client, base string, ids []string) (map[string]osvRecord, bool) {
-	sort.Strings(ids)
-	capped := len(ids) > osvDetailMax
-	if capped {
-		ids = ids[:osvDetailMax]
-	}
-	records, stopped := fetchAll(ctx, client, base, ids, nil)
-
-	// **A second wave, over the aliases of what came back ungraded.**
-	//
-	// Go's vulnerability database and PyPI's publish no severity at all, and
-	// on a Go project that is most of the rows: golang.org/x/net@0.5.0 came
-	// back seven graded out of eighteen, which is a severity column too blank
-	// to triage with. Every one of those records names a GitHub advisory in
-	// its aliases, and that one is graded — the two databases describe the
-	// same vulnerability, so its grade is this vulnerability's grade.
-	//
-	// Only for the ungraded, only aliases not already in hand, and inside the
-	// same budget: on a project where the first wave answered, this asks
-	// nothing. The alias is used for the grade and never for the identifier —
-	// the row still names and links what OSV said matches this package,
-	// because an advisory OSV did not return for this version is not one to
-	// put a reader's name on.
-	if !stopped {
-		var more []string
-		for _, id := range ids {
-			rec, ok := records[id]
-			if !ok || severityOf(rec) != "" {
-				continue
-			}
-			for _, alias := range rec.Aliases {
-				// CVE identifiers included, which a first cut skipped on the
-				// assumption that osv.dev only hosts database-native records. It
-				// serves CVEs too, with the NVD's own CVSS vector on them, and
-				// that vector is the only grade several Go advisories have
-				// anywhere — seven of eighteen rows on the fixture this was
-				// measured against.
-				if _, have := records[alias]; !have {
-					more = append(more, alias)
-				}
-			}
+//
+// Each group is asked about whole, aliases too, before the next: one budget is
+// for all of them, and what a late group leaves unread takes nothing from an
+// earlier one.
+func detailOSVAt(ctx context.Context, client *stdhttp.Client, base string, groups ...[]string) (map[string]osvRecord, bool) {
+	records := map[string]osvRecord{}
+	left, capped := osvDetailMax, false
+	fetch := func(ids []string) (asked []string, stopped bool) {
+		sort.Strings(ids)
+		if len(ids) > left {
+			ids, capped = ids[:left], true
 		}
-		if budget := osvDetailMax - len(ids); budget > 0 && len(more) > 0 {
-			sort.Strings(more)
-			if len(more) > budget {
-				more, capped = more[:budget], true
-			}
-			_, stopped = fetchAll(ctx, client, base, more, records)
+		left -= len(ids)
+		return ids, fetchAll(ctx, client, base, ids, records)
+	}
+	for _, group := range groups {
+		ids, stopped := fetch(group)
+		if stopped {
+			return records, true
+		}
+		if _, stopped = fetch(ungradedAliases(ids, records)); stopped {
+			return records, true
 		}
 	}
-	return records, capped || stopped
+	return records, capped
 }
 
-// fetchAll runs one bounded, concurrent wave into out, creating it when nil,
-// and reports whether the context ended before every id was dispatched.
-func fetchAll(ctx context.Context, client *stdhttp.Client, base string, ids []string,
-	out map[string]osvRecord) (map[string]osvRecord, bool) {
-	if out == nil {
-		out = make(map[string]osvRecord, len(ids))
+// ungradedAliases is what the second wave asks about: **the aliases of what came
+// back ungraded.**
+//
+// Go's vulnerability database and PyPI's publish no severity at all, and
+// on a Go project that is most of the rows: golang.org/x/net@0.5.0 came
+// back seven graded out of eighteen, which is a severity column too blank
+// to triage with. Every one of those records names a GitHub advisory in
+// its aliases, and that one is graded — the two databases describe the
+// same vulnerability, so its grade is this vulnerability's grade.
+//
+// Only for the ungraded, only aliases not already in hand, and inside the
+// same budget: on a project where the first wave answered, this asks
+// nothing. The alias is used for the grade and never for the identifier —
+// the row still names and links what OSV said matches this package,
+// because an advisory OSV did not return for this version is not one to
+// put a reader's name on.
+func ungradedAliases(ids []string, records map[string]osvRecord) []string {
+	var more []string
+	for _, id := range ids {
+		rec, ok := records[id]
+		if !ok || severityOf(rec) != "" {
+			continue
+		}
+		for _, alias := range rec.Aliases {
+			// CVE identifiers included, which a first cut skipped on the
+			// assumption that osv.dev only hosts database-native records. It
+			// serves CVEs too, with the NVD's own CVSS vector on them, and
+			// that vector is the only grade several Go advisories have
+			// anywhere — seven of eighteen rows on the fixture this was
+			// measured against.
+			if _, have := records[alias]; !have {
+				more = append(more, alias)
+			}
+		}
 	}
+	return more
+}
+
+// fetchAll runs one bounded, concurrent wave into out, and reports whether the context ended before every id was dispatched.
+func fetchAll(ctx context.Context, client *stdhttp.Client, base string, ids []string,
+	out map[string]osvRecord) bool {
 	var (
 		mu sync.Mutex
 		wg sync.WaitGroup
@@ -375,7 +383,7 @@ func fetchAll(ctx context.Context, client *stdhttp.Client, base string, ids []st
 			// the counts below are of advisories, not of records read.
 			close(work)
 			wg.Wait()
-			return out, true
+			return true
 		}
 	}
 	close(work)
@@ -384,7 +392,7 @@ func fetchAll(ctx context.Context, client *stdhttp.Client, base string, ids []st
 	// cases ready picks one at random, and a worker that is free takes the
 	// send. Each of those fetches then fails on the dead context, so the
 	// pass is cut short all the same — the context says so, the loop does not.
-	return out, ctx.Err() != nil
+	return ctx.Err() != nil
 }
 
 func fetchOSVRecord(ctx context.Context, client *stdhttp.Client, url string) (osvRecord, bool) {
