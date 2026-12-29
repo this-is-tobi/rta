@@ -393,7 +393,7 @@ func runHash(ctx context.Context, req plugin.Request) (view.View, error) {
 			WithHint("hash a file; " + req.Surface().CapabilityName("fs.usage") + " measures a directory").WithInput("path")
 	}
 
-	f, info, err := pathin.Open(req, path)
+	f, _, err := pathin.Open(req, path)
 	var notAFile *pathin.NotAFileError
 	switch {
 	case errors.As(err, &notAFile):
@@ -405,14 +405,17 @@ func runHash(ctx context.Context, req plugin.Request) (view.View, error) {
 	defer func() { _ = f.Close() }()
 
 	h := newHash()
-	if _, err := io.Copy(h, readerWithContext(ctx, f)); err != nil {
+	read, err := io.Copy(h, readerWithContext(ctx, f))
+	if err != nil {
 		return nil, view.Errorf("fs.hash.read", "reading %s: %v", path, err)
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
 
 	pairs := []view.Pair{
 		{Key: "file", Value: path},
-		{Key: "size", Value: humanBytes(info.Size())},
+		// What was read and not what the file says of itself, which is nothing for a
+		// pipe, and another size for a file that somebody is writing.
+		{Key: "size", Value: humanBytes(read)},
 		{Key: algo, Value: sum},
 	}
 	if expect != "" && expect != sum {
