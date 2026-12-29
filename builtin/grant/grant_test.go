@@ -286,6 +286,29 @@ func TestAnEmptyRosterIsATableToAParser(t *testing.T) {
 	}
 }
 
+// An empty roster says how to begin in what its reader can use there: the key
+// the list answers on a screen, and at a terminal the command, in the marks
+// that set every other command apart from the sentence round it.
+func TestAnEmptyRosterSaysHowToAllowOneWhereItIsRead(t *testing.T) {
+	setup(t)
+	empty := func(sf plugin.Surface) string {
+		t.Helper()
+		v, err := listH(context.Background(), req(nil).WithSurface(sf))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.(view.Table).Empty
+	}
+	if got := empty(plugin.SurfaceTUI); !strings.Contains(got, "Press a to allow one") || strings.Contains(got, "target=") {
+		t.Errorf("on a screen: %q, want the key that allows one", got)
+	}
+	for _, want := range []string{"`rta grant allow <capability> --agent <agent> --ttl 15m`", "`rta grant guard on`"} {
+		if got := empty(plugin.SurfaceCLI); !strings.Contains(got, want) {
+			t.Errorf("at a terminal: %q, want it to say %s", got, want)
+		}
+	}
+}
+
 // A grant covers the record it names byte for byte, so the roster shows it
 // that way: one on "db-password" and a no-break space — which an answer
 // given with --ttl to a padded call issues — read as the grant on

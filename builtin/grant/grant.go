@@ -1631,9 +1631,14 @@ func emptyRoster(sf plugin.Surface, withGuard bool, opts rosterOpts, standing in
 	// The agent named: an empty roster is most often a machine where no agent
 	// holds anything, which is where a grant naming none is refused
 	// (resolveAgent), and the line was the one that failed there.
-	allowOne := "Allow one with: " + sf.Call("grant.allow",
+	allowOne := "Allow one with: `" + sf.Call("grant.allow",
 		plugin.Arg{Name: "target", Value: plugin.Placeholder("capability"), Positional: true},
-		plugin.Arg{Name: "agent", Value: plugin.Placeholder("agent")}, plugin.Arg{Name: "ttl", Value: "15m"})
+		plugin.Arg{Name: "agent", Value: plugin.Placeholder("agent")}, plugin.Arg{Name: "ttl", Value: "15m"}) + "`"
+	if sf == plugin.SurfaceTUI {
+		// The list's own key, on the screen this is read on, as the empty
+		// notebook says it: its form asks for what a call has to be typed with.
+		allowOne = "Press a to allow one."
+	}
 	// An empty list is the ordinary answer and a dropped file is not, so the
 	// difference has to be visible here: this is the one screen where
 	// somebody looking for a grant they issued will come looking for it.

@@ -27,12 +27,12 @@ A line that says [what needs attention](#what-needs-attention), a search line, a
 ╭─ Grants  grant.list ────────────────╮ │ route  via 192.168.1.254 on en0      │
 │ guard  off — any process running as │ │ rx/tx  8.8 · 25.5 KiB/s              │
 │ you can issue a grant               │ │ dns    192.168.1.99 (+5)             │
-│ (grant.guard.on)                    │ │ hosts  5 custom                      │
+│ (`grant.guard.on`)                  │ │ hosts  5 custom                      │
 │                                     │ │ ip     192.168.1.20                  │
 │ No grant is standing — agents reach │ ╰──────────────────────────────────────╯
 │ only what needs none.               │ ╭─ Notes  note.list ───────────────────╮
-│ Allow one with: grant.allow         │ │ Nothing here yet — select this tile, │
-│ … 2 more                            │ │ then press a to add one              │
+│ Select this tile, then press a to   │ │ Nothing here yet — select this tile, │
+│ allow one.                          │ │ then press a to add one              │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 
 

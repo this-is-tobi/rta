@@ -105,6 +105,10 @@ func withoutSessionUnlock(c plugin.Capability, fields []plugin.Field, base map[s
 // passphrase nobody exported, a key with a passphrase of its own — answers
 // no, and its read keeps the form.
 //
+// **A store that is not there has nothing to ask either.** Its pages asked for
+// "the passphrase this store is locked with" on a machine that has none, and
+// said so only after the form.
+//
 // Never for a disclosing capability, for withStoreSession's reason: the unlock
 // form in front of a reveal is part of what makes it deliberate.
 func storeOpensUnasked(c plugin.Capability, f plugin.Field) bool {
@@ -112,7 +116,7 @@ func storeOpensUnasked(c plugin.Capability, f plugin.Field) bool {
 		return false
 	}
 	opens, _ := kv.Unlockable()
-	return opens
+	return opens || !kv.HasStore()
 }
 
 func hasInput(c plugin.Capability, name string) bool {
