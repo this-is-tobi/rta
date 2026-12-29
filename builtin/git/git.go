@@ -187,7 +187,7 @@ const keptPacks = 50
 // release closes the packfiles reading repo kept open. The repository can
 // still be read after, and reads each pack again as it needs it.
 func release(repo *git.Repository) {
-	if store, ok := repo.Storer.(*filesystem.Storage); ok {
+	if store, ok := storageOf(repo); ok {
 		_ = store.Close()
 	}
 }
@@ -219,7 +219,7 @@ func release(repo *git.Repository) {
 // not a hash (which go-git drops as "badly-formatted" a line further on).
 // An in-memory clone has no pack directory and is left alone.
 func objectsAllReadable(repo *git.Repository, root string) *view.Error {
-	store, ok := repo.Storer.(*filesystem.Storage)
+	store, ok := storageOf(repo)
 	if !ok {
 		return nil
 	}
@@ -389,7 +389,7 @@ func openAt(req plugin.Request, files *repoFiles, root, path string, what reads)
 	}
 
 	storage := filesystem.NewStorageWithOptions(dotgit.NewRepositoryFilesystem(dot, common), cache.NewObjectLRUDefault(),
-		filesystem.Options{MaxOpenDescriptors: keptPacks})
+		filesystem.Options{MaxOpenDescriptors: keptPacks, LargeObjectThreshold: maxTreeBytes})
 	// A config that cannot be read is go-git's to refuse, as it refused it.
 	if cfg, err := ownConfig(storage); err == nil {
 		var blank map[string]valueless
@@ -406,7 +406,7 @@ func openAt(req plugin.Request, files *repoFiles, root, path string, what reads)
 	}
 	// The storage itself from here on, whose config is the whole file, and
 	// which every capability here asks for by its type.
-	repo.Storer = storage
+	repo.Storer = onDisk{storage}
 	return repo, nil
 }
 
@@ -515,7 +515,7 @@ func alternatesInBounds(req plugin.Request, fs billy.Filesystem) *view.Error {
 // what the file says and not by what is missing, as a partial clone is (notPartial), and
 // without the directory it names, which a caller was not given.
 func borrowsNone(repo *git.Repository, root string) *view.Error {
-	store, ok := repo.Storer.(*filesystem.Storage)
+	store, ok := storageOf(repo)
 	if !ok {
 		return nil
 	}
@@ -1026,7 +1026,7 @@ func fileHelp(what string) string {
 // not be named over MCP at all, and the refusal told the caller to send what
 // it had. spelled is how the caller's surface names the input, for the hint.
 func repoFile(repo *git.Repository, file string, surface plugin.Surface, spelled string) (string, *view.Error) {
-	_, onDisk := repo.Storer.(*filesystem.Storage)
+	_, onDisk := storageOf(repo)
 	wt, err := repo.Worktree()
 	if !onDisk || err != nil {
 		if cwd, cerr := os.Getwd(); cerr == nil && surface == plugin.SurfaceMCP && filepath.IsAbs(file) {

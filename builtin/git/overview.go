@@ -14,7 +14,6 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
-	"github.com/go-git/go-git/v5/storage/filesystem"
 
 	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -405,7 +404,7 @@ func shortHome(dir string) string {
 // repoDir is the directory a repository on this disk is known by: its working
 // tree, or its own git directory where it has none.
 func repoDir(repo *git.Repository) (dir string, onDisk bool) {
-	store, ok := repo.Storer.(*filesystem.Storage)
+	store, ok := storageOf(repo)
 	if !ok {
 		return "", false
 	}

@@ -158,7 +158,7 @@ func shownConfig(ctx context.Context, req plugin.Request, repo *git.Repository) 
 // (scopedConfig.origin): its working tree, or its git directory where it has
 // none, and "" for a clone in memory, which has no place on this disk.
 func configBase(repo *git.Repository) string {
-	store, onDisk := repo.Storer.(*filesystem.Storage)
+	store, onDisk := storageOf(repo)
 	if !onDisk {
 		return ""
 	}
@@ -469,7 +469,7 @@ func repositoryConfigs(repo *git.Repository) (own *gitconfig.Config, _ []configS
 	if err != nil {
 		return nil, nil, err
 	}
-	store, onDisk := repo.Storer.(*filesystem.Storage)
+	store, onDisk := storageOf(repo)
 	if !onDisk {
 		return own, []configSource{{from: scopedConfig{scope: "local"}, lines: rawLines(own)}}, nil
 	}
@@ -483,7 +483,7 @@ func repositoryConfigs(repo *git.Repository) (own *gitconfig.Config, _ []configS
 	}
 	sources := []configSource{{from: scopedConfig{scope: "local",
 		file: filepath.Join(commonGitDir(store.Filesystem()), "config")}, lines: lines}}
-	perWorktree, err := worktreeConfig(store, own)
+	perWorktree, err := worktreeConfig(store.Storage, own)
 	if err != nil {
 		return nil, nil, fmt.Errorf("config.worktree: %w", err)
 	}

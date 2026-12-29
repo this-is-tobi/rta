@@ -1,0 +1,160 @@
+package git
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	iofs "io/fs"
+	"strings"
+
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/format/index"
+	"github.com/go-git/go-git/v5/storage/filesystem"
+	gogitbinary "github.com/go-git/go-git/v5/utils/binary"
+
+	"github.com/this-is-tobi/rta/pkg/format"
+)
+
+// onDisk is the storage of a repository on this machine: go-git's, held to what one object
+// and the index may take in memory.
+//
+// **What a repository takes on disk does not bound that.** An object is compressed, and a
+// commit whose message is one letter over and over is a thousandth of its size; an index
+// may give each path as what it adds to the one before (version 4), so that twenty thousand
+// paths of a hundred thousand bytes are a megabyte and a half. go-git reads both whole, and
+// a repository of a few megabytes took all the memory of the server that a call asked for
+// its status.
+type onDisk struct{ *filesystem.Storage }
+
+// storageOf is the storage of repo by its type, and whether it is on this machine rather
+// than cloned in memory.
+func storageOf(repo *git.Repository) (onDisk, bool) {
+	s, ok := repo.Storer.(onDisk)
+	return s, ok
+}
+
+const (
+	// maxCommitBytes bounds one commit, and one tag, each read whole for any line of it. The
+	// longest messages, a squashed branch's or a generated list of changes, are a tenth of it.
+	maxCommitBytes = 4 << 20
+	// maxTreeBytes bounds one directory: about a million and a half files in one.
+	maxTreeBytes = 64 << 20
+	// maxIndexNames bounds the paths of an index as they are read, however few bytes the
+	// file gives them in, to what the file itself may be.
+	maxIndexNames = maxIndexBytes
+	// maxIndexPaths bounds the path of each directory that a path of the index goes
+	// through, all of which a comparison of it keeps, taken for as long as the path itself.
+	// The largest repositories in the open have a little over half of it.
+	maxIndexPaths = 512 << 20
+)
+
+// EncodedObject is the object h, where it is not larger than this reads of its kind. A
+// file is for whoever reads it to bound, by what it is read for.
+func (s onDisk) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbing.EncodedObject, error) {
+	o, err := s.Storage.EncodedObject(t, h)
+	if err != nil {
+		return nil, err
+	}
+	limit := int64(maxCommitBytes)
+	switch o.Type() {
+	case plumbing.CommitObject, plumbing.TagObject:
+	case plumbing.TreeObject:
+		limit = maxTreeBytes
+	default:
+		return o, nil
+	}
+	if o.Size() > limit {
+		return nil, fmt.Errorf("the %s %s is %s, larger than the %s this reads of one",
+			o.Type(), h, format.Bytes(o.Size()), format.Bytes(limit))
+	}
+	return o, nil
+}
+
+// Index is the index as go-git reads it, where its paths take no more than this reads.
+func (s onDisk) Index() (_ *index.Index, err error) {
+	idx := &index.Index{Version: 2}
+	fs := s.Filesystem()
+	f, err := fs.Open("index")
+	if errors.Is(err, iofs.ErrNotExist) {
+		return idx, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	if info, err := fs.Stat("index"); err == nil {
+		idx.ModTime = info.ModTime()
+	}
+	// Which opens with DIRC and its version. One cut short before that is go-git's to say.
+	head := make([]byte, 8)
+	n, err := io.ReadFull(f, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, err
+	}
+	content := io.MultiReader(bytes.NewReader(head[:n]), f)
+	if binary.BigEndian.Uint32(head[4:]) == 4 {
+		// Read whole, so that what is measured is what is then decoded.
+		all, err := io.ReadAll(content)
+		if err != nil {
+			return nil, err
+		}
+		if err := namesInBounds(all); err != nil {
+			return nil, err
+		}
+		content = bytes.NewReader(all)
+	}
+	if err := index.NewDecoder(content).Decode(idx); err != nil {
+		return nil, err
+	}
+	paths := 0
+	for _, e := range idx.Entries {
+		if paths += len(e.Name) * (strings.Count(e.Name, "/") + 1); paths > maxIndexPaths {
+			return nil, errors.New("the index names more directories, or longer paths, than this reads")
+		}
+	}
+	return idx, nil
+}
+
+// namesInBounds is an error for a version 4 index whose paths are longer in all than
+// maxIndexNames. One that is not as git writes it is left for go-git to say, which stops
+// at the same byte of it.
+func namesInBounds(content []byte) error {
+	if len(content) < 12 {
+		return nil
+	}
+	left, content := binary.BigEndian.Uint32(content[8:12]), content[12:]
+	length, all := int64(0), int64(0)
+	for ; left > 0; left-- {
+		// What git keeps of the file beside its path, the flags last, and two bytes more
+		// where they say so.
+		const fixed, extended = 62, 1 << 14
+		if len(content) < fixed+2 {
+			return nil
+		}
+		flags := binary.BigEndian.Uint16(content[fixed-2 : fixed])
+		content = content[fixed:]
+		if flags&extended != 0 {
+			content = content[2:]
+		}
+		// How much of the path before it goes, then what comes after the rest of it.
+		r := bytes.NewReader(content)
+		gone, err := gogitbinary.ReadVariableWidthInt(r)
+		if err != nil || gone < 0 || gone > length {
+			return nil //nolint:nilerr // go-git's to say
+		}
+		content = content[len(content)-r.Len():]
+		end := bytes.IndexByte(content, 0)
+		if end < 0 {
+			return nil
+		}
+		content = content[end+1:]
+		length += int64(end) - gone
+		if all += length; all > maxIndexNames {
+			return fmt.Errorf("the paths of the index are longer than the %s this reads of them in all", format.Bytes(int64(maxIndexNames)))
+		}
+	}
+	return nil
+}

@@ -14,7 +14,6 @@ import (
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/storage/filesystem"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -165,7 +164,7 @@ const staleAfter = 24 * time.Hour
 // opened in memory has none. A look at the file's metadata, never at its content,
 // through the handle every read of the repository goes through.
 func lastFetch(repo *git.Repository) (time.Time, bool) {
-	fs, ok := repo.Storer.(*filesystem.Storage)
+	fs, ok := storageOf(repo)
 	if !ok {
 		return time.Time{}, false
 	}
@@ -215,7 +214,7 @@ func (s stash) String() string {
 // that is there and cannot be read is an error: it was no stash at all, and the
 // row that would have said there is one was left out.
 func stashOf(repo *git.Repository) (stash, error) {
-	fs, ok := repo.Storer.(*filesystem.Storage)
+	fs, ok := storageOf(repo)
 	if !ok {
 		return stash{}, nil
 	}

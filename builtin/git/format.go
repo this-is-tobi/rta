@@ -356,8 +356,8 @@ func ownConfig(store *filesystem.Storage) (*gitconfig.Config, error) {
 }
 
 func repoConfig(repo *git.Repository) (*gitconfig.Config, error) {
-	if store, ok := repo.Storer.(*filesystem.Storage); ok {
-		return ownConfig(store)
+	if store, ok := storageOf(repo); ok {
+		return ownConfig(store.Storage)
 	}
 	return repo.Config()
 }
