@@ -59,9 +59,10 @@ type Options struct {
 	tools map[string]bool
 
 	// Session is the id this process stamps on every ledger entry, and
-	// Connected is told the client's announced name once the MCP handshake
-	// completes — wired by the command that starts the server, so that
-	// "this server records its presence" is a line somebody typed.
+	// Connected is told the announced name of the first client, once, when its
+	// MCP handshake completes or at a tool call that comes without that — wired
+	// by the command that starts the server, so that "this server records its
+	// presence" is a line somebody typed.
 	Session   string
 	Connected func(client string)
 

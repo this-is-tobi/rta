@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -182,5 +183,54 @@ func TestADefaultClientIsRecordedAsConnected(t *testing.T) {
 			v = r.ProtocolVersion
 		}
 		t.Fatalf("a default client connected on protocol %s and was never recorded as connected", v)
+	}
+}
+
+// A client that leaves the notice after the handshake out is answered all the same, and
+// was in nothing that says who is connected: its first tool call is what tells of it, a
+// call of a tool this server does not have as well. Told once, whatever comes after, since
+// what Connected does is a write.
+func TestAClientThatNeverSaysItIsReadyIsRecordedByItsFirstCall(t *testing.T) {
+	for _, first := range []string{"demo_item_list", "no_such_tool"} {
+		t.Setenv("RTA_DATA_DIR", t.TempDir())
+		told := make(chan string, 8)
+		client := sdk.NewClient(&sdk.Implementation{Name: "hasty", Version: "1.0"}, nil)
+		client.AddSendingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+			return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+				if method == "notifications/initialized" {
+					return nil, nil
+				}
+				return next(ctx, method, req)
+			}
+		})
+		session := serve(t, NewServer(testRegistry(t), "test", Options{Agent: "probe", Connected: func(client string) { told <- client }}), client)
+		if _, err := session.ListTools(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
+		if len(told) != 0 {
+			t.Fatalf("recorded as %q before it called anything: the notice was not left out", <-told)
+		}
+		for range 3 {
+			_, _ = session.CallTool(t.Context(), &sdk.CallToolParams{Name: first})
+		}
+		if len(told) != 1 {
+			t.Fatalf("%s: told of the client %d times over three calls, want once", first, len(told))
+		}
+		if got := <-told; got != "hasty 1.0" {
+			t.Errorf("%s: the record names the client %q, want the name and version it announced", first, got)
+		}
+	}
+}
+
+// And one that did say so is not told of again by its calls.
+func TestAClientThatSaidItIsReadyIsRecordedOnce(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	told := make(chan string, 8)
+	session := asAgent(t, testRegistry(t), Options{Agent: "probe", Connected: func(client string) { told <- client }}, "probe-client")
+	for range 2 {
+		callTool(t, session, "demo_item_list", nil)
+	}
+	if len(told) != 1 {
+		t.Errorf("told of the client %d times, want once", len(told))
 	}
 }
