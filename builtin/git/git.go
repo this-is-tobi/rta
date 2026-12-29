@@ -90,8 +90,8 @@ func openRepo(ctx context.Context, req plugin.Request) (repo *git.Repository, do
 // openRepoConfigOnly is the same repository for the two capabilities whose
 // answers come out of its config and its hooks directory alone, git.config
 // and git.hooks, and openRepoRefs for git.remotes, which reads its refs as
-// well. An object database this reader can only see part of, a partial
-// clone's (notPartial) or one in a format it does not read, cannot make any
+// well. An object database this reader can only see part of, one that borrows
+// (borrowsNone) or in a format it does not read, cannot make any
 // of those wrong, and neither can refs it does not read for the first two;
 // refusing them would report a fault in an answer that does not have one,
 // and left a hooks audit impossible in a sha256 repository
@@ -143,7 +143,11 @@ func open(ctx context.Context, req plugin.Request, what reads) (*git.Repository,
 		files.close()
 	}
 	if what == readsObjects {
-		if verr := objectsAllHere(ctx, req, repo, root); verr != nil {
+		verr := objectsAllHere(repo, root)
+		if verr == nil {
+			verr = configReadable(ctx, req, repo, root)
+		}
+		if verr != nil {
 			done()
 			return nil, nil, verr
 		}
@@ -152,16 +156,14 @@ func open(ctx context.Context, req plugin.Request, what reads) (*git.Repository,
 }
 
 // objectsAllHere refuses a repository, which root holds, to a capability that reads its
-// objects, where this reader would find some of them missing and none of them lost: in packs
-// it cannot read, in another repository, or with the remote of a partial clone.
-func objectsAllHere(ctx context.Context, req plugin.Request, repo *git.Repository, root string) *view.Error {
+// objects, where this reader would find some of them missing that git finds on this machine:
+// in packs it cannot read, or in another repository. What a partial clone left with its
+// remote is not here for git either, and is said where it is needed (missingWayOut).
+func objectsAllHere(repo *git.Repository, root string) *view.Error {
 	if verr := packsReadable(repo, root); verr != nil {
 		return verr
 	}
-	if verr := borrowsNone(repo, root); verr != nil {
-		return verr
-	}
-	return partialClone(ctx, req, repo, root)
+	return borrowsNone(repo, root)
 }
 
 // keptPacks is how many packfiles reading one repository keeps open between
@@ -452,8 +454,8 @@ func alternatesInBounds(req plugin.Request, fs billy.Filesystem) *view.Error {
 // objects/info/alternates names any directory of the machine, and over MCP a caller may
 // write that file. Unread, the objects were "not found", and a tree among them would be
 // one the repository has lost, with advice that brings nothing back. So it is refused by
-// what the file says and not by what is missing, as a partial clone is (notPartial), and
-// without the directory it names, which a caller was not given.
+// what the file says and not by what is missing, and without the directory it names, which a
+// caller was not given.
 func borrowsNone(repo *git.Repository, root string) *view.Error {
 	store, ok := storageOf(repo)
 	if !ok {

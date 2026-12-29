@@ -236,15 +236,14 @@ func TestEveryCapabilityClosesThePacksItKeptOpen(t *testing.T) {
 }
 
 // A partial clone lacks objects on purpose, and git fetches each as it needs
-// it; this reader fetches nothing, and failed at the first it lacked. The
-// capabilities that read objects refuse one up front, naming the remote git
-// fetches from, whether git marked it as `git clone --filter` does now,
+// it, so one that is missing is not said to be lost, and the remote git fetches
+// from is named: whether git marked it as `git clone --filter` does now,
 // remote.<name>.promisor, true or with no value at all on any line, a later
 // false taking nothing away, or by a remote.<name>.partialCloneFilter alone,
 // which git makes a promisor of whatever the promisor line says; or as older
 // git did, extensions.partialClone, which git reads only where the config
-// sets a format version. The ones that read no object answer.
-func TestAPartialCloneIsRefusedToTheCapabilitiesThatReadObjects(t *testing.T) {
+// sets a format version. While nothing is missing, each capability answers.
+func TestARepositoryIsAPartialCloneWhereGitMarksItAsOne(t *testing.T) {
 	machineConfig(t, "")
 	const origin = "[remote \"origin\"]\n\turl = https://example.com/r.git\n"
 	for config, partial := range map[string]bool{
@@ -261,16 +260,16 @@ func TestAPartialCloneIsRefusedToTheCapabilitiesThatReadObjects(t *testing.T) {
 	} {
 		dir := withConfig(t, config)
 		for name, code := range codes(t, dir) {
-			want := ""
-			if partial && (name == "git.status" || name == "git.log") {
-				want = "git.objects.partial"
-			}
-			if code != want {
-				t.Errorf("with %q, %s = %q, want %q", config, name, code, want)
+			if code != "" {
+				t.Errorf("with %q, %s = %q, want an answer", config, name, code)
 			}
 		}
-		if _, err := runStatus(context.Background(), req(t, dir, nil)); partial && (err == nil || !strings.Contains(err.Error(), "from origin")) {
-			t.Errorf("the refusal %v does not name the remote", err)
+		want := lostWayOut
+		if partial {
+			want = fetchedFromOrigin
+		}
+		if got := afterTheMissing(t, dir); got != want {
+			t.Errorf("with %q, of what is missing it says\n%s\nwant\n%s", config, got, want)
 		}
 	}
 }
@@ -278,27 +277,27 @@ func TestAPartialCloneIsRefusedToTheCapabilitiesThatReadObjects(t *testing.T) {
 // git reads remote.<name>.promisor from every file of config it reads and
 // from its environment, as `git -c` sets it: a line in the operator's global
 // or system file makes git fetch what a repository lacks from that remote, as
-// the repository's own line would. This read the repository's config alone,
-// and let such a clone through. It is refused, the hint naming the file; the
-// format's extensions.partialClone is read from the repository's config
-// alone, as git reads it. A file git reads and this cannot is refused, as git
-// runs nothing with it. Where git is on PATH, it is asked whether it fetches.
+// the repository's own line would. The format's extensions.partialClone is read
+// from the repository's config alone, as git reads it. A file git reads and this
+// cannot is refused, as git runs nothing with it. Where git is on PATH, it is
+// asked whether it fetches.
 func TestAPromisorSetInAnyConfigGitReadsMakesAPartialClone(t *testing.T) {
 	origin := "[remote \"origin\"]\n\turl = " + filepath.Join(t.TempDir(), "gone") + "\n"
 	for what, c := range map[string]struct {
 		global, system, parameters string
-		want, named                string
+		partial                    bool
+		refused                    string
 	}{
-		"global":                   {global: "[remote \"origin\"]\n\tpromisor = true\n", want: "git.objects.partial", named: ".gitconfig"},
-		"global, with no value":    {global: "[remote \"origin\"]\n\tpromisor\n", want: "git.objects.partial", named: ".gitconfig"},
+		"global":                   {global: "[remote \"origin\"]\n\tpromisor = true\n", partial: true},
+		"global, with no value":    {global: "[remote \"origin\"]\n\tpromisor\n", partial: true},
 		"global, false":            {global: "[remote \"origin\"]\n\tpromisor = false\n"},
-		"global filter":            {global: "[remote \"origin\"]\n\tpartialCloneFilter = blob:none\n", want: "git.objects.partial", named: ".gitconfig"},
-		"system":                   {system: "[remote \"origin\"]\n\tpromisor = yes\n", want: "git.objects.partial", named: "system"},
-		"git -c":                   {parameters: "'remote.origin.promisor'='true'", want: "git.objects.partial", named: "environment"},
-		"git -c, with no value":    {parameters: "'remote.origin.promisor'", want: "git.objects.partial", named: "environment"},
+		"global filter":            {global: "[remote \"origin\"]\n\tpartialCloneFilter = blob:none\n", partial: true},
+		"system":                   {system: "[remote \"origin\"]\n\tpromisor = yes\n", partial: true},
+		"git -c":                   {parameters: "'remote.origin.promisor'='true'", partial: true},
+		"git -c, with no value":    {parameters: "'remote.origin.promisor'", partial: true},
 		"global partialClone":      {global: "[extensions]\n\tpartialClone = origin\n"},
 		"git -c partialClone":      {parameters: "'extensions.partialClone'='origin'"},
-		"a global git cannot read": {global: "[remote \"origin\"\n", want: "git.config.unreadable"},
+		"a global git cannot read": {global: "[remote \"origin\"\n", refused: "git.config.unreadable"},
 	} {
 		home := machineConfig(t, c.global)
 		if c.system != "" {
@@ -312,11 +311,8 @@ func TestAPromisorSetInAnyConfigGitReadsMakesAPartialClone(t *testing.T) {
 		}
 		dir := withConfig(t, "\trepositoryformatversion = 1\n"+origin)
 		for name, code := range codes(t, dir) {
-			want := ""
-			switch {
-			case name == "git.status" || name == "git.log":
-				want = c.want
-			case c.want == "git.config.unreadable":
+			want := c.refused
+			if want != "" && name != "git.status" && name != "git.log" {
 				// git.config, git.hooks and git.remotes read the same
 				// files, and fail on it in their own words.
 				want = name + ".failed"
@@ -325,14 +321,14 @@ func TestAPromisorSetInAnyConfigGitReadsMakesAPartialClone(t *testing.T) {
 				t.Errorf("%s, %s = %q, want %q", what, name, code, want)
 			}
 		}
-		_, err := runLog(context.Background(), req(t, dir, nil))
-		var verr *view.Error
-		if c.named != "" && (!errors.As(err, &verr) || !strings.Contains(verr.Message, "from origin") ||
-			!strings.Contains(verr.Hint, c.named)) {
-			t.Errorf("%s, the refusal %v does not name origin and %s", what, err, c.named)
+		if c.refused != "" {
+			continue
 		}
-		if fetches, ok := fetchesByGit(t, dir, "origin"); ok && c.want != "git.config.unreadable" && fetches != (c.want != "") {
-			t.Errorf("%s, git fetches what the repository lacks: %v, and this answers %q", what, fetches, c.want)
+		if fetches, ok := fetchesByGit(t, dir, "origin"); ok && fetches != c.partial {
+			t.Errorf("%s, git fetches what the repository lacks: %v, want %v", what, fetches, c.partial)
+		}
+		if got := afterTheMissing(t, dir); (got == fetchedFromOrigin) != c.partial || (got == lostWayOut) == c.partial {
+			t.Errorf("%s, of what is missing it says\n%s\nwhere git fetches it: %v", what, got, c.partial)
 		}
 	}
 }
@@ -365,35 +361,17 @@ func TestAPartialCloneExtensionSetToNothingIsAPartialClone(t *testing.T) {
 		"[extensions]\n\tpartialClone =\n":                                false,
 	} {
 		dir := withConfig(t, config)
-		_, err := runLog(context.Background(), req(t, dir, nil))
-		if got := errCode(err) == "git.objects.partial"; got != partial ||
-			partial && !strings.Contains(err.Error(), `lacks from "" as`) {
-			t.Errorf("with %q, git.log = %v, want it refused as a partial clone: %v", config, err, partial)
-		}
 		if fetches, ok := fetchesByGit(t, dir, "''"); ok && fetches != partial {
 			t.Errorf("with %q, git fetches what the repository lacks: %v", config, fetches)
 		}
+		want := lostWayOut
+		if partial {
+			want = strings.Replace(fetchedFromOrigin, "from origin", `from ""`, 1)
+		}
+		if got := afterTheMissing(t, dir); got != want {
+			t.Errorf("with %q, of what is missing it says\n%s\nwant\n%s", config, got, want)
+		}
 	}
-}
-
-// A partial clone git made is refused as one.
-func TestAPartialCloneGitMadeIsRefusedAsOne(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git to make one with")
-	}
-	src, repo := testRepo(t)
-	commitFile(t, repo, src, "a.txt", "v1\n", "initial")
-	clone := filepath.Join(t.TempDir(), "clone")
-	cmd := exec.Command("git", "-c", "uploadpack.allowFilter=true", "clone", "-q", "--no-local", "--filter=blob:none",
-		"file://"+src, clone)
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Skipf("git made no partial clone: %v: %s", err, out)
-	}
-	if _, err := runLog(context.Background(), req(t, clone, nil)); errCode(err) != "git.objects.partial" {
-		t.Errorf("git.log of a partial clone = %v, want git.objects.partial", err)
-	}
-	rowFor(t, table(t, runRemotes, req(t, clone, nil)), "Remote", "origin")
 }
 
 // A repository that borrows objects from another one, as `git clone --shared` and
@@ -451,7 +429,7 @@ func TestARepositoryThatBorrowsObjectsIsRefusedAsOne(t *testing.T) {
 }
 
 // A file of alternates that names none borrows nothing, and one whose repository holds
-// every object borrows all the same, as a partial clone that lacks none is one.
+// every object borrows all the same.
 func TestARepositoryBorrowsWhereItsAlternatesNameADirectory(t *testing.T) {
 	for alternates, want := range map[string]string{
 		"":                              "",

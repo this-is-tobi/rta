@@ -86,7 +86,7 @@ func runLog(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	iter, commits, err := historyOf(repo, head.Hash(), touched)
 	if err != nil {
-		return nil, view.Errorf("git.log.failed", "reading log: %v", err)
+		return nil, stoppedBy(ctx, req, repo, err, view.Errorf("git.log.failed", "reading log: %v", unnamed(err)))
 	}
 	defer iter.Close()
 
@@ -102,7 +102,7 @@ func runLog(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, view.Errorf("git.log.failed", "walking log: %v", err)
+		return nil, stoppedBy(ctx, req, repo, err, view.Errorf("git.log.failed", "walking log: %v", unnamed(err)))
 	}
 	if older {
 		t.More = true

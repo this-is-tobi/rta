@@ -464,7 +464,7 @@ func TestStatusCountsTheDirectoriesPastTheFifth(t *testing.T) {
 	for _, dir := range []string{"a", "b", "c", "d", "e", "f"} {
 		dirs[dir] = &lostObject{"its tree"}
 	}
-	got := dirs.warning().Message
+	got := dirs.warning(lostWayOut).Message
 	if !strings.HasPrefix(got, "6 directories not compared with HEAD, so what is staged in them is not listed: a/ (its tree is missing") ||
 		!strings.HasSuffix(got, "e/ (its tree is missing from this repository) and 1 more") {
 		t.Error(got)
@@ -600,35 +600,6 @@ func TestABlameOfAFileWhereSomethingElseWasIsGits(t *testing.T) {
 		if got := hashesOf(tbl); len(got) != 2 || got[0] != want || got[1] != want || want == at[:7] {
 			t.Errorf("%s is blamed on %v, want %s for both lines", f, got, want)
 		}
-	}
-}
-
-// The common clone that lacks the content of files has lost nothing: git fetches
-// each as it is asked for, which is what the refusal says, and nothing is fetched
-// to find that out.
-func TestAClonesFilteredContentIsNotCalledLost(t *testing.T) {
-	src, repo := testRepo(t)
-	commitFile(t, repo, src, "a.txt", "one\n", "first")
-	commitFile(t, repo, src, "a.txt", "one\ntwo\n", "second")
-	byGit(t, src, "config", "uploadpack.allowFilter", "true")
-	dir := filepath.Join(t.TempDir(), "clone")
-	byGit(t, t.TempDir(), "clone", "-q", "--filter=blob:none", "file://"+src, dir)
-	writeFile(t, dir, "a.txt", "one\ntwo\nthree\n")
-	lacks := func() string { return byGit(t, dir, "rev-list", "--objects", "--missing=print", "HEAD") }
-	before := lacks()
-	if !strings.Contains(before, "\n?") {
-		t.Fatalf("the clone lacks nothing:\n%s", before)
-	}
-	for name, answer := range map[string]error{
-		"git.diff":  failure(runDiff(context.Background(), req(t, dir, nil))),
-		"git.blame": failure(runBlame(context.Background(), req(t, dir, map[string]any{"file": filepath.Join(dir, "a.txt")}))),
-	} {
-		if errCode(answer) != "git.objects.partial" || !strings.Contains(answer.Error(), "git fetches the objects it lacks") {
-			t.Errorf("%s: %v, want git.objects.partial saying who fetches", name, answer)
-		}
-	}
-	if after := lacks(); after != before {
-		t.Errorf("objects were fetched to answer:\n%swhere the clone lacked\n%s", after, before)
 	}
 }
 

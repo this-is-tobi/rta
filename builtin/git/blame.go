@@ -77,7 +77,7 @@ func runBlame(ctx context.Context, req plugin.Request) (view.View, error) {
 	store := &boundedHistory{EncodedObjectStorer: commits}
 	commit, err := object.GetCommit(store, head.Hash())
 	if err != nil {
-		return nil, view.Errorf("git.blame.failed", "reading HEAD commit: %v", err)
+		return nil, stoppedBy(ctx, req, repo, err, view.Errorf("git.blame.failed", "reading HEAD commit: %v", unnamed(err)))
 	}
 
 	file, verr := repoFile(repo, req.String("file"), req.Surface(), req.Surface().ArgumentName("file"))
@@ -114,7 +114,7 @@ func runBlame(ctx context.Context, req plugin.Request) (view.View, error) {
 	case errors.As(err, &over):
 		return nil, toolarge("%s: blaming it reads %s", file, over)
 	case errors.Is(err, plumbing.ErrObjectNotFound):
-		return nil, view.Errorf("git.blame.failed", "%s: %v", file, err).WithHint(lostWayOut)
+		return nil, view.Errorf("git.blame.failed", "%s: %v", file, err).WithHint(missingWayOut(ctx, req, repo))
 	case err != nil && isDirectoryAt(commit, file):
 		// "file not found" for a directory that is there blamed the wrong
 		// thing: it was found, and it is not a file.

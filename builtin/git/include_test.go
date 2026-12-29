@@ -1062,8 +1062,7 @@ func TestARepositorysFormatIsNeverTakenFromAnInclude(t *testing.T) {
 }
 
 // A remote an included file makes a promisor makes the repository a partial
-// clone to git, whose objects this reader cannot all read, and it is refused
-// naming the file; a core.excludesFile a file the repository's config
+// clone to git, and what it lacks is said to be with that remote; a core.excludesFile a file the repository's config
 // includes names is put to the gate, as one the repository's own config names
 // is, and over MCP one set in a file outside the roots is not read, the
 // include not being followed.
@@ -1072,14 +1071,11 @@ func TestAPromisorOrAnExcludesFileSetInAnIncludeCounts(t *testing.T) {
 	writeFile(t, home, "partial.gitconfig", "[remote \"origin\"]\n\tpromisor = true\n")
 	dir, repo := testRepo(t)
 	commitFile(t, repo, dir, "a.txt", "v1\n", "initial")
-	var verr *view.Error
-	if _, err := runLog(context.Background(), req(t, dir, nil)); !errors.As(err, &verr) ||
-		verr.Code != "git.objects.partial" || !strings.Contains(verr.Message, "from origin") ||
-		!strings.Contains(verr.Hint, filepath.Join(home, "partial.gitconfig")) {
-		t.Errorf("git.log = %v, want a partial clone refused naming the included file", err)
-	}
 	if fetches, ok := fetchesByGit(t, dir, "origin"); ok && !fetches {
 		t.Error("git does not read the repository as a partial clone")
+	}
+	if got := afterTheMissing(t, withConfig(t, "")); got != fetchedFromOrigin {
+		t.Errorf("of what is missing it says\n%s\nwant\n%s", got, fetchedFromOrigin)
 	}
 
 	home = machineConfig(t, "")

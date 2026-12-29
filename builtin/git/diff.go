@@ -287,7 +287,7 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	last := commits.ended
 	toTree, err := commit.Tree()
 	if err != nil {
-		return nil, treeUnread(spec, commit, err)
+		return nil, stoppedBy(ctx, req, repo, err, treeUnread(spec, commit, err))
 	}
 	// The root commit is diffed against the empty tree — a nil one, which
 	// DiffTree reads as having nothing in it — so every file it holds is
@@ -299,10 +299,10 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	switch {
 	case err == nil:
 		if fromTree, err = parent.Tree(); err != nil {
-			return nil, treeUnread(spec, parent, err)
+			return nil, stoppedBy(ctx, req, repo, err, treeUnread(spec, parent, err))
 		}
 	case !errors.Is(err, object.ErrParentNotFound):
-		return nil, view.Errorf("git.diff.failed", "finding %s's parent: %v", spec, err)
+		return nil, stoppedBy(ctx, req, repo, err, view.Errorf("git.diff.failed", "finding %s's parent: %v", spec, unnamed(err)))
 	}
 	// From here on, and not for the two trees above: without one of them there is
 	// nothing to compare, and without a directory in one there is the rest.
@@ -337,7 +337,8 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 	case ctx.Err() != nil:
 		return nil, interrupted(shortHash(commit.Hash))
 	case err != nil:
-		return nil, readFailed("git.diff.failed", "diffing "+spec, committedWayOut(shortHash(commit.Hash)), err)
+		return nil, stoppedBy(ctx, req, repo, err,
+			readFailed("git.diff.failed", "diffing "+spec, committedWayOut(shortHash(commit.Hash)), err))
 	}
 	if !only.whole() && len(changes) == 0 && len(lost) == 0 {
 		if verr := only.unknown(req, repo, shortHash(commit.Hash), toTree, fromTree); verr != nil {
@@ -401,7 +402,7 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 		body += "renames matched by identical content only: matching them by similar content " + byHash + "\n"
 	}
 	if missing {
-		body += lostWayOut + "\n"
+		body += missingWayOut(ctx, req, repo) + "\n"
 	}
 	// An empty patch is the answer, and the sentence is what a person is
 	// told in its place (view.Text.Empty), for the reason a clean working
@@ -419,8 +420,7 @@ func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, s
 // treeUnread is the refusal of a diff of the commit spec names where the whole tree of
 // c, that commit or its parent, could not be read.
 func treeUnread(spec string, c *object.Commit, err error) *view.Error {
-	return view.Errorf("git.diff.failed", "reading %s: %v", spec, lostAs(err, "the tree of "+shortHash(c.Hash), c.TreeHash)).
-		WithHint(lostWayOut)
+	return view.Errorf("git.diff.failed", "reading %s: %v", spec, lostAs(err, "the tree of "+shortHash(c.Hash), c.TreeHash))
 }
 
 // renameReads is the object store a --commit diff reads the commit and its
@@ -1176,7 +1176,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	case err != nil && ctx.Err() != nil:
 		return nil, interrupted("the working tree")
 	case err != nil:
-		return nil, statusFailed("git.diff.failed", err)
+		return nil, stoppedBy(ctx, req, repo, err, statusFailed("git.diff.failed", err))
 	}
 	paths, unseen := only.paths(changedPaths(status)), 0
 	dirs, unlisted := only.lost(notes.lost), unlistedDirs(only.lost(lostDirs(notes.unlisted)))
@@ -1397,7 +1397,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 			format.Plural(len(unread), "it calls", "they call")+" binary shown by its lines") + "\n"
 	}
 	if lost || len(dirs) > 0 {
-		body += lostWayOut + "\n"
+		body += missingWayOut(ctx, req, repo) + "\n"
 	}
 	return textOrEmpty(body, only), nil
 }
