@@ -8,8 +8,9 @@ import (
 )
 
 // toolListCeiling is the most bytes the built-in catalogue's tools/list may
-// weigh. Every session that lists the tools pays it, whether or not it calls
-// one, so a tool added or reworded is a cost on every client, and the figure
+// weigh. A session in a client that loads the list whole pays it, whether or not
+// it calls one, and one in a client that looks tools up pays for what it finds,
+// so a tool added or reworded is a cost on somebody, and the figure
 // is pinned where a diff shows it rather than left to drift upwards a sentence
 // at a time. It is the measured size plus two per cent, not a target: when a
 // change legitimately needs more, raise it and say what the bytes bought.
