@@ -1095,6 +1095,8 @@ func evenRows(t view.Table) [][]string {
 // A tab is the blanks it stands for (spread) at no width too, where a grid is
 // drawn all the same: left in, it is no cell of its column and pushes the ones
 // after it out of theirs.
+//
+// A cell with nothing in it is drawn as nothingHere.
 func rowsAsDrawn(t view.Table, st styles) [][]string {
 	rows := evenRows(t)
 	for i, c := range t.Columns {
@@ -1104,6 +1106,9 @@ func rowsAsDrawn(t view.Table, st styles) [][]string {
 				row[i] = oneLine(row[i], st.glyphs.join)
 			}
 			row[i] = spread(row[i])
+			if !st.asWritten {
+				row[i] = orNothingHere(row[i])
+			}
 		}
 	}
 	return rows

@@ -19,6 +19,8 @@ type glyphs struct {
 	// its row's one line (rowsAsDrawn); dash a message from the hint that
 	// follows it.
 	join, dash string
+	// nothing is what stands in a cell that holds nothing (nothingHere).
+	nothing string
 	// branch, last, trunk and gap are a tree's connectors, each four cells.
 	branch, last, trunk, gap string
 	// full and empty are a bar's two parts, and half the cell between them that
@@ -77,9 +79,9 @@ type glyphs struct {
 }
 
 var unicodeGlyphs = glyphs{
-	rule:   "─",
-	join:   " · ",
-	dash:   " — ",
+	rule: "─",
+	join: " · ",
+	dash: " — ", nothing: nothingHere,
 	branch: "├── ", last: "└── ", trunk: "│   ", gap: "    ",
 	full: "━", empty: "─", half: "╾",
 	levels:    []string{"▁", "▂", "▃", "▄", "▅", "▆", "▇"},
@@ -101,9 +103,9 @@ var unicodeGlyphs = glyphs{
 }
 
 var asciiGlyphs = glyphs{
-	rule:   "-",
-	join:   " - ",
-	dash:   " - ",
+	rule: "-",
+	join: " - ",
+	dash: " - ", nothing: "-",
 	branch: "|-- ", last: "`-- ", trunk: "|   ", gap: "    ",
 	full: "#", empty: ".",
 	shades:    []string{"-", "+", "*", "#"},

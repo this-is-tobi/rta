@@ -46,7 +46,7 @@ func TestTheNotesTileSaysHowLateEachNoteIsAndWhatItIs(t *testing.T) {
 		"today       call the dentist",
 		"in 1d       renew the registrar…",
 		"in 20d      write the release notes",
-		"            ideas for the talk",
+		"—           ideas for the talk",
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("the tile is\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
