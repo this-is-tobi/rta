@@ -2344,7 +2344,7 @@ func runRevoke(ctx context.Context, req plugin.Request, catalog func() []plugin.
 	// The matching rules and the locked-snapshot discipline live in
 	// revokeOutcome, shared with the operator channel's revoke verb; the
 	// sentences live in revokeBody, shared with the remote flow's rendering.
-	out, gone, verr := revokeDetailed(spec, !req.DryRun, "")
+	out, gone, left, verr := revokeDetailed(spec, !req.DryRun, "")
 	if verr != nil {
 		return nil, verr
 	}
@@ -2356,6 +2356,18 @@ func runRevoke(ctx context.Context, req plugin.Request, catalog func() []plugin.
 		bundle = issuedAsABundle(req.Surface(), catalog, gone)
 	}
 	body := revokeBody(req.Surface(), spec, "", out, gone, bundle, req.DryRun)
+	if out.Revoked == 0 && !out.NoneActive && out.Still == nil {
+		lines := missed(req.Surface(), spec, left)
+		if req.Surface() != plugin.SurfaceTUI {
+			return view.Text{Body: strings.Join(append([]string{body}, lines...), "\n")}, nil
+		}
+		// The bar holds a line, and an answer that warns is opened as a page.
+		answer := view.Text{Body: body}
+		for _, line := range lines {
+			answer.Warnings = append(answer.Warnings, view.Error{Code: "grant.note", Message: line, Advisory: true})
+		}
+		return answer, nil
+	}
 	if spec.Role != "" && !req.DryRun {
 		body += "\n" + stillStanding(req.Surface(), spec.Agent)
 	}

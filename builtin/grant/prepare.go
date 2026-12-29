@@ -21,6 +21,7 @@ import (
 	profiles "github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/session"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -1648,19 +1649,19 @@ func elsewhere(asked, agent string) *view.Error {
 // counted for nothing. Empty is this machine's own revoke, which answers for
 // every agent's.
 func revokeOutcome(spec operatorid.RevokeSpec, write bool, within string) (operatorid.RevokeOutcome, *view.Error) {
-	out, _, verr := revokeDetailed(spec, write, within)
+	out, _, _, verr := revokeDetailed(spec, write, within)
 	return out, verr
 }
 
 // revokeDetailed is revokeOutcome with the grants it took back, or would, as
-// they stood: the operator channel's answer is a count and stays one, and the
-// person at this machine is told which grants went, from the same snapshot the
-// count was taken from.
-func revokeDetailed(spec operatorid.RevokeSpec, write bool, within string) (operatorid.RevokeOutcome, []core.Grant, *view.Error) {
+// they stood, and those it left: the operator channel's answer is a count and
+// stays one, and the person at this machine is told which grants went, or what
+// a revoke that took none missed, from the same snapshot the count was taken
+// from.
+func revokeDetailed(spec operatorid.RevokeSpec, write bool, within string) (_ operatorid.RevokeOutcome, gone, left []core.Grant, _ *view.Error) {
 	// Said back, so a client that asked for exact can tell this revoke
 	// matched it from one by a server that never heard of it.
 	out := operatorid.RevokeOutcome{Exact: spec.Exact}
-	var gone []core.Grant
 	sel := revokeSelector(spec)
 	verr := core.Mutate(func(stored []core.Grant) ([]core.Grant, bool) {
 		now := time.Now()
@@ -1670,6 +1671,7 @@ func revokeDetailed(spec operatorid.RevokeSpec, write bool, within string) (oper
 		// — and those must survive a revoke of some other target without ever
 		// being counted or reported as covering anything.
 		var live []core.Grant
+		defer func() { left = live }()
 		gone = nil
 		for _, g := range stored {
 			if within != "" && g.Agent != within {
@@ -1710,7 +1712,91 @@ func revokeDetailed(spec operatorid.RevokeSpec, write bool, within string) (oper
 		}
 		return kept, true
 	})
-	return out, gone, verr
+	return out, gone, left, verr
+}
+
+// maxStanding is how many grants a revoke that took none lists. More than a few is a
+// roster, and the line then says which command shows it.
+const maxStanding = 3
+
+// missed is what a revoke that matched no grant says next, a line each: what still stands
+// for what it named, out of left, and the record or the agent that a slip of the keyboard
+// made its own from.
+//
+// "No active grant for kv.get, on tokk" is true, and reads as all clear beside the grant on
+// tok: the words of the one who typed them are the last place they see the slip in. A
+// misspelled capability is refused for the same reason (unknownRevokeTarget). A record and
+// an agent are names nobody declares, so whether one is misspelled cannot be known, only
+// what stands beside it.
+func missed(sf plugin.Surface, spec operatorid.RevokeSpec, left []core.Grant) []string {
+	on := selector{target: spec.Target}
+	var standing []string
+	more := 0
+	for _, g := range left {
+		switch {
+		case !on.matches(g):
+		case len(standing) == maxStanding:
+			more++
+		default:
+			standing = append(standing, fmt.Sprintf("%s for %s (%s left)", g.Named(), subject(g), format.Left(time.Until(g.Expires))))
+		}
+	}
+	if len(standing) == 0 {
+		return nil
+	}
+	line := "still standing: " + strings.Join(standing, ", ")
+	if more > 0 {
+		line += fmt.Sprintf(" and %d more — %s shows them", more, sf.CapabilityName("grant.list"))
+	}
+	lines := []string{line}
+	if name, meant := nearestSelector(spec, left); name != "" {
+		lines = append(lines, "did you mean "+name+"? `"+sf.Call("grant.revoke", specArgs(meant)...)+"` takes it back")
+	}
+	return lines
+}
+
+// nearestSelector is the record or the agent of a grant in left that spec was most likely
+// meant to name, as a person is shown it, and spec naming it: one that, put in the place of
+// what was typed, has the revoke match.
+func nearestSelector(spec operatorid.RevokeSpec, left []core.Grant) (string, operatorid.RevokeSpec) {
+	for _, named := range []struct {
+		in func(*operatorid.RevokeSpec) *string
+		of func(core.Grant) string
+	}{
+		{func(s *operatorid.RevokeSpec) *string { return &s.Scope }, func(g core.Grant) string { return g.Scope }},
+		{func(s *operatorid.RevokeSpec) *string { return &s.Agent }, func(g core.Grant) string { return g.Agent }},
+	} {
+		meant := spec
+		typed, box := *named.in(&spec), named.in(&meant)
+		if typed == "" {
+			continue
+		}
+		var names []string
+		for _, g := range left {
+			if *box = named.of(g); *box != "" && *box != typed && revokeSelector(meant).matches(g) {
+				names = append(names, *box)
+			}
+		}
+		if *box = near.Word(typed, names); *box != "" {
+			return textclean.Record(*box), meant
+		}
+	}
+	return "", spec
+}
+
+// specArgs is spec as the command that makes the revoke again.
+func specArgs(spec operatorid.RevokeSpec) []plugin.Arg {
+	var args []plugin.Arg
+	for _, a := range []plugin.Arg{
+		{Name: "target", Value: spec.Target, Positional: true}, {Name: "scope", Value: spec.Scope, Positional: true},
+		{Name: "profile", Value: spec.Profile}, {Name: "agent", Value: spec.Agent}, {Name: "role", Value: spec.Role},
+		{Name: "all", Value: spec.All}, {Name: "exact", Value: spec.Exact},
+	} {
+		if a.Value != "" && a.Value != false {
+			args = append(args, a)
+		}
+	}
+	return args
 }
 
 // revokeBody words one outcome, for the local flow and the remote one

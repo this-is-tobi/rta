@@ -112,7 +112,7 @@ func TestAnExactRevokeTakesBackTheOneGrantNamed(t *testing.T) {
 		t.Errorf("an exact revoke of the grant naming no record left %q", got)
 	}
 	body = run(t, revokeH, map[string]any{"target": "kv.get", "agent": "claude", "exact": true}).(view.Text).Body
-	if want := "No active grant is exactly kv.get on no record, on the base connection, for claude."; body != want {
+	if want := "No active grant is exactly kv.get on no record, on the base connection, for claude."; strings.Split(body, "\n")[0] != want {
 		t.Errorf("revoking it again said %q, want %q", body, want)
 	}
 	body = run(t, renewH, map[string]any{"target": "kv.get", "scope": "prod", "profile": "staging", "exact": true}).(view.Text).Body
