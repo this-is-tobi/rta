@@ -31,7 +31,7 @@ func checkoutWithSubmodule(t *testing.T) (parent, lib string) {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{
 			"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "protocol.file.allow=always",
-			"-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false",
+			"-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false",
 		}, args...)...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")

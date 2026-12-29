@@ -143,7 +143,7 @@ func gitFixture(t *testing.T, files map[string]string) string {
 	dir := t.TempDir()
 	run := func(args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", args...)
+		cmd := exec.Command("git", append([]string{"-c", "maintenance.auto=false"}, args...)...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(),
 			"GIT_AUTHOR_NAME=rta", "GIT_AUTHOR_EMAIL=rta@example.invalid",

@@ -40,7 +40,7 @@ func sourceRepoFixture(t *testing.T, plugins ...string) string {
 	run := func(args ...string) {
 		t.Helper()
 		base := []string{"-C", dir, "-c", "user.email=t@t", "-c", "user.name=t",
-			"-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"}
+			"-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", "-c", "maintenance.auto=false"}
 		if out, err := exec.Command("git", append(base, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v: %s", args, err, out)
 		}

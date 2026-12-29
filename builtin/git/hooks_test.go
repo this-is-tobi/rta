@@ -217,7 +217,7 @@ func commitsByGit(t *testing.T, dir string) (commits, ok bool) {
 		return false, false
 	}
 	cmd := exec.Command("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com",
-		"commit", "--quiet", "--allow-empty", "--message", "hooks")
+		"-c", "maintenance.auto=false", "commit", "--quiet", "--allow-empty", "--message", "hooks")
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1")
 	return cmd.Run() == nil, true
 }

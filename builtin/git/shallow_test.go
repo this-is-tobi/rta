@@ -17,14 +17,16 @@ import (
 )
 
 // byGit is what git itself prints for args in dir, told to refresh nothing as
-// it reads: a status that rewrote the index would answer the next one from it.
+// it reads: a status that rewrote the index would answer the next one from it. And to
+// start no maintenance, which a commit leaves running behind it: it locks the store, writes
+// into it, and is still there when the test copies the repository or removes it.
 // It skips the test where there is no git, and fails it where git fails.
 func byGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git to compare with")
 	}
-	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-C", dir}, args...)...)
+	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "maintenance.auto=false", "-C", dir}, args...)...)
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_ATTR_NOSYSTEM=1", "GIT_OPTIONAL_LOCKS=0")
 	out, err := cmd.Output()
 	if err != nil {
