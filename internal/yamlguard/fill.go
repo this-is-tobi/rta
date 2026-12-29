@@ -1,6 +1,7 @@
 package yamlguard
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -35,6 +36,9 @@ type missing struct {
 	at   int
 	// own is one the parser would not have put there (nesting.takes).
 	own bool
+	// tag is the one an aDefault is for, where that is not by: the value goes after
+	// an anchor, and it is the tag before the anchor that says which value.
+	tag *token.Token
 }
 
 type what int
@@ -44,7 +48,7 @@ const (
 	aNull what = iota
 	// aColon is what makes a key of a name on its own in braces.
 	aColon
-	// aDefault is what the tag by stands for with no value after it.
+	// aDefault is what a tag stands for with no value after it.
 	aDefault
 	// aBlank is that where `!!` has another meaning, and the parser reads what
 	// comes after any tag as a text, a null too.
@@ -71,7 +75,7 @@ func (m missing) token() *token.Token {
 		return token.MappingValue(&at)
 	case aDefault:
 		at.Column++
-		return empty[token.ReservedTagKeyword(m.by.Value)].token(&at)
+		return empty[token.ReservedTagKeyword(cmp.Or(m.tag, m.by).Value)].token(&at)
 	case aBlank:
 		at.Column++
 		return empty[token.StringTag].token(&at)
@@ -151,10 +155,10 @@ func (n *nesting) fill(at int, mark *token.Token) {
 // leave counts a value the parser is left to fill in, which moves what comes
 // after it. These are left to it, because a null among the tokens would not do:
 // what is alone in braces and no plain name (alone); a key after a `?` that is a
-// tag and no more; an empty tag that has a tag before it, or whose `!!` a
-// directive has given another meaning; the value of a colon on a later line than
-// its key and to the left of it (outdented); and all that comes after something
-// odd.
+// tag and no more, or the value that one goes without; an empty tag that has a tag
+// before it, or whose `!!` a directive has given another meaning; the value of a
+// colon on a later line than its key and to the left of it (outdented); and all
+// that comes after something odd.
 func (n *nesting) leave() { n.left++ }
 
 // outdented is an entry whose value, put after its mark, would be to the left of
@@ -351,9 +355,16 @@ const (
 // !reset` in a Compose file) took every key below it into itself; and a dash takes
 // a key in its own column, so a blank last item of a list that is not indented
 // took the rest of the mapping that the list is in. Neither is refused, and what
-// is read is another document than the one that was written. These are the only
-// places where what is filled in is not what the parser would have put there.
-func (n *nesting) takes(tk, prev *token.Token, of entry) taker {
+// is read is another document than the one that was written. A bracket or a comma
+// after either mark (`[!x , 1]`, `{a: &k }`) it takes for the value too, and refuses
+// a text that is good YAML. These are the only places where what is filled in is not
+// what the parser would have put there.
+func (n *nesting) takes(i int, prev *token.Token, of entry, asked bool) taker {
+	tk := n.tokens[i]
+	if marker := tk.Type == token.DocumentHeaderType || tk.Type == token.DocumentEndType; (marker || closes(tk)) &&
+		n.unvalued(i, prev, asked) {
+		return aTag
+	}
 	if of.mark == nil || tk.Position.Line == prev.Position.Line || tk.Type == token.MappingValueType {
 		// The last of these begins no value.
 		return 0
@@ -378,19 +389,60 @@ func (n *nesting) takes(tk, prev *token.Token, of entry) taker {
 	return by
 }
 
+// unvalued reports whether the token at an index, or the end of the text there,
+// ends a value that is a tag, an anchor or one of each, with nothing after them:
+// prev is the last of the marks. Not a name on its own in braces (alone), and not
+// what the parser reads by itself: a comma after a tag that it has a value for
+// (emptyTag), which it has for no key after a `?`, and a list or a mapping that is
+// all tag. Nor where something is odd.
+func (n *nesting) unvalued(i int, prev *token.Token, asked bool) bool {
+	if n.marks == 0 || n.odd != nil || !n.oneOfEach(i, prev) {
+		return false
+	}
+	if l := n.top(); l != nil && l.flow && !l.list && !l.keyed {
+		return false
+	}
+	if prev.Type != token.TagType {
+		return true
+	}
+	tag := token.ReservedTagKeyword(prev.Value)
+	switch tag {
+	case token.SequenceTag, token.OrderedMapTag, token.MappingTag, token.SetTag, token.MergeTag:
+		return false
+	}
+	_, has := empty[tag]
+	return !has || asked || i == len(n.tokens) || n.tokens[i].Type != token.CollectEntryType
+}
+
+// oneOfEach reports whether the marks before the token at an index are what the
+// parser reads before one value: a tag or an anchor, or the two of them, the tag a
+// single value's when it is the first. prev is the last of them.
+func (n *nesting) oneOfEach(i int, prev *token.Token) bool {
+	if n.marks != 2 || i < 3 {
+		return n.marks < 2
+	}
+	// Between the two, or after them, is the name of the anchor.
+	first := n.tokens[i-3]
+	return prev.Type == token.TagType && first.Type == token.AnchorType ||
+		prev.Type == token.AnchorType && first.Type == token.TagType && single(first)
+}
+
 // emptied puts what stands for no value before the token at an index: after a
-// tag, or after the dash whose item is blank. Not by add, for either takes what
-// comes next whatever is odd before it.
+// tag or an anchor, or after the dash whose item is blank. Not by add, for either
+// takes what comes next whatever is odd before it.
 func (n *nesting) emptied(mark *token.Token, at int) {
-	what := aNull
-	if mark.Type == token.TagType {
-		if _, has := empty[token.ReservedTagKeyword(mark.Value)]; n.retagged {
+	what, tag := aNull, mark
+	if mark.Type == token.AnchorType && n.marks == 2 {
+		tag = n.tokens[at-3]
+	}
+	if tag.Type == token.TagType {
+		if _, has := empty[token.ReservedTagKeyword(tag.Value)]; n.retagged {
 			what = aBlank
 		} else if has {
 			what = aDefault
 		}
 	}
-	n.missing = append(n.missing, missing{what: what, by: mark, at: at, own: true})
+	n.missing = append(n.missing, missing{what: what, by: mark, at: at, own: true, tag: tag})
 }
 
 // redefinesTags reports whether the directive at an index gives `!!` another

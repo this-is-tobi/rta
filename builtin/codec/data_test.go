@@ -94,6 +94,11 @@ func TestDataKeepsTheNumbersOfYAML(t *testing.T) {
 		"- !!str\n- !!int\n- !!float\n- !!null\n- 1\n": `["",0,0,null,1]`,
 		"- 1\n- !!str\n": `[1,""]`, "- 1\n- !!int\n": `[1,0]`, `[!!int "", !!str , 1]`: `[0,"",1]`,
 		"%TAG !! tag:example.com,2000:app/\n---\n!!int 1 - 3\n": `"1 - 3"`,
+		// With nothing after the marks, in brackets and at the end of a document too.
+		"[!!str , &a , !x &b , 1, !!int ]": `["",null,null,1,0]`, "{a: !!str , b: {c: !!bool }}": `{"a":"","b":{"c":false}}`,
+		"a: !!bool\n": `{"a":false}`, "a: !!str": `{"a":""}`, "a: !!int &a": `{"a":0}`,
+		"a: !!str &a\nb: *a\nc: !x &d\ne: *d\n":   `{"a":"","b":"","c":null,"e":null}`,
+		"a: &a\n---\nb: !!bool &b\n---\n&c !!str": `[{"a":null},{"b":false},""]`,
 	} {
 		if got, err := convert(t, text, map[string]any{"from": "yaml", "compact": true}); err != nil || strings.TrimSpace(got) != want {
 			t.Errorf("%q = %s, %v, want %s", text, got, err, want)

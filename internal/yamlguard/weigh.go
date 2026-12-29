@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/goccy/go-yaml/scanner"
 	"github.com/goccy/go-yaml/token"
@@ -157,13 +159,46 @@ func tokenize(text string) token.Tokens {
 	for {
 		more, err := s.Scan()
 		if errors.Is(err, io.EOF) {
-			return tokens
+			return lastTag(tokens, text)
 		}
 		tokens.Add(more...)
 		if err != nil {
 			return tokens
 		}
 	}
+}
+
+// lastTag is tokens with the tag that text ends with, when nothing comes after it,
+// not so much as a line break. The lexer drops that one, so that `a: !!str` was a
+// null, and the empty text it is with a line break after it.
+func lastTag(tokens token.Tokens, text string) token.Tokens {
+	at := strings.LastIndexAny(text, " \r\n") + 1
+	if !strings.HasPrefix(text[at:], "!") {
+		// To the lexer a tag may begin after a tab, and goes on over one.
+		tab := strings.Index(text[at:], "\t!")
+		if tab < 0 {
+			return tokens
+		}
+		at += tab + 1
+	}
+	// What else ends that way, a text or a comment, is in the tokens of it.
+	for unread, i := text[at:], len(tokens)-1; i >= 0; i-- {
+		of := tokens[i].Origin
+		if strings.HasSuffix(of, unread) {
+			return tokens
+		}
+		if !strings.HasSuffix(unread, of) {
+			break
+		}
+		unread = strings.TrimSuffix(unread, of)
+	}
+	line := strings.LastIndexAny(text, "\r\n") + 1
+	tokens.Add(token.Tag(text[at:], text[at:], &token.Position{
+		Line:   1 + lineBreaks(text),
+		Column: 1 + utf8.RuneCountInString(text[line:at]),
+		Offset: 1 + utf8.RuneCountInString(text[:at]),
+	}))
+	return tokens
 }
 
 // nextWindow is where the window after the one that ends at end does. held is
@@ -432,8 +467,10 @@ func (n *nesting) weigh(most limits) error {
 		if tk.Type == token.InvalidType {
 			return nil
 		}
-		if beside > 0 && more == 0 {
-			if tk.Position.Line != beside || !scalar(tk) {
+		by := taker(0)
+		if more == 0 {
+			by = n.takes(i, prev, valueOf, asked)
+			if beside > 0 && by == 0 && (tk.Position.Line != beside || !scalar(tk)) {
 				return fmt.Errorf("%w (line %d)", ErrTags, beside)
 			}
 			beside = 0
@@ -445,16 +482,16 @@ func (n *nesting) weigh(most limits) error {
 			// belongs to whichever mapping around it has its keys in that column.
 			n.odd = &noList
 		}
-		by := taker(0)
-		if more == 0 {
-			by = n.takes(tk, prev, valueOf)
-		}
 		switch by {
 		case aTag:
-			if n.marks > 2 || n.marks == 2 && n.tokens[i-3].Type != token.AnchorType {
+			if !n.oneOfEach(i, prev) {
 				return fmt.Errorf("%w (line %d)", ErrTags, prev.Position.Line)
 			}
 			n.emptied(prev, i)
+			if asked {
+				// The key has its value now, and the entry has none.
+				n.leave()
+			}
 			n.marks, valueOf, dash = 0, entry{}, 0
 		case aDash:
 			n.emptied(valueOf.mark, i)
@@ -563,6 +600,9 @@ func (n *nesting) weigh(most limits) error {
 		if refused := n.past(most, extra(marks)); refused != nil {
 			return fmt.Errorf("%w (line %d goes past that)", refused, line)
 		}
+	}
+	if end := len(n.tokens); n.unvalued(end, prev, asked) {
+		n.emptied(prev, end)
 	}
 	return nil
 }
