@@ -110,7 +110,8 @@ func (p program) askWith(ctx context.Context, args []string, server string) (str
 // One at a time, by a lock every rta on the machine takes, since two renewals of one
 // login end each other's. Not cancelled with the call that asked for it, which goes
 // on without waiting; not cut by rta's own exit, which waits (internal/shutdown); and
-// under a deadline of its own, since nothing else would end it.
+// under a deadline of its own, since nothing else would end it. A call that is over
+// before it starts has no renewal to leave to itself, and takes no lock.
 //
 // Without a lock where the data directory cannot be written, as on the read-only disk of a
 // container: it holds off a second renewal, and is no part of having the login.
@@ -121,6 +122,9 @@ func (p program) askWith(ctx context.Context, args []string, server string) (str
 func (p program) whole(ctx context.Context, server string,
 	work func(context.Context) (string, *view.Error),
 ) (string, *view.Error) {
+	if ctx.Err() != nil {
+		return "", p.stopped(ctx.Err(), server)
+	}
 	type answer struct {
 		text string
 		verr *view.Error
