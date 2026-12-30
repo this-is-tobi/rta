@@ -318,6 +318,28 @@ func TestACancelledCallDoesNotCutARenewal(t *testing.T) {
 	settle(t)
 }
 
+// A call that was over before it asked for anything takes no lock and starts nothing: what
+// it leaves to end by itself is a renewal, and there is none yet.
+func TestACallThatIsOverAlreadyStartsNothing(t *testing.T) {
+	starts, _ := stubs(t, map[string]string{"gh": "echo " + secret("gho_")})
+	data := filepath.Join(t.TempDir(), "data")
+	t.Setenv("RTA_DATA_DIR", data)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got, verr := Token(ctx, "github", "github.com"); got != "" || verr == nil || verr.Code != "core.login.cancelled" {
+		t.Errorf("%q, %+v", got, verr)
+	}
+	for range 20 {
+		if _, err := os.Stat(data); err == nil {
+			t.Fatal("the lock was taken for a call nobody waits for")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if asked := starts(); len(asked) > 0 {
+		t.Errorf("started %q", asked)
+	}
+}
+
 // gh renews inside the start that asks for the token, so that start is the one a
 // cancelled call leaves alone.
 func TestACancelledCallDoesNotCutGhShort(t *testing.T) {
