@@ -389,6 +389,13 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 			// already failing.
 			if f.EnvFallback {
 				detail += ", from $" + plugin.LocalEnvVar(c.ID, f.Name)
+				// Held to the rule above: a dev build is never handed a login, so
+				// its card names none.
+				ns := plugin.Namespace(c.ID)
+				program, fills := plugin.LoginProgram(ns)
+				if o, known := reg.Origin(ns); program != "" && fills == f.Name && known && !o.Dev {
+					detail += ", or " + program + "'s login once `rta login " + ns + "` has turned it on"
+				}
 			}
 		}
 		if f.Config != "" {
