@@ -479,3 +479,27 @@ func TestIndexUpdateNamesTheManifestsItCannotRead(t *testing.T) {
 		t.Errorf("a dry run printed %q, want it to read nothing it did not pull", dry)
 	}
 }
+
+// The receipt is read by whoever has just chosen the plugin, and gh is signed in on most
+// machines that install this one: a variable alone sends them to make a token.
+func TestTheInstallReceiptNamesTheLoginAPluginCanActWith(t *testing.T) {
+	receipt := func(name string, inputs ...plugin.Field) string {
+		var out strings.Builder
+		for _, p := range installView(plugindist.Report{Name: name, Digest: "0123456789abcdef", Declared: plugin.Plugin{
+			Name: name, Capabilities: []plugin.Capability{{ID: name + ".overview", Safety: plugin.Read, Inputs: inputs}},
+		}}, false).(view.KeyValue).Pairs {
+			out.WriteString(p.Key + ": " + p.Value + "\n")
+		}
+		return out.String()
+	}
+	token := plugin.Field{Name: "token", Type: plugin.Secret, Local: true, EnvFallback: true}
+	got := receipt("github", token)
+	if !strings.Contains(got, "$RTA_GITHUB_TOKEN") || !strings.Contains(got, "`rta login github`") || !strings.Contains(got, "the login gh holds") {
+		t.Errorf("the receipt does not name the login:\n%s", got)
+	}
+	for name, got := range map[string]string{"another plugin": receipt("pg", token), "one with no such input": receipt("github")} {
+		if strings.Contains(got, "rta login") {
+			t.Errorf("%s is told of a login:\n%s", name, got)
+		}
+	}
+}
