@@ -1313,6 +1313,7 @@ func attachOwnCommands(root *cobra.Command, reg *registry.Registry, version stri
 	root.AddCommand(newInitCommand(opts))
 	root.AddCommand(newUseCommand(opts))
 	root.AddCommand(newLoginCommand(opts))
+	root.AddCommand(newLogoutCommand(opts))
 	root.AddCommand(newPolicyCommand(opts))
 	root.AddCommand(newProfileCommand(reg, opts))
 	root.AddCommand(newDashboardCommand(reg, opts))

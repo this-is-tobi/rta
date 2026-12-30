@@ -1268,6 +1268,7 @@ var reservedNamespaces = map[string]string{
 	"init": "writes a starter configuration",
 	"login": "says whose login a plugin may act with and asks before it is used — a plugin " +
 		"shadowing the command that asks would be the one answering",
+	"logout": "takes such a login back — a plugin shadowing it could answer that it had",
 	"mcp":    "serves and installs the MCP server",
 	"plugin": "lists, installs and scaffolds plugins",
 	"policy": "reads and writes the ceiling no grant may exceed — a plugin taking this " +

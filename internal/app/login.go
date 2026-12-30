@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -39,15 +38,14 @@ func newLoginCommand(opts *globalOpts) *cobra.Command {
 			"program is asked for the token at each call, and rta keeps it nowhere.\n\n" +
 			"The github plugin acts with gh's login and the gitlab plugin with glab's. --host names\n" +
 			"another server than the one the plugin is configured with.\n\n" +
-			"With no arguments, lists the two, who is signed in and what is used. --off takes the\n" +
-			"login back, and leaves gh and glab signed in.\n\n" +
+			"With no arguments, lists the two, who is signed in and what is used. `rta logout`\n" +
+			"takes a login back.\n\n" +
 			"An agent gets none of this. What it acts with is a profile you write\n" +
 			"(`rta profile set work --plugin github --secret token=login:gh`) and a grant for that\n" +
 			"profile.",
 		Example: "  rta login\n" +
 			"  rta login github\n" +
-			"  rta login gitlab --host gitlab.example.com\n" +
-			"  rta login github --off",
+			"  rta login gitlab --host gitlab.example.com",
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completeLoginPlugins,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -56,21 +54,19 @@ func newLoginCommand(opts *globalOpts) *cobra.Command {
 				return err
 			}
 			renderOpts := renderOptions(cmd, format, opts.noColor)
-			off, host := mustBool(cmd, "off"), strings.TrimSpace(mustString(cmd, "host"))
+			host := strings.TrimSpace(mustString(cmd, "host"))
 			var (
 				v    view.View
 				verr *view.Error
 			)
 			switch {
-			case len(args) == 0 && (off || cmd.Flags().Changed("host")):
+			case len(args) == 0 && cmd.Flags().Changed("host"):
 				verr = view.Errorf("core.login.which", "no plugin was named").
-					WithHint("say whose login it is about: `rta login github --off`, `rta login gitlab --host <server>`")
+					WithHint("say whose login it is about: `rta login gitlab --host <server>`")
 			case len(args) == 0:
 				v, verr = loginList(cmd.Context(), opts)
-			case off:
-				v, verr = loginOff(args[0], host, opts.dryRun)
 			case cmd.Flags().Changed("host") && host == "":
-				verr = notAServer(args[0], host)
+				verr = notAServer("rta login "+args[0], host)
 			default:
 				v, verr = loginOn(cmd, args[0], host, opts)
 				if verr != nil && verr.Code == codeDeclined {
@@ -84,8 +80,6 @@ func newLoginCommand(opts *globalOpts) *cobra.Command {
 		},
 	}
 	cmd.Flags().String("host", "", "the `server` the login is for, as in an https:// address: git.example.com, git.example.com:8443")
-	cmd.Flags().Bool("off", false, "take the login back: the plugin's calls no longer act with it")
-	completeFlag(cmd, "host", completeLoginHosts)
 	return cmd
 }
 
@@ -165,14 +159,19 @@ func loginServer(ns string) (string, bool) {
 	return "", false
 }
 
-func notAServer(ns, host string) *view.Error {
+func notAServer(command, host string) *view.Error {
 	if host == "" {
 		return view.Errorf("core.login.host", "no server was named").
-			WithHint("write it as it stands in an https:// address: `rta login " + ns + " --host git.example.com`")
+			WithHint("write it as it stands in an https:// address: `" + command + " --host git.example.com`")
 	}
 	return view.Errorf("core.login.host", "%q is not a server a login can be for", textclean.Address(host)).
 		WithHint("write its name as it stands in an https:// address, with its port when it has one and nothing else: " +
 			"git.example.com, git.example.com:8443")
+}
+
+func noLoginProgram(ns string) *view.Error {
+	return view.Errorf("core.login.unknown", "rta knows no program whose login %q could act with", textclean.Address(ns)).
+		WithHint("`rta login` lists the plugins that can; any other takes a token of its own through a profile")
 }
 
 // loginOn agrees to the login of ns's program on host, the configured server when it is
@@ -181,8 +180,7 @@ func loginOn(cmd *cobra.Command, ns, host string, opts *globalOpts) (view.View, 
 	ctx := cmd.Context()
 	program, _ := plugin.LoginProgram(ns)
 	if program == "" {
-		return nil, view.Errorf("core.login.unknown", "rta knows no program whose login %q could act with", textclean.Address(ns)).
-			WithHint("`rta login` lists the plugins that can; any other takes a token of its own through a profile")
+		return nil, noLoginProgram(ns)
 	}
 	o, verr := loginOrigin(ns)
 	if verr != nil {
@@ -192,7 +190,7 @@ func loginOn(cmd *cobra.Command, ns, host string, opts *globalOpts) (view.View, 
 	switch p, withheld := pluginConfig.Withheld(ns); {
 	case host != "":
 		if server, ok = login.Server(ns, "https://"+host); !ok || strings.Contains(host, "/") {
-			return nil, notAServer(ns, host)
+			return nil, notAServer("rta login "+ns, host)
 		}
 	case withheld:
 		// The server is in a section that does not apply, and what answers without it is
@@ -224,7 +222,7 @@ func loginOn(cmd *cobra.Command, ns, host string, opts *globalOpts) (view.View, 
 	writes := func(key string) view.Pair {
 		return view.Pair{Key: key, Value: "logins." + heading + ": " + strings.Join(line, ", ") + " in " + config.Where("logins", heading)}
 	}
-	back := view.Pair{Key: "to take it back", Value: "`rta login " + ns + " --off`"}
+	back := view.Pair{Key: "to take it back", Value: "`rta logout " + ns + "`"}
 	if opts.dryRun {
 		return view.KeyValue{Pairs: append(pairs, writes("would write"), back)}, nil
 	}
@@ -304,7 +302,7 @@ func agreeTo(cfg config.Config, heading, server string) (line []string, agreed b
 	for stated := range cfg.Logins {
 		if config.PluginNamespace(stated) == ns && stated != heading {
 			return nil, false, view.Errorf("core.login.unapplied", "`logins.%s` is agreed for another build of %s", stated, ns).
-				WithHint("`rta config repin --plugin " + ns + "` points it at the installed one, and `rta login " + ns + " --off` takes it back")
+				WithHint("`rta config repin --plugin " + ns + "` points it at the installed one, and `rta logout " + ns + "` takes it back")
 		}
 	}
 	line = cfg.Logins[heading]
@@ -333,68 +331,6 @@ func loginPairs(ctx context.Context, ns, program, server string) []view.Pair {
 	}
 }
 
-// loginOff takes the login of ns back: host's alone, or every server's when it is "".
-//
-// Every line that names the plugin, whichever build it is pinned to, and with neither the
-// plugin nor the program asked anything: the reason to take a login back is as often that
-// one of them is gone or is not what it was.
-func loginOff(ns, host string, dryRun bool) (view.View, *view.Error) {
-	named := func(server string) bool {
-		if host == "" || server == host {
-			return true
-		}
-		read, ok := login.Server(ns, "https://"+host)
-		return ok && server == read
-	}
-	var gone []string
-	if err := config.Mutate(func(cfg config.Config) (config.Config, bool) {
-		gone = nil
-		for heading, servers := range cfg.Logins {
-			if config.PluginNamespace(heading) != ns {
-				continue
-			}
-			kept := make([]string, 0, len(servers))
-			for _, server := range servers {
-				if named(server) {
-					gone = append(gone, server)
-					continue
-				}
-				kept = append(kept, server)
-			}
-			if len(kept) == 0 {
-				delete(cfg.Logins, heading)
-				continue
-			}
-			cfg.Logins[heading] = kept
-		}
-		return cfg, len(gone) > 0 && !dryRun
-	}); err != nil {
-		return nil, view.AsError(err, "core.config.write")
-	}
-	if len(gone) == 0 {
-		return view.KeyValue{Pairs: []view.Pair{{Key: "unchanged", Value: "no line of logins: names " +
-			textclean.Address(strings.TrimSpace(ns+" "+host)) + " — nothing written"}}}, nil
-	}
-	slices.Sort(gone)
-	gone = slices.Compact(gone)
-	for i, server := range gone {
-		gone[i] = textclean.Setting(server)
-	}
-	key, now := "taken back", "no longer act with a login"
-	if dryRun {
-		key, now = "would take back", "would no longer act with a login"
-	}
-	servers := strings.Join(gone, ", ")
-	pairs := []view.Pair{
-		{Key: key, Value: servers},
-		{Key: "now", Value: fmt.Sprintf("your calls of %s to %s %s", ns, servers, now)},
-	}
-	if program, _ := plugin.LoginProgram(ns); program != "" {
-		pairs = append(pairs, view.Pair{Key: program, Value: "stays signed in"})
-	}
-	return view.KeyValue{Pairs: pairs}, nil
-}
-
 func completeLoginPlugins(_ *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
 	if len(args) > 0 {
 		return nil, cobra.ShellCompDirectiveNoFileComp
@@ -404,27 +340,5 @@ func completeLoginPlugins(_ *cobra.Command, args []string, _ string) ([]cobra.Co
 		program, _ := plugin.LoginProgram(ns)
 		out = append(out, cobra.CompletionWithDesc(ns, "the login of "+program))
 	}
-	return out, cobra.ShellCompDirectiveNoFileComp
-}
-
-// completeLoginHosts is the servers --off can take back. Any other server is one only the
-// person knows, and asking the programs which they hold is no work for a keystroke.
-func completeLoginHosts(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
-	cfg, err := config.Load()
-	if err != nil || len(args) == 0 || !mustBool(cmd, "off") {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
-	var out []cobra.Completion
-	for heading, servers := range cfg.Logins {
-		if config.PluginNamespace(heading) != args[0] {
-			continue
-		}
-		for _, server := range servers {
-			if shown := textclean.Setting(server); !slices.Contains(out, shown) {
-				out = append(out, shown)
-			}
-		}
-	}
-	slices.Sort(out)
 	return out, cobra.ShellCompDirectiveNoFileComp
 }

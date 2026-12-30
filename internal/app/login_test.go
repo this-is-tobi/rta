@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spf13/cobra"
-
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -55,7 +53,7 @@ func TestLoginSaysWhoseItIsAndWhatItMayDoAndWritesOneLine(t *testing.T) {
 		t.Fatalf("%v %q", err, errOut)
 	}
 	for _, want := range []string{"gh's login", "octocat", "github.com", "repo, delete_repo", "logins.github@222222222222",
-		"rta login github --off", "an agent"} {
+		"rta logout github", "an agent"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the answer does not say %q:\n%s", want, out)
 		}
@@ -131,7 +129,6 @@ func TestLoginRefusesWhatNoCallCouldActWith(t *testing.T) {
 		"a user":                   {"output: json\n", []string{"github", "--host", "me@git.example.com"}, "core.login.host"},
 		"an empty host":            {"output: json\n", []string{"github", "--host", ""}, "core.login.host"},
 		"no plugin named":          {"output: json\n", []string{"--host", "git.example.com"}, "core.login.which"},
-		"off, no plugin named":     {"output: json\n", []string{"--off"}, "core.login.which"},
 		"a line for another build": {"logins:\n  github@111111111111: [git.example.com]\n", []string{"github"}, "core.login.unapplied"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -159,40 +156,6 @@ func TestLoginRefusesWhatNoCallCouldActWith(t *testing.T) {
 	writeConfig(t, "output: json\n")
 	if _, errOut, err := run(testRegistry(t), "login", "github", "--yes"); err == nil || !strings.Contains(errOut, "core.login.plugin") {
 		t.Errorf("a plugin that is not installed: %v %q", err, errOut)
-	}
-}
-
-// Taking it back asks nothing, starts nothing, and needs neither the plugin nor the
-// program: it is what is reached for when one of them is not what it was.
-func TestLoginOffTakesTheLoginBack(t *testing.T) {
-	run := repinSession(t)
-	_, starts := signedInPrograms(t)
-	body := "# mine\nlogins:\n  github@111111111111: [git.example.com]\n  github@222222222222: [github.com, git.example.com]\n" +
-		"  gitlab@222222222222: [gitlab.com]\n"
-	reg := testRegistry(t)
-
-	writeConfig(t, body)
-	if out, errOut, err := run(reg, "login", "github", "--off", "--dry-run"); err != nil || !strings.Contains(out, "github.com") || configOf(t) != body {
-		t.Errorf("a dry run: %v %q\n%s", err, errOut, out)
-	}
-	if out, errOut, err := run(reg, "login", "github", "--off", "--host", "git.example.com"); err != nil || !strings.Contains(out, "git.example.com") {
-		t.Errorf("%v %q\n%s", err, errOut, out)
-	}
-	if got := loginsStated(t); len(got) != 2 || !slices.Equal(got["github@222222222222"], []string{"github.com"}) || len(got["gitlab@222222222222"]) != 1 {
-		t.Errorf("one server taken back left %v", got)
-	}
-	if out, errOut, err := run(reg, "login", "github", "--off"); err != nil || !strings.Contains(out, "stays signed in") {
-		t.Errorf("%v %q\n%s", err, errOut, out)
-	}
-	if got := loginsStated(t); len(got) != 1 || len(got["gitlab@222222222222"]) != 1 || !strings.Contains(configOf(t), "# mine") {
-		t.Errorf("%v\n%s", got, configOf(t))
-	}
-	before := configOf(t)
-	if out, _, err := run(reg, "login", "github", "--off"); err != nil || !strings.Contains(out, "unchanged") || configOf(t) != before {
-		t.Errorf("a second time: %v\n%s", err, out)
-	}
-	if s := starts(); s != nil {
-		t.Errorf("started %q", s)
 	}
 }
 
@@ -265,33 +228,6 @@ func TestDoctorSaysWhetherAnAgreedLoginCanBeHad(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if out, _, _ = run(forgeAt(t, pgNewDigest), "doctor", "-o", "json"); !strings.Contains(out, "gh is not on $PATH") {
 		t.Error("doctor does not say that gh is gone")
-	}
-}
-
-func TestLoginCompletesThePluginsItKnowsAndTheServersToTakeBack(t *testing.T) {
-	repinSession(t)
-	starts := stubLogins(t, "exit 1")
-	writeConfig(t, "logins:\n  github@222222222222: [github.com, git.example.com]\n")
-	got, _ := completeLoginPlugins(nil, nil, "")
-	if len(got) != 2 || !strings.HasPrefix(got[0], "github\t") || !strings.HasPrefix(got[1], "gitlab\t") {
-		t.Errorf("%q", got)
-	}
-	if got, _ := completeLoginPlugins(nil, []string{"github"}, ""); len(got) != 0 {
-		t.Errorf("a second plugin is offered: %q", got)
-	}
-	cmd := newLoginCommand(&globalOpts{})
-	if got, _ := completeLoginHosts(cmd, []string{"github"}, ""); len(got) != 0 {
-		t.Errorf("offered with nothing to take back: %q", got)
-	}
-	if err := cmd.Flags().Set("off", "true"); err != nil {
-		t.Fatal(err)
-	}
-	if got, how := completeLoginHosts(cmd, []string{"github"}, ""); !slices.Equal(got, []cobra.Completion{"git.example.com", "github.com"}) ||
-		how != cobra.ShellCompDirectiveNoFileComp {
-		t.Errorf("%q", got)
-	}
-	if s := starts(); s != nil {
-		t.Errorf("a keystroke started %q", s)
 	}
 }
 

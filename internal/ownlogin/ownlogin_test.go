@@ -226,7 +226,7 @@ func TestALoginThatCannotBeHadIsRefusedAndSaysHowToGoOn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			stubbed(t, tc.body)
 			in, verr := Add(context.Background(), agreedTo(t, both), installed, overview("github.overview"), plugin.Inputs{})
-			if verr == nil || verr.Code != tc.code || !strings.Contains(verr.Hint, "rta login github --off") {
+			if verr == nil || verr.Code != tc.code || !strings.Contains(verr.Hint, "`rta logout github`") {
 				t.Fatalf("%+v", verr)
 			}
 			if in.Login != (plugin.Login{}) {
@@ -323,7 +323,7 @@ func TestACancelledCallIsNotToldToTakeTheLoginBack(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, verr := Add(ctx, agreedTo(t, both), installed, overview("github.overview"), plugin.Inputs{})
-	if verr == nil || verr.Code != "core.login.cancelled" || strings.Contains(verr.Hint, "--off") {
+	if verr == nil || verr.Code != "core.login.cancelled" || strings.Contains(verr.Hint, "logout") {
 		t.Errorf("%+v", verr)
 	}
 }
