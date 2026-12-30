@@ -23,6 +23,10 @@ type tileHead struct {
 	// title is what a person calls it (plugin.Capability.Title), "" for a
 	// capability that states none, whose id is its name.
 	title, id, profile string
+	// about is what the tile's entry asks about, `repo acme/billing`, "" for one that
+	// states nothing: two tiles of one capability about two repositories are the same
+	// panel twice without it, as two against two clusters are without their profile.
+	about string
 	// notes are what may be said on the right, the fullest first and "" where there
 	// is no other form, and least is what is said once the title has gone and the
 	// room is still short.
@@ -46,7 +50,8 @@ type tileHead struct {
 // nothing any tool says.
 func (t tile) head(now time.Time) tileHead {
 	r := t.reading()
-	h := tileHead{grade: r.grade, title: oneLine(textclean.Terminal(t.cap.Title)), id: t.cap.ID, profile: textclean.Terminal(t.profile)}
+	h := tileHead{grade: r.grade, title: oneLine(textclean.Terminal(t.cap.Title)), id: t.cap.ID, profile: textclean.Terminal(t.profile),
+		about: askedFor(t.cap, t.values)}
 	switch n := waitingCalls(t.view); {
 	case t.kept != nil:
 		h.notes, h.least = t.kept.says(now)
@@ -83,6 +88,10 @@ const (
 	// profileLetter is the fewest that say anything of it, its first letter and an
 	// ellipsis.
 	profileLetter = 2
+	// aboutEnd is the most cells that what a tile is about has kept for it, over the
+	// words on the right and the title: a list of namespaces is as long as it is, and
+	// what is past them has the room that nothing else takes.
+	aboutEnd = 20
 )
 
 // fit is the head as a border width cells wide has room for it. What it says goes
@@ -95,7 +104,19 @@ const (
 // never cut, since half a name is a different one. The id then loses no cell it
 // had when it was all a head said, to the dot and the word no more than to the
 // title: a word for the grade gives way to it, and then the dot.
+//
+// What the tile is about goes before all of these but the title, and before the word for
+// the grade as well, which the dot and the colour of the border still say. The state of the
+// tile has no other place, and is said as far as it is on a tile about nothing: rows from
+// an hour ago look like the rows of now. What the tile is about is cut where it is long, and
+// is not said at all in less room than that.
 func (h tileHead) fit(width int) panelHead {
+	if head, said := h.fitAbout(width); said {
+		h.about = ""
+		if h.verdict || h.fit(width).Right == head.Right {
+			return head
+		}
+	}
 	head := panelHead{Title: h.title, ID: h.id, Note: h.profile, Dot: h.grade}
 	if h.title == "" {
 		head.Title, head.ID = h.id, ""
@@ -163,4 +184,60 @@ func (h tileHead) fit(width int) panelHead {
 		head.Note = "" // the ellipsis it is down to would be read as the end of the id
 	}
 	return say("")
+}
+
+// fitAbout is fit for a head that has room for what the tile is about, whole or as far as
+// aboutEnd, and false for one that has not or whose tile is about nothing in particular.
+func (h tileHead) fitAbout(width int) (panelHead, bool) {
+	if h.about == "" {
+		return panelHead{}, false
+	}
+	id := measure.Width(h.id) + 2 + min(measure.Width(h.about), aboutEnd)
+	if h.grade != gradeNone {
+		id += 2
+	}
+	if h.profile != "" {
+		id += measure.Width(h.profile) + 2
+	}
+	head := panelHead{Title: h.title, ID: h.id, Note: h.profile, Dot: h.grade}
+	says := func(note string, cells int) bool {
+		room, drawn := nameRoom(width, note)
+		if !drawn || room < cells {
+			return false
+		}
+		head.About = aboutIn(h.about, room-cells+min(measure.Width(h.about), aboutEnd))
+		if head.Right = note; h.verdict && note != "" {
+			head.RightGrade = h.grade
+		}
+		return true
+	}
+	if h.title != "" {
+		titled := id + measure.Width(h.title) + 2
+		for _, note := range h.notes {
+			if note != "" && says(note, titled) {
+				return head, true
+			}
+		}
+		if h.least == "" && says("", titled) {
+			return head, true
+		}
+	}
+	head.Title, head.ID = h.id, ""
+	for _, note := range append(h.notes[:], h.least) {
+		if note != "" && says(note, id) {
+			return head, true
+		}
+	}
+	return head, (h.least == "" || h.verdict) && says("", id)
+}
+
+// aboutIn is about in room cells. One that names something by its path, a repository or a
+// directory, loses its beginning: `acme/billing` and `acme/billing-web` begin alike, and so
+// do all the repositories of one person.
+func aboutIn(about string, room int) string {
+	over := measure.Width(about) - room
+	if over <= 0 || !strings.Contains(about, "/") {
+		return about
+	}
+	return "…" + strings.TrimLeft(measure.TruncateLeft(about, over+1, ""), " ")
 }

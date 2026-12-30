@@ -42,6 +42,7 @@ type panelHead struct {
 	// screen's and a tile pinned to another profile does not move it. ""
 	// keeps the note muted, and so does anything that is not a #rrggbb colour.
 	NoteColor string
+	About     string // muted, after the note: what the panel was asked about
 	Right     string // muted, right-aligned in the top border: a cost, a count
 	// RightGrade is the grade Right is the word for, whose colour it is drawn in;
 	// gradeNone for a Right that is any other note.
@@ -114,6 +115,7 @@ func panel(h panelHead, body string, width, height int, focus bool) string {
 	}
 	h.Title, h.ID, h.Note, h.Right, h.Foot = textclean.Terminal(h.Title), textclean.Terminal(h.ID),
 		textclean.Terminal(h.Note), textclean.Terminal(h.Right), textclean.Terminal(h.Foot)
+	h.About = textclean.Terminal(h.About)
 	border := theme.Border
 	asking, askingText := theme.Warn, theme.WarnText
 	if h.Severe {
@@ -158,6 +160,9 @@ func panel(h panelHead, body string, width, height int, focus bool) string {
 			note = lipgloss.NewStyle().Foreground(lipgloss.Color(h.NoteColor))
 		}
 		title += note.Render("  " + h.Note)
+	}
+	if h.About != "" {
+		title += theme.Subtle.Render("  " + h.About)
 	}
 	title = measure.Truncate(title, room, "…")
 	fill := width - h.cells(title) - measure.Width(rightSeg) - 6

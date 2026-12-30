@@ -54,6 +54,20 @@ func TestATilesHeadGivesUpItsPartsInOrder(t *testing.T) {
 	long := failed
 	long.profile = "staging-eu-west-1"
 	at := stampOf(failed)
+	pulls := tile{cap: plugin.Capability{ID: "forge.pr.list", Title: "Pull requests", Inputs: []plugin.Field{{Name: "repo", Type: plugin.String},
+		{Name: "draft", Type: plugin.Bool}, {Name: "label", Type: plugin.StringSlice}, {Name: "token", Type: plugin.Secret}}},
+		values: map[string]any{"repo": "acme/billing", "token": "hunter2"}, view: statusTable([]string{"a", "failed"})}
+	pinned := pulls
+	pinned.profile = "staging"
+	many := pulls
+	many.values = map[string]any{"draft": true, "label": []string{"security", "dependencies", "documentation"}}
+	deep := pulls
+	deep.values = map[string]any{"repo": "acme-corporation/platform-services/billing-web"}
+	bare := deep
+	bare.cap.Title, bare.view = "", nil
+	stale := keptSince(pulls, pulls.view, true)
+	fine := pulls
+	fine.view = nil
 	for _, tc := range []struct {
 		name  string
 		tile  tile
@@ -88,6 +102,19 @@ func TestATilesHeadGivesUpItsPartsInOrder(t *testing.T) {
 		{"an old answer, briefer", old, 48, "● Postgres  pg.overview  staging", "@"},
 		{"an old answer without its title", old, 38, "● pg.overview  staging", "@"},
 
+		{"what its entry asks about", pulls, 72, "● Pull requests  forge.pr.list  repo acme/billing", "failed"},
+		{"which outlives the title", pulls, 60, "● forge.pr.list  repo acme/billing", "failed"},
+		{"and the word", pulls, 42, "● forge.pr.list  repo acme/billing", ""},
+		{"but not when the answer was current", stale, 42, "● forge.pr.list", "@ · failed"},
+		{"and goes before the id", pulls, 38, "● forge.pr.list", "failed"},
+		{"beside a profile", pinned, 60, "● forge.pr.list  staging  repo acme/billing", "failed"},
+		{"which it goes before", pinned, 48, "● forge.pr.list  staging", "failed"},
+		{"with nothing on the right", fine, 60, "Pull requests  forge.pr.list  repo acme/billing", ""},
+		{"a path loses its beginning", deep, 48, "● forge.pr.list  …rm-services/billing-web", ""},
+		{"and the blank it is cut at", bare, 70, "forge.pr.list  …acme-corporation/platform-services/billing-web", ""},
+		{"with a title too", deep, 72, "● Pull requests  forge.pr.list  …orm-services/billing-web", "failed"},
+		{"more than there is room for", many, 72, "● Pull requests  forge.pr.list  draft · label security d…", "failed"},
+
 		{"a credential refused", paused, 60, "● Postgres  pg.overview  staging", "credentials refused"},
 		{"a credential refused, briefer", paused, 48, "● Postgres  pg.overview  staging", "paused"},
 		{"words that never fit", tile{cap: pgTile.cap, view: pairsOf("db", "answered, and refused — denied")}, 40, "● Postgres  pg.overview", ""},
@@ -105,6 +132,36 @@ func TestATilesHeadGivesUpItsPartsInOrder(t *testing.T) {
 		if got := topBorder(tc.tile, tc.width); got != want {
 			t.Errorf("%s, %d cells:\n got %s\nwant %s", tc.name, tc.width, got, want)
 		}
+	}
+}
+
+// The word for the grade has the grade's colour beside what the tile is about as well.
+func TestTheWordOfATileAboutSomethingIsColoured(t *testing.T) {
+	about := tile{cap: plugin.Capability{ID: "forge.pr.list", Inputs: []plugin.Field{{Name: "repo", Type: plugin.String}}},
+		values: map[string]any{"repo": "acme/billing"}, view: statusTable([]string{"a", "failed"})}
+	if head := about.head(time.Now()).fit(72); head.About != "repo acme/billing" || head.Right != "failed" || head.RightGrade != gradeBad {
+		t.Errorf("the head is %+v", head)
+	}
+}
+
+// What a tile says of itself is not given up for what it is about: rows from an hour ago
+// under a border that only says there is no answer read as the rows of now.
+func TestWhatATileIsAboutTakesNothingFromItsState(t *testing.T) {
+	stale := tileHead{id: "share.usage", about: "host nas", notes: [3]string{"as of 01:01 · no answer yet", "as of 01:01 · no answer", "no answer"}, least: "no answer"}
+	plain := stale
+	plain.about = ""
+	said := 0
+	for width := 20; width < 90; width++ {
+		head, want := stale.fit(width), plain.fit(width)
+		if head.Right != want.Right {
+			t.Errorf("in %d cells it says %q for %q", width, head.Right, want.Right)
+		}
+		if head.About != "" {
+			said++
+		}
+	}
+	if said == 0 {
+		t.Error("premise: no width has room for what it is about")
 	}
 }
 
