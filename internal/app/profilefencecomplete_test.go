@@ -140,3 +140,36 @@ func TestCompletionOutsideAFenceIsUntouched(t *testing.T) {
 		t.Errorf("with no profile on the line, --cluster offered %v", got)
 	}
 }
+
+// A suggestion is computed for the call that would run: a read that leaves its scope out
+// reads what the profile reaches, so an input that is completed from the scope is asked
+// about all of it, and not about nothing.
+func TestASuggestionIsAskedAboutTheWholeScope(t *testing.T) {
+	reg := registry.New()
+	if err := reg.Register(plugin.Plugin{Name: "app", Summary: "app", Capabilities: []plugin.Capability{{
+		ID: "app.pods", Summary: "pods", Safety: plugin.Read, Scope: "namespace",
+		Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ok"}, nil },
+		Inputs: []plugin.Field{
+			{Name: "namespace", Type: plugin.StringSlice, Config: "namespace"},
+			{Name: "cluster", Type: plugin.String, Config: "cluster", Suggest: func(_ context.Context, req plugin.Request) []string {
+				var out []string
+				for _, ns := range req.StringSlice("namespace") {
+					out = append(out, "db-of-"+ns)
+				}
+				return out
+			}},
+		},
+	}, {
+		// What lets a profile speak of the namespace: a capability it fills it for.
+		ID: "app.make", Summary: "make", Safety: plugin.Write,
+		Run:    func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ok"}, nil },
+		Inputs: []plugin.Field{{Name: "namespace", Type: plugin.String, Config: "namespace"}},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	const text = "profiles: {staging: {plugins: {app: {only: {namespace: [apps, jobs]}}}}}\n"
+	out, errOut, err := runWith(t, reg, text, "__complete", "app", "pods", "--profile", "staging", "--cluster", "")
+	if got := offered(out); err != nil || strings.Join(got, ",") != "db-of-apps,db-of-jobs" {
+		t.Errorf("offered %v (%v %s), want the clusters of both namespaces", got, err, errOut)
+	}
+}

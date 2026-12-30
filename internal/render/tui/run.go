@@ -73,9 +73,9 @@ const forwardCeiling = 15 * time.Minute
 func (m Model) formSeed(c plugin.Capability, defaults map[string]any, on string) (map[string]any, map[string]bool, formEnv) {
 	name, filled, conn := m.profileSeed(c, on)
 	cfg := m.configFor(c)
-	in := cfg.inputs(plugin.Inputs{
-		Caller: defaults, Profile: filled, ProfileName: name, Fence: profile.FenceOf(conn),
-	})
+	in := cfg.inputs(profile.Hold(plugin.Inputs{
+		Caller: defaults, Profile: filled, ProfileName: name,
+	}, conn, c, plugin.SurfaceTUI))
 	// Named and not asked for: a form is drawn on the update loop, and what the login
 	// is made of is nothing it could show.
 	agreed, _ := ownlogin.For(config.Load, cfg.pins, c, in)
@@ -610,10 +610,10 @@ func runWithRows(ctx context.Context, seq int, c plugin.Capability, values map[s
 		}
 		// Resolve rather than "fill defaults only when nothing was given":
 		// a caller who supplies one value must not lose the other defaults.
-		inputs, verr := cfg.signed(ctx, conn, c, plugin.Inputs{
+		inputs, verr := cfg.signed(ctx, conn, c, profile.Hold(plugin.Inputs{
 			Caller: values, Profile: filled, ProfileName: profileName, Tunnel: via,
-			Coordinate: profile.Coordinate(conn, via), Fence: profile.FenceOf(conn),
-		})
+			Coordinate: profile.Coordinate(conn, via),
+		}, conn, c, plugin.SurfaceTUI))
 		if verr != nil {
 			if dryRun {
 				return previewMsg{cap: c, err: verr, seq: seq}

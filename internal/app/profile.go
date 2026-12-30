@@ -34,12 +34,9 @@ type boundProfile struct {
 	// coordinate is the one the forward was opened on (profile.Coordinate),
 	// which only the host reads.
 	coordinate string
-	// fence is the allowlist the connection states, which the run resolves
-	// with: the check made here is about what the values are, and a one-entry
-	// list is also the value of an input nobody filled.
-	fence plugin.Fence
-	// conn is the connection itself, for the login it may name: that one is asked for
-	// once the address of the call is known (profile.WithLogin).
+	// conn is the connection itself: for the allowlist it states, which the run
+	// resolves with as the check did (profile.Hold), and for the login it may name,
+	// asked for once the address of the call is known (profile.WithLogin).
 	conn config.Connection
 }
 
@@ -195,7 +192,7 @@ func resolveProfile(ctx context.Context, cmd *cobra.Command, c plugin.Capability
 		filled[input] = v
 	}
 	return boundProfile{name: name, filled: filled, tunnel: via, coordinate: profile.Coordinate(conn, via),
-		fence: profile.FenceOf(conn), conn: conn}, closeTunnel, nil
+		conn: conn}, closeTunnel, nil
 }
 
 // installed is what this machine has registered, for profile resolution.
@@ -282,12 +279,12 @@ func withLeaveHint(cmd *cobra.Command, verr *view.Error, active string) *view.Er
 // Silent on every failure. A completion that refuses to answer until the
 // command line is valid is a completion nobody sees.
 //
-// The third answer is the connection's fence, which completion narrows what it
-// offers to: a list that named everything the connection can see would offer,
+// The third answer is the connection, for its fence, which completion narrows what
+// it offers to: a list that named everything the connection can see would offer,
 // one keystroke from accepting, what the fence will then refuse.
-func bindProfile(cmd *cobra.Command, c plugin.Capability) (string, map[string]any, plugin.Fence) {
+func bindProfile(cmd *cobra.Command, c plugin.Capability) (string, map[string]any, config.Connection) {
 	if !plugin.Profilable(c) || noProfile(cmd) {
-		return "", nil, nil
+		return "", nil, config.Connection{}
 	}
 	explicit := ""
 	if f := cmd.Flags().Lookup("profile"); f != nil {
@@ -295,11 +292,11 @@ func bindProfile(cmd *cobra.Command, c plugin.Capability) (string, map[string]an
 	}
 	active := profile.Active()
 	if explicit == "" && active == "" {
-		return "", nil, nil
+		return "", nil, config.Connection{}
 	}
 	cfg, err := config.Load()
 	if err != nil {
-		return "", nil, nil
+		return "", nil, config.Connection{}
 	}
 	name := explicit
 	var conn config.Connection
@@ -310,9 +307,9 @@ func bindProfile(cmd *cobra.Command, c plugin.Capability) (string, map[string]an
 		name, conn, verr = profile.Ambient(cfg, c, active, installed)
 	}
 	if verr != nil || name == "" {
-		return "", nil, nil
+		return "", nil, config.Connection{}
 	}
-	return name, profile.Bind(name, conn, c, os.LookupEnv), profile.FenceOf(conn)
+	return name, profile.Bind(name, conn, c, os.LookupEnv), conn
 }
 
 // newUseCommand implements `rta use [profile]`: the switch.

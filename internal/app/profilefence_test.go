@@ -27,6 +27,25 @@ func fenceCLIRegistry(t *testing.T) *registry.Registry {
 		Run: func(_ context.Context, req plugin.Request) (view.View, error) {
 			return view.Text{Body: fmt.Sprintf("ran namespace=%q all=%v", req.String("namespace"), req.Bool("all-namespaces"))}, nil
 		},
+	}, {
+		// The two shaped like kube's: the namespaces are the record a grant names.
+		ID: "app.pods", Summary: "pods", Safety: plugin.Read, Scope: "namespace",
+		Inputs: []plugin.Field{
+			{Name: "namespace", Type: plugin.StringSlice, Config: "namespace", Help: "namespaces"},
+			{Name: "all-namespaces", Type: plugin.Bool, Config: "all-namespaces", Widens: "namespace", Help: "every namespace"},
+		},
+		Run: func(_ context.Context, req plugin.Request) (view.View, error) {
+			return view.Text{Body: fmt.Sprintf("read %q", req.StringSlice("namespace"))}, nil
+		},
+	}, {
+		ID: "app.restart", Summary: "restart", Safety: plugin.Write, Scope: "namespace",
+		Inputs: []plugin.Field{
+			{Name: "context", Type: plugin.String, Config: "context", Help: "context"},
+			{Name: "namespace", Type: plugin.StringSlice, Config: "namespace", Help: "namespaces"},
+		},
+		Run: func(_ context.Context, req plugin.Request) (view.View, error) {
+			return view.Text{Body: fmt.Sprintf("restarted %q", req.StringSlice("namespace"))}, nil
+		},
 	}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -144,5 +163,39 @@ func TestAnExportedVariableCannotCarryAValuePastTheFence(t *testing.T) {
 	out, errOut, err := runWith(t, fenceCLIRegistry(t), fencedCLI, "app", "status", "--profile", "staging")
 	if err == nil || !strings.Contains(errOut, "--namespace is outside what profile") {
 		t.Fatalf("an environment variable went past the fence: %v\n%s\n%s", err, out, errOut)
+	}
+}
+
+// A read whose namespaces are the record a grant names is a call a person makes
+// with no grant, so leaving them out is asking for what the environment reaches:
+// without it, a profile that fences a dozen namespaces had to be told all twelve on
+// every line, and the switch that says "all" is the one the fence refuses.
+func TestAReadAtTheTerminalThatNamesNoScopeReadsWhatTheProfileReaches(t *testing.T) {
+	reg := fenceCLIRegistry(t)
+	out, errOut, err := runWith(t, reg, fencedCLI, "app", "pods", "--profile", "shared")
+	if err != nil || !strings.Contains(out, `read ["alpha" "beta"]`) {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if out, errOut, err = runWith(t, reg, fencedCLI, "app", "pods", "--profile", "shared", "--namespace", "beta"); err != nil ||
+		!strings.Contains(out, `read ["beta"]`) {
+		t.Fatalf("one of them named: %v\n%s\n%s", err, out, errOut)
+	}
+	for _, tc := range []struct {
+		name, want string
+		args       []string
+	}{
+		{"one it does not reach", `--namespace is outside what profile "shared" reaches: alpha, beta`,
+			[]string{"app", "pods", "--profile", "shared", "--namespace", "prod"}},
+		{"the switch", "leave --all-namespaces out", []string{"app", "pods", "--profile", "shared", "--all-namespaces"}},
+		// Stated by the profile, which a call still has to repeat: reading more than
+		// the namespace the file names would be the surprise.
+		{"a stated one", `profile "staging" states namespace: staging, but a call has to name it`,
+			[]string{"app", "pods", "--profile", "staging"}},
+		{"a write", `--namespace is blank, and profile "shared" reaches only: alpha, beta`,
+			[]string{"app", "restart", "--profile", "shared"}},
+	} {
+		if out, errOut, err := runWith(t, reg, fencedCLI, tc.args...); err == nil || !strings.Contains(errOut, tc.want) {
+			t.Errorf("%s: %v\n%s\n%s\nwant %q", tc.name, err, out, errOut, tc.want)
+		}
 	}
 }

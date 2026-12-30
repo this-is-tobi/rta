@@ -812,7 +812,6 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 		// "no such profile" for a name that does not exist and "needs a grant"
 		// for one that does, which is the whole inventory one call at a time.
 		var filled map[string]any
-		var fence plugin.Fence
 		var conn config.Connection
 		via, coordinate := plugin.TunnelNone, ""
 		if profileName != "" {
@@ -858,11 +857,10 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			// an empty string over the one this one does.
 			if breach := profile.FenceBreached(profileName, conn, c, plugin.Inputs{
 				Caller: values, Config: opts.pluginConfig(c), ConfigSection: opts.configSection(c),
-			}, os.LookupEnv); breach != nil {
+			}, os.LookupEnv, plugin.SurfaceMCP); breach != nil {
 				release()
 				return errResult(forAgent(rec, c, fencedRefusal(rec, c, profileName, conn, breach))), nil
 			}
-			fence = profile.FenceOf(conn)
 			// After the gate, never before: a secret must not be fetched, and a
 			// port-forward must not be opened into the operator's cluster, for
 			// a call that is about to be refused.
@@ -904,18 +902,17 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			}
 			via, coordinate = opened, profile.Coordinate(conn, opened)
 		}
-		in := plugin.Inputs{
+		in := profile.Hold(plugin.Inputs{
 			Caller:      values,
 			Profile:     filled,
 			ProfileName: profileName,
 			Tunnel:      via,
 			Coordinate:  coordinate,
-			Fence:       fence,
 			Config:      opts.pluginConfig(c),
 			// The heading Config sits under, for a refusal to name the line.
 			ConfigSection: opts.configSection(c),
 			HoldAmbient:   opts.displaced(c),
-		}
+		}, conn, c, plugin.SurfaceMCP)
 		if profileName != "" {
 			// The login of a program, where the connection names one. Asked for the
 			// address the call goes to, so after everything that has a say in it, and
