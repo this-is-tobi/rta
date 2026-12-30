@@ -91,6 +91,8 @@ A config file is plaintext, read on every invocation, with nobody watching. So t
 
 A setting the plugin declares as a file of certificates, a [CA](../95-reference/10-glossary.md#acronyms) bundle, takes a reference as well: the certificates are read for each call and handed to the plugin in a file, so a CA the cluster renews in place is never a stale copy. [A CA the cluster keeps](./42-reaching-private-services.md#a-ca-the-cluster-keeps) has the rest.
 
+The token of `github` and `gitlab` has one more source: `token: login:gh` and `token: login:glab` name [the login the program already holds](./55-a-login-you-already-have.md), asked of it at each call and for the server of this connection alone.
+
 A `kube:` reference needs to know *which* cluster and namespace to read from. A `kube:` coordinate answers that as a side effect of naming a forward — but a connection that reaches its service directly has no forward to name, and stating one purely to locate a Secret would drag the call through a port-forward it never needed and quietly override `set: host`. `secrets-from:` is that answer on its own:
 
 ```yaml

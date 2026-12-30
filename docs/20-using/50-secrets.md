@@ -192,6 +192,7 @@ Five further bounds worth knowing:
 
 - [Profiles](./40-profiles.md) — pointing connection credentials at stored entries
 - [Secrets for programs](./51-secrets-for-programs.md) — the entries a job or a service reads by itself
+- [A login you already have](./55-a-login-you-already-have.md) — GitHub and GitLab with no token to store
 
 ## Next
 

@@ -242,6 +242,7 @@ In the TUI the same changes are keys: `+` adds a tile from the catalogue or a se
 - [Where rta keeps things](../95-reference/50-where-rta-keeps-things.md) — the config directory next to the data directory and every file in both
 - [A full config file](./27-a-full-config-file.md) — one file with every block in it, to copy and cut down
 - [Profiles](./40-profiles.md) — the `profiles:` block, which `rta profile set` writes for you
+- [A login you already have](./55-a-login-you-already-have.md) — the `logins:` block, which `rta login` writes for you
 - [Profiles in depth](./41-profiles-in-depth.md#editor-completion-for-the-file) — the schema, in an editor
 
 ## Next

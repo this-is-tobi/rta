@@ -15,6 +15,7 @@ Nothing here is required to install or run rta. A missing tool costs you exactly
 | `docker`                  | the `docker` plugin                                                                                                                       | Those capabilities refuse                                                                                                    |
 | `terraform` or `tofu`     | the `terraform` plugin, which runs the one its `binary` setting names                                                                     | Those capabilities refuse, naming the program                                                                                |
 | `pandoc`                  | the `convert` plugin. `pdf` needs nothing: its parser is compiled into the plugin                                                         | Those capabilities refuse, naming pandoc                                                                                     |
+| `gh`, `glab`              | `rta login`, and a profile's `login:gh` or `login:glab`: the login the program holds, for the `github` and `gitlab` plugins               | The calls that act with that login are refused; one you never turned on is not missed                                        |
 | `ssh`                     | `ssh:` tunnel targets                                                                                                                     | Those targets cannot be resolved                                                                                             |
 | `terminal-notifier`       | macOS only: a click on the notification of a waiting call brings back the terminal or the editor the server was started from              | The notification comes from `osascript`, and a click opens Script Editor                                                     |
 
@@ -24,7 +25,7 @@ Version policy is the same for all of them: rta uses what is on your `$PATH` and
 
 Two consequences worth knowing. The primary container image is distroless, so it carries none of these — a containerised `rta mcp serve` covers the capabilities that need no external tool, and [Containers and images](../30-boundary/67-containers-and-images.md) says which. And a plugin that reads a credential location, such as kubectl's `~/.kube/config`, still needs `rta plugin access add` before it may: having the tool is not being granted the file.
 
-`ghcr.io/this-is-tobi/rta-full` is the same rta with every first-party plugin and the tools from the table above already in it, all but `terraform` and `pandoc`, for a person at a terminal who wants them rather than the narrowness; what it costs, and why an agent should never be pointed at it, is on [Containers and images](../30-boundary/67-containers-and-images.md#rta-full-the-console).
+`ghcr.io/this-is-tobi/rta-full` is the same rta with every first-party plugin and the tools from the table above already in it, all but `terraform`, `pandoc`, `gh` and `glab`, for a person at a terminal who wants them rather than the narrowness; what it costs, and why an agent should never be pointed at it, is on [Containers and images](../30-boundary/67-containers-and-images.md#rta-full-the-console).
 
 ## Related
 
