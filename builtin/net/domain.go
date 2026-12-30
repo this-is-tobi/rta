@@ -90,6 +90,7 @@ func domainCapability() plugin.Capability {
 				Help: "how long the registry has to answer"},
 		},
 		Refresh: domainRefresh,
+		Keep:    true,
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return domainAt(ctx, req, publicRegistries)
 		},

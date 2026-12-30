@@ -1132,7 +1132,29 @@ type Capability struct {
 	// costs; the host knows neither, so the capability says it here and the
 	// host waits it out. Rounded to whole seconds on the wire.
 	Refresh time.Duration
+	// Keep says the last answer may be kept on this machine's disk, so that a
+	// dashboard opened before the pace has passed shows it, with when it was given,
+	// and asks again only once the capability is due.
+	//
+	// Without it a tile that declares SlowPace or more is left unrun when the TUI
+	// opens and says so: a launch knows nothing of the one before it, and running the
+	// tile each time would spend on every launch what the pace is there to spare.
+	//
+	// Declared and never inferred from the pace, since it moves an answer from the
+	// screen to the disk. gen.overview paces itself by the day and draws passwords
+	// nobody asked for, which belong in neither place.
+	//
+	// For an answer about what the inputs and the configuration name and nothing else,
+	// since those are what the host knows it by. One that reads the current folder, as
+	// audit.deps does, or kubectl's current context would be shown again by a dashboard
+	// opened in another. Refused without such a pace, and on a capability that is not
+	// Read.
+	Keep bool
 }
+
+// SlowPace is the declared Refresh from which a run is taken to cost something somebody
+// else answers for, and a dashboard does not start one because a terminal was opened.
+const SlowPace = time.Hour
 
 // Plugin is a unit of distribution and a namespace.
 type Plugin struct {

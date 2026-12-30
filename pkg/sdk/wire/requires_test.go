@@ -42,6 +42,7 @@ var ignorable = map[string]string{
 	"primary":         "a pipe is handed the whole answer",
 	"live":            "a view that is not run again under its reader",
 	"refresh_seconds": "a pace: the host keeps its own",
+	"keep":            "an answer that is not on the disk, and a slow tile left unrun as the TUI opens",
 	"has_prefill":     "an edit form that opens empty",
 	"inputs":          "every host reads them, and each field of one is below",
 	"actions":         "keys a result does not offer",

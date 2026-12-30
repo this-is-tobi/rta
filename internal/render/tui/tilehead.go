@@ -1,11 +1,14 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/pkg/format"
 )
 
 // tileHead is all a tile has to say in its top border, before the border's width
@@ -54,7 +57,23 @@ func (t tile) head(now time.Time) tileHead {
 		h.verdict, h.least = true, r.worst().word
 		h.notes = [3]string{r.summary, h.least}
 	}
+	if t.kept == nil && !t.recalledFrom.IsZero() {
+		h.recalled("as of " + format.ClockAt(t.recalledFrom, now))
+	}
 	return h
+}
+
+// recalled says when an answer was given that an earlier run of the TUI kept, beside what
+// else the head says and only with the room for both. Such an answer is as current as one
+// of this run at the same age, so it is drawn like it; but nobody saw it arrive, and what
+// was upgraded since from a shell is still on it.
+func (h *tileHead) recalled(when string) {
+	if h.least == "" {
+		h.least = strings.TrimPrefix(when, "as of ")
+		h.notes = [3]string{when, h.least}
+		return
+	}
+	h.notes = [3]string{cmp.Or(h.notes[0], h.notes[1]) + " · " + when, h.notes[0], h.notes[1]}
 }
 
 const (

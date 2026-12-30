@@ -603,6 +603,7 @@ func declared(c plugin.Capability) *rtav1.Capability {
 		// Whole seconds: a tile's pace is minutes or hours, and a duration
 		// finer than that on the wire would be precision nothing reads.
 		RefreshSeconds: int64(c.Refresh / time.Second),
+		Keep:           c.Keep,
 	}
 }
 
@@ -673,6 +674,7 @@ func CapabilityFromProto(c *rtav1.Capability) (plugin.Capability, []string) {
 		Live:         c.GetLive(),
 		Flash:        c.GetFlash(),
 		Refresh:      time.Duration(c.GetRefreshSeconds()) * time.Second,
+		Keep:         c.GetKeep(),
 	}, unknown
 }
 

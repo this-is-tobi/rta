@@ -575,6 +575,9 @@ func dashboardRow(reg *registry.Registry, c plugin.Capability) view.Pair {
 				", a credential only the caller gives, and a tile has no one to ask"}
 	}
 	every := "every " + pace(c.Pace())
+	if c.Keep {
+		every += ", its last answer kept on this machine for the next start of the TUI"
+	}
 	add := "`rta dashboard add " + c.ID + "`, or + on it in the TUI,"
 	// And the add it takes, when a bare one is refused (tileCanRunUnasked):
 	// debug.ansi's card offered `rta dashboard add debug.ansi`, which wrote a
