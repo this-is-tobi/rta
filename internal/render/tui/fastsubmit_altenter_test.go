@@ -81,7 +81,8 @@ func TestAltEnterOnTheCopyPickerAcceptsTheDefaultChoice(t *testing.T) {
 	// not, and passed only where pbcopy exists.
 	fakeClipboard(t)
 	c := plugin.Capability{
-		ID: "gen.password", Summary: "s", Safety: plugin.Read, Copy: "Password",
+		// Off the dashboard, for the reason newTest gives.
+		ID: "gen.password", Summary: "s", Safety: plugin.Read, Copy: "Password", NoPreview: true,
 		Run: func(context.Context, plugin.Request) (view.View, error) {
 			return view.Table{
 				Columns: []view.Column{{Name: "Password"}},

@@ -209,7 +209,8 @@ func TestPressingCThenEnterCopiesTheDefaultChoice(t *testing.T) {
 		Name: "gen", Summary: "gen",
 		Capabilities: []plugin.Capability{
 			{
-				ID: "gen.password", Summary: "generate a password", Safety: plugin.Read, Copy: "Password",
+				// Off the dashboard, for the reason newTest gives.
+				ID: "gen.password", Summary: "generate a password", Safety: plugin.Read, Copy: "Password", NoPreview: true,
 				Run: func(context.Context, plugin.Request) (view.View, error) {
 					return view.Table{
 						Columns: []view.Column{{Name: "Password"}},

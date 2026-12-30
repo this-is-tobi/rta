@@ -169,10 +169,15 @@ func newTestModel(t *testing.T, m tea.Model, opts ...teatest.TestOption) *teates
 }
 
 // newTest starts the shell and navigates from the dashboard into browse,
-// where most interaction tests live.
+// where the capability-list flows live.
+//
+// demo.hello has no tile there, which would draw what its page does. On a loaded
+// runner the wait for the page returned on the tile's words, and the key sent next
+// met a page that was still running and was lost: what stood on the screen for
+// thirty seconds was the page, waiting for it.
 func newTest(t *testing.T) *teatest.TestModel {
 	t.Helper()
-	tm := newDashboard(t)
+	tm := newTestModel(t, New(testRegistry(t), config.Dashboard{Hidden: []string{"demo.hello"}}, nil), teatest.WithInitialTermSize(100, 40))
 	tm.Send(tea.KeyPressMsg{Code: 'b', Text: "b"})
 	return tm
 }
