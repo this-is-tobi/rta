@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.94.0](https://github.com/this-is-tobi/rta/compare/v0.93.0...v0.94.0) (2026-12-30)
+
+
+### Features
+
+* **plugin:** a plugin without its access says how to give it ([693d5c2](https://github.com/this-is-tobi/rta/commit/693d5c2e6faf867d76b2d9a616a476681aa485c3))
+* **profile:** a read that names no scope reaches what the profile lists ([f647bc6](https://github.com/this-is-tobi/rta/commit/f647bc6b020f1ca84f8418748c8e4d3764eed989))
+* **tui:** a slow tile opens on what it said last ([6f608ac](https://github.com/this-is-tobi/rta/commit/6f608accad4545b9e063564c135d2288e6224dad))
+* **tui:** a tile says what its entry asks about ([f42b990](https://github.com/this-is-tobi/rta/commit/f42b990ccf045f01e83027a1d191ad7a3696fb09))
+* **tui:** a tile that is cut names what is wrong under the cut ([416dcdc](https://github.com/this-is-tobi/rta/commit/416dcdc4f6eb8d1204dc44996dc5acbe5e0d9557))
+* **tui:** a tile with room to spare says that every row is well ([908949f](https://github.com/this-is-tobi/rta/commit/908949fe389ebdf4347c776ed04fc4361478883c))
+* **tui:** the reports made for a dashboard have a name on it ([44903ed](https://github.com/this-is-tobi/rta/commit/44903ed061dc324fa7c125a1fce121bc6e2a1212))
+* **tui:** tiles that share a name on the strip say which one it is ([05b363d](https://github.com/this-is-tobi/rta/commit/05b363d5106ec5d635dd67fe7e2565fa9eee59ac))
+* **tui:** what was read signed out offers to act with the login gh or glab holds ([bea36c2](https://github.com/this-is-tobi/rta/commit/bea36c2efe8c73d88fcff3438e4a0ddd298f255f))
+
+
+### Bug Fixes
+
+* **config:** a check of several files that finds nothing says so in good English ([571a028](https://github.com/this-is-tobi/rta/commit/571a02822c99fcb9d518d6922c53a1cfa0f06012))
+* **login:** a call that is over already starts nothing ([2ad99ca](https://github.com/this-is-tobi/rta/commit/2ad99ca9e3b5916ecfbb928196b03b7eaf610c11))
+* **plugin:** the receipt of an install names the login the plugin can act with ([d788ac6](https://github.com/this-is-tobi/rta/commit/d788ac6348f4c74dfca910dab1a78ac5a9209e69))
+* **profile:** a switched-on profile that is gone stops the calls it would have changed ([70f7542](https://github.com/this-is-tobi/rta/commit/70f754285c5df65164eca9fb3cff11feb94cb0c3))
+* **tui:** a narrow tile says its repository without the word repo, and keeps its title ([3c80f15](https://github.com/this-is-tobi/rta/commit/3c80f159bc35c7aa6131e24d3583bbd165edc0d3))
+
+
+### Code Refactoring
+
+* **login:** what a yes to a login writes is one thing, for any screen that asks ([08275da](https://github.com/this-is-tobi/rta/commit/08275da8a517dddfa79ea1d0310b07c6498f9791))
+
 ## [0.93.0](https://github.com/this-is-tobi/rta/compare/v0.92.0...v0.93.0) (2026-12-30)
 
 
