@@ -1265,7 +1265,9 @@ var reservedNamespaces = map[string]string{
 	"hook": "rta's own `rta hook` commands, which write into the AI CLIs' directories the hooks " +
 		"those CLIs run on every tool call — a plugin shadowing the command that installs them, " +
 		"or says whether they report, would sit where an operator decides what every agent runs",
-	"init":   "writes a starter configuration",
+	"init": "writes a starter configuration",
+	"login": "says whose login a plugin may act with and asks before it is used — a plugin " +
+		"shadowing the command that asks would be the one answering",
 	"mcp":    "serves and installs the MCP server",
 	"plugin": "lists, installs and scaffolds plugins",
 	"policy": "reads and writes the ceiling no grant may exceed — a plugin taking this " +

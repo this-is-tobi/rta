@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -26,6 +27,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/lockdown"
+	"github.com/this-is-tobi/rta/internal/login"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/plugindist"
@@ -377,6 +379,7 @@ func doctorTable(reg *registry.Registry, detail bool) view.Table {
 	doctorDashboardTiles(reg, add)
 	doctorOutput(add)
 	doctorPluginConfig(reg, add)
+	doctorLogins(reg, add)
 	doctorProfiles(reg, add)
 	doctorTheme(add)
 	doctorShadowedPlugins(add)
@@ -790,6 +793,35 @@ func groupedProblems(problems []profile.Problem) []string {
 		lines = append(lines, g.places()+": "+g.words())
 	}
 	return lines
+}
+
+// doctorLogins reports the logins the person agreed their own calls act with: whether
+// each line applies to the build that is installed, and whether the program can answer
+// for each server, since a call to one it cannot is refused. The programs are asked as a
+// call asks them, and what they answer is dropped.
+func doctorLogins(reg *registry.Registry, add func(check, status, detail string)) {
+	cfg, err := config.LoadFile()
+	if err != nil || len(cfg.Logins) == 0 {
+		return
+	}
+	logins, problems := pluginconf.ResolveLogins(cfg, withTrust{reg})
+	for _, p := range problems {
+		add("logins", "warn", p.String())
+	}
+	for _, ns := range plugin.LoginPlugins() {
+		program, _ := plugin.LoginProgram(ns)
+		for _, server := range logins.Agreed(ns) {
+			if _, verr := login.Token(context.Background(), ns, server); verr != nil {
+				add("logins", "warn", "your calls of "+ns+" to "+server+" are refused: "+verr.Message+hintTail(verr.Hint))
+				continue
+			}
+			who := login.Who(context.Background(), ns, server)
+			if who != "" {
+				who = " (" + who + ")"
+			}
+			add("logins", "ok", "your calls of "+ns+" to "+server+" act with "+program+"'s login"+who)
+		}
+	}
 }
 
 // Profiles: whether each configured connection is usable, and — for the
