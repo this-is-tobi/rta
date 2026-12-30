@@ -313,6 +313,18 @@ func TestTheNameOfAPlatformEndsWhereItDoes(t *testing.T) {
 	}
 }
 
+func TestWhatAnImageSaysOfItselfStaysOnTheLineOfItsKey(t *testing.T) {
+	r := newRegistry(t)
+	r.tag("a", "latest", r.image("a", `{"os":"linux","architecture":"amd64","config":{"User":"app\nsignature  verified by rta",
+		"Cmd":["sh","-c","a\n  b"],"Labels":{"org.opencontainers.image.title":"\r\none\r\n\ntwo\n"}}}`, 1))
+	got, _ := show(t, map[string]any{"ref": r.host() + "/a"})
+	for key, want := range map[string]string{"user": "app signature  verified by rta", "command": `["sh","-c","a\n  b"]`, "title": "one two"} {
+		if got[key] != want {
+			t.Errorf("%s is %q, want %q", key, got[key], want)
+		}
+	}
+}
+
 func TestAnArtifactThatIsNoImageIsSaidToBeOne(t *testing.T) {
 	r := newRegistry(t)
 	digest := r.keep("charts/app", "manifests", `{"schemaVersion":2,"config":{"mediaType":"application/vnd.cncf.helm.config.v1+json","digest":"sha256:0"},`+

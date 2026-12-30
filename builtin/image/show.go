@@ -263,8 +263,11 @@ func pick(sf plugin.Surface, full string, platforms []descriptor, want string) (
 }
 
 func (f found) view() view.View {
+	// On the line of its key: a label with a line break in it went on below, where it read as
+	// the next fact of the page.
 	said := func(key, value string) view.Pair {
-		return view.Pair{Key: key, Value: format.Clip(value, maxSaid), Status: view.GradePlain}
+		line := strings.Join(strings.FieldsFunc(value, func(r rune) bool { return r == '\n' || r == '\r' }), " ")
+		return view.Pair{Key: key, Value: format.Clip(line, maxSaid), Status: view.GradePlain}
 	}
 	kv := view.KeyValue{Pairs: []view.Pair{{Key: "image", Value: f.full}, {Key: "digest", Value: f.digest}}, Numbers: map[string]float64{}}
 	add := func(p ...view.Pair) { kv.Pairs = append(kv.Pairs, p...) }
