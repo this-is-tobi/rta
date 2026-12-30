@@ -197,7 +197,7 @@ It is long because it has one of everything. When yours grows, [split it](./22-y
 
 Each block is a view, a whole screen of its own that is drawn in place of the everyday one and leaves it as it is. Save one as a file in `config.d`, `~/.config/rta/config.d/30-oncall.yaml` say, and press `V` in the TUI until it is drawn. An environment that lists its screens has `V` walk those and no others while it is on, so add the view's name to its `dashboard:` line to have it there. Where a tile names `shop-prod`, that is the profile of the file above.
 
-A tile runs only while its screen is drawn, and `rta dashboard list --view oncall` prints how often each one does. One that runs every hour or less often says `not run yet` until its first turn: `r` on it runs it now.
+A tile runs only while its screen is drawn, and `rta dashboard list --view oncall` prints how often each one does. One that runs every hour or less often opens on what it said last, or says `not run yet` until its first turn: `r` on it runs it now.
 
 ### A developer's laptop
 

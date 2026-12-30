@@ -1,8 +1,12 @@
 package plugin
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 func remoteCapability() Capability {
@@ -51,5 +55,27 @@ func TestAConfiguredPaceCannotGoUnderADeclaredOne(t *testing.T) {
 				t.Errorf("ClampPace(%v) = %v, %v; want %v, %v", tc.want, got, cut, tc.got, tc.cut)
 			}
 		})
+	}
+}
+
+// An answer kept on the disk is one a dashboard shows again, so it is a view, and its tile
+// is one a launch does not run.
+func TestKeepIsForASlowRead(t *testing.T) {
+	slow := func(change func(*Capability)) error {
+		c := Capability{ID: "db.versions", Summary: "s", Safety: Read, Refresh: SlowPace, Keep: true,
+			Run: func(context.Context, Request) (view.View, error) { return view.Text{}, nil }}
+		change(&c)
+		return Plugin{Name: "db", Summary: "s", Capabilities: []Capability{c}}.Validate()
+	}
+	if err := slow(func(*Capability) {}); err != nil {
+		t.Errorf("a slow read may not keep its answer: %v", err)
+	}
+	for says, change := range map[string]func(*Capability){
+		"only a view is shown again": func(c *Capability) { c.Safety = Write },
+		"of 1h0m0s or more":          func(c *Capability) { c.Refresh = SlowPace - time.Second },
+	} {
+		if err := slow(change); err == nil || !strings.Contains(err.Error(), says) {
+			t.Errorf("%s: %v", says, err)
+		}
 	}
 }

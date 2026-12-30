@@ -358,6 +358,10 @@ message Capability {
   // subprocesses, says so here rather than being re-run every five seconds
   // by a host that cannot know either.
   int64 refresh_seconds = 20;
+  // The last answer may be kept on the host's disk, for a dashboard that opens before
+  // the pace has passed. Only beside a refresh_seconds of an hour or more, on a read
+  // that reveals nothing.
+  bool keep = 33;
   // Further inputs that each name a record this acts on, beyond scope's: the
   // destination of a rename or a copy. A grant has to cover every one of
   // them, since a record's name decides which grants reach it and a move

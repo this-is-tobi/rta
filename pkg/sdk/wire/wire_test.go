@@ -565,6 +565,7 @@ func fullDeclaration() plugin.Plugin {
 			Live:    true,
 			Flash:   true,
 			Refresh: 2 * time.Hour,
+			Keep:    true,
 			Inputs: []plugin.Field{
 				{
 					Name: "key", Type: plugin.String, Help: "which thing",

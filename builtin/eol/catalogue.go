@@ -22,6 +22,7 @@ func productsCapability() plugin.Capability {
 			"total says how many there are; `limit` shows more.",
 		NoPreview: true,
 		Refresh:   eolapi.TileRefresh,
+		Keep:      true,
 		Inputs: []plugin.Field{
 			{Name: "term", Type: plugin.String, Positional: true,
 				Help: "part of a name, label or alias — postgres, kube, ubuntu"},

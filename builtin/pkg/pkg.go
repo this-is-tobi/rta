@@ -228,6 +228,7 @@ func host(c plugin.Capability) plugin.Capability {
 	c.HumanOnly = true
 	c.NoPreview = true
 	c.Refresh = time.Hour
+	c.Keep = c.Safety == plugin.Read
 	return c
 }
 

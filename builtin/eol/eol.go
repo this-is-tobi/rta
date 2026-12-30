@@ -69,6 +69,7 @@ func Plugin() plugin.Plugin {
 				// field being required today.
 				NoPreview: true,
 				Refresh:   eolapi.TileRefresh,
+				Keep:      true,
 				Inputs: []plugin.Field{
 					{Name: "product", Type: plugin.String, Positional: true, Required: true,
 						Help:    "product name or alias — see https://endoflife.date for the catalogue",

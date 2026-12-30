@@ -57,6 +57,7 @@ func watchCapability() plugin.Capability {
 			"graded.",
 		NoPreview: true,
 		Refresh:   eolapi.TileRefresh,
+		Keep:      true,
 		Inputs: []plugin.Field{
 			{Name: "products", Type: plugin.StringSlice, Config: "watch.products",
 				Help: "product or product@cycle, repeatable — usually from `plugins: eol: watch.products:` in your config"},

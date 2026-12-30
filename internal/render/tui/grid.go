@@ -241,6 +241,8 @@ type returned struct {
 	refused int
 	// at is when this answer arrived.
 	at time.Time
+	// recalled says that it arrived in an earlier run of the TUI (Model.recall).
+	recalled bool
 	// good is the last answer that was not an error, and goodAt when it arrived:
 	// what a tile falls back on, dimmed, while its runs fail (keepAnswer). Carried
 	// across the failures that follow it and replaced by the next good one.
@@ -350,6 +352,9 @@ func (m Model) asReturned(i int) tile {
 		}
 		t.kept = keepAnswer(t, r, time.Now())
 		t.trend, t.read = r.trend, r.read
+		if r.recalled {
+			t.recalledFrom = r.at
+		}
 		t.drawings, t.room = r.drawings, m.height
 	}
 	if t.from.env != env {

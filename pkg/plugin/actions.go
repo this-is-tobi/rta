@@ -468,6 +468,9 @@ func (p Plugin) checkActions() error {
 		if c.Live && c.Safety != Read {
 			return fmt.Errorf("capability %q: Live on a %s capability; a view re-run on a timer must be Read", c.ID, c.Safety)
 		}
+		if err := checkKeep(c); err != nil {
+			return err
+		}
 		if c.Flash && c.Safety == Read {
 			return fmt.Errorf("capability %q: Flash on a Read capability, whose result is always a page", c.ID)
 		}
@@ -716,4 +719,19 @@ func inputOf(c Capability, name string) (Field, bool) {
 		}
 	}
 	return Field{}, false
+}
+
+// checkKeep holds Keep to an answer a dashboard would show again: one of a Read, which
+// reveals nothing (validate), slow enough to be left unrun at a launch.
+func checkKeep(c Capability) error {
+	switch {
+	case !c.Keep:
+		return nil
+	case c.Safety != Read:
+		return fmt.Errorf("capability %q: Keep on a %s capability; only a view is shown again", c.ID, c.Safety)
+	case c.Refresh < SlowPace:
+		return fmt.Errorf("capability %q: Keep with a Refresh of %s; it is for one of %s or more, which a dashboard does not run as it opens",
+			c.ID, c.Refresh, SlowPace)
+	}
+	return nil
 }

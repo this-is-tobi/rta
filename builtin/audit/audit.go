@@ -78,6 +78,7 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 				NeedsGrant: true,
 				Scope:      "host",
 				Refresh:    outwardAuditRefresh,
+				Keep:       true,
 				Description: "One HTTPS request, graded: TLS version and cipher, certificate validity, expiry and " +
 					"signature algorithm, the security headers a host should send (HSTS, CSP checked for weak " +
 					"directives like unsafe-inline, X-Frame-Options/frame-ancestors, cross-origin isolation), " +
@@ -120,6 +121,7 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 				NeedsGrant: true,
 				Scope:      "domain",
 				Refresh:    outwardAuditRefresh,
+				Keep:       true,
 				Description: "Answers \"can somebody send mail as this domain\" from the records the domain publishes: " +
 					"SPF (present, singular, how it ends, how close to RFC 7208's ten-lookup limit), DMARC " +
 					"(policy, rollout percentage, whether anything reports back), DKIM for a given selector, " +

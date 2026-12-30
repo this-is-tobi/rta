@@ -16,6 +16,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/clock"
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/lastanswer"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
@@ -157,6 +158,9 @@ type tile struct {
 	// kept is the answer the tile is drawn from in place of its latest run, set by
 	// asReturned for drawing and never stored: nil for a tile drawn as it answered.
 	kept *keptAnswer
+	// recalledFrom is when the answer was given, for one that an earlier run of the TUI
+	// kept, set the same way: zero for an answer of this one.
+	recalledFrom time.Time
 	// trend is the readings of the tile's figures (returned.trend), set the
 	// same way and for the same use.
 	trend map[string][]float64
@@ -1021,6 +1025,7 @@ func (m *Model) rebuildTiles() {
 			fresh[i].takeOver(prev)
 		}
 	}
+	m.recall(fresh, time.Now())
 	m.shareRuns(fresh)
 	m.tiles = fresh
 	m.keepSelection()
@@ -1493,6 +1498,9 @@ func refreshTiles(tiles []tile, gen int, pluginCfg PluginConfig,
 		cmds = append(cmds, func() tea.Msg {
 			answer := run().(tileMsg)
 			answer.fired = now
+			if t.cap.Keep && answer.err == nil && answer.v != nil {
+				lastanswer.Write(t.asks.kept(), answer.v, now)
+			}
 			return answer
 		})
 	}

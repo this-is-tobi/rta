@@ -2,6 +2,8 @@ package tui
 
 import (
 	"cmp"
+	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -9,11 +11,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/clock"
+	"github.com/this-is-tobi/rta/internal/lastanswer"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -62,7 +66,7 @@ func pausedAs(t tile) *view.Error {
 // else answers for, an OSV lookup per dependency, a handshake per host, a
 // kubectl audit. The pace used to bound a running TUI and never a launch, so
 // each start spent every tile's budget at once.
-const slowLaunch = time.Hour
+const slowLaunch = plugin.SlowPace
 
 // deferSlowLaunches marks the tiles that wait out their first pace, from now, or
 // until r. It is called once, as the TUI opens: a tile that joins the dashboard
@@ -71,12 +75,50 @@ const slowLaunch = time.Hour
 // By what the capability declares and not by the pace the tile ends up with: a
 // configuration that slows a cheap tile to an hour has not made its run costly,
 // and an empty tile for an hour would be the price of having said so.
+//
+// Not one whose answers are kept (plugin.Capability.Keep): what it said last, and when,
+// is on the disk, so it is run by its pace whatever was opened and closed meanwhile, and
+// the first launch of all is the one that finds nothing there. Where nothing can be
+// written every launch is that one, and the tile waits like the others.
 func deferSlowLaunches(tiles []tile, now time.Time) {
 	for i, t := range tiles {
-		if !t.search && t.cap.Run != nil && t.cap.Refresh >= slowLaunch {
+		if !t.search && t.cap.Run != nil && t.cap.Refresh >= slowLaunch && (!t.cap.Keep || !lastanswer.Usable()) {
 			tiles[i].notBefore = now.Add(t.pace())
 		}
 	}
+}
+
+// kept is what the tile's last answer is kept under between two starts: the question it
+// asks, without the count that tells two tiles asking the same apart, which one answer
+// serves.
+func (q question) kept() string {
+	return fmt.Sprintf("%q %q %q %q", q.tile, q.of.env, q.of.conn, q.of.section)
+}
+
+// recall gives each tile that has nothing to show the answer an earlier run of the TUI kept
+// for the question it asks, and the timing that goes with it: the tile is due when its pace
+// has passed since that run, and not since this launch.
+func (m *Model) recall(tiles []tile, now time.Time) {
+	raw := maps.Clone(m.tileRaw)
+	for i := range tiles {
+		t := &tiles[i]
+		if !t.cap.Keep || t.cap.Run == nil || t.withRefused != nil || t.answered() || !t.lastFired.IsZero() {
+			continue
+		}
+		v, at, ok := lastanswer.Read(t.asks.kept(), now)
+		if !ok {
+			continue
+		}
+		t.lastFired, t.from = at, t.asks.of
+		t.view = view.MapStrings(v, textclean.Terminal)
+		r := answeredWith(returned{from: t.from}, v, nil, at)
+		r.recalled = true
+		if raw == nil {
+			raw = map[string]returned{}
+		}
+		raw[rawKey(*t)] = r
+	}
+	m.tileRaw = raw
 }
 
 // deferred is whether this tile has been left unrun at launch and its first pace
