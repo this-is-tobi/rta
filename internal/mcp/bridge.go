@@ -493,10 +493,10 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 		// A required input only the profile fills is the one thing this
 		// cannot judge yet, and Require leaves it to the check before the
 		// handler, which runs once the profile is laid on.
-		gated := plugin.Resolve(c, plugin.Inputs{
-			Caller: values, ProfileName: profileName, Config: opts.pluginConfig(c),
-		})
-		gated = withoutLocal(c, gated)
+		layers := plugin.Inputs{Caller: values, ProfileName: profileName, Config: opts.pluginConfig(c)}
+		gated := withoutLocal(c, plugin.Resolve(c, layers))
+		// Read here, since a path is written into the caller's layer once it is judged.
+		sources := plugin.Sources(c, layers)
 		if verr := toolcall.Require(c, gated, profileName != ""); verr != nil {
 			refusedBy(rec, verr)
 			return errResult(forAgent(rec, c, verr)), nil
@@ -533,7 +533,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 		links, verr := checkPaths(c, gated, opts.Paths)
 		if verr != nil {
 			refusedBy(rec, verr)
-			return errResult(forAgent(rec, c, verr)), nil
+			return errResult(forAgent(rec, c, withoutConfiguredPath(c, sources, verr))), nil
 		}
 		// checkPaths writes the path it judged over the one it was given, and
 		// the handler has to receive that one (checkPaths says why). The run
@@ -715,7 +715,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 							"while it is no agent can reach another environment — `rta use "+
 							config.RefName(profileName)+"` switches, `rta use --off` switches nothing on")
 					}
-					return errResult(storeRefusal(rec, verr)), nil
+					return errResult(grant.WithoutConfigured(storeRefusal(rec, verr), c, gated, sources, by)), nil
 				}
 				return errResult(decided), nil
 			}

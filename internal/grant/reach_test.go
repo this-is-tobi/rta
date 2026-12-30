@@ -131,3 +131,37 @@ func TestTheDestructiveSummaryNeverSaysAndOneOther(t *testing.T) {
 		}
 	}
 }
+
+// A record of the operator's configuration is left out of what the agent hears whichever
+// input it came by, and every other refusal goes through as it was worded.
+func TestARefusalIsToldWithoutWhatTheConfigurationFilled(t *testing.T) {
+	setup(t)
+	c := plugin.Capability{ID: "kv.move", Safety: plugin.Write, Scope: "key", ScopeAlso: []string{"into"}}
+	values := map[string]any{"key": "mine", "into": "vault/payroll"}
+	by := Caller{Agent: "claude"}
+	verr := refusal(t, c, values, by)
+	from := func(key, into plugin.Layer) map[string]plugin.Source {
+		return map[string]plugin.Source{"key": {Layer: key}, "into": {Layer: into}}
+	}
+
+	for _, sources := range []map[string]plugin.Source{from(plugin.LayerCaller, plugin.LayerCaller), from(plugin.LayerCaller, plugin.LayerDefault), nil} {
+		if told := WithoutConfigured(verr, c, values, sources, by); told != verr {
+			t.Errorf("with no input from the configuration the refusal is reworded: %q", told.Message)
+		}
+	}
+	for want, sources := range map[string]map[string]plugin.Source{
+		"no active grant for kv_move on the operator's own configured into":         from(plugin.LayerCaller, plugin.LayerConfig),
+		"no active grant for kv_move on the operator's own configured key and into": from(plugin.LayerConfig, plugin.LayerConfig),
+	} {
+		if told := WithoutConfigured(verr, c, values, sources, by); told.Message != want || strings.Contains(told.Hint, "payroll") || told.Code != verr.Code {
+			t.Errorf("told %q (%s), want %q", told.Message, told.Hint, want)
+		}
+	}
+	if !strings.Contains(verr.Message, "vault/payroll") {
+		t.Errorf("the operator's own sentence lost the record: %q", verr.Message)
+	}
+	pace := view.Errorf("core.grant.rate", "spent")
+	if told := WithoutConfigured(pace, c, values, from(plugin.LayerConfig, plugin.LayerConfig), by); told != pace {
+		t.Errorf("a refusal that names no record is reworded: %q", told.Message)
+	}
+}
