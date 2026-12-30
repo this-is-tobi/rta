@@ -31,6 +31,7 @@ func forgeRegistry(t *testing.T, origin registry.Origin) *registry.Registry {
 		inputs := []plugin.Field{
 			{Name: "url", Type: plugin.String, Default: api, Config: "url", Local: true, Endpoint: plugin.EndpointURL, Help: "address"},
 			{Name: "token", Type: plugin.Secret, Local: true, EnvFallback: true, Help: "token"},
+			{Name: "hook-secret", Type: plugin.Secret, Local: true, EnvFallback: true, Help: "a credential no login is"},
 		}
 		if err := reg.RegisterFrom(plugin.Plugin{Name: name, Summary: name, Capabilities: []plugin.Capability{
 			{ID: name + ".overview", Summary: "what is there", Safety: plugin.Read, Inputs: inputs, Run: run},
@@ -189,6 +190,34 @@ func TestConfigCheckAndShowNameTheLoginsThatDoNotApply(t *testing.T) {
 	}
 	if _, errOut, err := run(reg, "config", "set", "logins.github", "github.com"); err == nil || !strings.Contains(errOut, "core.config.key.managed") {
 		t.Errorf("a login was set by key: %v %q", err, errOut)
+	}
+}
+
+// The card is where somebody asks how a credential is given, so it names the login
+// beside the variable, and only for a build a login is ever handed to.
+func TestExplainNamesTheLoginThatFillsACredential(t *testing.T) {
+	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
+	card := func(origin registry.Origin, id string) string {
+		t.Helper()
+		out, _, err := run(t, forgeRegistry(t, origin), "explain", id, "-o", "json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	installed := registry.Origin{Path: "/usr/local/bin/rta-plugin-forge", Digest: strings.Repeat("a", 64)}
+	for id, want := range map[string]string{
+		"github.overview": "from $RTA_GITHUB_TOKEN, or gh's login once `rta login github` has turned it on",
+		"gitlab.overview": "from $RTA_GITLAB_TOKEN, or glab's login once `rta login gitlab` has turned it on",
+	} {
+		if out := card(installed, id); !strings.Contains(out, want) || strings.Count(out, "`rta login ") != 1 {
+			t.Errorf("%s: the card does not say %q, for that input alone:\n%s", id, want, out)
+		}
+	}
+	dev := installed
+	dev.Dev = true
+	if out := card(dev, "github.overview"); strings.Contains(out, "rta login") {
+		t.Errorf("the card of a dev build names a login it is never given:\n%s", out)
 	}
 }
 

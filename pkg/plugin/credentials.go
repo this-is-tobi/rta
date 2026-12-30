@@ -4,8 +4,9 @@ import "strings"
 
 // CredentialSources names where this call reads its credential input from,
 // for a refusal that has to say where one goes: the variable the host reads,
-// the setting, and the store a profile's secrets: maps from. capability is the
-// calling capability's ID, whose namespace the variable is under.
+// the setting, the login of a program that holds one, and the reference a
+// profile states under secrets:. capability is the calling capability's ID,
+// whose namespace the variable is under.
 //
 // **The variable is the profile's own while a profile is in play.** The host
 // reads RTA_PROFILE_<PROFILE>_<INPUT> for one (ProfileEnvVar) and
@@ -16,6 +17,11 @@ import "strings"
 // spelling like that could be forged by naming another profile carefully, and
 // its credential comes from secrets: alone.
 //
+// **The login is named to a person with no profile, and to nobody else.** That is
+// the one call it can fill (LoginProgram): an agent told of it would have its
+// operator run a command that changes nothing for its calls, and a profile
+// states its own credential.
+//
 // Lifted from the one plugin that had this right. Six others named a variable
 // the call does not read.
 func CredentialSources(req Request, capability, input string) string {
@@ -23,11 +29,16 @@ func CredentialSources(req Request, capability, input string) string {
 	profile := req.Profile()
 	switch {
 	case profile == "":
-		return "$" + LocalEnvVar(capability, input) + " or " + sf.SettingName(input) +
-			", or mapped from the store in a profile's secrets:"
+		login := ""
+		ns := Namespace(capability)
+		if program, fills := LoginProgram(ns); program != "" && fills == input && (sf == SurfaceCLI || sf == SurfaceTUI) {
+			login = ", " + program + "'s login (`rta login " + ns + "`)"
+		}
+		return "$" + LocalEnvVar(capability, input) + " or " + sf.SettingName(input) + login +
+			", or a reference in the `secrets:` of a profile"
 	case strings.Contains(profile, "/"):
-		return sf.SettingName(input) + ", or mapped from the store in profile " + profile + "'s secrets:"
+		return sf.SettingName(input) + ", or a reference in the `secrets:` of profile " + profile
 	}
 	return "$" + ProfileEnvVar(profile, input) + " or " + sf.SettingName(input) +
-		", or mapped from the store in profile " + profile + "'s secrets:"
+		", or a reference in the `secrets:` of profile " + profile
 }

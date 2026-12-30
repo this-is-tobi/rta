@@ -99,7 +99,7 @@ The refusal is coded `weather.redirect.refused`. It names where the answer point
 
 When your product sends redirects for a reason of its own, a `Service` says it for you. `RedirectCause` is that reason as a clause, `"a standby node answers what it cannot serve by naming the active node"`, and opens the hint of every refusal it can be behind: a redirect to another address, through a forward too, one down to plain HTTP, and one that loops.
 
-When your plugin refuses a call for want of its credential, `plugin.CredentialSources(req, capability, input)` names where one goes the way this call reads it: the variable the host reads, which is the profile's own while a profile is in play and none for a labelled instance, the setting, and the store a profile maps from.
+When your plugin refuses a call for want of its credential, `plugin.CredentialSources(req, capability, input)` names where one goes the way this call reads it: the variable the host reads, which is the profile's own while a profile is in play and none for a labelled instance, the setting, and a reference under a profile's `secrets:`. For the token of a `github` or `gitlab` call that a person made with no profile, it also names [the login `gh` or `glab` already holds](../20-using/55-a-login-you-already-have.md).
 
 ## What rta does to your process
 
