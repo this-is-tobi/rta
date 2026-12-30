@@ -422,6 +422,20 @@ The second line is the one that matters: it is how a credential another command 
 
 The `status` line of a response is graded by its class, in colour and as `status` in `-o json`: `ok` for a 2xx, `warn` for a 4xx, `fail` for a 5xx, and none for a redirect, so a tile on a health check is red when the service answers 503. The command still exits 0, since the request was answered.
 
+`rta http watch` asks a list of addresses at once and says which of them answer:
+
+```bash
+rta config set plugins.http.watch.urls example.com https://shop.example.com/health
+rta http watch
+rta http watch --urls example.com --urls blog.example.com   # another list, for one call
+```
+
+Each address is one `GET`, `https://` when it names no scheme, and up to 50 are taken. `ok` is any answer below 500, so a site that answers 401 or redirects is up and the code says which; a 404, a 410 and a certificate that ends within `--warn-within` (30 days) are `WARN`; a 5xx, no answer within `--timeout`, a proxy on the way that asks for a sign-in and a certificate that does not verify are `down`. No redirect is followed and no body is read. The rows keep the order of the list, an address listed twice is asked once and has one row, and the command exits 1 when an address is down, with the whole table printed first, which is what a cron job reads. A `WARN` exits 0 unless `--fail-on warn` asks otherwise.
+
+An address with a password in it is refused, since the list is a plain file: a site that asks for a sign-in answers 401, which is up. One on `localhost` or a private network is `refused` until `--local-network` is given, or `watch.local-network: true` stands beside the list in the configuration, which a tile and a cron job need. That key is read by `http.watch` alone and never for an agent, and it holds for every address `http.watch` is given at the terminal, with `--urls` and by a tile's own `urls` too, not only for the list beside it.
+
+An address is drawn whole in the table and on the tile, but for the values in its query that rta knows to be secret, a `token` or a `sig`: one with a token in its path does not belong on a screen that stays open. `--urls` splits what it is given on commas, so a comma of an address is written `%2C` there.
+
 A body that is a JSON object or array goes out as `Content-Type: application/json`, so `rta http post https://api.example.com/items --data '{"name":"x"}'` needs no header; a plain value, a form or a bare `42` is sent with no type claimed. Every request asks for `Accept: application/json, */*` and names itself `User-Agent: rta/<version>`. A `--header` of your own always wins, and an empty one (`--header 'User-Agent:'`) takes the default away; `--dry-run` shows the request as it would leave. `--data-file` reads the body from a file or from `/dev/stdin`, as the credential files above do, and like them an agent cannot name a path. curl's `--data @payload.json` and `--data @-` are refused at a terminal when they name a file or a pipe, and say to use `--data-file`, rather than sending the text `@payload.json`.
 
 `rta http delete` removes what the URL names, so it is destructive and asks the way `rta note rm` does: at a terminal it shows the request on one line — `would send DELETE https://api.example.com/orders/7 with the bearer token in token.txt` — and asks before sending it, and a script says `--yes`. `rta http post` and `rta http put` change what the URL names and are sent without a question, as every write is.

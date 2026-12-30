@@ -88,3 +88,27 @@ func TestExpiringCoversTheLastWarnDaysOfValidity(t *testing.T) {
 		})
 	}
 }
+
+// A host is down once the first certificate of its chain that a client checks has ended, and
+// the root it sent along is the client's to manage.
+func TestAChainEndsWithTheFirstOfItsCertificatesToEnd(t *testing.T) {
+	ends := func(subject, issuer string, days int) *x509.Certificate {
+		return &x509.Certificate{RawSubject: []byte(subject), RawIssuer: []byte(issuer), NotAfter: time.Now().AddDate(0, 0, days)}
+	}
+	leaf, own := ends("leaf", "middle", 80), ends("leaf", "leaf", 80)
+	soon, late, root := ends("middle", "root", 2), ends("middle", "root", 300), ends("root", "root", 1)
+	for name, c := range map[string]struct {
+		chain []*x509.Certificate
+		want  *x509.Certificate
+	}{
+		"nothing shown":                {nil, nil},
+		"an intermediate ends first":   {[]*x509.Certificate{leaf, late, soon}, soon},
+		"the leaf ends first":          {[]*x509.Certificate{leaf, late}, leaf},
+		"a root sent along ends first": {[]*x509.Certificate{leaf, late, root}, leaf},
+		"a leaf that signed itself":    {[]*x509.Certificate{own, late}, own},
+	} {
+		if got := EndsFirst(c.chain); got != c.want {
+			t.Errorf("%s: %+v, want %+v", name, got, c.want)
+		}
+	}
+}

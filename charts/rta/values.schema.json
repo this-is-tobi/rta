@@ -918,6 +918,58 @@
                   "description": "request timeout (a duration with its unit, such as 30s, 5m or 2h; from 1s to 10m) (read by http.delete, http.get, http.head, http.post, http.put)",
                   "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|\u00b5s|\u03bcs|ms|s|m|h|d|w))+)$",
                   "type": "string"
+                },
+                "watch": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "local-network": {
+                      "description": "allow a loopback or private address \u2014 a service of your own; never offered to agents (read by http.watch)",
+                      "type": "boolean"
+                    },
+                    "timeout": {
+                      "default": "10s",
+                      "description": "how long each address has to answer (a duration with its unit, such as 30s, 5m or 2h; from 1s to 2m) (read by http.watch)",
+                      "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|\u00b5s|\u03bcs|ms|s|m|h|d|w))+)$",
+                      "type": "string"
+                    },
+                    "urls": {
+                      "description": "web address, https:// when it names no scheme, repeatable \u2014 usually from `plugins: http: watch.urls:` in your config (read by http.watch)",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "warn-within": {
+                      "default": "30d",
+                      "description": "flag a certificate that ends within this long, such as 30d (a duration with its unit, such as 30s, 5m or 2h; from 1d to 730d) (read by http.watch)",
+                      "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|\u00b5s|\u03bcs|ms|s|m|h|d|w))+)$",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "watch.local-network": {
+                  "description": "allow a loopback or private address \u2014 a service of your own; never offered to agents (read by http.watch)",
+                  "type": "boolean"
+                },
+                "watch.timeout": {
+                  "default": "10s",
+                  "description": "how long each address has to answer (a duration with its unit, such as 30s, 5m or 2h; from 1s to 2m) (read by http.watch)",
+                  "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|\u00b5s|\u03bcs|ms|s|m|h|d|w))+)$",
+                  "type": "string"
+                },
+                "watch.urls": {
+                  "description": "web address, https:// when it names no scheme, repeatable \u2014 usually from `plugins: http: watch.urls:` in your config (read by http.watch)",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "watch.warn-within": {
+                  "default": "30d",
+                  "description": "flag a certificate that ends within this long, such as 30d (a duration with its unit, such as 30s, 5m or 2h; from 1d to 730d) (read by http.watch)",
+                  "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|\u00b5s|\u03bcs|ms|s|m|h|d|w))+)$",
+                  "type": "string"
                 }
               },
               "type": "object"

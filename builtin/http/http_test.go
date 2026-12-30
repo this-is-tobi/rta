@@ -67,7 +67,7 @@ func TestPluginIsValid(t *testing.T) {
 func TestSafetyClasses(t *testing.T) {
 	for _, c := range Plugin().Capabilities {
 		switch c.ID {
-		case "http.get", "http.head", "http.status":
+		case "http.get", "http.head", "http.status", "http.watch":
 			if c.Safety != plugin.Read {
 				t.Errorf("%s should be read", c.ID)
 			}

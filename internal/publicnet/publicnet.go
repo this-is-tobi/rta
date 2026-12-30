@@ -342,9 +342,14 @@ type ownNetworkKey struct{}
 // it is in no agent's schema, and the bridge refuses it if one sends it — so
 // the only one who can ask is the person at the terminal, who is the operator.
 // It is asked for per call and never from the environment or a profile, which
-// would carry it to every URL a later call names. What stays refused is what
-// no service of one's own is on: link-local, where cloud metadata is, the
-// shared address space, and the reserved ranges.
+// would carry it to every URL a later call names. http.watch alone takes it
+// from the operator's configuration too, for a tile and a cron job, which have
+// nobody to ask. The key is one no other capability reads and is never read
+// over MCP, and it holds for whatever a call of http.watch at the terminal
+// asks: another list given with --urls or by a tile, and not only the one it
+// stands beside. What stays refused is what no service of one's own is on:
+// link-local, where cloud metadata is, the shared address space, and the
+// reserved ranges.
 //
 // It is read when an address is dialled, and a kept connection outlives the request it
 // was dialled for: a client that keeps its connections has one of its own for these.

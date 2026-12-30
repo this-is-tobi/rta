@@ -9,6 +9,7 @@
 package x509check
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"time"
@@ -66,6 +67,33 @@ func invalid(certs []*x509.Certificate, err error) string {
 		reason += " — " + hint
 	}
 	return reason
+}
+
+// Graded is the certificates of a presented chain, leaf first, that a client may refuse the
+// host for. A self-signed certificate past the leaf is a root the host sent along: whether it
+// is trusted is the client's store and its end is the store's to manage, so it does not grade
+// the host (a self-signed leaf still does: it is the target).
+func Graded(chain []*x509.Certificate) []*x509.Certificate {
+	var graded []*x509.Certificate
+	for i, c := range chain {
+		if i == 0 || !bytes.Equal(c.RawIssuer, c.RawSubject) {
+			graded = append(graded, c)
+		}
+	}
+	return graded
+}
+
+// EndsFirst is the certificate of a presented chain, leaf first, that ends first of those the
+// host is graded by, nil for an empty one. An intermediate two days from its end takes the
+// host down as surely as its own certificate.
+func EndsFirst(chain []*x509.Certificate) *x509.Certificate {
+	var first *x509.Certificate
+	for _, c := range Graded(chain) {
+		if first == nil || c.NotAfter.Before(first.NotAfter) {
+			first = c
+		}
+	}
+	return first
 }
 
 // Expiring reports whether notAfter falls inside the last stretch within of a

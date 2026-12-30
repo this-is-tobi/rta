@@ -47,6 +47,7 @@ var findable = []struct {
 	{"what is the thumbprint of this public key", []string{"codec_jwk"}},
 	{"what are the strange characters in this text", []string{"debug_ansi"}},
 	{"when does the ssl certificate of this site expire", []string{"cert_expiry"}},
+	{"are my websites up", []string{"http_watch"}},
 	{"which tls version does this server negotiate", []string{"cert_tls"}},
 	{"show the certificate chain a server presents", []string{"cert_chain"}},
 	{"does this domain have spf and dmarc set up", []string{"audit_mail"}},

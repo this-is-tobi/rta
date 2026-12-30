@@ -10,6 +10,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/this-is-tobi/rta/builtin/audit"
+	httpplugin "github.com/this-is-tobi/rta/builtin/http"
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/lockdown"
@@ -106,6 +107,32 @@ func TestARefusalSaysNothingOfTheNamespaceTheConfigurationNames(t *testing.T) {
 		if rec := lastRecord(t); !strings.Contains(rec.Reason, "payroll") {
 			t.Errorf("the record does not name the namespace: %q", rec.Reason)
 		}
+	}
+}
+
+// The list of http.watch is the one an operator writes private hosts into, and a grant on one
+// site of it tells no more of the others.
+func TestAnAgentIsNotToldTheSitesHttpWatchIsConfiguredWith(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	reg := registry.New()
+	if err := reg.Register(httpplugin.Plugin()); err != nil {
+		t.Fatal(err)
+	}
+	s := connectWith(t, reg, Options{Config: func(string) map[string]any {
+		return map[string]any{"watch": map[string]any{"urls": []any{privateSite, hookedSite}, "local-network": true}}
+	}})
+	first := refusalText(t, callTool(t, s, "http_watch", nil))
+	if !strings.Contains(first, "no active grant for http_watch on the operator's own configured urls") ||
+		strings.Contains(first, "vpn.corp") || strings.Contains(first, "192.168") {
+		t.Errorf("the agent is told %s", first)
+	}
+	issue(t, grant.Grant{Target: "http.watch", Scope: privateSite})
+	if text := refusalText(t, callTool(t, s, "http_watch", nil)); text != first {
+		t.Errorf("with a grant on one of the two the agent is told %s, want what it was told before", text)
+	}
+	text := refusalText(t, callTool(t, s, "http_watch", map[string]any{"urls": []any{"https://mine.example/"}}))
+	if !strings.Contains(text, "no active grant for http_watch https://mine.example/") || strings.Contains(text, "vpn.corp") {
+		t.Errorf("of its own address the agent is told %s", text)
 	}
 }
 
