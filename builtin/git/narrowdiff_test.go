@@ -506,26 +506,38 @@ func TestARowOfTheStatusCarriesThePathOfItsFile(t *testing.T) {
 	}
 }
 
-// enter on a commit opens its patch and enter on a changed file its diff, on the
-// lists by themselves and on the same lists inside the page of a repository.
-func TestTheListsOfGitOpenTheDiff(t *testing.T) {
+// enter on a commit opens its patch, enter on a changed file its diff and enter on a branch
+// its history, on the lists by themselves and on the same lists inside the page of a
+// repository.
+func TestTheListsOfGitOpenWhatTheirRowsAre(t *testing.T) {
 	type opens struct{ key, target, section string }
 	want := map[string][]opens{
 		"git.log":      {{"enter", "git.diff", ""}},
 		"git.blame":    {{"enter", "git.diff", ""}},
 		"git.status":   {{"enter", "git.diff", ""}},
-		"git.overview": {{"enter", "git.diff", "status"}, {"enter", "git.diff", "log"}},
+		"git.branches": {{"enter", "git.log", ""}},
+		"git.overview": {{"enter", "git.diff", "status"}, {"enter", "git.diff", "log"}, {"enter", "git.log", "branches"}},
 	}
 	for _, c := range Plugin().Capabilities {
 		var got []opens
 		for _, a := range c.Actions {
 			got = append(got, opens{a.Key, a.Target, a.Section})
+			if a.Target == "git.log" {
+				if a.Seed["path"] != plugin.FromPage || a.Seed["range"] != "Name" {
+					t.Errorf("%s: %s reads %v", c.ID, a.Label, a.Seed)
+				}
+				continue
+			}
 			byCommit := c.ID != "git.status" && a.Section != "status"
 			if read := a.Seed["commit"]; byCommit != (read == "Hash") {
 				t.Errorf("%s: %s reads the commit from %q", c.ID, a.Label, read)
 			}
 			if left := a.Seed["file"]; byCommit != (left == plugin.NoColumn) {
 				t.Errorf("%s: %s reads the file from %q", c.ID, a.Label, left)
+			}
+			// Of a commit or of a range, and never both.
+			if left := a.Seed["range"]; (c.ID == "git.log") != (left == plugin.NoColumn) {
+				t.Errorf("%s: %s reads the range from %q", c.ID, a.Label, left)
 			}
 		}
 		if !slices.Equal(got, want[c.ID]) {
