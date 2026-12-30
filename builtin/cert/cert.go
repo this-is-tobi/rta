@@ -1041,7 +1041,15 @@ func encodePEM(certs []*x509.Certificate) (string, *view.Error) {
 }
 
 func runExpiry(ctx context.Context, req plugin.Request) (view.View, error) {
-	targets := req.StringSlice("targets")
+	// Each target once, as the grant reads the list: one record of it is one host an agent
+	// may have dialled, and not one for each time the list repeats it.
+	var targets []string
+	listed := map[string]bool{}
+	for _, target := range req.StringSlice("targets") {
+		if !listed[target] {
+			listed[target], targets = true, append(targets, target)
+		}
+	}
 	within := req.Duration("warn-within")
 	timeout := dialTimeout(req)
 
