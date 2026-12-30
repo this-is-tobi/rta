@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/internal/testenv"
 )
 
 func TestOnlyAPublicAddressIsNotRefused(t *testing.T) {
@@ -319,5 +321,25 @@ func TestEachHopOfARedirectIsHeldToTheGuard(t *testing.T) {
 	}
 	if len(asked) != 1 || asked[0] != "http://93.184.216.34/start" {
 		t.Errorf("the proxy was asked for %q, want the first address alone", asked)
+	}
+}
+
+// A guard belongs to a call and so do the connections made under it: no other call may use
+// one, so none is of use once the call has ended.
+func TestTheConnectionsMadeUnderAGuardCloseWithTheirClient(t *testing.T) {
+	srv, left := testenv.Counted(t, stdhttp.HandlerFunc(func(stdhttp.ResponseWriter, *stdhttp.Request) {}))
+	guard := &Guard{
+		Refuses: func(stdnet.IP) bool { return false },
+		Proxy:   func(*stdhttp.Request) (*url.URL, error) { return nil, nil },
+	}
+	client := &stdhttp.Client{Transport: guard.RoundTripper()}
+	resp, err := client.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	client.CloseIdleConnections()
+	if n := left(); n != 0 {
+		t.Errorf("%d connections are left open", n)
 	}
 }

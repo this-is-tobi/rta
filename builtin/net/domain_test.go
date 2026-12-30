@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/publicnet"
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -25,12 +26,14 @@ type rdap struct {
 	header  map[string]http.Header
 	list    string
 	asked   []string
+	// left is how many connections to it are open.
+	left func() int
 }
 
 func newRDAP(t *testing.T) (*rdap, *registries) {
 	t.Helper()
 	r := &rdap{answers: map[string]string{}, status: map[string]int{}, header: map[string]http.Header{}}
-	r.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	r.Server, r.left = testenv.Counted(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.asked = append(r.asked, req.URL.Path)
 		if req.URL.Path == "/iana" {
 			fmt.Fprint(w, r.list)
@@ -50,7 +53,6 @@ func newRDAP(t *testing.T) (*rdap, *registries) {
 		}
 		fmt.Fprint(w, r.answers[name])
 	}))
-	t.Cleanup(r.Close)
 	r.list = `{"services":[[["com","org","uk","fr"],["` + r.URL + `/v1/"]],[["dev"],["` + r.URL + `/no-slash"]],` +
 		`[["kg"],["gopher://127.0.0.1/"]]]}`
 	return r, &registries{list: r.URL + "/iana", scheme: "http", unlisted: map[string]string{"io": r.URL + "/unlisted/"},
@@ -422,5 +424,15 @@ func TestARegistryIsAskedOverHTTPSAlone(t *testing.T) {
 	from := []*http.Request{hop("https://rdap.example/domain/example.com")}
 	if publicRegistries.client().CheckRedirect(hop("http://rdap.example/domain/example.com"), from) == nil {
 		t.Error("a redirect to plain http is followed")
+	}
+}
+
+// Each request to a registry has connections of its own, and closes them as it ends.
+func TestAskingAboutADomainLeavesNoConnectionOpen(t *testing.T) {
+	r, at := newRDAP(t)
+	r.domain("example.com", "")
+	askDomain(t, at, "example.com")
+	if n := r.left(); len(r.asked) != 2 || n != 0 {
+		t.Errorf("asked %q, and %d connections are left open", r.asked, n)
 	}
 }

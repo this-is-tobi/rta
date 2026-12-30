@@ -9,6 +9,7 @@ package image
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -137,6 +138,8 @@ var public = source{guard: &publicnet.Guard{}}
 // Every connection goes through the guard, the token's and a redirect's too. The name in
 // a grant says which registry; the registry says where the rest is, and an address inside
 // the network this runs in is no answer to that from a stranger.
+//
+// The connections are the call's, as the guard is, and end with it.
 func (s source) client(ctx context.Context, req plugin.Request) (context.Context, context.CancelFunc, *oci.Client) {
 	ctx, cancel := noanswer.WithTimeout(ctx, req.Duration("timeout"))
 	// Never over MCP, whatever arrived: the input is Local and the bridge refuses it
@@ -144,9 +147,13 @@ func (s source) client(ctx context.Context, req plugin.Request) (context.Context
 	if req.Bool(unanswered.LocalNetwork().Name) && req.Surface() != plugin.SurfaceMCP {
 		ctx = publicnet.WithOwnNetwork(ctx)
 	}
-	sf := req.Surface()
-	return ctx, cancel, &oci.Client{
-		Code: codeRegistry, Input: "ref", Scheme: s.scheme, Transport: s.guard.RoundTripper(),
+	sf, through := req.Surface(), s.guard.RoundTripper()
+	end := func() {
+		cancel()
+		(&http.Client{Transport: through}).CloseIdleConnections()
+	}
+	return ctx, end, &oci.Client{
+		Code: codeRegistry, Input: "ref", Scheme: s.scheme, Transport: through,
 		Unanswered: func(asked string, err error) *view.Error {
 			err = noanswer.Cause(ctx, "", err)
 			said := redirect.Cause(asked, err)

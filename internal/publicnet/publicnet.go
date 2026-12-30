@@ -520,6 +520,11 @@ func (g *Guard) Transport() *stdhttp.Transport {
 // RoundTripper is Transport with both asked of each request it is given, the hops of a
 // redirect among them: for a client that follows one, whose next address is the answer's
 // to choose.
+//
+// It has the connections of whoever asked for it and is shared with nobody, so a client made
+// for one call closes them as the call ends (http.Client.CloseIdleConnections): left alone
+// they stay open for a minute and a half, and a server that answers agents makes one such
+// client a call.
 func (g *Guard) RoundTripper() stdhttp.RoundTripper { return guarded{g, g.Transport()} }
 
 type guarded struct {
@@ -533,3 +538,7 @@ func (t guarded) RoundTrip(r *stdhttp.Request) (*stdhttp.Response, error) {
 	}
 	return t.next.RoundTrip(t.ThroughProxy(r))
 }
+
+// CloseIdleConnections is what http.Client asks its transport for by this name, and does
+// nothing where there is none.
+func (t guarded) CloseIdleConnections() { t.next.CloseIdleConnections() }

@@ -173,6 +173,7 @@ func runWeb(ctx context.Context, req plugin.Request) (view.View, error) {
 		CheckRedirect: followSameHost(u),
 		Transport:     newInspector(),
 	}
+	defer client.CloseIdleConnections()
 	httpReq, err := stdhttp.NewRequestWithContext(ctx, stdhttp.MethodGet, target, nil)
 	if err != nil {
 		return nil, view.Errorf("audit.web.request", "building request: %v", err)
@@ -257,6 +258,13 @@ func newInspector() inspector {
 	// host's own handshake runs inside it, under the inspection settings.
 	proxied.DialTLSContext = (&tls.Dialer{Config: proxyTLS}).DialContext
 	return inspector{direct: inspectionTransport(), proxied: proxied}
+}
+
+// CloseIdleConnections is what http.Client asks its transport for by this name: an inspector
+// is one audit's.
+func (i inspector) CloseIdleConnections() {
+	i.direct.CloseIdleConnections()
+	i.proxied.CloseIdleConnections()
 }
 
 func (i inspector) RoundTrip(req *stdhttp.Request) (*stdhttp.Response, error) {
