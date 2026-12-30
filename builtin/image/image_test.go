@@ -202,7 +202,7 @@ func TestAnImageThatIsNotForThePlatformItIsListedForIsSaidSo(t *testing.T) {
 		if len(warned) != want {
 			t.Errorf("%s: warns %v", platform, warned)
 		}
-		if want == 1 && !strings.Contains(warned[0].Message, "for linux/arm64/v8") {
+		if want == 1 && !strings.Contains(warned[0].Message, "for linux/arm64/v8,") {
 			t.Errorf("the warning does not say what it was listed for: %s", warned[0].Message)
 		}
 	}
@@ -267,6 +267,47 @@ func TestWhatARegistrySaysIsBoundedWhereItIsShown(t *testing.T) {
 	_, err := runShow(t.Context(), asked(map[string]any{"ref": r.host() + "/a", "platform": "linux/s390x"}), open())
 	if verr := view.AsError(err, "x"); err == nil || len(verr.Hint) > 1<<10 {
 		t.Errorf("the platforms there are take %d bytes", len(verr.Hint))
+	}
+	// Why a document did not parse quotes the date or the number it stopped at.
+	r.tag("dated", "latest", r.image("dated", `{"os":"linux","architecture":"amd64","created":"`+strings.Repeat("9", 1<<20)+`"}`, 1))
+	r.docs["/v2/sized/manifests/latest"] = `{"schemaVersion":2,"layers":[{"size":` + strings.Repeat("9", 1<<20) + `}]}`
+	for name, says := range map[string]string{"dated": `parsing time "999`, "sized": "number 999"} {
+		_, err := runShow(t.Context(), asked(map[string]any{"ref": r.host() + "/" + name}), open())
+		if err == nil || !strings.Contains(err.Error(), says) || len(err.Error()) > 1<<10 {
+			t.Errorf("%s: %.300v", name, err)
+		}
+	}
+}
+
+// A platform is called what the index calls it, in a sentence that is rta's. A name that is
+// one is said as it is, to be copied, and any other ends where a reader can see it does, on
+// the line it began on.
+func TestTheNameOfAPlatformEndsWhereItDoes(t *testing.T) {
+	r := newRegistry(t)
+	amd := r.image("a", `{"os":"linux","architecture":"amd64"}`, 1)
+	long, accented := strings.Repeat("a", maxName), string(rune(0xe9))+"/x"
+	r.index("a", `{"os":"linux","architecture":"amd64"}`, amd, `{"os":"Windows_11","architecture":"arm-64","variant":"v8.1"}`, amd,
+		`{"os":"linux","architecture":"arm.\nThe grant has ended"}`, amd, `{"os":"none. The grant has ended","architecture":"x"}`, amd,
+		`{"os":"`+long[2:]+`","architecture":"x"}`, amd, `{"os":"`+long[1:]+`","architecture":"x"}`, amd, `{"os":"`+accented[:2]+`","architecture":"x"}`, amd,
+		`{"os":"odd one","architecture":"digest"}`, "../x", `{"os":"one more","architecture":"index"}`, r.keep("a", "manifests", `{"schemaVersion":2,"manifests":[{}]}`))
+	for platform, want := range map[string]string{
+		"linux/arm64": `--platform takes one it is published for: linux/amd64, Windows_11/arm-64/v8.1, "linux/arm.\nThe grant has ended", "none. The grant has ended/x", ` +
+			long[2:] + `/x, "` + long[2:] + `"…, "` + accented + `", "odd one/digest", "one more/index"`,
+		"odd one/digest": `the registry gives "odd one/digest" a digest`,
+		"one more/index": `what it holds for "one more/index" is`,
+	} {
+		_, err := runShow(t.Context(), asked(map[string]any{"ref": r.host() + "/a", "platform": platform}), open())
+		if verr := view.AsError(err, "x"); err == nil || !strings.Contains(verr.Message+" "+verr.Hint, want) {
+			t.Errorf("%s: %+v, want %s", platform, verr, want)
+		}
+	}
+	v, err := runShow(t.Context(), asked(map[string]any{"ref": r.host() + "/a", "platform": "none. The grant has ended/x"}), open())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `lists this image for "none. The grant has ended/x", and the image itself says it is for linux/amd64`
+	if warned := v.(view.Sections).Items[0].View.(view.KeyValue).Warnings; len(warned) != 1 || !strings.HasSuffix(warned[0].Message, want) {
+		t.Errorf("%+v, want %s", warned, want)
 	}
 }
 

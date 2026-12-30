@@ -293,7 +293,7 @@ func detailedWeb(ctx context.Context, req plugin.Request, r *findings.Report, re
 		pairs = append(pairs, view.Pair{Key: "tls", Value: tls.VersionName(resp.TLS.Version) +
 			" · " + tls.CipherSuiteName(resp.TLS.CipherSuite)})
 	}
-	pairs = append(pairs, view.Pair{Key: "status", Value: resp.Status})
+	pairs = append(pairs, view.Pair{Key: "status", Value: redirect.StatusLine(resp)})
 	// What one request cannot answer, and what does — the plugin-wide
 	// convention, see deeper.go. On the detail page rather than the compact
 	// table: the page is what somebody opens because the summary was not

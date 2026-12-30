@@ -983,3 +983,24 @@ func TestAURLIsSaidBackWithoutWhatSignsIn(t *testing.T) {
 		t.Errorf("an address that is not public: %v, want %s", blocked, want)
 	}
 }
+
+// The words beside a status are the server's, and a line of the answer is a line of it.
+func TestAStatusIsCutToALine(t *testing.T) {
+	srv := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, _ *stdhttp.Request) {
+		conn, _, err := stdhttp.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		fmt.Fprintf(conn, "HTTP/1.1 520 %s\r\nContent-Length: 0\r\n\r\n", strings.Repeat("A", 1<<20))
+	}))
+	defer srv.Close()
+	v, err := doRequest(t.Context(), "GET", req(map[string]any{"url": srv.URL}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pairsOf(t, v)["status"]; !strings.HasPrefix(got, `520 "AAA`) || len(got) > 200 {
+		t.Errorf("a status of %d bytes: %.200s", len(got), got)
+	}
+}

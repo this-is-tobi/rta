@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -241,5 +242,36 @@ func TestAnAddressIsAnotherByItsSchemeItsHostOrItsPort(t *testing.T) {
 		if got := Elsewhere(tc.asked, tc.last); got != tc.want {
 			t.Errorf("%s, then %s: %q, want %q", tc.asked, tc.last, got, tc.want)
 		}
+	}
+}
+
+// What stands beside the number of a status is the server's to write. The words that belong to
+// the number are said as they are, and any other ends where a reader can see it does.
+func TestTheWordsOfAStatusAreTheServersOwn(t *testing.T) {
+	for sent, want := range map[string]string{
+		"404 Not Found":         "404 Not Found",
+		"404 NOT FOUND":         "404 Not Found",
+		"404":                   "404 Not Found",
+		"404 ":                  "404 Not Found",
+		"520 ":                  "520",
+		"520 Web Server Down":   `520 "Web Server Down"`,
+		"404 The grant is over": `404 "The grant is over"`,
+	} {
+		code, err := strconv.Atoi(sent[:3])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := StatusLine(&http.Response{StatusCode: code, Status: sent}); got != want {
+			t.Errorf("%q is said as %s, want %s", sent, got, want)
+		}
+	}
+	at, err := url.Parse("https://blobs.example/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := &http.Response{StatusCode: 500, Status: "500 " + strings.Repeat("A", 1<<20), Request: &http.Request{URL: at}}
+	got := Status("https://registry.example/x", long)
+	if len(got) > 300 || !strings.HasPrefix(got, `redirected to https://blobs.example: 500 "AAA`) || !strings.HasSuffix(got, `"…`) {
+		t.Errorf("%d bytes: %.200s", len(got), got)
 	}
 }

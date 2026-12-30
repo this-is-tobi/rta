@@ -27,7 +27,10 @@ import (
 	"net/textproto"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/this-is-tobi/rta/internal/textclean"
 )
 
 // maxHops is net/http's own bound, kept: a download may be redirected a few
@@ -141,7 +144,24 @@ func Elsewhere(asked, last string) string {
 // Status is the status a request for asked ended with, after the host that gave
 // it when a redirect was followed to another one: an asset and a blob are served
 // from one by design, and the status read as the first host's.
-func Status(asked string, resp *http.Response) string { return sentTo(asked, resp) + resp.Status }
+func Status(asked string, resp *http.Response) string { return sentTo(asked, resp) + StatusLine(resp) }
+
+// maxWords is how much is shown of the words a server puts beside a status, in cells.
+const maxWords = 80
+
+// StatusLine is the status of resp: its number, and the words that belong to it.
+//
+// **Those beside it in the answer are the server's to choose**, as many as it likes, and bare
+// they went on as the sentence they were quoted in. So any that are not the number's own are
+// in quotation marks, and cut to a line.
+func StatusLine(resp *http.Response) string {
+	code, own := strconv.Itoa(resp.StatusCode), http.StatusText(resp.StatusCode)
+	said := strings.TrimSpace(strings.TrimPrefix(resp.Status, code))
+	if said == "" || strings.EqualFold(said, own) {
+		return strings.TrimSpace(code + " " + own)
+	}
+	return code + " " + textclean.Quoted(said, maxWords)
+}
 
 // sentTo is the clause that names the host resp came from, "" when it is the one
 // that was asked.

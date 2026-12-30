@@ -733,7 +733,7 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 	}
 
 	pairs := []view.Pair{
-		{Key: "status", Value: resp.Status, Status: statusGrade(resp.StatusCode)},
+		{Key: "status", Value: redirect.StatusLine(resp), Status: statusGrade(resp.StatusCode)},
 		{Key: "time", Value: total.Round(time.Millisecond).String()},
 	}
 	if loc := resp.Header.Get("Location"); loc != "" {
