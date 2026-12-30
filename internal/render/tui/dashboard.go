@@ -114,6 +114,8 @@ type tile struct {
 	err     *view.Error
 	// asks is the question the tile asks, which is what it is known by (Model.ask).
 	asks question
+	// keptAs is what its last answer is kept under, "" for one that keeps none (keptUnder).
+	keptAs string
 	// from is whose answer view or err is: asks.of as it was when they were asked for.
 	// The tile keeps them across a switch, until the new environment has answered, and
 	// this is what tells the two apart.
@@ -1503,7 +1505,7 @@ func refreshTiles(tiles []tile, gen int, pluginCfg PluginConfig,
 			answer := run().(tileMsg)
 			answer.fired = now
 			if t.cap.Keep && answer.err == nil && answer.v != nil {
-				lastanswer.Write(t.asks.kept(), answer.v, now)
+				lastanswer.Write(t.keptAs, answer.v, now)
 			}
 			return answer
 		})

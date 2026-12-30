@@ -1147,8 +1147,8 @@ type Capability struct {
 	// For an answer about what the inputs and the configuration name and nothing else,
 	// since those are what the host knows it by. One that reads the current folder, as
 	// audit.deps does, or kubectl's current context would be shown again by a dashboard
-	// opened in another. Refused without such a pace, and on a capability that is not
-	// Read.
+	// opened in another. Refused without such a pace, on a capability that is not Read, and
+	// beside an input the checkout fills (Field.Checkout).
 	Keep bool
 }
 

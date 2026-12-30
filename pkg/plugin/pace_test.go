@@ -73,6 +73,12 @@ func TestKeepIsForASlowRead(t *testing.T) {
 	for says, change := range map[string]func(*Capability){
 		"only a view is shown again": func(c *Capability) { c.Safety = Write },
 		"of 1h0m0s or more":          func(c *Capability) { c.Refresh = SlowPace - time.Second },
+		"opened in another folder": func(c *Capability) {
+			c.Inputs = []Field{
+				{Name: "repo", Type: String, Config: "repo", Checkout: CheckoutRepo, Help: "repo"},
+				{Name: "url", Type: String, Default: "https://git.example", Config: "url", Local: true, Endpoint: EndpointURL, Help: "url"},
+			}
+		},
 	} {
 		if err := slow(change); err == nil || !strings.Contains(err.Error(), says) {
 			t.Errorf("%s: %v", says, err)

@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/clock"
+	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/lastanswer"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/measure"
@@ -88,11 +89,26 @@ func deferSlowLaunches(tiles []tile, now time.Time) {
 	}
 }
 
-// kept is what the tile's last answer is kept under between two starts: the question it
-// asks, without the count that tells two tiles asking the same apart, which one answer
-// serves.
-func (q question) kept() string {
-	return fmt.Sprintf("%q %q %q %q", q.tile, q.of.env, q.of.conn, q.of.section)
+// keptUnder is what the last answer of a tile of c is kept under between two starts: the
+// question it asks, without the count that tells two tiles asking the same apart, which one
+// answer serves, and what gave the answer.
+//
+// **Another build is asked again.** An upgrade is where a wrong answer is put right, and the
+// tile went on showing the wrong one until its pace had passed, a day for some.
+//
+// **So is a plugin whose login was agreed to or taken back.** What it read with the login is
+// not what it reads without, and a dashboard opened after `rta logout` showed it.
+func (m Model) keptUnder(c plugin.Capability, q question, cfg config.Config) string {
+	ns := plugin.Namespace(c.ID)
+	origin, _ := m.reg.Origin(ns)
+	build, logins := origin.Digest, ""
+	if !origin.External() {
+		build = m.version
+	}
+	if program, _ := plugin.LoginProgram(ns); program != "" {
+		logins = fmt.Sprintf("%q", cfg.Logins)
+	}
+	return fmt.Sprintf("%q %q %q %q %q %q", q.tile, q.of.env, q.of.conn, q.of.section, build, logins)
 }
 
 // recall gives each tile that has nothing to show the answer an earlier run of the TUI kept
@@ -105,7 +121,7 @@ func (m *Model) recall(tiles []tile, now time.Time) {
 		if !t.cap.Keep || t.cap.Run == nil || t.withRefused != nil || t.answered() || !t.lastFired.IsZero() {
 			continue
 		}
-		v, at, ok := lastanswer.Read(t.asks.kept(), now)
+		v, at, ok := lastanswer.Read(t.keptAs, now)
 		if !ok {
 			continue
 		}

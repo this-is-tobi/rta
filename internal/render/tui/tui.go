@@ -457,6 +457,8 @@ type Model struct {
 	ownWrite bool
 	// turning is the page that has been asked for from the one on screen (pageturn.go).
 	turning pageTurn
+	// version is the rta that runs (WithVersion).
+	version string
 }
 
 // Option adjusts a Model at construction. Variadic so that the many call
@@ -470,6 +472,12 @@ func WithView(view string) Option {
 		m.view = view
 		m.dashOnDisk = dashStamp(view, m.dash)
 	}
+}
+
+// WithVersion says which rta this is, which an answer of a built-in kept on the disk is held
+// to (keptUnder).
+func WithVersion(version string) Option {
+	return func(m *Model) { m.version = version }
 }
 
 // WithNoColor is --no-color. The program reads NO_COLOR and TERM from the

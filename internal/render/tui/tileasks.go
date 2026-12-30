@@ -89,6 +89,9 @@ func (m Model) ask(tiles []tile, cfg config.Config) {
 		key := rawKey(*t)
 		t.asks = question{tile: key, nth: twins[key], of: m.subjectOf(t.cap, t.profile, m.active, cfg)}
 		twins[key]++
+		if t.cap.Keep {
+			t.keptAs = m.keptUnder(t.cap, t.asks, cfg)
+		}
 	}
 }
 
