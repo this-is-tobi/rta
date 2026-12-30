@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.96.0](https://github.com/this-is-tobi/rta/compare/v0.95.0...v0.96.0) (2026-12-30)
+
+
+### Features
+
+* **http:** http watch says which of a list of sites are up ([277f2d7](https://github.com/this-is-tobi/rta/commit/277f2d73401bb035eb341e52140137c6433a24fb))
+* **tui:** a dashboard tile can ask for its inputs on enter ([1fd2c95](https://github.com/this-is-tobi/rta/commit/1fd2c951b558ddab53ae321d110e35a074e17dc2))
+* **tui:** tiles fold evenly on a narrower terminal, and fill the blank under them ([d956eae](https://github.com/this-is-tobi/rta/commit/d956eae56b8c2cdea31d968fdc084c4ffdf9937b))
+
+
+### Bug Fixes
+
+* **cert:** cert expiry asks a host that is listed twice once ([a16fd7d](https://github.com/this-is-tobi/rta/commit/a16fd7d9bf90ed41d9e1493f3a69771a54e1f021))
+* **http:** a connection made with --local-network is not reused by a call without it ([7f57f13](https://github.com/this-is-tobi/rta/commit/7f57f13743da8b38f6e2d5802c240b44b91de149))
+* **mcp:** a refusal does not read a record of the operator's configuration back to the agent ([bfb0a57](https://github.com/this-is-tobi/rta/commit/bfb0a57fcd3ab2c1cfeff88d137919f22466f5ac))
+* **tui:** the head of a tile says what is wrong and not how many there are ([2b41049](https://github.com/this-is-tobi/rta/commit/2b4104969748b0676281eb9211d31b1bf2f6d0db))
+
 ## [0.95.0](https://github.com/this-is-tobi/rta/compare/v0.94.0...v0.95.0) (2026-12-30)
 
 
