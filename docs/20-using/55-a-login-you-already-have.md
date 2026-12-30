@@ -26,6 +26,10 @@ Let your calls of github to github.com act with gh's login? [y/N]
 
 With nobody at a terminal to ask, the command is refused, and `--yes` answers for a script that sets a machine up. `--dry-run` says all of it and writes nothing.
 
+## From the TUI
+
+A tile or a page of the two plugins that was read signed out offers `I sign in`, where the program is on the machine. It asks the same question, with the account and what its login may do in it, and starts on `Cancel`. A yes writes the same line, and what was read signed out is read again. A call that changes something is not sent again by it: `r` on its page does that. There is no yes in the first moments after the question comes up, nor in a window too small to show all of it. An answer with a token of its own, or one that came through a profile, does not offer it.
+
 ## What it writes
 
 One line of your config, and no credential. The plugin is named with the build you have, as [a section under `plugins:`](./22-your-config-file.md) is, and the value is the servers you said yes to:

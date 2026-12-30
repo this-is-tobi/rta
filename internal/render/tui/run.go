@@ -633,6 +633,7 @@ func runWithRows(ctx context.Context, seq int, c plugin.Capability, values map[s
 		if detailed {
 			req = req.With(map[string]any{"detail": true})
 		}
+		offer := cfg.offer(c, inputs)
 		start := time.Now()
 		v, err := c.Run(ctx, req)
 		if err == nil && detailed && !dryRun {
@@ -647,7 +648,7 @@ func runWithRows(ctx context.Context, seq int, c plugin.Capability, values map[s
 			return previewMsg{cap: c, view: v, pictures: picture.ReadAll(v), err: verr, elapsed: elapsed, seq: seq}
 		}
 		if err != nil {
-			return resultMsg{cap: c, elapsed: elapsed, err: view.AsError(err, c.ID+".failed"), seq: seq, via: via}
+			return resultMsg{cap: c, elapsed: elapsed, err: view.AsError(err, c.ID+".failed"), seq: seq, via: via, offer: offer}
 		}
 		// Remembered after it worked, from what the form collected rather than
 		// from the resolved request — see internal/recent. Tile refreshes do
@@ -656,7 +657,7 @@ func runWithRows(ctx context.Context, seq int, c plugin.Capability, values map[s
 		recent.Record(plugin.SurfaceTUI, c, profileName, collected)
 		return resultMsg{
 			cap: c, view: v, pictures: picture.ReadAll(v), elapsed: elapsed, seq: seq, via: via,
-			pageOf: pageOf(c, req), checkout: checkoutGave(c, inputs),
+			pageOf: pageOf(c, req), checkout: checkoutGave(c, inputs), offer: offer,
 		}
 	}
 }

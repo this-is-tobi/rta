@@ -181,6 +181,12 @@ var (
 		display: "U", keys: []string{"U"}, label: "unlock store", rank: rankExtra, group: groupAct,
 		detail: "open the encrypted store for this session",
 	}
+	// The login gh or glab holds, for what was read signed out (signin.go). A plugin may
+	// bind the letter, and where the screen has its key it is that one's.
+	bindSignIn = binding{
+		display: "I", keys: []string{"I"}, label: "sign in", rank: rankAction, group: groupAct,
+		detail: "act with the login gh or glab holds", words: []string{"login", "token", "account", "anonymous"},
+	}
 	bindPlugin = binding{
 		display: "p", keys: []string{"p"}, label: "plugins", rank: rankExtra, group: groupOpen,
 		detail: "installed, and what they show",

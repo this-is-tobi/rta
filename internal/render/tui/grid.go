@@ -815,6 +815,9 @@ func (m Model) dashFooterItems() []hintItem {
 		if t.deferred(time.Now()) {
 			items = append(items, leads(labelled(bindRerun, "run")))
 		}
+		if o := m.signInHere(); o != nil {
+			items = append(items, signInItem(o))
+		}
 		if t.withdraws() {
 			for i, h := range own {
 				if h.display == bindHide.display {

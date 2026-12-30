@@ -133,5 +133,5 @@ func (t *tile) takeOver(prev tile) {
 		return
 	}
 	t.view, t.err, t.from, t.refused = prev.view, prev.err, prev.from, prev.refused
-	t.checkout = prev.checkout
+	t.checkout, t.offer = prev.checkout, prev.offer
 }
