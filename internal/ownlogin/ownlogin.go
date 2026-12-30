@@ -65,25 +65,11 @@ func Add(ctx context.Context, load func() (config.Config, error), pins plugincon
 // a login could be for is a call made as it always was, signed out.
 func For(load func() (config.Config, error), pins pluginconf.Pins, c plugin.Capability, in plugin.Inputs,
 ) (Agreed, *view.Error) {
-	ns := plugin.Namespace(c.ID)
-	program, input := plugin.LoginProgram(ns)
-	if program == "" || pins == nil {
-		return Agreed{}, nil
-	}
-	in.Login = plugin.Login{Program: program}
-	values := plugin.Resolve(c, in)
-	if plugin.Sources(c, in)[input].Layer != plugin.LayerLogin {
-		return Agreed{}, nil
-	}
-	// A build of `rta plugin dev` is what nobody has agreed anything about, whether
-	// or not an installed copy was displaced for it (plugin.Inputs.HoldAmbient).
-	if o, known := pins.Origin(ns); !known || o.Dev {
-		return Agreed{}, nil
-	}
-	server, ok := login.ServerOf(c, values)
+	program, server, values, ok := couldFill(pins, c, in)
 	if !ok {
 		return Agreed{}, nil
 	}
+	ns := plugin.Namespace(c.ID)
 	cfg, err := load()
 	if err != nil {
 		// Whether a login was agreed for this server is in the file, so it is not known,
@@ -110,4 +96,28 @@ func For(load func() (config.Config, error), pins pluginconf.Pins, c plugin.Capa
 			WithHint("leave `tls-server-name` out, or name the server the login is for in the address")
 	}
 	return Agreed{Program: program, Server: server}, nil
+}
+
+// couldFill is the login that could fill a call, whether or not anybody agreed to it: the
+// program that holds it, the server the call goes to, and the values the call would have.
+// False where something over the login answers its input, and where the call's server is
+// none a login could be for.
+func couldFill(pins pluginconf.Pins, c plugin.Capability, in plugin.Inputs) (program, server string, values map[string]any, ok bool) {
+	ns := plugin.Namespace(c.ID)
+	program, input := plugin.LoginProgram(ns)
+	if program == "" || pins == nil {
+		return "", "", nil, false
+	}
+	in.Login = plugin.Login{Program: program}
+	values = plugin.Resolve(c, in)
+	if plugin.Sources(c, in)[input].Layer != plugin.LayerLogin {
+		return "", "", nil, false
+	}
+	// A build of `rta plugin dev` is what nobody has agreed anything about, whether
+	// or not an installed copy was displaced for it (plugin.Inputs.HoldAmbient).
+	if o, known := pins.Origin(ns); !known || o.Dev {
+		return "", "", nil, false
+	}
+	server, ok = login.ServerOf(c, values)
+	return program, server, values, ok
 }

@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"strings"
 
@@ -10,6 +9,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/login"
+	"github.com/this-is-tobi/rta/internal/ownlogin"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/cli"
@@ -205,22 +205,18 @@ func loginOn(cmd *cobra.Command, ns, host string, opts *globalOpts) (view.View, 
 	if err != nil {
 		return nil, view.AsError(err, "core.login.config")
 	}
-	heading := loginHeading(cfg, ns, o)
-	line, agreed, verr := agreeTo(cfg, heading, server)
+	a, verr := ownlogin.Propose(ctx, cfg, ns, o, server)
 	if verr != nil {
 		return nil, verr
 	}
-	if _, verr := login.Token(ctx, ns, server); verr != nil {
-		return nil, verr
-	}
-	if agreed {
+	if a.Already {
 		return view.KeyValue{Pairs: []view.Pair{{Key: "unchanged", Value: "your calls of " + ns + " to " + server + " act with " +
 			program + "'s login already"}}}, nil
 	}
 
-	pairs := loginPairs(ctx, ns, program, server)
+	pairs := loginPairs(a)
 	writes := func(key string) view.Pair {
-		return view.Pair{Key: key, Value: "logins." + heading + ": " + strings.Join(line, ", ") + " in " + config.Where("logins", heading)}
+		return view.Pair{Key: key, Value: "logins." + a.Heading + ": " + strings.Join(a.Line, ", ") + " in " + config.Where("logins", a.Heading)}
 	}
 	back := view.Pair{Key: "to take it back", Value: "`rta logout " + ns + "`"}
 	if opts.dryRun {
@@ -238,21 +234,7 @@ func loginOn(cmd *cobra.Command, ns, host string, opts *globalOpts) (view.View, 
 			return nil, view.Errorf(codeDeclined, "not confirmed")
 		}
 	}
-	if err := config.Mutate(func(cfg config.Config) (config.Config, bool) {
-		// The file as it is now, which the question may have stood over for a while.
-		heading = loginHeading(cfg, ns, o)
-		if line, agreed, verr = agreeTo(cfg, heading, server); verr != nil || agreed {
-			return cfg, false
-		}
-		if cfg.Logins == nil {
-			cfg.Logins = map[string][]string{}
-		}
-		cfg.Logins[heading] = line
-		return cfg, true
-	}); err != nil {
-		return nil, view.AsError(err, "core.config.write")
-	}
-	if verr != nil {
+	if a, verr = a.Agree(); verr != nil {
 		return nil, verr
 	}
 	return view.KeyValue{Pairs: append(pairs, writes("wrote"), back)}, nil
@@ -277,57 +259,22 @@ func loginOrigin(ns string) (registry.Origin, *view.Error) {
 	return o, nil
 }
 
-// loginHeading is the heading the installed build of ns has in cfg, or gets. A line pinned
-// to a longer start of its digest is that build's, as a call takes it (pluginconf), and a
-// second line beside it would be of one build twice.
-func loginHeading(cfg config.Config, ns string, o registry.Origin) string {
-	if !o.External() {
-		return ns
-	}
-	for _, stated := range slices.Sorted(maps.Keys(cfg.Logins)) {
-		if of, pin, _ := strings.Cut(stated, "@"); of == ns && len(pin) >= registry.MinPinLen && strings.HasPrefix(o.Digest, pin) {
-			return stated
-		}
-	}
-	return ns + "@" + o.Short()
-}
-
-// agreeTo is what heading's line reads with server on it, and whether it does already.
-//
-// A line of the plugin's for another build is refused and not added to: written beside
-// it, the file would hold two answers to which servers were agreed to, and it was the
-// other build they were agreed for.
-func agreeTo(cfg config.Config, heading, server string) (line []string, agreed bool, verr *view.Error) {
-	ns := config.PluginNamespace(heading)
-	for stated := range cfg.Logins {
-		if config.PluginNamespace(stated) == ns && stated != heading {
-			return nil, false, view.Errorf("core.login.unapplied", "`logins.%s` is agreed for another build of %s", stated, ns).
-				WithHint("`rta config repin --plugin " + ns + "` points it at the installed one, and `rta logout " + ns + "` takes it back")
-		}
-	}
-	line = cfg.Logins[heading]
-	if slices.Contains(line, server) {
-		return line, true, nil
-	}
-	return append(slices.Clone(line), server), false, nil
-}
-
 // loginPairs is what a yes gives: who, where, what that login may do, and to whom.
-func loginPairs(ctx context.Context, ns, program, server string) []view.Pair {
-	who := program + "'s login on " + server
-	if name := login.Who(ctx, ns, server); name != "" {
-		who = program + "'s login, " + name + " on " + server
+func loginPairs(a ownlogin.Agreement) []view.Pair {
+	who := a.Program + "'s login on " + a.Server
+	if a.Who != "" {
+		who = a.Program + "'s login, " + a.Who + " on " + a.Server
 	}
-	may := program + " does not say: whatever that login may do"
-	if scopes := login.May(ctx, ns, server); len(scopes) > 0 {
-		may = strings.Join(scopes, ", ")
+	may := a.Program + " does not say: whatever that login may do"
+	if len(a.May) > 0 {
+		may = strings.Join(a.May, ", ")
 	}
 	return []view.Pair{
 		{Key: "act with", Value: who},
 		{Key: "which may", Value: may},
-		{Key: "used for", Value: "your own calls of " + ns + " to " + server + ", on the command line and in the TUI"},
-		{Key: "the token", Value: "asked of " + program + " at each call, and kept nowhere"},
-		{Key: "an agent", Value: "gets none of it: that takes a profile with `login:" + program + "` and a grant for it"},
+		{Key: "used for", Value: "your own calls of " + a.Plugin + " to " + a.Server + ", on the command line and in the TUI"},
+		{Key: "the token", Value: "asked of " + a.Program + " at each call, and kept nowhere"},
+		{Key: "an agent", Value: "gets none of it: that takes a profile with `login:" + a.Program + "` and a grant for it"},
 	}
 }
 
