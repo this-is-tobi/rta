@@ -55,7 +55,7 @@ func TestATilesHeadGivesUpItsPartsInOrder(t *testing.T) {
 	long.profile = "staging-eu-west-1"
 	at := stampOf(failed)
 	pulls := tile{cap: plugin.Capability{ID: "forge.pr.list", Title: "Pull requests", Inputs: []plugin.Field{{Name: "repo", Type: plugin.String},
-		{Name: "draft", Type: plugin.Bool}, {Name: "label", Type: plugin.StringSlice}, {Name: "token", Type: plugin.Secret}}},
+		{Name: "draft", Type: plugin.Bool}, {Name: "label", Type: plugin.StringSlice}, {Name: "limit", Type: plugin.Int}, {Name: "token", Type: plugin.Secret}}},
 		values: map[string]any{"repo": "acme/billing", "token": "hunter2"}, view: statusTable([]string{"a", "failed"})}
 	pinned := pulls
 	pinned.profile = "staging"
@@ -63,8 +63,18 @@ func TestATilesHeadGivesUpItsPartsInOrder(t *testing.T) {
 	many.values = map[string]any{"draft": true, "label": []string{"security", "dependencies", "documentation"}}
 	deep := pulls
 	deep.values = map[string]any{"repo": "acme-corporation/platform-services/billing-web"}
+	draft := pulls
+	draft.values = map[string]any{"repo": "acme/billing", "draft": true}
+	deepFine := deep
+	deepFine.view = nil
+	named := deepFine
+	named.values = map[string]any{"repo": "acme/the-billing-service-of-2026"}
+	folder := deepFine
+	folder.values = map[string]any{"repo": "acme-corporation/platform-services/billing-web/"}
 	bare := deep
 	bare.cap.Title, bare.view = "", nil
+	capped := pulls
+	capped.values = map[string]any{"limit": 50}
 	stale := keptSince(pulls, pulls.view, true)
 	fine := pulls
 	fine.view = nil
@@ -103,16 +113,28 @@ func TestATilesHeadGivesUpItsPartsInOrder(t *testing.T) {
 		{"an old answer without its title", old, 38, "● pg.overview  staging", "@"},
 
 		{"what its entry asks about", pulls, 72, "● Pull requests  forge.pr.list  repo acme/billing", "failed"},
-		{"which outlives the title", pulls, 60, "● forge.pr.list  repo acme/billing", "failed"},
+		{"without the name of its input beside a title", pulls, 60, "● Pull requests  forge.pr.list  acme/billing", "failed"},
+		{"which it outlives", pulls, 52, "● forge.pr.list  repo acme/billing", "failed"},
 		{"and the word", pulls, 42, "● forge.pr.list  repo acme/billing", ""},
-		{"but not when the answer was current", stale, 42, "● forge.pr.list", "@ · failed"},
-		{"and goes before the id", pulls, 38, "● forge.pr.list", "failed"},
+		{"and is the shorter for", pulls, 38, "● forge.pr.list  acme/billing", ""},
+		{"but not when the answer was current, beside its last part", stale, 49, "● forge.pr.list  …/billing", "@ · failed"},
+		{"which goes before that", stale, 42, "● forge.pr.list", "@ · failed"},
+		{"down to its last part", pulls, 33, "● forge.pr.list  …/billing", ""},
+		{"and goes before the id", pulls, 31, "● forge.pr.list", "failed"},
 		{"beside a profile", pinned, 60, "● forge.pr.list  staging  repo acme/billing", "failed"},
-		{"which it goes before", pinned, 48, "● forge.pr.list  staging", "failed"},
+		{"which it goes before", pinned, 40, "● forge.pr.list  staging", "failed"},
 		{"with nothing on the right", fine, 60, "Pull requests  forge.pr.list  repo acme/billing", ""},
-		{"a path loses its beginning", deep, 48, "● forge.pr.list  …rm-services/billing-web", ""},
-		{"and the blank it is cut at", bare, 70, "forge.pr.list  …acme-corporation/platform-services/billing-web", ""},
+		{"a path loses its beginning", deep, 48, "● forge.pr.list  …ces/billing-web", "failed"},
+		{"the name of its input before that", bare, 70, "forge.pr.list  acme-corporation/platform-services/billing-web", ""},
+		{"but its last part is whole beside a title", deepFine, 52, "Pull requests  forge.pr.list  …es/billing-web", ""},
+		{"down to the slash", deepFine, 50, "Pull requests  forge.pr.list  …/billing-web", ""},
+		{"and no further", deepFine, 49, "forge.pr.list  …tform-services/billing-web", ""},
+		{"nor to the slash it ends on", folder, 50, "forge.pr.list  …tform-services/billing-web/", ""},
+		{"a last part that is long itself", named, 42, "forge.pr.list  …ing-service-of-2026", ""},
+		{"a path that is not all of it", draft, 60, "● forge.pr.list  repo acme/billing · draft", "failed"},
+		{"keeps the rest", draft, 50, "● forge.pr.list  …e/billing · draft", "failed"},
 		{"with a title too", deep, 72, "● Pull requests  forge.pr.list  …orm-services/billing-web", "failed"},
+		{"a number keeps the name of its input", capped, 50, "● forge.pr.list  limit 50", "failed"},
 		{"more than there is room for", many, 72, "● Pull requests  forge.pr.list  draft · label security d…", "failed"},
 
 		{"a credential refused", paused, 60, "● Postgres  pg.overview  staging", "credentials refused"},
@@ -131,6 +153,20 @@ func TestATilesHeadGivesUpItsPartsInOrder(t *testing.T) {
 		want := "╭─ " + tc.left + " " + strings.Repeat("─", fill) + right + "─╮"
 		if got := topBorder(tc.tile, tc.width); got != want {
 			t.Errorf("%s, %d cells:\n got %s\nwant %s", tc.name, tc.width, got, want)
+		}
+	}
+}
+
+// The two panels of a row are a cell apart in an odd window, and the lists of two
+// repositories side by side were one with its title and one without.
+func TestTwoTilesOfARowAreCalledTheSame(t *testing.T) {
+	pulls := plugin.Capability{ID: "github.pr.list", Title: "Pull requests", Inputs: []plugin.Field{{Name: "repo", Type: plugin.String}}}
+	for _, repo := range []string{"acme-platform/web", "acme-platform/web-plugins"} {
+		for _, width := range []int{59, 60} {
+			head := tile{cap: pulls, values: map[string]any{"repo": repo}, view: statusTable([]string{"a", "ok"})}.head(time.Now()).fit(width)
+			if head.Title != "Pull requests" || !strings.HasSuffix(head.About, repo[strings.Index(repo, "/"):]) {
+				t.Errorf("%s in %d cells is called %+v", repo, width, head)
+			}
 		}
 	}
 }
