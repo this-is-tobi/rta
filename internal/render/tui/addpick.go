@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -25,10 +24,10 @@ import (
 // capability that takes one — through a picker of the profiles that cover
 // its plugin, with "follows the switch" first, since that is what every
 // automatic tile does. A capability that needs an input the row cannot
-// supply — cert.expiry's hostname — is refused with the command that
-// states it: a picker for inputs would be the run's own form, and a form's
-// values are what was typed for one run, seeded from the connection on
-// screen, not the standing inputs of a tile.
+// supply, http.get's url, is added as a tile that asks for it on enter
+// (config.Tile.Ask). Not with a picker for inputs, which would be the run's own
+// form: a form's values are what was typed for one run, seeded from the connection
+// on screen, and not the standing inputs of a tile, which `with:` states.
 
 // pinChoice is one connection the picker offers: the reference a tile is
 // pinned to, and how the row reads.
@@ -49,10 +48,10 @@ func tileOptions(active string, choices []pinChoice) []pickOption {
 	return options
 }
 
-// offerAdd is `+` on c: refused when a tile of it could never run, written
+// offerAdd is `+` on c: refused when it is no read, written
 // at once when it takes no connection, and otherwise asked which one.
 func (m Model) offerAdd(c plugin.Capability, returnTo mode) (tea.Model, tea.Cmd) {
-	if why := addRefusal(c, plugin.Profilable(c)); why != "" {
+	if why := addRefusal(c); why != "" {
 		m.refuse(why)
 		return m, nil
 	}
@@ -65,19 +64,11 @@ func (m Model) offerAdd(c plugin.Capability, returnTo mode) (tea.Model, tea.Cmd)
 }
 
 // addRefusal is why c cannot be a tile at all, in the words `rta dashboard
-// add` uses, or "" when it can. pinned says whether a profile will fill
-// its inputs.
-func addRefusal(c plugin.Capability, pinned bool) string {
+// add` uses, or "" when it can. One that has to be told something can, a
+// credential included: its tile asks, and the entry holds none of it.
+func addRefusal(c plugin.Capability) string {
 	if c.Safety != plugin.Read {
 		return c.ID + " is not a read, and a tile runs on a timer with no confirmation"
-	}
-	if credential := Untileable(c); len(credential) > 0 {
-		return c.ID + " reads " + strings.Join(credential, ", ") +
-			", a credential a tile cannot be given — run `" + plugin.SurfaceTUI.Call(c.ID) + "` when you have one"
-	}
-	if missing := MissingInputs(c, nil, pinned); len(missing) > 0 {
-		return c.ID + " needs " + strings.Join(missing, ", ") + " — `rta dashboard add " + c.ID +
-			" --with " + missing[0] + "=…` states it"
 	}
 	return ""
 }
@@ -127,7 +118,10 @@ func (m Model) pinChoices(c plugin.Capability) []pinChoice {
 // written twice: hidden, it is shown again, which is what the key meant;
 // otherwise the key did nothing, and says so.
 func (m Model) addTile(c plugin.Capability, ref string) (tea.Model, tea.Cmd) {
-	entry := config.Tile{ID: c.ID, Profile: ref}
+	// What neither the entry nor the profile it names gives c: a tile with no one to
+	// ask would say so at every refresh, so this one asks.
+	missing := MissingInputs(c, nil, ref != "")
+	entry := config.Tile{ID: c.ID, Profile: ref, Ask: len(missing) > 0}
 	key := entry.Key()
 	ns := plugin.Namespace(c.ID)
 	changed := true
@@ -151,16 +145,15 @@ func (m Model) addTile(c plugin.Capability, ref string) (tea.Model, tea.Cmd) {
 			changed = false
 		}
 	default:
-		if why := addRefusal(c, ref != ""); why != "" {
-			m.refuse(why)
-			changed = false
-			break
-		}
 		m.dash.Add = append(m.dash.Add, entry)
-		m.flash = "added " + key + " — H takes it down"
+		asks := ""
+		if entry.Ask {
+			asks = "enter asks for " + fewOf(missing) + ", "
+		}
+		m.flash = "added " + key + " — " + asks + "H takes it down"
 		if inst := m.instances(); inst != nil {
 			if n := len(inst(ref, ns)); n > 1 {
-				m.flash = fmt.Sprintf("added %s — one panel per %s connection, %d of them; H takes one down", key, ns, n)
+				m.flash = fmt.Sprintf("added %s — one panel per %s connection, %d of them; %sH takes one down", key, ns, n, asks)
 			}
 		}
 	}

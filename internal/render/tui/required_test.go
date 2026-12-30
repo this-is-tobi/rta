@@ -39,7 +39,7 @@ func TestARunWithoutARequiredInputIsRefusedBeforeTheHandler(t *testing.T) {
 	tm := tileCmd(tile{cap: c}, statedConfig{}, "", nil, config.Connection{})().(tileMsg)
 	if tm.err == nil || tm.err.Code != "core.input.missing" ||
 		tm.err.Message != "`demo.pick` needs kinds, and a tile has no form to ask with" ||
-		tm.err.Hint != "`with: {kinds: <value>}` in its dashboard entry states it for every run" {
+		tm.err.Hint != "`with: {kinds: <value>}` in its dashboard entry states it for every run, or `ask: true` has enter ask for it" {
 		t.Errorf("tile: %+v", tm.err)
 	}
 	if ran {
@@ -74,7 +74,7 @@ func TestARunWithoutAPipedInputIsRefusedInTheTUI(t *testing.T) {
 	// refuses: the same way out `rta dashboard add` gives.
 	tm := tileCmd(tile{cap: c}, statedConfig{}, "", nil, config.Connection{})().(tileMsg)
 	if tm.err == nil || tm.err.Code != "core.input.missing" || ran ||
-		tm.err.Hint != "token is a credential, which a tile cannot be given — run `demo.decode` when you have one" {
+		tm.err.Hint != "token is a credential, which a tile cannot be given — run `demo.decode` when you have one, or `ask: true` in its dashboard entry has enter ask for it" {
 		t.Errorf("a tile leaving the token out: %+v (ran %v)", tm.err, ran)
 	}
 }

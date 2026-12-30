@@ -20,7 +20,7 @@ dashboard:
   width: 4
 ```
 
-**Add to it.** `add:` joins tiles to the automatic set, and it is the only way to get a capability the automatic dashboard leaves out. Anything that reaches off the box — every `kube`, `pg`, `s3` and `vault` capability — is kept off it deliberately, however cheap it looks: a dashboard runs its tiles on load and again on a timer, and nobody expects opening a TUI to spend an API quota or disclose anything to a third party. An entry here is you asking for it, which is a decision the automatic path can't make for you. Three surfaces write the same entry: this block, `rta dashboard add` from a shell, and `+` in the TUI on a catalogue row (`b`) or a search match (`/`), which asks which connection the tile is about when the capability takes one — a profile, one of its labelled instances, or the switch — and lands on the dashboard with the new tile selected. `+` refuses what `add` refuses, in the same words, and on an automatic tile `H` took off it shows the tile again rather than writing a twin. A tile added from another terminal reaches an open dashboard on its next refresh.
+**Add to it.** `add:` joins tiles to the automatic set, and it is the only way to get a capability the automatic dashboard leaves out. Anything that reaches off the box — every `kube`, `pg`, `s3` and `vault` capability — is kept off it deliberately, however cheap it looks: a dashboard runs its tiles on load and again on a timer, and nobody expects opening a TUI to spend an API quota or disclose anything to a third party. An entry here is you asking for it, which is a decision the automatic path can't make for you. Three surfaces write the same entry: this block, `rta dashboard add` from a shell, and `+` in the TUI on a catalogue row (`b`) or a search match (`/`), which asks which connection the tile is about when the capability takes one — a profile, one of its labelled instances, or the switch — and lands on the dashboard with the new tile selected. `+` refuses what is no read, in the words of `add`, adds a capability that has to be told something as [a tile that asks for it](#a-tile-that-asks), and on an automatic tile `H` took off it shows the tile again rather than writing a twin. A tile added from another terminal reaches an open dashboard on its next refresh.
 
 ```yaml
 dashboard:
@@ -53,11 +53,11 @@ rta dashboard unhide pg.overview --profile staging/orders
 rta dashboard rm kube.overview --profile staging
 ```
 
-`add` refuses what the file would have quietly got wrong: a capability there is none of (`sys.dsk`, with what it was near: `did you mean sys.disk?`), one that is not a read, an input it does not declare, a credential under `--with`, a `--with` value of a type the input cannot hold (`core.dashboard.with.type`) or outside its options or range (`core.input.option`, `core.input.range` — the codes a run would refuse it with, on every refresh), a required input nothing fills, a profile that does not cover the plugin, and a value outside what that profile's [`only:`](./41-profiles-in-depth.md) reaches. Adding the same tile again replaces it, so the command is safe in a script that runs on every boot. In the TUI, `H` on an added tile withdraws its entry rather than hiding the capability — hiding by name would take both kube tiles down — and `ctrl+z` puts it back, as it does whatever a key last did to the tiles of a screen ([Arranging tiles](./20-tui.md#arranging-tiles)). In a later run the way back is the command the footer says beside it on a terminal wide enough, the same line `rm` prints: the whole entry, its section and the view it was on included; `H` on one panel of an entry that expanded hides that connection's panel by its key and leaves the rest, and `unhide` is the way back. `hide` and `unhide` are what `H` and the inventory pane do, from a script. Adding a capability the automatic dashboard already shows makes the entry that tile: `rta dashboard add sys.overview --width 6` widens it rather than doubling it, and the bare form is refused, with the way back when the tile is hidden. `[` and `]` move an entry that expanded as one, its panels together, because the file can place the entry and nothing finer.
+`add` refuses what the file would have quietly got wrong: a capability there is none of (`sys.dsk`, with what it was near: `did you mean sys.disk?`), one that is not a read, an input it does not declare, a credential under `--with`, a `--with` value of a type the input cannot hold (`core.dashboard.with.type`) or outside its options or range (`core.input.option`, `core.input.range` — the codes a run would refuse it with, on every refresh), a required input nothing fills (unless `--ask` makes it [a tile that asks](#a-tile-that-asks)), a profile that does not cover the plugin, and a value outside what that profile's [`only:`](./41-profiles-in-depth.md) reaches. Adding the same tile again replaces it, so the command is safe in a script that runs on every boot. In the TUI, `H` on an added tile withdraws its entry rather than hiding the capability — hiding by name would take both kube tiles down — and `ctrl+z` puts it back, as it does whatever a key last did to the tiles of a screen ([Arranging tiles](./20-tui.md#arranging-tiles)). In a later run the way back is the command the footer says beside it on a terminal wide enough, the same line `rm` prints: the whole entry, its section and the view it was on included; `H` on one panel of an entry that expanded hides that connection's panel by its key and leaves the rest, and `unhide` is the way back. `hide` and `unhide` are what `H` and the inventory pane do, from a script. Adding a capability the automatic dashboard already shows makes the entry that tile: `rta dashboard add sys.overview --width 6` widens it rather than doubling it, and the bare form is refused, with the way back when the tile is hidden. `[` and `]` move an entry that expanded as one, its panels together, because the file can place the entry and nothing finer.
 
 An entry written by hand that names no tile leaves nothing on the screen to say so: a capability that is misspelled or gone, or one that is no read. `rta config check` and `rta doctor` name it (`tile sys.dsk draws nothing`, `hidden net.overvew hides nothing`) with the ID it was near. They name what `add` would have refused as well, in the words the tile draws: `tile db.status draws an error`, with the input or the profile that is wrong. A tile whose plugin is not on this machine passes the check with a note that names the plugin, since the file is right wherever the plugin is.
 
-**Or state it exactly.** `tiles:` replaces the automatic set outright — `hidden:` and `order:` are not consulted, because the list is already both, except for a `hidden:` key naming one panel of an entry that expanded, which is a panel and not an entry the list could drop. Its entries take the same `profile:`, `with:`, `width:`, `height:` and `refresh:`, and `add:` entries follow the list:
+**Or state it exactly.** `tiles:` replaces the automatic set outright — `hidden:` and `order:` are not consulted, because the list is already both, except for a `hidden:` key naming one panel of an entry that expanded, which is a panel and not an entry the list could drop. Its entries take the same `profile:`, `with:`, `width:`, `height:`, `refresh:` and `ask:`, and `add:` entries follow the list:
 
 ```yaml
 dashboard:
@@ -69,6 +69,31 @@ dashboard:
 ```
 
 Worth knowing what a tile costs before you add one: it refreshes on a timer for as long as the TUI is open, so a cluster-wide `kube.overview` tile is a round of `kubectl` calls at every refresh, for every hour the terminal stays open. `rta explain kube.overview` prints what a capability actually reads, which is not always only what its name suggests, and its `dashboard` row says how often a tile of it re-runs.
+
+### A tile that asks
+
+A tile runs with nobody there to ask, so a capability that has to be told something each time, `http.get` and its url, cannot be one as it is: `rta dashboard add http.get` is refused, and so is the entry without its input. `ask: true` makes it the other kind of tile. It never runs by itself, not when the TUI opens, not on a timer, not when the environment changes and not on `r`. It says what the capability does and what enter asks for, and `enter` on it opens the capability's form, as the catalogue would, with what `with:` states already in its boxes and on the profile the entry names. The answer is a page like any other, and going back from it ends on the tile.
+
+```yaml
+dashboard:
+  add:
+  - id: http.get
+    ask: true
+    with:
+      header: ["Accept: application/json"]
+```
+
+```
+╭─ http.get  header "Accept: application/json" ────────────╮
+│ GET a URL and show status, timing and body               │
+│ enter asks for url                                       │
+│ header  Accept: application/json                         │
+╰──────────────────────────────────────────────────────────╯
+```
+
+`rta dashboard add http.get --ask --with 'header=Accept: application/json'` writes the same entry, and `+` in the TUI writes one for any read that needs an input the row does not have. It has to be stated: an entry that left out an input it needs is still the refusal it was, by name, and not a tile that shows nothing for good. The rule of every tile holds, only a read can be one, and `with:` still takes no credential: a capability that reads one, `codec.jwt` and its token, asks for it in the form and the file never has it. A slow read with nothing to ask can be a tile that waits too, and enter then runs it at once.
+
+It holds no answer, so it has no grade and no place on the line of what needs attention, and the header of its section does not wait for it. `rta dashboard list` says `when asked` where another tile has its pace, and `refresh:` beside `ask: true` does nothing, which `rta config check` says.
 
 ## Width, height and pace: one rule at three levels
 

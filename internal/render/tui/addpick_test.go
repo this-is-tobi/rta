@@ -43,6 +43,8 @@ func addModel(t *testing.T, cfg config.Config, dash config.Dashboard) Model {
 		{ID: "clock.now", Summary: "now", Safety: plugin.Read, NoPreview: true, Run: run},
 		{ID: "clock.at", Summary: "at", Safety: plugin.Read, NoPreview: true,
 			Inputs: []plugin.Field{{Name: "zone", Type: plugin.String, Required: true}}, Run: run},
+		{ID: "clock.sign", Summary: "sign", Safety: plugin.Read, NoPreview: true,
+			Inputs: []plugin.Field{{Name: "token", Type: plugin.Secret, Positional: true, Piped: true}, {Name: "key", Type: plugin.Secret}}, Run: run},
 	}}
 	reg := registry.New()
 	for _, p := range []plugin.Plugin{db, clock} {
@@ -130,26 +132,44 @@ func TestPlusOnACapabilityTakingNoConnectionAddsAtOnce(t *testing.T) {
 	if got := strings.Join(tileKeys(m.tiles), " "); !strings.HasSuffix(got, "clock.now") {
 		t.Errorf("tiles = %q, want clock.now on the dashboard", got)
 	}
-	if add := savedConfig(t).Dashboard.Add; len(add) != 1 || add[0].ID != "clock.now" || add[0].Profile != "" {
+	if add := savedConfig(t).Dashboard.Add; len(add) != 1 || add[0].ID != "clock.now" || add[0].Profile != "" || add[0].Ask {
 		t.Errorf("saved add = %v", add)
 	}
 }
 
-// What `rta dashboard add` refuses, `+` refuses in the same words, and
-// writes nothing.
+// What is no read `+` refuses in the words of `rta dashboard add`, and writes nothing.
 func TestPlusRefusesWhatCannotBeATile(t *testing.T) {
-	for id, want := range map[string]string{
-		"db.drop":  "is not a read",
-		"clock.at": "needs zone",
-	} {
-		m := inCatalogue(t, addModel(t, twoInstanceConfig(), config.Dashboard{}), id)
-		m, _ = plus(m)
-		if m.mode != modeBrowse || !strings.Contains(m.flash, want) {
-			t.Errorf("%s: mode %v flash %q, want the catalogue kept and %q", id, m.mode, m.flash, want)
-		}
-		if add := savedConfig(t).Dashboard.Add; len(add) != 0 {
-			t.Errorf("%s: something was written: %v", id, add)
-		}
+	m := inCatalogue(t, addModel(t, twoInstanceConfig(), config.Dashboard{}), "db.drop")
+	m, _ = plus(m)
+	if m.mode != modeBrowse || !strings.Contains(m.flash, "is not a read") {
+		t.Errorf("mode %v flash %q, want the catalogue kept", m.mode, m.flash)
+	}
+	if add := savedConfig(t).Dashboard.Add; len(add) != 0 {
+		t.Errorf("something was written: %v", add)
+	}
+}
+
+// One that has to be told something is added as a tile that asks for it, and says so:
+// nothing on the row could state it, and the key used to send its reader to a shell.
+func TestPlusOnACapabilityThatNeedsAnInputAddsATileThatAsks(t *testing.T) {
+	m := inCatalogue(t, addModel(t, twoInstanceConfig(), config.Dashboard{}), "clock.at")
+	m, cmd := plus(m)
+	m = land(t, m, cmd)
+	if m.mode != modeDashboard || m.tiles[m.selected].cap.ID != "clock.at" {
+		t.Fatalf("mode %v on tile %d, want the new tile selected", m.mode, m.selected)
+	}
+	if want := "added clock.at — enter asks for zone, H takes it down"; m.flash != want {
+		t.Errorf("the status line reads %q, want %q", m.flash, want)
+	}
+	if add := savedConfig(t).Dashboard.Add; len(add) != 1 || add[0].ID != "clock.at" || !add[0].Ask {
+		t.Errorf("saved add = %+v", add)
+	}
+	if text := plain(drawn2(m, m.selected, 60)); !strings.Contains(text, "enter asks for zone") {
+		t.Errorf("the tile draws:\n%s", text)
+	}
+	// A second press finds it there.
+	if m, _ = plus(inCatalogue(t, m, "clock.at")); !strings.Contains(m.flash, "already on the dashboard") {
+		t.Errorf("a second + says %q", m.flash)
 	}
 }
 

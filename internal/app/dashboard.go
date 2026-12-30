@@ -148,6 +148,9 @@ func dashboardTable(reg *registry.Registry, cfg config.Config, v string) view.Vi
 		if p.PaceFrom != "" {
 			every += " (" + p.PaceFrom + ")"
 		}
+		if p.Ask {
+			every = "when asked"
+		}
 		if p.Refused != nil {
 			every = "never, it is refused"
 			t.Warnings = append(t.Warnings, *p.Refused)
@@ -269,6 +272,9 @@ func dashboardAddCommand(reg *registry.Registry, render renderFn, opts *globalOp
 			" `--section` draws the tile in a named group under a header that folds, with the other tiles that" +
 			" name it. `--refresh` sets how often it is re-run, such as 30s: a section and the screen can state the" +
 			" same key as a default, and the nearest one wins." +
+			" `--ask` adds a tile that never runs by itself: enter on it opens the capability's form, with what" +
+			" `--with` states already in it, which is how one that has to be told something each time, such as" +
+			" http.get and its url, is on the dashboard." +
 			" Adding the same tile again replaces it, so the command is safe to script." +
 			" In the TUI, + on a catalogue row or a search match writes the same entry.",
 		Args:              cobra.ExactArgs(1),
@@ -288,6 +294,7 @@ func dashboardAddCommand(reg *registry.Registry, render renderFn, opts *globalOp
 	cmd.Flags().Int("height", 0, "how tall the tile's box is, in lines; 0 leaves it to what the tile has to say")
 	cmd.Flags().String("section", "", "draw the tile in this section, under a header that folds; left out, in none")
 	cmd.Flags().String("refresh", "", "how often the tile is re-run, such as 30s or 5m; left out, its section's, then the screen's, then the capability's")
+	cmd.Flags().Bool("ask", false, "never run the tile by itself: enter on it opens the capability's form, and asks for what the entry does not state")
 	addViewFlag(cmd, "put the tile on this view, creating it when it is new")
 	completeFlag(cmd, "profile", completeProfiles)
 	completeFlag(cmd, "with", completeTileInputs(reg))
@@ -406,11 +413,12 @@ func runDashboardAdd(cmd *cobra.Command, id string, reg *registry.Registry, dryR
 	if verr != nil {
 		return nil, verr
 	}
+	ask, _ := cmd.Flags().GetBool("ask")
 	// What the tile would show on every refresh with nobody watching, refused
 	// while the person who typed it is still looking.
 	held := newTileCheck(reg, cfg, config.Path())
 	held.typed = true
-	if faults := held.faults(c, config.Tile{ID: id, With: with, Profile: ref}); len(faults) > 0 {
+	if faults := held.faults(c, config.Tile{ID: id, With: with, Profile: ref, Ask: ask}); len(faults) > 0 {
 		return nil, faults[0].verr
 	}
 	var expandsTo []string
@@ -446,7 +454,12 @@ func runDashboardAdd(cmd *cobra.Command, id string, reg *registry.Registry, dryR
 	if verr != nil {
 		return nil, verr
 	}
-	entry := config.Tile{ID: id, With: with, Profile: ref, Width: width, Height: height, Section: section, Refresh: refresh}
+	if ask && refresh != "" {
+		return nil, view.Errorf("core.dashboard.refresh.ask",
+			"--refresh %s says how often the tile runs, and --ask that it never does by itself", refresh).
+			WithHint("leave --ask off for a tile that shows an answer, or --refresh for one that waits for enter")
+	}
+	entry := config.Tile{ID: id, With: with, Profile: ref, Width: width, Height: height, Section: section, Refresh: refresh, Ask: ask}
 	// An entry with the key of an automatic tile is that tile (tui.joinTiles):
 	// the one way to give the automatic sys tile a width, an input or a section.
 	// One that says nothing the automatic tile does not already is refused
@@ -458,8 +471,8 @@ func runDashboardAdd(cmd *cobra.Command, id string, reg *registry.Registry, dryR
 			automatic = automatic || (p.ID == id && p.Source == "automatic")
 		}
 	}
-	if automatic && len(with) == 0 && width == 0 && height == 0 && section == "" && refresh == "" {
-		hint := "`--profile <name>` pins a second one to a connection; `--with`, `--width`, `--height`, `--section` and `--refresh` say how this one runs"
+	if automatic && len(with) == 0 && width == 0 && height == 0 && section == "" && refresh == "" && !ask {
+		hint := "`--profile <name>` pins a second one to a connection; `--with`, `--width`, `--height`, `--section`, `--refresh` and `--ask` say how this one runs"
 		if slices.Contains(blockOf(cfg, drawn).Hidden, id) {
 			hint = "it is hidden — `rta dashboard unhide " + id + inViewFlag(drawn) + "` brings it back"
 		}
@@ -571,8 +584,12 @@ func runDashboardAdd(cmd *cobra.Command, id string, reg *registry.Registry, dryR
 	if from != "" {
 		paceText += " (the " + from + "'s)"
 	}
+	paceText += ", for as long as the TUI is open"
+	if ask {
+		paceText = "when asked — the tile waits for enter, and never runs by itself"
+	}
 	pairsOut = append(pairsOut,
-		view.Pair{Key: "re-runs", Value: paceText + ", for as long as the TUI is open"},
+		view.Pair{Key: "re-runs", Value: paceText},
 		view.Pair{Key: "on screen", Value: "bare `rta` opens on it; H on the tile or `rta dashboard rm " +
 			removeLine(entry) + inViewFlag(drawn) + "` takes it down"})
 	return view.KeyValue{Pairs: pairsOut}, nil
@@ -780,6 +797,10 @@ func credentialInTile(c plugin.Capability, f plugin.Field, file string) *view.Er
 // a file could fill, nothing under --with, and — when a profile fills what it
 // can — nothing a profile could fill either. typed says the tile is on a command
 // line, whose flag the hint names, and not in a file already.
+//
+// The way on is always there to name: a tile that asks (config.Tile.Ask) can be of
+// any read, one of a credential included, since its form takes it and the file never
+// holds it.
 func tileCanRunUnasked(c plugin.Capability, with map[string]any, profiled, typed bool) *view.Error {
 	missing := tui.MissingInputs(c, with, profiled)
 	if len(missing) == 0 {
@@ -792,18 +813,18 @@ func tileCanRunUnasked(c plugin.Capability, with map[string]any, profiled, typed
 		verr = verr.WithInput(missing[0])
 		if len(credential) > 0 {
 			return verr.WithHint(credential[0] + " is a credential, which a tile cannot be given — run `" +
-				strings.Join(append([]string{"rta"}, c.Words()...), " ") + "` when you have one")
+				strings.Join(append([]string{"rta"}, c.Words()...), " ") + "` when you have one, or `ask: true` in its dashboard entry has enter ask for it")
 		}
-		return verr.WithHint("`with: {" + missing[0] + ": <value>}` in its dashboard entry states it for every run")
+		return verr.WithHint("`with: {" + missing[0] + ": <value>}` in its dashboard entry states it for every run, or `ask: true` has enter ask for it")
 	}
 	// `--with token=…` is itself refused for a credential, so pointing at it
 	// sent the reader from one refusal to the next.
 	if len(credential) > 0 {
 		return verr.WithHint(credential[0] + " is a credential, which a tile cannot be given — " +
 			"`--with` would write it into the config in plaintext, and no profile fills it; " +
-			"run `" + strings.Join(append([]string{"rta"}, c.Words()...), " ") + "` when you have one")
+			"run `" + strings.Join(append([]string{"rta"}, c.Words()...), " ") + "` when you have one, or `--ask` adds a tile that asks for it on enter")
 	}
-	return verr.WithHint("`--with " + missing[0] + "=<value>` states it for every run")
+	return verr.WithHint("`--with " + missing[0] + "=<value>` states it for every run, or `--ask` adds a tile that asks for it on enter")
 }
 
 func runDashboardRemove(cmd *cobra.Command, id string, reg *registry.Registry, dryRun bool) (view.View, *view.Error) {

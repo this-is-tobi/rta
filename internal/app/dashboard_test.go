@@ -316,7 +316,7 @@ func TestDashboardAddRefusesWhatATileCannotBe(t *testing.T) {
 // read" on every refresh: a tile reads no pipe, `--with` refuses a
 // credential, and no profile fills it. Refused as it was before, with a hint
 // that does not send the reader to a `--with` refusing the same thing, and
-// the card no longer offers the command.
+// the card offers the command only with `--ask`, whose tile asks for the token.
 // A capability that reveals a stored value is kept off the dashboard for what it
 // hands over, and its card says that: kv.get's said "nothing is changed" and
 // then "this mutates". One that changes something says it mutates.
@@ -351,8 +351,8 @@ func TestDashboardAddRefusesACredentialATileCannotBeGiven(t *testing.T) {
 			t.Errorf("%s: the hint points at --set: %q", id, errOut)
 		}
 		c, _ := reg.Capability(id)
-		if got := dashboardRow(reg, c).Value; !strings.Contains(got, "never a tile") {
-			t.Errorf("%s: card says %q, want never a tile", id, got)
+		if got := dashboardRow(reg, c).Value; !strings.Contains(got, "only a tile that asks") {
+			t.Errorf("%s: card says %q, want only a tile that asks", id, got)
 		}
 	}
 	// And `--with token=…`, refused as a credential, is not sent on to a

@@ -540,11 +540,12 @@ func (m Model) stripWindow(items []stripItem) (lo, hi int) {
 
 // quietWords is what the strip says when nothing on the dashboard asks for anything:
 // that something looked, and at how much. It does not say all is well, since a tile
-// that grades nothing never said so.
+// that grades nothing never said so. A tile that runs on demand is not among them: nothing
+// has looked there.
 func (m Model) quietWords() string {
 	tiles, loading, unrun := 0, 0, 0
 	for i, t := range m.tiles {
-		if t.search {
+		if t.search || t.onDemand {
 			continue
 		}
 		switch tiles++; {

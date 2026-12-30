@@ -1513,6 +1513,10 @@ func (m Model) openTile(idx int) (tea.Model, tea.Cmd) {
 	}
 	m.origin = modeDashboard
 	m.backQuery, m.formBehind = "", false
+	if t.onDemand && !m.asksNothing(t) {
+		m.trail = nil
+		return m.openByName(t.cap, t.runValues())
+	}
 	// A tile is Read by construction (buildTiles refuses anything else), so
 	// this is the fast path rather than the gate. Anything that is not gets
 	// the same form-and-confirm every other surface gives it.

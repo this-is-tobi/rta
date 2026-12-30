@@ -189,6 +189,10 @@
         "tile": {
           "additionalProperties": false,
           "properties": {
+            "ask": {
+              "description": "Whether this tile only offers its capability: it never runs by itself, and enter opens the form with what `with:` states already in it. For a capability that has to be told something each time, such as http.get and its url. `refresh:` does nothing beside it.",
+              "type": "boolean"
+            },
             "height": {
               "description": "How tall this tile's box is, in lines, borders included. Left out, it is its section's, then the screen's, then what it has to say \u2014 the nearest one wins. A tile that states none is what it has to say, up to ten lines; one that does is that tall whatever it says, held to the screen, and the tiles beside it keep theirs.",
               "maximum": 60,

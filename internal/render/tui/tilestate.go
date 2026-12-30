@@ -81,9 +81,12 @@ const slowLaunch = plugin.SlowPace
 // is on the disk, so it is run by its pace whatever was opened and closed meanwhile, and
 // the first launch of all is the one that finds nothing there. Where nothing can be
 // written every launch is that one, and the tile waits like the others.
+//
+// Nor one that runs on demand, which waits for no pace: r, which runs a tile that was left
+// for its first one, would be offered on it.
 func deferSlowLaunches(tiles []tile, now time.Time) {
 	for i, t := range tiles {
-		if !t.search && t.cap.Run != nil && t.cap.Refresh >= slowLaunch && (!t.cap.Keep || !lastanswer.Usable()) {
+		if !t.search && !t.onDemand && t.cap.Run != nil && t.cap.Refresh >= slowLaunch && (!t.cap.Keep || !lastanswer.Usable()) {
 			tiles[i].notBefore = now.Add(t.pace())
 		}
 	}
@@ -144,8 +147,8 @@ func (t tile) deferred(now time.Time) bool {
 }
 
 // answered is whether the tile has something to show for a run, the answer or why there
-// is none.
-func (t tile) answered() bool { return t.view != nil || t.err != nil }
+// is none. One that runs on demand has all it is ever going to show from the start.
+func (t tile) answered() bool { return t.view != nil || t.err != nil || t.onDemand }
 
 // settled is whether the tile shows all it is going to until something asks it again:
 // it has answered, or it was left unrun and says so.
@@ -335,9 +338,12 @@ func gradeOf(k view.Grade) grade {
 // quiet sentence (quietSentence): a tile that has nothing to say from here is not a
 // tile with a problem. A tile that has not answered is not graded; the header
 // says it is still loading instead, and so it does of one that has only another
-// environment's answer.
+// environment's answer. One that runs on demand has nothing to say of anything, and is
+// waited for by nobody.
 func tileGrade(t tile) (g grade, answered bool) {
 	switch {
+	case t.onDemand:
+		return gradeNone, true
 	case t.fromAnother():
 		return gradeNone, false
 	case t.err != nil, t.view != nil:

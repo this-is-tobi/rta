@@ -22,6 +22,7 @@ func TestAddArgsSpellsTheWholeEntry(t *testing.T) {
 			"cert.expiry --with host=a.example --with port=8443"},
 		{Tile{ID: "eol.check", With: map[string]any{"product": []any{"nodejs", "go"}}},
 			"eol.check --with product=nodejs --with product=go"},
+		{Tile{ID: "http.get", Ask: true, With: map[string]any{"header": "X-Team: core"}}, "http.get --ask --with 'header=X-Team: core'"},
 	}
 	for _, c := range cases {
 		if got := c.tile.AddArgs(); got != c.want {

@@ -245,6 +245,10 @@ func (h tileCheck) faults(c plugin.Capability, t config.Tile) []tileFault {
 	for _, ref := range refs {
 		if conn, ok := through[ref]; ok && verr == nil {
 			verr = h.outsideFence(c, t, ref, conn)
+			// Left out of an entry that asks, it is what the form is for.
+			if verr != nil && t.Ask && !gives(t, verr.Input) {
+				verr = nil
+			}
 		}
 	}
 	if verr != nil {
@@ -254,7 +258,7 @@ func (h tileCheck) faults(c plugin.Capability, t config.Tile) []tileFault {
 }
 
 // inputsRefused is why a run of c would refuse what t gives it, whatever connection it is
-// drawn through, or nil.
+// drawn through, or nil. What t does not give is no fault of one that asks for it.
 func (h tileCheck) inputsRefused(c plugin.Capability, t config.Tile) *view.Error {
 	ns := plugin.Namespace(c.ID)
 	if verr := pluginconf.TileWith(c, pluginconf.RenamedIn(h.reg.Plugins(), ns), t.With); verr != nil {
@@ -269,6 +273,9 @@ func (h tileCheck) inputsRefused(c plugin.Capability, t config.Tile) *view.Error
 	req := plugin.NewRequest(plugin.Resolve(c, plugin.Inputs{Caller: t.With}), false, false).WithSurface(plugin.SurfaceTUI)
 	if verr := plugin.CheckInputs(c, req); verr != nil {
 		return tui.TileWorded(verr, c, t.With, t.Profile, h.conf.Section(ns))
+	}
+	if t.Ask {
+		return nil
 	}
 	// An input stated with nothing in it is one the host finds missing.
 	given := maps.Clone(t.With)
@@ -290,7 +297,7 @@ func (h tileCheck) outsideFence(c plugin.Capability, t config.Tile, ref string, 
 // keyOfInputs is the key of t's entry that a refusal of its inputs is about: the input it
 // names where the entry states that one, or the nearest that is written.
 func keyOfInputs(t config.Tile, verr *view.Error) string {
-	if _, stated := t.With[verr.Input]; stated {
+	if gives(t, verr.Input) {
 		return "with." + verr.Input
 	}
 	if len(t.With) > 0 {
@@ -303,4 +310,10 @@ func keyOfInputs(t config.Tile, verr *view.Error) string {
 // gives, and not the profile it finds under that name.
 func aboutTheReference(verr *view.Error) bool {
 	return tileProfileGone(verr) || verr.Code == "core.profile.invalid" || verr.Code == "core.dashboard.noprofile"
+}
+
+// gives is whether t's entry states the input called name.
+func gives(t config.Tile, name string) bool {
+	_, stated := t.With[name]
+	return stated
 }
