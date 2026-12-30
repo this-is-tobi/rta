@@ -60,6 +60,7 @@ Ask Claude Code to add a note and rta asks you first — `rta agent pending` sho
 - [Reaching private services](./docs/20-using/42-reaching-private-services.md) *- A connection through `kubectl port-forward` or `ssh`, and the certificate rules that come with it*
 - [Secrets (`kv`)](./docs/20-using/50-secrets.md) *- An encrypted local store for passwords, certificates and key files*
 - [Secrets for programs](./docs/20-using/51-secrets-for-programs.md) *- The entries a cron job, a service or a script reads with nobody there to type a passphrase*
+- [A login you already have](./docs/20-using/55-a-login-you-already-have.md) *- GitHub and GitLab with the login `gh` and `glab` hold, for your own calls, and for an agent only through a profile and a grant*
 
 *The boundary*
 - [What rta actually bounds](./docs/30-boundary/10-the-boundary.md) *- Read this first before giving an agent access: an agent with a shell is not bounded by rta, and this is how to be in the configuration where it is*

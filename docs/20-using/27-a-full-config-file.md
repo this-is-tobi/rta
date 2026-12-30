@@ -157,6 +157,10 @@ plugins:
   docker:
     context: desktop-linux     # a context `docker context ls` shows, named even when it is the current one
 
+# The servers your own calls act with gh's or glab's login on. `rta login github` asks you, then writes the line.
+# logins:
+#   github@609e31ded3e4: [github.com]
+
 # Bundles of grants, each issued under one word: `rta grant issue staging-dev`. A role grants nothing by being here.
 roles:
   staging-dev:                 # a day of work on staging, rows included
