@@ -59,6 +59,17 @@ const slowlyConfig = `profiles:
       db/b:
         set:
           host: 4500ms
+  ill:
+    plugins:
+      db/a:
+        set:
+          host: down-1s
+      db/b:
+        set:
+          host: 4500ms
+      db/c:
+        set:
+          host: 500ms
 `
 
 // atAScreen runs args as a person at a terminal does, who presses ctrl-c after stopped
@@ -240,9 +251,32 @@ func TestOnlyAReadStoppedByAPersonIsJustCancelled(t *testing.T) {
 // Six databases of which one hangs are why a person presses it, and five have answered.
 func TestWhatHadAnsweredIsShownWhenTheRestIsStopped(t *testing.T) {
 	aTerminal(t, "xterm-256color")
-	out, _, _, err := atAScreen(t, 3500*time.Millisecond, "db", "status", "--profile", "shards")
-	if err == nil || !strings.Contains(out, "reached 2500ms") || strings.Contains(out, "reached 4500ms") {
-		t.Errorf("%v: %q", err, out)
+	_, _, screen, err := atAScreen(t, 3500*time.Millisecond, "db", "status", "--profile", "shards")
+	if err == nil || !strings.Contains(screen, "reached 2500ms") || strings.Contains(screen, "reached 4500ms") {
+		t.Errorf("%v: %q", err, screen)
+	}
+	// The other one did not fail, and nothing is wrong with it to look into.
+	if !strings.Contains(screen, "shards/b: stopped before it answered") || !strings.HasSuffix(screen, "\ncancelled\n") {
+		t.Errorf("on the screen: %q, want which one was stopped, and that it was", screen)
+	}
+	for _, wrong := range []string{"did not answer", "failed", "HINT"} {
+		if strings.Contains(screen, wrong) {
+			t.Errorf("the screen says %q of a read that a person stopped: %q", wrong, screen)
+		}
+	}
+	// A program is told the same, and that the page is not whole.
+	out, errOut, _, err := atAScreen(t, 3500*time.Millisecond, "db", "status", "--profile", "shards", "-o", "json")
+	if err == nil || !strings.Contains(out, codeTargetStopped) || !strings.Contains(out+errOut, "core.profile.fanout.failed") {
+		t.Errorf("%v: %q, %q", err, out, errOut)
+	}
+}
+
+// One that had failed by itself before that is told as it was.
+func TestATargetThatFailedBeforeTheRestWasStoppedKeepsItsReason(t *testing.T) {
+	aTerminal(t, "xterm-256color")
+	_, _, screen, err := atAScreen(t, 2*time.Second, "db", "status", "--profile", "ill")
+	if err == nil || !strings.Contains(screen, "ill/a: the service did not answer") || !strings.Contains(screen, "ill/b: stopped before it answered") {
+		t.Errorf("%v: %q", err, screen)
 	}
 }
 

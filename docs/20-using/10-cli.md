@@ -163,7 +163,7 @@ A command that has not answered after a second and a half says so on one line, `
 
 The line is for a person who reads the answer where they typed the command: it goes to standard error, and only when that and standard output are both a terminal. There is none with `-o json` or another format a program reads, none in a pipe, a file or a CI log, and none under `TERM=dumb`. It keeps away while a question, a passphrase prompt or another program has the terminal.
 
-`^C` on a read leaves `cancelled` on the screen, and the targets that had already answered are shown. A write says what became of it instead, since part of it may be done.
+`^C` on a read leaves `cancelled` on the screen. The targets that had already answered are shown, and each of the others is named as `stopped before it answered`. A write says what became of it instead, since part of it may be done.
 
 ## Exit codes
 
