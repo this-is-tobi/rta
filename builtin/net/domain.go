@@ -349,7 +349,9 @@ func (r *registries) get(ctx context.Context, sf plugin.Surface, address, accept
 		return 0, nil, view.Errorf(codeRDAP, "%s: %v", doing, err).WithHint("the registry's address is not one rta can ask")
 	}
 	req.Header.Set("Accept", accept)
-	resp, err := r.client().Do(req)
+	client := r.client()
+	defer client.CloseIdleConnections()
+	resp, err := client.Do(req)
 	if err != nil {
 		err = noanswer.Cause(ctx, "", err)
 		said := redirect.Cause(address, err)

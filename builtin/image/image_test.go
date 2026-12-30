@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/publicnet"
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -23,12 +24,14 @@ type registry struct {
 	docs map[string]string
 	link map[string]string
 	hits []string
+	// left is how many connections to it are open.
+	left func() int
 }
 
 func newRegistry(t *testing.T) *registry {
 	t.Helper()
 	r := &registry{docs: map[string]string{}, link: map[string]string{}}
-	r.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	r.Server, r.left = testenv.Counted(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/token" {
 			fmt.Fprint(w, `{"token":"pull-`+req.URL.Query().Get("scope")+`"}`)
 			return
@@ -50,7 +53,6 @@ func newRegistry(t *testing.T) *registry {
 		}
 		fmt.Fprint(w, doc)
 	}))
-	t.Cleanup(r.Close)
 	return r
 }
 
@@ -593,5 +595,36 @@ func TestARefusalOfARegistrySaysWhatToDo(t *testing.T) {
 	_, err = runShow(t.Context(), asked(map[string]any{"ref": r.host() + "/app"}), plain)
 	if verr := view.AsError(err, "x"); err == nil || verr.Code != codeRegistry || !strings.Contains(verr.Hint, "plain http") {
 		t.Errorf("a registry in plain http: %+v", verr)
+	}
+}
+
+// A call reads from its registry over connections of its own, and closes them as it ends,
+// with an answer or without one: a server that answers agents makes a call after another.
+func TestACallLeavesNoConnectionToARegistryOpen(t *testing.T) {
+	r := newRegistry(t)
+	r.tag("app", "latest", r.image("app", webConfig, 1))
+	r.docs["/v2/app/tags/list?n=1000"] = `{"tags":["latest"]}`
+	for name, call := range map[string]func() error{
+		"an image": func() error {
+			_, err := runShow(t.Context(), asked(map[string]any{"ref": r.host() + "/app"}), open())
+			return err
+		},
+		"its tags": func() error {
+			_, err := runTags(t.Context(), asked(map[string]any{"ref": r.host() + "/app"}), open())
+			return err
+		},
+	} {
+		if err := call(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if n := r.left(); n != 0 {
+			t.Errorf("%s: %d connections are left open", name, n)
+		}
+	}
+	if _, err := runShow(t.Context(), asked(map[string]any{"ref": r.host() + "/nope"}), open()); err == nil {
+		t.Error("an image that is not there was shown")
+	}
+	if n := r.left(); n != 0 {
+		t.Errorf("a refusal: %d connections are left open", n)
 	}
 }

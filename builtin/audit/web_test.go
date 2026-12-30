@@ -25,6 +25,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/internal/x509check"
 	"github.com/this-is-tobi/rta/internal/proxyenv"
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -1254,5 +1255,29 @@ func TestTheStatusOfAReportIsCutToALine(t *testing.T) {
 	}
 	if !strings.HasPrefix(got, `520 "AAA`) || len(got) > 200 {
 		t.Errorf("a status of %d bytes: %.200s", len(got), got)
+	}
+}
+
+// An audit asks over connections of its own, and closes them as it ends: the ones to the host
+// and, behind an https:// proxy, the ones to that. An answer with no body leaves its
+// connection open for the next request, and there is none.
+func TestAnAuditLeavesNoConnectionOpen(t *testing.T) {
+	srv, left := testenv.Counted(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	auditRows(t, srv)
+	if n := left(); n != 0 {
+		t.Errorf("%d connections are left open", n)
+	}
+
+	both := inspector{direct: &http.Transport{}, proxied: &http.Transport{}}
+	for _, hop := range []*http.Transport{both.direct, both.proxied} {
+		resp, err := (&http.Client{Transport: hop}).Get(srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+	}
+	(&http.Client{Transport: both}).CloseIdleConnections()
+	if n := left(); n != 0 {
+		t.Errorf("%d of the two are left open", n)
 	}
 }
