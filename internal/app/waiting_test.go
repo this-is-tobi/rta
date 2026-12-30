@@ -194,6 +194,49 @@ func TestTheLineIsForAPersonWhoReadsTheAnswerThere(t *testing.T) {
 	}
 }
 
+func TestAReadThatAPersonStoppedSaysCancelled(t *testing.T) {
+	aTerminal(t, "xterm-256color")
+	if _, _, screen, err := atAScreen(t, 3*time.Second, "db", "status", "--host", "1m"); err == nil || screen != "cancelled\n" {
+		t.Errorf("on the screen: %q, %v", screen, err)
+	}
+	if _, _, screen, err := atAScreen(t, time.Second, "db", "status", "--profile", "shards"); err == nil || screen != "cancelled\n" {
+		t.Errorf("over several targets: %q, %v", screen, err)
+	}
+	t.Setenv("TERM", "dumb")
+	if _, errOut, _, err := atAScreen(t, time.Second, "db", "status"); err == nil || errOut != "\ncancelled\n" {
+		t.Errorf("on a terminal that erases nothing: %q", errOut)
+	}
+}
+
+// A write may have done half of it, a program reads the error, and a timeout is no person's
+// doing: each has the whole of what the command says.
+func TestOnlyAReadStoppedByAPersonIsJustCancelled(t *testing.T) {
+	for name, c := range map[string]struct {
+		stopped time.Duration
+		args    []string
+		change  func()
+	}{
+		"a write":   {stopped: 3 * time.Second, args: []string{"reset", "--host", "1m"}},
+		"json":      {stopped: 3 * time.Second, args: []string{"status", "--host", "1m", "-o", "json"}},
+		"a timeout": {args: []string{"status", "--host", "down-3s"}},
+		"standard error into a file": {
+			stopped: 3 * time.Second, args: []string{"status", "--host", "1m"},
+			change: func() { stderrIsTerminal = func() bool { return false } },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			aTerminal(t, "xterm-256color")
+			if c.change != nil {
+				c.change()
+			}
+			out, errOut, _, err := atAScreen(t, c.stopped, append([]string{"db"}, c.args...)...)
+			if said := out + errOut; err == nil || !strings.Contains(said, "db.unreachable") || strings.Contains(said, "cancelled") {
+				t.Errorf("%v: %q", err, said)
+			}
+		})
+	}
+}
+
 // Six databases of which one hangs are why a person presses it, and five have answered.
 func TestWhatHadAnsweredIsShownWhenTheRestIsStopped(t *testing.T) {
 	aTerminal(t, "xterm-256color")
