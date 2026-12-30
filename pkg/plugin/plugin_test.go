@@ -159,6 +159,7 @@ func TestDeclaredActionsAreAdmitted(t *testing.T) {
 		}, "does not declare input \"detail\""},
 		{"a row key onto a capability no row can name a record to", func(p *Plugin) {
 			p.Capabilities[2].Inputs[0].Positional = false
+			list(p).Actions[3].Seed = nil
 		}, "\"demo.item.add\" takes nothing a row can fill"},
 		{"a source that is not one", func(p *Plugin) { list(p).Actions[1].Source = "column" }, "source"},
 		{"bare onto a destructive target with a required flag", func(p *Plugin) {
@@ -1270,6 +1271,37 @@ func TestASeedCanSayThatTheRowDoesNotHoldTheInput(t *testing.T) {
 		"an input no row fills":       func(a *Action) { a.Seed = map[string]string{"note": NoColumn} },
 	} {
 		if err := withSeed(change); err == nil || !strings.Contains(err.Error(), "from no column") {
+			t.Errorf("%s: %v, want the seed refused", name, err)
+		}
+	}
+}
+
+// What a page was read with goes along with its keys, so a key can say that one of those
+// inputs is about the list and not about what the row opens. Only of an input that would
+// have gone along, and that the target can do without.
+func TestASeedCanLeaveAnInputWithThePage(t *testing.T) {
+	left := func(change func(page, target *Capability, a *Action)) error {
+		p := boxed()
+		page, target := &p.Capabilities[0], &p.Capabilities[2]
+		page.Actions[0].Seed["prefix"] = NoColumn
+		change(page, target, &page.Actions[0])
+		return p.Validate()
+	}
+	for name, change := range map[string]func(page, target *Capability, a *Action){
+		"a key that runs at once": func(*Capability, *Capability, *Action) {},
+		"one that opens its form": func(_, _ *Capability, a *Action) { a.Bare = false },
+	} {
+		if err := left(change); err != nil {
+			t.Errorf("%s was refused for leaving an input of the page: %v", name, err)
+		}
+	}
+	for name, change := range map[string]func(page, target *Capability, a *Action){
+		"one the target needs":    func(_, target *Capability, a *Action) { target.Inputs[2].Required, a.Bare = true, false },
+		"one of another type":     func(_, target *Capability, _ *Action) { target.Inputs[2].Type = Int },
+		"one the page has not":    func(page, _ *Capability, _ *Action) { page.Inputs[1].Name = "other" },
+		"a key on nothing it has": func(_, _ *Capability, a *Action) { a.Key, a.Source = "o", ActionSelf; delete(a.Seed, "file") },
+	} {
+		if err := left(change); err == nil || !strings.Contains(err.Error(), `seeds "prefix" from no column`) {
 			t.Errorf("%s: %v, want the seed refused", name, err)
 		}
 	}

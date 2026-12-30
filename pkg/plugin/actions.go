@@ -70,6 +70,10 @@ func (s ActionSource) picks() bool { return s == ActionRow || s == ActionNode }
 // what `git diff` takes by its place, the file to narrow the diff to: enter on a
 // commit handed the hash over as the name of a file.
 //
+// And for an input of the page on screen that goes along with its keys (Action) where what
+// the key opens has no use for it: the log of a branch opens a commit, and the patch of a
+// commit is not that of a branch.
+//
 // A dash, as a cell draws none, and which no column is called. A host that does
 // not know the word looks for a column of that name, finds none and leaves the
 // input empty, which is what it says.
@@ -192,8 +196,8 @@ type Action struct {
 	// column, which is an id and the wrong value — and not from a column of
 	// its own name either, since the mapping says that column is not it. A
 	// required flag named here is part of the record's identity (see Bare).
-	// NoColumn is for an input no column holds, and FromPage for one the page
-	// on screen was read with.
+	// NoColumn is for an input no column holds, or one of the page's that stays
+	// with it, and FromPage for one the page on screen was read with.
 	Seed map[string]string
 	// Under names an input of the capability on screen, a Path, that the value
 	// this key takes from a row or a node is beneath. `fs usage ~/src` lists
@@ -423,7 +427,7 @@ func (p Plugin) checkActions() error {
 				}
 				switch column {
 				case NoColumn:
-					if err := checkNoColumn(where, a, target, sibling, input); err != nil {
+					if err := checkNoColumn(where, a, c, target, sibling, input); err != nil {
 						return err
 					}
 				case FromPage:
@@ -507,10 +511,13 @@ func checkConfirm(where string, a Action, target Capability, sibling bool) error
 }
 
 // checkRowAction refuses a key on a row whose target has nothing for the row to say: no
-// input given by its place, and no required one that Seed names a column for. An optional
-// flag is filled from its column beside those and never in their place, since which
-// record the key is for is not something a call may be made without. Such a key was
-// offered on every row and did nothing on any, with no word of why.
+// input given by its place, and none that Seed names a column for. Such a key was offered
+// on every row and did nothing on any, with no word of why.
+//
+// An optional flag is filled from its column beside the input that says which record the
+// key is for. It is that input where the target has no other: `git log` can be called with
+// no `range`, and enter on a branch is about nothing else. The key then needs the column as
+// it needs a place, since a call made without it is one about another record.
 func checkRowAction(where string, a Action, target Capability, sibling bool) error {
 	if !sibling {
 		return nil
@@ -518,10 +525,10 @@ func checkRowAction(where string, a Action, target Capability, sibling bool) err
 	if _, ok := a.place(target); ok {
 		return nil
 	}
-	if slices.ContainsFunc(target.Inputs, func(f Field) bool { return f.Required && seedsFlag(a, f) }) {
+	if slices.ContainsFunc(target.Inputs, func(f Field) bool { return seedsFlag(a, f) }) {
 		return nil
 	}
-	return fmt.Errorf("%s acts on a row, and %q takes nothing a row can fill: a positional input, or a required one Seed names a column for",
+	return fmt.Errorf("%s acts on a row, and %q takes nothing a row can fill: a positional input, or one Seed names a column for",
 		where, a.Target)
 }
 
@@ -529,20 +536,28 @@ func checkRowAction(where string, a Action, target Capability, sibling bool) err
 // the only source that fills it unasked, for that input alone, onto a target that can
 // be called without it, and not one that runs at once, which stops on a row that does
 // not say what it is for.
-func checkNoColumn(where string, a Action, target Capability, sibling bool, input string) error {
+//
+// And a key that leaves behind an optional input the page c hands along, whichever way it
+// runs: the row says what it is for by another.
+func checkNoColumn(where string, a Action, c, target Capability, sibling bool, input string) error {
 	refuse := func(why string) error { return fmt.Errorf("%s seeds %q from no column, and %s", where, input, why) }
+	first, _ := a.place(target)
+	page, onPage := inputOf(c, input)
+	taken, _ := inputOf(target, input)
 	switch {
 	case a.Source != ActionRow:
 		return refuse("only a row fills an input nobody named a column for")
+	case sibling && first.Name != input && onPage && page.Type == taken.Type && !taken.Required:
+		return nil
 	case a.Bare || a.Confirm:
 		return refuse("is " + a.manner() + ", which needs the row to say what it is for")
 	case !sibling:
 		return nil
 	}
-	first, _ := a.place(target)
 	switch {
 	case first.Name != input:
-		return refuse(fmt.Sprintf("a row fills no input of %q unasked but the first it takes by its place", a.Target))
+		return refuse(fmt.Sprintf("a row fills no input of %q unasked but the first it takes by its place, and the page hands on none "+
+			"but an optional one that both declare alike", a.Target))
 	case first.Required:
 		return refuse(fmt.Sprintf("%q cannot be called without it", a.Target))
 	}
@@ -680,7 +695,7 @@ func (f Field) Seedable() bool {
 // rather than a box left for a form.
 func seedsFlag(a Action, f Field) bool {
 	column := a.Seed[f.Name]
-	return column != "" && column != FromPage && f.Seedable()
+	return column != "" && column != FromPage && column != NoColumn && f.Seedable()
 }
 
 // place is the input of target that a fills with what a row or a node is called: the

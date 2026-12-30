@@ -72,8 +72,9 @@ func (m Model) goesAlong(a capAction, target, c plugin.Capability, onScreen, bas
 	return along, asked
 }
 
-// saidByRow are the inputs of a's target that the row at speaks for: its key, and each
-// one a cell may fill that has a column there, with a value or without.
+// saidByRow are the inputs of a's target that the row at speaks for: its key, each one a
+// cell may fill that has a column there, with a value or without, and each one the action
+// says it leaves alone (plugin.NoColumn).
 func (a capAction) saidByRow(at rowCursor) map[string]bool {
 	if a.src != srcRow || at.row < 0 || at.row >= len(at.table.Rows) {
 		return nil
@@ -81,6 +82,11 @@ func (a capAction) saidByRow(at rowCursor) map[string]bool {
 	said := map[string]bool{}
 	for _, f := range a.place() {
 		said[f.Name] = true
+	}
+	for input, column := range a.seed {
+		if column == plugin.NoColumn {
+			said[input] = true
+		}
 	}
 	for _, f := range a.cap.Inputs {
 		if _, col := a.columnFor(f, at.table, at.table.Rows[at.row]); f.Seedable() && col >= 0 {
