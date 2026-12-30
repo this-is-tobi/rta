@@ -40,7 +40,7 @@ func (d tileDrawing) within(t tile, room int) []string {
 		return []string{d.oneLine(t)}
 	}
 	shown := min(room-1, len(d.lines))
-	return append(d.lines[:shown:shown], d.cut(t, shown).drawn())
+	return append(d.lines[:shown:shown], d.cut(t, shown).drawn(d.inner))
 }
 
 // contentFirst is a drawing that is cut after the first shown lines, with something
@@ -108,22 +108,23 @@ func (d tileDrawing) without(mark cli.Mark) tileDrawing {
 // the first line, and at its end how much is left out. It held the count and nothing
 // else, so on a terminal of six lines every tile said how much it did not say.
 //
-// The worst of what is left out is said where the whole line fits beside it, since
-// the head of the tile has the word already and the line is nowhere else. Then the
+// The worst of what is left out is said where the whole line fits beside it, and named
+// where there is room for that as well, since the head of the tile has the word already
+// and the line is nowhere else. Then the
 // line is what is cut, and is left out where the count would have the more of it or
 // what is left of it is blank, as of a row with nothing in its first column.
 func (d tileDrawing) oneLine(t tile) string {
 	const gap = "  "
 	line, said := d.lines[0], d.cut(t, 1)
 	width := measure.Width(line)
-	if width+measure.Width(gap+said.drawn()) <= d.inner {
-		return line + gap + said.drawn()
+	if beside := d.inner - width - len(gap); measure.Width(said.drawn(0)) <= beside {
+		return line + gap + said.drawn(beside)
 	}
-	count := cutLine{count: said.count}.drawn()
+	count := cutLine{count: said.count}.drawn(0)
 	room := d.inner - measure.Width(gap+count)
 	kept := cutWords(ansi.Strip(line), room)
 	if kept == "…" || room < min(width, measure.Width(count)) {
-		return said.drawn()
+		return said.drawn(d.inner)
 	}
 	return measure.Truncate(line, measure.Width(kept), "…") + gap + count
 }
@@ -146,10 +147,13 @@ func (d tileDrawing) countedOnce() tileDrawing {
 }
 
 // cut is the last line of a tile whose box holds the first shown lines of it and
-// this one: how much is left out, and the worst of what that says, `… 18 more · 2
-// failed`. It is what a person cannot get elsewhere. The dot and the border say
-// that something in the answer is wrong, and this says whether it is under the
-// cut; enter, which opens the rest, is in the footer.
+// this one: how much is left out, the worst of what that says and what says it, `… 18
+// more · 2 failed: api, web`. It is what a person cannot get elsewhere. The dot and the
+// border say that something in the answer is wrong, and this says whether it is under
+// the cut, and what it is; enter, which opens the rest, is in the footer.
+//
+// Named and not moved up: the order of a list is its own, and of a list that runs in
+// time an old failure drawn over today's runs would say that today is wrong.
 //
 // Rows for a list, the ones it says it has and did not send among them, and lines
 // for anything else. The worst is said in its own word, counted as the facts of
@@ -163,18 +167,20 @@ func (d tileDrawing) cut(t tile, shown int) cutLine {
 		more = fmt.Sprintf("… %d+ more", left.count)
 	}
 	var worst fact
+	var names []string
 	hidden := 0
 	for _, f := range t.said().facts {
 		n := left.of(f)
 		switch {
 		case f.grade < gradeWarn || n == 0:
 		case f.grade > worst.grade:
-			worst, hidden = f, n
+			worst, hidden, names = f, n, left.named(f)
 		case f.grade == worst.grade && strings.EqualFold(f.word, worst.word):
 			hidden += n
+			names = append(names, left.named(f)...)
 		}
 	}
-	out := cutLine{count: more, grade: worst.grade, old: t.kept != nil}
+	out := cutLine{count: more, names: names, grade: worst.grade, old: t.kept != nil}
 	if hidden > 0 {
 		out.worst = fmt.Sprintf("%d %s", hidden, worst.word)
 	}
@@ -185,20 +191,61 @@ func (d tileDrawing) cut(t tile, shown int) cutLine {
 // with how many say it, "" where nothing in it is wrong.
 type cutLine struct {
 	count, worst string
-	grade        grade
+	// names are what each of those is read by, "" for one with nothing to read it by.
+	names []string
+	grade grade
 	// old is an answer that is no longer current.
 	old bool
 }
 
-// drawn is c in its colours.
-func (c cutLine) drawn() string {
-	switch {
-	case c.worst == "":
+// drawn is c in its colours, with as many of the names as fit a line of room cells.
+func (c cutLine) drawn(room int) string {
+	if c.worst == "" {
 		return theme.Subtle.Render(c.count)
-	case c.old:
-		return theme.Subtle.Render(c.count + " · " + c.worst)
 	}
-	return theme.Subtle.Render(c.count+" · ") + theme.Grade(c.grade.kind()).Render(c.worst)
+	said := c.count + " · " + c.worst
+	named := c.named(room - measure.Width(said))
+	if c.old {
+		return theme.Subtle.Render(said + named)
+	}
+	return theme.Subtle.Render(c.count+" · ") + theme.Grade(c.grade.kind()).Render(c.worst) + theme.Subtle.Render(named)
+}
+
+// named is the names in no more than room cells, `: api, web, …`, or "" where not one
+// fits. A name is said whole or not at all, since half of one is as often another row's,
+// and once, however many rows are read by it; the ellipsis is for whatever is not said,
+// a row with nothing to read it by included.
+func (c cutLine) named(room int) string {
+	const from, between, more = ": ", ", ", ", …"
+	line, ends, said, unsaid := from, []int(nil), []string(nil), false
+	for _, name := range c.names {
+		if cli.NoValue(name) {
+			unsaid = true
+			continue
+		}
+		if slices.Contains(said, name) {
+			continue
+		}
+		next := line + name
+		if len(said) > 0 {
+			next = line + between + name
+		}
+		if measure.Width(next) > room {
+			unsaid = true
+			break
+		}
+		line, said, ends = next, append(said, name), append(ends, len(next))
+	}
+	for unsaid && len(ends) > 0 && measure.Width(line[:ends[len(ends)-1]]+more) > room {
+		ends = ends[:len(ends)-1]
+	}
+	switch {
+	case len(ends) == 0:
+		return ""
+	case unsaid:
+		return line[:ends[len(ends)-1]] + more
+	}
+	return line
 }
 
 // leftOut is what a cut leaves out of a drawing.
@@ -245,6 +292,18 @@ func (l leftOut) of(f fact) int {
 		return f.count
 	}
 	return n
+}
+
+// named is what each line and row of f that is left out is read by, "" for one with no
+// name, and none where f has no names to say (fact.names).
+func (l leftOut) named(f fact) []string {
+	var names []string
+	for i, at := range f.at {
+		if i < len(f.names) && slices.ContainsFunc(l.spans, func(s [2]int) bool { return at >= s[0] && at < s[1] }) {
+			names = append(names, f.names[i])
+		}
+	}
+	return names
 }
 
 // cutWalk reads an answer beside the marks its drawing left, which are in the

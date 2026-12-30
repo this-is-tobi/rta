@@ -34,6 +34,10 @@ type fact struct {
 	// a tile draws it: each line of a page, each row of a table, and the warnings of
 	// a view as one after it. None for a fact that is fine.
 	at []int
+	// names is what each of at is read by, in their order: the title of a row, the key
+	// of a line. "" for one with none, and nil where no name says more than word does:
+	// the calls waiting, and what a warning tells of.
+	names []string
 	// gap says it is what a warning tells of, which is no line of the answer.
 	gap bool
 	// table is which table of the answer it is from, counted from 1, and 0 for a line
@@ -214,7 +218,7 @@ func (w *factWalk) table(t view.Table) {
 		word  string
 	}
 	w.tables++
-	from, seen := len(w.facts), map[verdict]int{}
+	from, seen, title := len(w.facts), map[verdict]int{}, t.TitleColumn()
 	for i := range t.Rows {
 		g, word, says := rowVerdict(t, graded, i)
 		if g == gradeNone {
@@ -230,20 +234,27 @@ func (w *factWalk) table(t view.Table) {
 		w.facts[n].count++
 		if g >= gradeWarn {
 			w.facts[n].at = append(w.facts[n].at, w.next+i)
+			w.facts[n].names = append(w.facts[n].names, nameOf(t.Rows[i], title))
 		}
 	}
-	facts, title := w.facts[from:], t.TitleColumn()
+	facts := w.facts[from:]
 	for i := range facts {
 		f := &facts[i]
 		if f.count > 1 {
 			f.says = "" // one row's reason, and it stands for several
-		} else if len(f.at) == 1 {
-			if row := t.Rows[f.at[0]-w.next]; title < len(row) {
-				f.label = oneLine(textclean.Terminal(row[title]))
-			}
+		} else if len(f.names) == 1 {
+			f.label = f.names[0]
 		}
 	}
 	inorder.By(facts, func(a, b fact) int { return cmp.Compare(b.grade, a.grade) })
+}
+
+// nameOf is what a row is read by: its cell in column title, on one line.
+func nameOf(row []string, title int) string {
+	if title >= len(row) {
+		return ""
+	}
+	return oneLine(textclean.Terminal(row[title]))
 }
 
 // gradedColumns are the places of the columns a row is graded by.
@@ -321,6 +332,9 @@ func (w *factWalk) lines(kv view.KeyValue) {
 			f.at = []int{w.next + i}
 			if !summary {
 				f.label = oneLine(key)
+			}
+			if !summary && !f.calls {
+				f.names = []string{f.label}
 			}
 		}
 		if summary {

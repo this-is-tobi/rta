@@ -151,21 +151,21 @@ func TestACutTileSaysWhatItLeftOut(t *testing.T) {
 	}{
 		// Eight lines of a box ten high hold a heading, six rows and this.
 		"rows that are fine":         {deploys(27, nil), "… 21 more"},
-		"rows that are not":          {deploys(27, map[int]string{2: "failed", 9: "failed", 20: "Failed — exit 1"}), "… 21 more · 2 failed"},
-		"rows of several words":      {deploys(27, map[int]string{9: "pending", 10: "failed", 11: "pending"}), "… 21 more · 1 failed"},
-		"the bad ones are drawn":     {deploys(27, map[int]string{2: "failed", 9: "pending"}), "… 21 more · 1 pending"},
-		"rows it did not send":       {deploys(41, map[int]string{9: "failed"}), "… 35 more · 1 failed"},
+		"rows that are not":          {deploys(27, map[int]string{2: "failed", 9: "failed", 20: "Failed — exit 1"}), "… 21 more · 2 failed: deploy-09, deploy-20"},
+		"rows of several words":      {deploys(27, map[int]string{9: "pending", 10: "failed", 11: "pending"}), "… 21 more · 1 failed: deploy-10"},
+		"the bad ones are drawn":     {deploys(27, map[int]string{2: "failed", 9: "pending"}), "… 21 more · 1 pending: deploy-09"},
+		"rows it did not send":       {deploys(41, map[int]string{9: "failed"}), "… 35 more · 1 failed: deploy-09"},
 		"a listing that goes on":     {continues, "… 21+ more"},
 		"a list with a gap":          {partial, "… 21 more · 2 partial"},
 		"rows and their footer":      {view.WithWarnings(footed, partial.Warnings), "… 35 more"}, // and the first warning is drawn
 		"every row, and a gap":       {fits, "… 2 more · 2 partial"},
 		"lines that are fine":        {facts("a", "b", "c", "d", "e", "f", "g", "h", "i", "j"), "… 3 more"},
-		"lines that are not":         {facts("a", "b", "c", "d", "e", "f", "g", "warn — x", "did not answer", "unreachable — x"), "… 3 more · 1 did not answer"},
-		"lines of one word":          {facts("a", "b", "c", "d", "e", "f", "g", "warn — x", "i", "warn — y"), "… 3 more · 2 warn"},
+		"lines that are not":         {facts("a", "b", "c", "d", "e", "f", "g", "warn — x", "did not answer", "unreachable — x"), "… 3 more · 1 did not answer: line-8"},
+		"lines of one word":          {facts("a", "b", "c", "d", "e", "f", "g", "warn — x", "i", "warn — y"), "… 3 more · 2 warn: line-7, line-9"},
 		"a text":                     {view.Text{Body: strings.Repeat("failed\n", 30)}, "… 23 more"},
-		"a page of parts":            {view.Sections{Items: []view.Section{{Title: "A", View: facts("a", "b", "failed")}, {Title: "Deploys", View: deploys(27, map[int]string{1: "failed", 25: "failed"})}}}, "… 26 more · 2 failed"},
-		"a page with two such lists": {view.Sections{Items: []view.Section{{Title: "Deploys", View: deploys(27, map[int]string{1: "failed", 25: "failed"})}, {Title: "Deploys", View: deploys(27, map[int]string{0: "Failed"})}}}, "… 52 more · 2 failed"},
-		"a part under a warning":     {view.Sections{Items: []view.Section{{Title: "A", View: noted}, {Title: "B", View: facts("a", "failed", "c", "d")}}}, "… 3 more · 1 failed"},
+		"a page of parts":            {view.Sections{Items: []view.Section{{Title: "A", View: facts("a", "b", "failed")}, {Title: "Deploys", View: deploys(27, map[int]string{1: "failed", 25: "failed"})}}}, "… 26 more · 2 failed: deploy-01, deploy-25"},
+		"a page with two such lists": {view.Sections{Items: []view.Section{{Title: "Deploys", View: deploys(27, map[int]string{1: "failed", 25: "failed"})}, {Title: "Deploys", View: deploys(27, map[int]string{0: "Failed"})}}}, "… 52 more · 2 failed: deploy-25, deploy-00"},
+		"a part under a warning":     {view.Sections{Items: []view.Section{{Title: "A", View: noted}, {Title: "B", View: facts("a", "failed", "c", "d")}}}, "… 3 more · 1 failed: line-1"},
 	} {
 		inside := insideOf(renderTile(tileOf(tc.v), 60, 10, false, false))
 		if got := inside[len(inside)-1]; got != tc.want {
@@ -182,6 +182,54 @@ func TestACutTileSaysWhatItLeftOut(t *testing.T) {
 	inside := insideOf(renderTile(down, 40, 6, false, false))
 	if last := inside[len(inside)-1]; !strings.HasPrefix(last, "… ") || !strings.HasSuffix(last, " more") {
 		t.Errorf("a failed tile that is cut ends with %q", last)
+	}
+}
+
+// The last line of a tile that is cut names what it counts, since a count of what is
+// wrong sends a person to the page to learn of what: as many names as the line has room
+// for, each of them whole, and an ellipsis where there are more. A name said twice is
+// said once, one that is blank is not said, and the names go before the count does.
+func TestACutTileNamesTheWorstOfWhatItLeftOut(t *testing.T) {
+	release := func(rows ...[]string) view.Table {
+		tbl := view.Table{Columns: []view.Column{{Name: "Id", Role: view.RoleID}, {Name: "Product"}, {Name: "Status", Kind: view.KindStatus}}}
+		tbl.Rows = append([][]string{{"0", "first", "ok"}, {"1", "second", "ok"}}, rows...)
+		return tbl
+	}
+	three := release([]string{"2", "valkey", "EOL"}, []string{"3", "keycloak", "EOL"}, []string{"4", "postgresql", "EOL"})
+	for name, tc := range map[string]struct {
+		v     view.View
+		width int
+		want  string
+	}{
+		"every one":              {three, 60, "… 4 more · 3 EOL: valkey, keycloak, postgresql"},
+		"to the last cell":       {three, len("- 4 more - 3 EOL: valkey, keycloak, postgresql") + 4, "… 4 more · 3 EOL: valkey, keycloak, postgresql"},
+		"a cell short of it":     {three, len("- 4 more - 3 EOL: valkey, keycloak, postgresql") + 3, "… 4 more · 3 EOL: valkey, keycloak, …"},
+		"one, and that it is so": {three, 34, "… 4 more · 3 EOL: valkey, …"},
+		"none that fits whole":   {three, 28, "… 4 more · 3 EOL"},
+		"one that is said twice": {release([]string{"2", "redis", "EOL"}, []string{"3", "redis", "EOL"}, []string{"4", "nodejs", "EOL"}), 60, "… 4 more · 3 EOL: redis, nodejs"},
+		"one with no name":       {release([]string{"2", "", "EOL"}, []string{"3", "nodejs", "EOL"}), 60, "… 3 more · 2 EOL: nodejs, …"},
+		"none with a name":       {release([]string{"2", "", "EOL"}, []string{"3", " ", "EOL"}), 60, "… 3 more · 2 EOL"},
+		"only the worst of them": {release([]string{"2", "redis", "warn"}, []string{"3", "nodejs", "EOL"}), 60, "… 3 more · 1 EOL: nodejs"},
+		"a name of two lines":    {release([]string{"2", "a\nb", "EOL"}, []string{"3", "\x1b[1mc", "ok"}), 60, "… 3 more · 1 EOL: a b"},
+		"a usage by its number":  {view.Table{Columns: []view.Column{{Name: "Disk"}, {Name: "Used", Kind: view.KindUsage}}, Rows: [][]string{{"/", "10%"}, {"/home", "20%"}, {"/data", "97%"}, {"/var", "98%"}}}, 60, "… 3 more · 2 high: /data, /var"},
+	} {
+		inside := insideOf(renderTile(tileOf(tc.v), tc.width, 5, false, false))
+		if got := inside[len(inside)-1]; got != tc.want {
+			t.Errorf("%s: a tile %d wide ends with %q, want %q:\n%s", name, tc.width, got, tc.want, strings.Join(inside, "\n"))
+		}
+	}
+
+	// The names are of the rows under the cut, and of no row above it.
+	above := release()
+	above.Rows[0][2] = "EOL"
+	above.Rows = append(above.Rows, []string{"2", "redis", "EOL"})
+	if inside := insideOf(renderTile(tileOf(above), 60, 4, false, false)); inside[len(inside)-1] != "… 2 more · 1 EOL: redis" {
+		t.Errorf("a tile with a bad row above its cut ends with %q", inside[len(inside)-1])
+	}
+	// Of calls that wait, the line is the key it is on, which says no more than the count.
+	waiting := pairsOf("clients", "2", "one", "1", waitingKey, "2 — w to answer", "last", "none")
+	if inside := insideOf(renderTile(tileOf(waiting), 60, 4, false, false)); inside[len(inside)-1] != "… 3 more · 2 waiting" {
+		t.Errorf("a tile with calls waiting under its cut ends with %q", inside[len(inside)-1])
 	}
 }
 
@@ -304,7 +352,7 @@ func TestAShortTileShowsARowBeforeItsHeading(t *testing.T) {
 		"both rows of a list of two":       {list("ok", "ready"), 2, []string{"deploy-00  ok", "deploy-01  ready"}},
 		"the first of a longer one":        {list("ok", "ready", "ok"), 2, []string{"deploy-00  ok", "… 2 more"}},
 		"the heading, with room for a row": {list("ok", "ready", "ok"), 3, []string{heading, "deploy-00  ok", "… 2 more"}},
-		"what is wrong is under the cut":   {list("ok", "failed", "failed"), 2, []string{"deploy-00  ok", "… 2 more · 2 failed"}},
+		"what is wrong is under the cut":   {list("ok", "failed", "failed"), 2, []string{"deploy-00  ok", "… 2 more · 2 failed: deploy-01, deploy-02"}},
 		"what is wrong is above it":        {list("failed", "ok", "ok"), 2, []string{"deploy-00  failed", "… 2 more"}},
 		"rows that were not sent":          {of(540, list("ok", "ready")), 2, []string{"deploy-00  ok", "… 539 more"}},
 		"a list that goes on":              {goingOn(list("ok", "ready")), 2, []string{"deploy-00  ok", "… 1+ more"}},
@@ -313,13 +361,13 @@ func TestAShortTileShowsARowBeforeItsHeading(t *testing.T) {
 		"a part's title and its lines":      {page(facts(2)), 2, []string{"line-00  said", "line-01  said"}},
 		"the first line of a longer part":   {page(facts(4)), 2, []string{"line-00  said", "… 3 more"}},
 		"a title, with room for a line":     {page(facts(4)), 3, []string{"PART 1", "line-00  said", "… 3 more"}},
-		"a title and a heading":             {page(three), 2, []string{"deploy-00  ok", "… 2 more · 1 failed"}},
-		"a title, and a row for a heading":  {page(three), 3, []string{"PART 1", "deploy-00  ok", "… 2 more · 1 failed"}},
-		"a title, a heading and a row":      {page(three), 4, []string{"PART 1", heading, "deploy-00  ok", "… 2 more · 1 failed"}},
+		"a title and a heading":             {page(three), 2, []string{"deploy-00  ok", "… 2 more · 1 failed: deploy-01"}},
+		"a title, and a row for a heading":  {page(three), 3, []string{"PART 1", "deploy-00  ok", "… 2 more · 1 failed: deploy-01"}},
+		"a title, a heading and a row":      {page(three), 4, []string{"PART 1", heading, "deploy-00  ok", "… 2 more · 1 failed: deploy-01"}},
 		"a page in a page":                  {page(page(three)), 3, []string{"deploy-00  ok", "deploy-01  failed", "deploy-02  ready"}},
 		"a part with nothing in it":         {partial, 2, []string{"line-00  said"}},
-		"a later part, cut at its heading":  {page(facts(1), three), 6, []string{"PART 1", "line-00  said", "PART 2", "deploy-00  ok", "… 2 more · 1 failed"}}, // and the blank between them
-		"a later part, cut after its title": {page(facts(1), three), 5, []string{"PART 1", "line-00  said", "PART 2", "… 4 more · 1 failed"}},
+		"a later part, cut at its heading":  {page(facts(1), three), 6, []string{"PART 1", "line-00  said", "PART 2", "deploy-00  ok", "… 2 more · 1 failed: deploy-01"}}, // and the blank between them
+		"a later part, cut after its title": {page(facts(1), three), 5, []string{"PART 1", "line-00  said", "PART 2", "… 4 more · 1 failed: deploy-01"}},
 	} {
 		tl := tileOf(tc.v)
 		if whole := drawTile(tl, 60, false, everyLine).lines; len(whole) <= tc.room {
@@ -350,10 +398,11 @@ func TestATileOfOneLineHoldsTheFirstThingItSays(t *testing.T) {
 		width int
 		want  string
 	}{
-		"both, where they fit":                {disks, 60, "disk  ok — 69% of 926.4 GiB  … 2 more · 1 warn"},
+		"both, where they fit":                {disks, 60, "disk  ok — 69% of 926.4 GiB  … 2 more · 1 warn: mem"},
+		"both, without the name":              {disks, 52, "disk  ok — 69% of 926.4 GiB  … 2 more · 1 warn"},
 		"the count alone, for the whole line": {disks, 42, "disk  ok — 69% of 926.4 GiB  … 2 more"},
 		"the line cut, on a narrower tile":    {disks, 34, "disk  ok — 69% of…  … 2 more"},
-		"a row before the heading":            {statusTable([]string{"deploy-00", "ok"}, []string{"deploy-01", "failed"}), 60, "deploy-00  ok  … 1 more · 1 failed"},
+		"a row before the heading":            {statusTable([]string{"deploy-00", "ok"}, []string{"deploy-01", "failed"}), 60, "deploy-00  ok  … 1 more · 1 failed: deploy-01"},
 		"the only row, and no count":          {statusTable([]string{"deploy-00", "ok"}), 60, "deploy-00  ok"},
 		"the count, where it is the longer":   {long, 24, "… 1234566 more"},
 		"a line shorter than the count":       {short, 33, "deploy-00  ok  … 1234566 more"},
@@ -449,7 +498,7 @@ func TestACutLineCountsExactlyTheLinesThatAreNotDrawn(t *testing.T) {
 			if drawn < 11 {
 				want = fmt.Sprintf("… %d more", 11-drawn)
 				if at > drawn {
-					want += " · 1 warn"
+					want += fmt.Sprintf(" · 1 warn: line-%02d", at)
 				}
 			}
 			got := ""
