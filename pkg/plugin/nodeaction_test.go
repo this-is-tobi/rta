@@ -218,3 +218,30 @@ func refused(t *testing.T, p Plugin, mutate func(*Plugin), wantSub string) {
 		t.Errorf("error %q does not mention %q", err, wantSub)
 	}
 }
+
+// A target that requires nothing and has its place from the page is told which record by the
+// optional flag a column fills, as the history of a branch is. A flag that nothing fills says
+// nothing of the row, and one that a list or a person gives cannot be read off it.
+func TestAKeyOnARowCanBeForAnOptionalFlag(t *testing.T) {
+	history := func(flag Field, seed map[string]string) Plugin {
+		p := boxed()
+		p.Capabilities[3].Inputs = append(p.Capabilities[3].Inputs, flag)
+		p.Capabilities[0].Actions[0] = Action{Key: "enter", Label: "empty", Target: "demo.box.empty", Source: ActionRow, Seed: seed}
+		return p
+	}
+	of := map[string]string{"file": FromPage, "since": "Name"}
+	since := Field{Name: "since", Type: String, Help: "what to start at"}
+	if err := history(since, of).Validate(); err != nil {
+		t.Errorf("a key for the flag its row fills was refused: %v", err)
+	}
+	local, list := since, since
+	local.Local, list.Type = true, StringSlice
+	for name, p := range map[string]Plugin{
+		"a flag nothing fills": history(since, map[string]string{"file": FromPage}),
+		"a flag left alone":    history(Field{Name: "prefix", Type: String, Help: "p"}, map[string]string{"file": FromPage, "prefix": NoColumn}),
+		"a Local flag":         history(local, of),
+		"a list":               history(list, of),
+	} {
+		t.Run(name, func(t *testing.T) { refused(t, p, func(*Plugin) {}, "takes nothing a row can fill") })
+	}
+}

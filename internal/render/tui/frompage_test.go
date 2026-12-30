@@ -120,3 +120,73 @@ func TestWhatAsksNamesWhatThePageGave(t *testing.T) {
 		}
 	}
 }
+
+// branchRegistry declares repo.branches, whose rows open repo.log: of the repository the page
+// is of, at the branch the row names, neither of which that call insists on. Its own rows
+// open repo.patch, of one commit, which has nothing to do with the branch it was listed for.
+func branchRegistry(t *testing.T, bare bool, rows [][]string, got *callsMade) *registry.Registry {
+	t.Helper()
+	path := plugin.Field{Name: "path", Type: plugin.Path, Positional: true, Default: ".", Help: "the repository"}
+	branch := plugin.Field{Name: "range", Type: plugin.String, Help: "a branch"}
+	reg := registry.New()
+	if err := reg.Register(plugin.Plugin{Name: "repo", Summary: "repositories", Capabilities: []plugin.Capability{
+		{ID: "repo.branches", Summary: "branches", Safety: plugin.Read, Idempotent: true, Inputs: []plugin.Field{path},
+			Actions: []plugin.Action{{Key: "enter", Label: "log", Target: "repo.log", Source: plugin.ActionRow, Bare: bare,
+				Seed: map[string]string{"path": plugin.FromPage, "range": "Name"}}},
+			Run: func(context.Context, plugin.Request) (view.View, error) {
+				return view.Table{Columns: []view.Column{{Name: "Current"}, {Name: "Name"}}, Rows: rows, Total: len(rows)}, nil
+			}},
+		{ID: "repo.log", Summary: "log", Safety: plugin.Read, Idempotent: true,
+			Inputs: []plugin.Field{path, branch},
+			Actions: []plugin.Action{{Key: "enter", Label: "patch", Target: "repo.patch", Source: plugin.ActionRow, Bare: bare,
+				Seed: map[string]string{"path": plugin.FromPage, "commit": "Hash", "range": plugin.NoColumn}}},
+			Run: func(_ context.Context, req plugin.Request) (view.View, error) {
+				*got = append(*got, fmt.Sprintf("log of %q in %s", req.String("range"), req.String("path")))
+				return view.Table{Columns: []view.Column{{Name: "Hash"}}, Rows: [][]string{{"abc1234"}}, Total: 1}, nil
+			}},
+		{ID: "repo.patch", Summary: "patch", Safety: plugin.Read, Idempotent: true,
+			Inputs: []plugin.Field{path, {Name: "commit", Type: plugin.String, Help: "a commit"}, branch},
+			Run: func(_ context.Context, req plugin.Request) (view.View, error) {
+				*got = append(*got, fmt.Sprintf("patch of %q and %q in %s", req.String("commit"), req.String("range"), req.String("path")))
+				return view.Text{Body: "done"}, nil
+			}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	return reg
+}
+
+// Where the target insists on nothing, the flag the row fills is all that says what the key
+// is for. A row that has nothing in that column opened the history of whatever is checked
+// out, as if it had been asked for.
+func TestAKeyForAnOptionalFlagNeedsItsColumn(t *testing.T) {
+	for _, bare := range []bool{false, true} {
+		var got callsMade
+		m := listingOf(t, branchRegistry(t, bare, [][]string{{"", "feature"}}, &got), "repo.branches", inFolder("~/src/x"), nil)
+		pressRun(t, m, keyEnter)
+		if want := (callsMade{`log of "feature" in ~/src/x`}); !slices.Equal(got, want) {
+			t.Errorf("bare %v: enter ran %q, want %q", bare, got, want)
+		}
+		for _, name := range []string{"", "—"} {
+			got = nil
+			m = listingOf(t, branchRegistry(t, bare, [][]string{{"yes", name}}, &got), "repo.branches", inFolder("~/src/x"), nil)
+			m = pressRun(t, m, keyEnter)
+			if screen := plain(m.View().Content); len(got) != 0 || m.form != nil || !strings.Contains(screen, "Name") {
+				t.Errorf("bare %v: enter on a row called %q ran %q, or did not say what it lacks:\n%s", bare, name, got, screen)
+			}
+		}
+	}
+}
+
+// What the list was asked for goes along with a key, but for what the key says it leaves with
+// the page: the patch of a commit was asked for the branch as well, and refused for two answers.
+func TestAKeyLeavesWithThePageWhatItSays(t *testing.T) {
+	for _, bare := range []bool{false, true} {
+		var got callsMade
+		m := listingOf(t, branchRegistry(t, bare, nil, &got), "repo.log", map[string]any{"path": "~/src/x", "range": "feature"}, nil)
+		pressRun(t, m, keyEnter)
+		if want := (callsMade{`log of "feature" in ~/src/x`, `patch of "abc1234" and "" in ~/src/x`}); !slices.Equal(got, want) {
+			t.Errorf("bare %v: enter ran %q, want %q", bare, got, want)
+		}
+	}
+}

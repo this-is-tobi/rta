@@ -1218,7 +1218,14 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		if len(keys) == 0 {
 			keys = a.place()
 		}
-		keys = append(keys, seededFlags(a)...)
+		keys = append(keys, seededFlags(a, true)...)
+		// The optional flags Seed names a column for, where the target takes nothing else
+		// that says which record: then they are what the row is about, and one the row does
+		// not hold stops the key. The call would run without it, and be about another record.
+		byFlag := len(keys) == 0
+		if byFlag {
+			keys = seededFlags(a, false)
+		}
 		if len(tbl.Rows) == 0 || len(keys) == 0 {
 			return nil, seedGap{}, false
 		}
@@ -1252,7 +1259,7 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 			masked := maskedCell(tbl, col)
 			if unread := escaped || masked; unread || col < 0 || namesNone(tbl, r, col) {
 				gap := seedGap{column: column, escaped: escaped, masked: masked}
-				if a.bare {
+				if a.bare || byFlag {
 					return nil, gap, false
 				}
 				if unread {
@@ -1338,7 +1345,7 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		if len(seedKeys) == 0 {
 			seedKeys = firstPositional(a.cap)
 		}
-		flags := seededFlags(a)
+		flags := seededFlags(a, true)
 		seedKeys = append(seedKeys[:len(seedKeys):len(seedKeys)], flags...)
 		record := pageRecord(m.result.raw)
 		unread := map[string]seedGap{}
@@ -1451,10 +1458,11 @@ func (a capAction) columnFor(f plugin.Field, tbl view.Table, row []string) (colu
 // seededFlags are the required inputs of a's target that are not positional
 // and that Seed names a column or a line for: with the positional identity,
 // the record a key acts on (plugin.Action.Bare).
-func seededFlags(a capAction) []plugin.Field {
+func seededFlags(a capAction, required bool) []plugin.Field {
 	var out []plugin.Field
 	for _, f := range a.cap.Inputs {
-		if column := a.seed[f.Name]; f.Required && !f.Positional && column != "" && column != plugin.FromPage && f.Seedable() {
+		if column := a.seed[f.Name]; f.Required == required && !f.Positional && f.Seedable() &&
+			column != "" && column != plugin.FromPage && column != plugin.NoColumn {
 			out = append(out, f)
 		}
 	}
