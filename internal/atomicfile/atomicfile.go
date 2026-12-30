@@ -27,6 +27,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/this-is-tobi/rta/internal/shutdown"
@@ -438,4 +439,18 @@ func Publish(path string, data []byte, perm fs.FileMode, max int) ([]byte, error
 		// an error instead of a retry.
 	}
 	return nil, fmt.Errorf("publishing %s: gave up after repeatedly losing and re-losing the race", path)
+}
+
+// NameFor is the name of the file that entry is, or is the unfinished write of: a write
+// goes to a temporary file beside its target, which a crash leaves there.
+//
+// It is for whoever clears a directory of the files it wrote there. Told by age alone, all
+// that is old goes: the directory can be a link to another place, and what is in that place
+// is somebody's own.
+func NameFor(entry string) string {
+	base, temporary := strings.CutSuffix(entry, ".tmp")
+	if i := strings.LastIndexByte(base, '-'); temporary && i > 0 && base[0] == '.' {
+		return base[1:i]
+	}
+	return entry
 }

@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -64,8 +65,9 @@ func dir() string { return filepath.Join(paths.Data(), folder) }
 // The first two have one length each, so no two entries read the same.
 //
 // A row of a kept answer is one that keys act on (an upgrade reads its package from it), and
-// what this stops is what the other seals of the data directory stop: something that can
-// write there and not read, as a sandbox makes.
+// what this stops is a change to an answer, and an answer beside a key that stays. It does
+// not stop what can write the key as well: that one writes both, having read neither. A
+// confined plugin can write neither, being refused the whole data directory.
 func macOf(key []byte, name string, body []byte) string {
 	return seal.MAC(key, append([]byte(name), body...))
 }
@@ -130,6 +132,9 @@ func Read(question string, now time.Time) (v view.View, at time.Time, ok bool) {
 	return v, at, true
 }
 
+// keptName is what nameOf makes, which is all prune removes.
+var keptName = regexp.MustCompile(`^[0-9a-f]{64}\.pb$`)
+
 // prune removes the answers no tile has given for as long as one is shown.
 func prune(now time.Time) {
 	entries, err := os.ReadDir(dir())
@@ -137,6 +142,9 @@ func prune(now time.Time) {
 		return
 	}
 	for _, e := range entries {
+		if !keptName.MatchString(atomicfile.NameFor(e.Name())) {
+			continue
+		}
 		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > keptFor {
 			_ = os.Remove(filepath.Join(dir(), e.Name()))
 		}

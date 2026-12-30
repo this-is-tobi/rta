@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -195,5 +196,42 @@ func TestAFolderThatCannotBeWrittenIsSaid(t *testing.T) {
 	rewrite(t, filepath.Join(dir, folder), []byte("in the way"))
 	if Usable() {
 		t.Error("a file in the way of the folder is usable")
+	}
+}
+
+// The folder can be a link, to another disk or by somebody else's hand, and what is old
+// there is not all rta's.
+func TestWhatRtaDidNotWriteIsNotRemovedForBeingOld(t *testing.T) {
+	data, theirs := ownData(t), t.TempDir()
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(theirs, filepath.Join(data, folder)); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-keptFor - time.Hour)
+	unfinished := "." + nameOf("gone") + "-1234.tmp"
+	for _, name := range []string{"thesis.txt", "notes.pb", ".notes.pb-1.tmp", nameOf("gone"), unfinished} {
+		path := filepath.Join(theirs, name)
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	Write("new", watched(), time.Now())
+	var left []string
+	entries, err := os.ReadDir(theirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	want := []string{".notes.pb-1.tmp", nameOf("new"), "notes.pb", "thesis.txt"}
+	slices.Sort(want)
+	if !slices.Equal(left, want) {
+		t.Errorf("the folder holds %q, want %q", left, want)
 	}
 }

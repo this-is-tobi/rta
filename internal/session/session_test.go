@@ -3,6 +3,7 @@ package session
 import (
 	"maps"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -162,5 +163,31 @@ func TestAHostileRecordIsNamedOnOneShortLine(t *testing.T) {
 	}
 	if !strings.HasSuffix(got, " and 4997 more)") {
 		t.Errorf("the rest of the names are not counted: %q", got)
+	}
+}
+
+// The folder can be a link to another place, and what is stale there is not all a record.
+func TestAFileThatIsNoRecordIsNotRemovedForBeingOld(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	if err := os.MkdirAll(Dir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * stale)
+	for _, name := range []string{"package.json", "0011aabb.json"} {
+		if err := os.WriteFile(filepath.Join(Dir(), name), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(filepath.Join(Dir(), name), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := List(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(Dir(), "package.json")); err != nil {
+		t.Errorf("a file that is no record went: %v", err)
+	}
+	if _, err := os.Stat(path("0011aabb")); !os.IsNotExist(err) {
+		t.Errorf("a stale record is still there: %v", err)
 	}
 }

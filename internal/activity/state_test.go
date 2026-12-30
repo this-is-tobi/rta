@@ -3,6 +3,7 @@ package activity
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -16,8 +17,17 @@ func TestPruneRemovesStatesPastKeep(t *testing.T) {
 	if err := os.MkdirAll(states, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	old, fresh := filepath.Join(states, "claude-old.json"), filepath.Join(states, "claude-fresh.json")
-	for path, mtime := range map[string]time.Time{old: now.Add(-50 * time.Hour), fresh: now.Add(-time.Hour)} {
+	past := now.Add(-50 * time.Hour)
+	fresh := filepath.Join(states, "claude-00112233445566aa.json")
+	gone := []string{"claude-0011223344556677.json", "claude-0011223344556677.json.lock",
+		"plan-copilot-0011223344556677.json", ".claude-0011223344556677.json-42.tmp"}
+	// Whatever else is old in there, the folder being a link to somewhere, is not theirs.
+	kept := []string{"claude-old.json", "thesis.txt"}
+	files := map[string]time.Time{fresh: now.Add(-time.Hour)}
+	for _, name := range slices.Concat(gone, kept) {
+		files[filepath.Join(states, name)] = past
+	}
+	for path, mtime := range files {
 		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -28,8 +38,15 @@ func TestPruneRemovesStatesPastKeep(t *testing.T) {
 	if err := Prune(dir, Retention{Keep: 48 * time.Hour, MaxBytes: 1 << 30}, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(old); !os.IsNotExist(err) {
-		t.Errorf("a state older than the record keeps is still there: %v", err)
+	for _, name := range gone {
+		if _, err := os.Stat(filepath.Join(states, name)); !os.IsNotExist(err) {
+			t.Errorf("%s, older than the record keeps, is still there: %v", name, err)
+		}
+	}
+	for _, name := range kept {
+		if _, err := os.Stat(filepath.Join(states, name)); err != nil {
+			t.Errorf("%s, which no hook wrote, went: %v", name, err)
+		}
 	}
 	if _, err := os.Stat(fresh); err != nil {
 		t.Errorf("a state of an open session went: %v", err)

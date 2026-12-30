@@ -40,6 +40,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -213,6 +214,10 @@ func OtherBuilds(version string) []Record {
 
 func path(id string) string { return filepath.Join(Dir(), id+".json") }
 
+// recordName is what path makes of an ID of NewID's. List removes what is stale, and only
+// what has such a name is a record of rta's.
+var recordName = regexp.MustCompile(`^[0-9a-f]{8}\.json$`)
+
 // NewID is eight hex characters from the system's randomness: short enough
 // to type after --session, and not derived from the pid, which the OS reuses.
 func NewID() string {
@@ -300,7 +305,9 @@ func List() ([]Record, error) {
 		// that cannot read it either.
 		info, err := e.Info()
 		if err != nil || time.Since(info.ModTime()) > stale {
-			_ = os.Remove(p)
+			if recordName.MatchString(e.Name()) {
+				_ = os.Remove(p)
+			}
 			continue
 		}
 		body, err := atomicfile.ReadCapped(p, maxRecord)

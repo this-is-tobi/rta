@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 
 	"google.golang.org/protobuf/proto"
@@ -62,6 +63,9 @@ const cacheEntries = 128
 // out (atomicfile.ReadCapped). A plugin whose declaration is larger is refused
 // when it is asked for it (mostUnasked).
 const maxCacheEntry = sha256.Size + mostUnasked
+
+// cacheName is what cachePath makes of a digest, which is all pruneCache removes.
+var cacheName = regexp.MustCompile(`^[0-9a-f]{64}\.pb$`)
 
 func cachePath(digest string) string {
 	return filepath.Join(paths.Data(), cacheDir, digest+".pb")
@@ -154,6 +158,9 @@ func pruneCache(dir string) {
 	}
 	files := make([]aged, 0, len(entries))
 	for _, e := range entries {
+		if !cacheName.MatchString(atomicfile.NameFor(e.Name())) {
+			continue
+		}
 		info, err := e.Info()
 		if err != nil {
 			continue

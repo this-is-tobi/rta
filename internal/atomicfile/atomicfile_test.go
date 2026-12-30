@@ -606,3 +606,27 @@ func TestPublishNamesWhyItCouldNotLinkRatherThanBlamingARace(t *testing.T) {
 		t.Errorf("err = %v, blames a race that never happened", err)
 	}
 }
+
+// A crash leaves the temporary file of a write beside its target, and who clears the
+// directory knows it for what it is by the name it was for.
+func TestNameForIsTheTargetOfAnUnfinishedWrite(t *testing.T) {
+	dir := t.TempDir()
+	left, err := os.CreateTemp(dir, "."+filepath.Base("a-b.json")+"-*.tmp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = left.Close()
+	for entry, want := range map[string]string{
+		filepath.Base(left.Name()): "a-b.json",
+		"a-b.json":                 "a-b.json",
+		"draft-2.tmp":              "draft-2.tmp",
+		".hidden":                  ".hidden",
+		".tmp":                     ".tmp",
+		"-.tmp":                    "-.tmp",
+		"":                         "",
+	} {
+		if got := NameFor(entry); got != want {
+			t.Errorf("NameFor(%q) = %q, want %q", entry, got, want)
+		}
+	}
+}
