@@ -90,6 +90,10 @@ func TestConfigCheckOfCleanFilesSaysSo(t *testing.T) {
 	if strings.Contains(out, "10-look") || strings.Contains(errOut, "problem") {
 		t.Errorf("clean files were reported against:\n%s\n%s", out, errOut)
 	}
+	said, _, err := runConfigAt(t, configRegistry(t), path, "config", "check", "-o", "md")
+	if err != nil || !strings.Contains(said, "There is nothing to fix in 2 configuration files (") {
+		t.Errorf("two clean files are answered with %q, %v", said, err)
+	}
 }
 
 func TestConfigSetWritesToTheFileThatStatesTheKey(t *testing.T) {
