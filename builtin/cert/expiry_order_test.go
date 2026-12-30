@@ -1,7 +1,11 @@
 package cert
 
 import (
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -63,6 +67,28 @@ func TestExpiryRowsThatTieKeepTheOrderTheyWereListedIn(t *testing.T) {
 	a, b, c := blackhole(t), blackhole(t), blackhole(t)
 	if got, want := targetsOf(expiryTable(t, []string{b, a, c})), []string{b, a, c}; !slices.Equal(got, want) {
 		t.Errorf("failed rows are in the order %v, want the order they were listed in: %v", got, want)
+	}
+}
+
+// A grant is asked for each target once however often the list repeats it, so a target
+// listed fifty times was fifty handshakes on one use of it.
+func TestExpiryAsksATargetListedTwiceOnce(t *testing.T) {
+	var dialled atomic.Int32
+	srv := httptest.NewUnstartedServer(http.NotFoundHandler())
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			dialled.Add(1)
+		}
+	}
+	srv.StartTLS()
+	defer srv.Close()
+	host := srv.Listener.Addr().String()
+	other, _ := startTLS(t)
+	if got, want := targetsOf(expiryTable(t, []string{host, other, host, host})), []string{host, other}; !slices.Equal(got, want) {
+		t.Errorf("rows for %v, want one for each host: %v", got, want)
+	}
+	if n := dialled.Load(); n != 1 {
+		t.Errorf("a host listed three times was asked %d times", n)
 	}
 }
 
