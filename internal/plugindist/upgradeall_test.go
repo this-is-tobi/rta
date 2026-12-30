@@ -23,7 +23,7 @@ func TestUpgradeAllVisitsEveryLockedPluginNotOnlyTheOutdatedOnes(t *testing.T) {
 		t.Fatalf("outdated = %v, want none — the fixture index has not moved", rows)
 	}
 
-	outcomes := UpgradeAll(context.Background(), "")
+	outcomes := UpgradeAll(context.Background(), "", nil)
 	if len(outcomes) != 1 {
 		t.Fatalf("outcomes = %+v, want one for the installed plugin", outcomes)
 	}
@@ -56,9 +56,14 @@ func TestUpgradeAllContinuesPastFailuresAndHonoursTheIndexFilter(t *testing.T) {
 		t.Fatal(verr)
 	}
 
-	outcomes := UpgradeAll(context.Background(), "")
+	var said []string
+	over := func(done, of int) { said = append(said, fmt.Sprintf("%d of %d", done, of)) }
+	outcomes := UpgradeAll(context.Background(), "", over)
 	if len(outcomes) != 2 {
 		t.Fatalf("outcomes = %+v, want one per locked plugin", outcomes)
+	}
+	if got := strings.Join(said, ", "); got != "0 of 2, 1 of 2" {
+		t.Errorf("it said it had done %s, want how many before each of the two", got)
 	}
 	byName := map[string]UpgradeOutcome{}
 	for _, o := range outcomes {
@@ -71,14 +76,18 @@ func TestUpgradeAllContinuesPastFailuresAndHonoursTheIndexFilter(t *testing.T) {
 		t.Fatalf("hello = %+v, want it upgraded despite ghost failing", o)
 	}
 
-	only := UpgradeAll(context.Background(), "lab")
+	said = nil
+	only := UpgradeAll(context.Background(), "lab", over)
 	if len(only) != 1 || only[0].Name != "hello" {
 		t.Fatalf("--index lab = %+v, want only the plugin that came from lab", only)
+	}
+	if len(said) != 1 || said[0] != "0 of 1" {
+		t.Errorf("of one index it said %v, want that index's plugins counted alone", said)
 	}
 
 	// A name no attached index answers to is a typo, and a sweep that silently
 	// did nothing would read as "everything is up to date".
-	if got := UpgradeAll(context.Background(), "nosuch"); len(got) != 0 {
+	if got := UpgradeAll(context.Background(), "nosuch", nil); len(got) != 0 {
 		t.Fatalf("--index nosuch = %+v, want nothing", got)
 	}
 }
@@ -88,7 +97,7 @@ func TestUpgradeAllContinuesPastFailuresAndHonoursTheIndexFilter(t *testing.T) {
 func TestPreviewUpgradeAllDecidesWithoutRecording(t *testing.T) {
 	first := installHello(t)
 
-	outcomes := PreviewUpgradeAll(context.Background(), "")
+	outcomes := PreviewUpgradeAll(context.Background(), "", nil)
 	if len(outcomes) != 1 || outcomes[0].Problem != nil {
 		t.Fatalf("outcomes = %+v", outcomes)
 	}
@@ -153,7 +162,7 @@ func TestASweepHoldsBackAnUpgradeThatWouldWidenWhatThePluginMayDo(t *testing.T) 
 		t.Fatal(verr)
 	}
 
-	outcomes := UpgradeAll(context.Background(), "")
+	outcomes := UpgradeAll(context.Background(), "", nil)
 	if len(outcomes) != 1 {
 		t.Fatalf("outcomes = %+v", outcomes)
 	}

@@ -159,7 +159,7 @@ A cell that has none is `null` in `values`, and a line that has none has no `sta
 
 ## While a command runs
 
-A command that has not answered after a second and a half says so on one line, `still running · 12s · ctrl-c quits`, which counts the seconds and is erased before the answer is written. A read that runs on [every target of an environment](./41-profiles-in-depth.md#several-connections-to-one-plugin) says how far it is as well: `still running · 12s · 3 of 6 targets answered · ctrl-c quits`. A narrow window gets the shorter part of it.
+A command that has not answered after a second and a half says so on one line, `still running · 12s · ctrl-c quits`, which counts the seconds and is erased before the answer is written. A read that runs on [every target of an environment](./41-profiles-in-depth.md#several-connections-to-one-plugin) says how far it is as well: `still running · 12s · 3 of 6 targets answered · ctrl-c quits`, and so does `rta plugin upgrade --all`: `8 of 20 plugins checked`. A narrow window gets the shorter part of it.
 
 The line is for a person who reads the answer where they typed the command: it goes to standard error, and only when that and standard output are both a terminal. There is none with `-o json` or another format a program reads, none in a pipe, a file or a CI log, and none under `TERM=dumb`. It keeps away while a question, a passphrase prompt or another program has the terminal.
 

@@ -54,6 +54,17 @@ func whileWaiting(ctx context.Context, cmd *cobra.Command, opts *globalOpts, dra
 	}.Start(ctx)
 }
 
+// whileItWorks is whileWaiting for a command that is not a capability's. The caller calls
+// answered before it draws its answer, and does not return without.
+func whileItWorks(cmd *cobra.Command, opts *globalOpts, so func() string) (answered func()) {
+	format, err := opts.format()
+	if err != nil {
+		// Which is refused where the answer is drawn.
+		return func() {}
+	}
+	return whileWaiting(cmd.Context(), cmd, opts, renderOptions(cmd, format, opts.noColor), so)
+}
+
 // drawable is stdio.Drawable, a variable for the reason stderrIsTerminal is one.
 var drawable = stdio.Drawable
 

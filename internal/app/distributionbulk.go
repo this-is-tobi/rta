@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/spf13/cobra"
 
@@ -201,7 +202,15 @@ func runPluginUpgradeAll(cmd *cobra.Command, opts *globalOpts, index string) err
 	if opts.dryRun {
 		sweep = previewUpgradeEveryPlugin
 	}
-	outcomes := sweep(cmd.Context(), index)
+	var over, all atomic.Int64
+	answered := whileItWorks(cmd, opts, func() string {
+		return fmt.Sprintf("%d of %d plugins checked", over.Load(), all.Load())
+	})
+	outcomes := sweep(cmd.Context(), index, func(done, of int) {
+		all.Store(int64(of))
+		over.Store(int64(done))
+	})
+	answered()
 	v, verr := upgradeAllView(outcomes, sweepLeftBehind(outcomes, opts.dryRun), opts.dryRun)
 	if renderErr := renderView(cmd, opts, v); renderErr != nil {
 		return renderErr
