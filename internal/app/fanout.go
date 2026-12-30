@@ -6,6 +6,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/spf13/cobra"
 
@@ -117,7 +118,14 @@ func runFanOut(ctx context.Context, cmd *cobra.Command, c plugin.Capability, val
 ) error {
 	page := view.Sections{}
 	failed := 0
-	for i, answer := range runOnTargets(ctx, cmd, c, values, piped, opts, targets) {
+	var done atomic.Int32
+	answered := whileWaiting(ctx, cmd, opts, renderOpts, func() string {
+		return fmt.Sprintf("%d of %d targets answered", done.Load(), len(targets))
+	})
+	defer answered()
+	answers := runOnTargets(ctx, cmd, c, values, piped, opts, targets, &done)
+	answered()
+	for i, answer := range answers {
 		target, v, verr := targets[i], answer.view, answer.verr
 		if verr != nil {
 			failed++
@@ -171,7 +179,8 @@ type targetAnswer struct {
 	verr *view.Error
 }
 
-// runOnTargets is the call on each of targets, answered in their order.
+// runOnTargets is the call on each of targets, answered in their order. done counts the
+// ones that are over, refused or not.
 //
 // **At the same time, since nearly all of a target's time is waiting on it.** In turn,
 // six databases behind port-forwards took six times what one takes, and a target that
@@ -189,7 +198,7 @@ type targetAnswer struct {
 // it is in, it ends the program there and then, and a forward another target had open
 // stays open in a kubectl nobody is left to stop.
 func runOnTargets(ctx context.Context, cmd *cobra.Command, c plugin.Capability, values, piped map[string]any,
-	opts *globalOpts, targets []string,
+	opts *globalOpts, targets []string, done *atomic.Int32,
 ) []targetAnswer {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -213,6 +222,7 @@ func runOnTargets(ctx context.Context, cmd *cobra.Command, c plugin.Capability, 
 				<-gate
 			}()
 			answers[i].view, answers[i].verr = runOnTarget(ctx, cmd, target, c, values, piped, opts, reveal, connect)
+			done.Add(1)
 		})
 		if i == 0 {
 			<-connected

@@ -17,6 +17,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/internal/waitline"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -229,6 +230,7 @@ func confirmCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capabil
 	preview := questionOptions(cmd, opts.noColor)
 	preview.Columns = nil
 	if opts.external != nil && opts.external(c) {
+		waitline.Yield()
 		fmt.Fprintln(w, onRows(c.ID+" comes from a plugin outside this binary, so rta does not run its preview before "+
 			"you have said yes. It will run with:"))
 		_ = cli.Render(w, inputsOnly(c, inputs.Caller), preview)
@@ -237,6 +239,7 @@ func confirmCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capabil
 		if err != nil {
 			return refuse(cmd, view.AsError(err, c.ID+".failed"), renderOpts)
 		}
+		waitline.Yield()
 		if v != nil {
 			_ = cli.Render(w, v, preview)
 		}

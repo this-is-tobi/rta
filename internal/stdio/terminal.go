@@ -48,6 +48,19 @@ func Foreground(fd int) bool {
 	return err == nil && group == unix.Getpgrp()
 }
 
+// Drawable reports whether the terminal on standard error is this program's to draw on: the
+// program is in its foreground, and nobody is asking for a secret there. A secret is asked
+// for with the echo off, by a credential helper of kubectl's as by rta, and the helper goes to
+// the terminal by its name, past every stream it was given.
+func Drawable() bool {
+	fd := int(os.Stderr.Fd())
+	if !Foreground(fd) {
+		return false
+	}
+	mode, err := unix.IoctlGetTermios(fd, ioctlGetTermios)
+	return err == nil && mode.Lflag&unix.ECHO != 0
+}
+
 // QuestionSize is the size of the terminal a person is asked at, which is standard error's:
 // the question is written there, whatever the answer goes to. rows is 0 where the terminal
 // does not say, and cols then the eighty that a terminal is taken to have.

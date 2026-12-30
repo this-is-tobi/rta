@@ -22,6 +22,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/internal/stdio"
+	"github.com/this-is-tobi/rta/internal/waitline"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -250,6 +251,7 @@ func unlockKey(req plugin.Request, path string, data []byte) (any, *view.Error) 
 			if raw, ok := try(pass); ok {
 				return raw, nil
 			}
+			waitline.Yield()
 			fmt.Fprintln(os.Stderr, "Wrong passphrase.")
 		}
 		return nil, view.Errorf("keys.key.locked", "could not unlock %s", path).

@@ -18,6 +18,7 @@ import (
 	profiles "github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/internal/waitline"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -356,6 +357,7 @@ func BeforePassphrase(w io.Writer, said string) {
 		return
 	}
 	cols, _ := stdio.QuestionSize()
+	waitline.Yield()
 	fmt.Fprintln(w, textclean.Rows(charset.Shown(os.Getenv, textclean.Terminal(said)), cols, charset.ASCIIOnly(os.Getenv)))
 }
 

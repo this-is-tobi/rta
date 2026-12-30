@@ -42,6 +42,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/filelock"
 	"github.com/this-is-tobi/rta/internal/pathguard"
 	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/waitline"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -344,6 +345,7 @@ func unlockSSHKey(req plugin.Request, path string, data []byte) (any, *view.Erro
 				keyPassphrases[path] = pass
 				return raw, nil
 			}
+			waitline.Yield()
 			fmt.Fprintln(os.Stderr, "Wrong passphrase.")
 		}
 		return nil, view.Errorf("kv.identity.locked", "could not unlock %s", path).

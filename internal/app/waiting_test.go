@@ -1,0 +1,261 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/waitline"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+// slowly is a registry whose calls take as long as their host says, and stop when they are
+// told to, as a plugin's do: with what its service said, and no word of the ctrl-c. A host
+// that is down takes its time as well, and does not answer.
+func slowly(t *testing.T) *registry.Registry {
+	t.Helper()
+	host := plugin.Field{Name: "host", Type: plugin.String, Default: "5s", Config: "host", Local: true, Help: "host"}
+	run := func(ctx context.Context, req plugin.Request) (view.View, error) {
+		takes, down := strings.CutPrefix(req.String("host"), "down-")
+		wait, err := time.ParseDuration(takes)
+		if err != nil {
+			return nil, view.Errorf("db.refused", "no such host")
+		}
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			down = true
+		}
+		if down {
+			return nil, view.Errorf("db.unreachable", "the service did not answer").WithHint("check that it is up")
+		}
+		return view.Text{Body: "reached " + takes}, nil
+	}
+	reg := registry.New()
+	if err := reg.Register(plugin.Plugin{Name: "db", Summary: "db plugin", Capabilities: []plugin.Capability{
+		{ID: "db.status", Summary: "status", Safety: plugin.Read, Inputs: []plugin.Field{host}, Run: run},
+		{ID: "db.reset", Summary: "reset", Safety: plugin.Write, Inputs: []plugin.Field{host}, Run: run},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	return reg
+}
+
+const slowlyConfig = `profiles:
+  shards:
+    plugins:
+      db/a:
+        set:
+          host: 2500ms
+      db/b:
+        set:
+          host: 4500ms
+`
+
+// atAScreen runs args as a person at a terminal does, who presses ctrl-c after stopped
+// where that is not zero. It returns what went to each stream, and what the terminal that
+// both of them are has left on it.
+func atAScreen(t *testing.T, stopped time.Duration, args ...string) (stdout, stderr, screen string, err error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if werr := os.WriteFile(path, []byte(slowlyConfig), 0o600); werr != nil {
+		t.Fatal(werr)
+	}
+	t.Setenv("RTA_CONFIG", path)
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	reg := slowly(t)
+	SetInstalled(reg)
+	t.Cleanup(func() { SetInstalled(nil) })
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		if stopped > 0 {
+			time.AfterFunc(stopped, cancel)
+		}
+		var out, errOut, both bytes.Buffer
+		root := NewRoot(reg, "test")
+		root.SetOut(io.MultiWriter(&out, &both))
+		root.SetErr(io.MultiWriter(&errOut, &both))
+		root.SetArgs(args)
+		err = root.ExecuteContext(ctx)
+		stdout, stderr, screen = out.String(), errOut.String(), onScreen(both.String())
+	})
+	return stdout, stderr, screen, err
+}
+
+// aTerminal makes standard output and standard error the terminal of a person, of TERM
+// term, whose locale is UTF-8.
+func aTerminal(t *testing.T, term string) {
+	t.Helper()
+	wasTTY, wasErr, wasDrawable := isTTY, stderrIsTerminal, drawable
+	t.Cleanup(func() { isTTY, stderrIsTerminal, drawable = wasTTY, wasErr, wasDrawable })
+	yes := func() bool { return true }
+	isTTY, stderrIsTerminal, drawable = yes, yes, yes
+	t.Setenv("TERM", term)
+	t.Setenv("LC_ALL", "en_US.UTF-8")
+}
+
+// onScreen is what is left of s on a terminal: each row as the last thing drawn on it.
+func onScreen(s string) string {
+	rows := strings.Split(s, "\n")
+	for i, row := range rows {
+		if at := strings.LastIndex(row, "\r\x1b[K"); at >= 0 {
+			row = row[at+len("\r\x1b[K"):]
+		}
+		rows[i] = row
+	}
+	return strings.Join(rows, "\n")
+}
+
+func TestACommandThatTakesAWhileSaysThatItIsStillRunning(t *testing.T) {
+	aTerminal(t, "xterm-256color")
+	out, errOut, screen, err := atAScreen(t, 0, "db", "status", "--host", "3500ms")
+	if err != nil || !strings.Contains(out, "reached 3500ms") {
+		t.Fatalf("%q, %v", out, err)
+	}
+	for _, want := range []string{"still running · 1s · ctrl-c quits", "still running · 2s · ctrl-c quits", "still running · 3s · ctrl-c quits"} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("standard error does not say %q: %q", want, errOut)
+		}
+	}
+	if screen != out {
+		t.Errorf("on the screen: %q, want the answer alone: %q", screen, out)
+	}
+}
+
+func TestACommandOverSeveralTargetsSaysHowManyHaveAnswered(t *testing.T) {
+	aTerminal(t, "xterm-256color")
+	out, errOut, screen, err := atAScreen(t, 0, "db", "status", "--profile", "shards")
+	if err != nil || !strings.Contains(out, "reached 2500ms") || !strings.Contains(out, "reached 4500ms") {
+		t.Fatalf("%q, %v", out, err)
+	}
+	for _, want := range []string{"2s · 0 of 2 targets answered · ctrl-c quits", "3s · 1 of 2 targets answered · ctrl-c quits"} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("standard error does not say %q: %q", want, errOut)
+		}
+	}
+	if strings.Count(errOut, "targets answered") != strings.Count(errOut, "still running") {
+		t.Errorf("a target has a line of its own: %q", errOut)
+	}
+	if screen != out {
+		t.Errorf("on the screen: %q, want the answer alone: %q", screen, out)
+	}
+}
+
+// What a refusal says is on a row of its own, with nothing of the line on it.
+func TestARefusalAfterAWhileIsDrawnWhereTheLineWas(t *testing.T) {
+	aTerminal(t, "xterm-256color")
+	_, errOut, screen, err := atAScreen(t, 0, "db", "status", "--host", "down-3500ms")
+	if err == nil || !strings.Contains(errOut, "still running") {
+		t.Fatalf("%v, %q", err, errOut)
+	}
+	if strings.Contains(screen, "still running") || !strings.Contains(screen, "check that it is up") {
+		t.Errorf("on the screen: %q", screen)
+	}
+}
+
+func TestTheLineIsForAPersonWhoReadsTheAnswerThere(t *testing.T) {
+	no := func() bool { return false }
+	for name, c := range map[string]struct {
+		change func(t *testing.T)
+		args   []string
+	}{
+		"json":                        {args: []string{"-o", "json"}},
+		"yaml":                        {args: []string{"-o", "yaml"}},
+		"an answer into a pipe":       {change: func(*testing.T) { isTTY = no }},
+		"standard error into a file":  {change: func(*testing.T) { stderrIsTerminal = no }},
+		"a dumb terminal":             {change: func(t *testing.T) { t.Setenv("TERM", "dumb") }},
+		"no terminal named":           {change: func(t *testing.T) { t.Setenv("TERM", "") }},
+		"a terminal that is asked at": {change: func(*testing.T) { drawable = no }},
+		"a command of a second":       {args: []string{"--host", "1s"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			aTerminal(t, "xterm-256color")
+			if c.change != nil {
+				c.change(t)
+			}
+			out, errOut, _, err := atAScreen(t, 0, append([]string{"db", "status"}, c.args...)...)
+			if err != nil || !strings.Contains(out, "reached") {
+				t.Fatalf("%q, %v", out, err)
+			}
+			if errOut != "" {
+				t.Errorf("standard error has %q", errOut)
+			}
+		})
+	}
+}
+
+// Six databases of which one hangs are why a person presses it, and five have answered.
+func TestWhatHadAnsweredIsShownWhenTheRestIsStopped(t *testing.T) {
+	aTerminal(t, "xterm-256color")
+	out, _, _, err := atAScreen(t, 3500*time.Millisecond, "db", "status", "--profile", "shards")
+	if err == nil || !strings.Contains(out, "reached 2500ms") || strings.Contains(out, "reached 4500ms") {
+		t.Errorf("%v: %q", err, out)
+	}
+}
+
+// The dot counts for two, which is how wide some terminals draw it (textclean.Cells).
+func TestTheLineFitsTheTerminal(t *testing.T) {
+	const far = "3 of 6 targets answered"
+	t.Setenv("LC_ALL", "en_US.UTF-8")
+	for _, c := range []struct {
+		cols int
+		far  string
+		want string
+	}{
+		{80, far, "still running · 12s · 3 of 6 targets answered · ctrl-c quits"},
+		{64, far, "still running · 12s · 3 of 6 targets answered · ctrl-c quits"},
+		{63, far, "still running · 12s · ctrl-c quits"},
+		{80, "", "still running · 12s · ctrl-c quits"},
+		{37, "", "still running · 12s · ctrl-c quits"},
+		{36, "", "still running · 12s"},
+		{20, "", "12s"},
+		{3, far, ""},
+	} {
+		if got := waitingWords(12*time.Second, c.far, c.cols); got != c.want {
+			t.Errorf("%d columns, %q: %q, want %q", c.cols, c.far, got, c.want)
+		}
+	}
+	t.Setenv("LC_ALL", "C")
+	if got := waitingWords(72*time.Second, "", 80); got != "still running - 1m12s - ctrl-c quits" {
+		t.Errorf("in a locale without the dot: %q", got)
+	}
+}
+
+// Every refusal and warning goes through these two, so each finds the row free.
+func TestWhatIsDrawnOnStandardErrorTakesTheLineAway(t *testing.T) {
+	for name, draw := range map[string]func(*bytes.Buffer) error{
+		"an error": func(w *bytes.Buffer) error {
+			return drawError(w, view.Errorf("a.b", "it broke"), cli.Options{Format: cli.Pretty})
+		},
+		"a warning": func(w *bytes.Buffer) error {
+			return drawWarning(w, view.Errorf("a.b", "it broke"), cli.Options{Format: cli.Pretty})
+		},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			var out bytes.Buffer
+			stop := waitline.Line{
+				Out: &out, Free: func() bool { return true },
+				Say: func(time.Duration) string { return "LINE" },
+			}.Start(t.Context())
+			defer stop()
+			time.Sleep(waitline.Quiet)
+			synctest.Wait()
+			if err := draw(&out); err != nil {
+				t.Fatal(err)
+			}
+			if left := onScreen(out.String()); strings.Contains(left, "LINE") || !strings.Contains(left, "it broke") {
+				t.Errorf("%s: on the screen: %q", name, left)
+			}
+		})
+	}
+}

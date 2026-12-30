@@ -29,8 +29,18 @@ func TestMain(m *testing.M) {
 
 // askedProcess reads standard input to its end, says whether somebody can be asked, and, if
 // so, asks for a secret. For "left" it exits inside the prompt, saying whether what is typed
-// shows before the terminal is given back and after.
+// shows before the terminal is given back and after. For "drawable" it asks nothing, and
+// says whether the terminal is its own to draw on as it finds it, and with the echo off.
 func askedProcess(how string) {
+	if how == "drawable" {
+		found := Drawable()
+		if mode, err := unix.IoctlGetTermios(2, ioctlGetTermios); err == nil && found {
+			mode.Lflag &^= unix.ECHO
+			_ = unix.IoctlSetTermios(2, ioctlSetTermios, mode)
+		}
+		fmt.Printf("found %v echo off %v\n", found, Drawable())
+		return
+	}
 	piped, _ := io.ReadAll(Real())
 	fmt.Printf("piped %q own %v\n", piped, OwnTerminal())
 	if !OwnTerminal() {
@@ -130,6 +140,16 @@ func TestATerminalThatIsNotTheProcessesOwnIsNotAskedAt(t *testing.T) {
 	p := newTerminal(t)
 	if said, _ := p.atATerminal("answered", "", "", false); said != "piped \"\" own false\n" {
 		t.Errorf("the process said %q, want that nobody can be asked", said)
+	}
+}
+
+// Nothing is drawn over a program that asks for a secret at the terminal by its name, nor
+// on a terminal that this process is not in the foreground of.
+func TestATerminalIsDrawnOnWhileNobodyAsksForASecretThere(t *testing.T) {
+	for owned, want := range map[bool]string{true: "found true echo off false\n", false: "found false echo off false\n"} {
+		if said, _ := newTerminal(t).atATerminal("drawable", "", "", owned); said != want {
+			t.Errorf("a terminal of its own %v: the process said %q, want %q", owned, said, want)
+		}
 	}
 }
 
