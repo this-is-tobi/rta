@@ -292,7 +292,7 @@ func newPluginRemoveCommand(opts *globalOpts) *cobra.Command {
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completeManaged,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			name, verr := bulkScope(cmd, args, all, "plugin.remove.scope", "remove")
+			name, verr := bulkScope(cmd, args, all, "plugin.remove.scope", "remove", "pg")
 			if verr != nil {
 				return verr
 			}
@@ -978,7 +978,7 @@ func newPluginUpgradeCommand(opts *globalOpts) *cobra.Command {
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completeManaged,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			name, verr := bulkScope(cmd, args, all, "plugin.upgrade.scope", "upgrade")
+			name, verr := bulkScope(cmd, args, all, "plugin.upgrade.scope", "upgrade", "pg")
 			if verr != nil {
 				return verr
 			}

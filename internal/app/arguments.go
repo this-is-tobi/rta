@@ -220,8 +220,9 @@ func documentArguments(root *cobra.Command) {
 			"automatic tile to hide, or with --profile the one panel of an expanded entry"}},
 		"rta dashboard unhide": {{"capability",
 			"hidden tile to bring back, or with --profile the one panel"}},
-		"rta use":   {{"profile", "environment to switch to — omit to print what is on"}},
-		"rta login": {{"plugin", "github or gitlab — omit to list who is signed in and what is used"}},
+		"rta use":    {{"profile", "environment to switch to — omit to print what is on"}},
+		"rta login":  {{"plugin", "github or gitlab — omit to list who is signed in and what is used"}},
+		"rta logout": {{"plugin", "github or gitlab, or --all for both"}},
 	}
 
 	var walk func(*cobra.Command)

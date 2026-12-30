@@ -5,7 +5,7 @@
 ```bash
 rta login                 # who is signed in, and what is used
 rta login github          # says what gh's login gives, asks, and turns it on
-rta login github --off    # takes it back; gh stays signed in
+rta logout github         # takes it back; gh stays signed in
 ```
 
 ## What it says before it asks
@@ -49,6 +49,19 @@ rta login gitlab --host gitlab.example.com
 Three things win over the login, and then neither program is asked for anything: a token typed for the call, an empty one among them, `RTA_GITHUB_TOKEN` or `RTA_GITLAB_TOKEN` in the environment, and a profile that covers the plugin, which carries its own credential or none.
 
 **A login that was agreed and cannot be had is a refusal.** When the program is gone, signed out or does not answer, the call is not made signed out in its place, since a list of your repositories would come back without the private ones and nothing would say why. Nor is it while your config file does not read, since what you agreed to is in it. The refusal names the command that signs you in again, or the one that checks the file, and `rta doctor` says for each server whether the login can be had.
+
+## Taking it back
+
+`rta logout github` takes the login back from every server you said yes to, `--host` from one of them, and `rta logout --all` from both plugins. It asks nothing, and it needs neither the plugin nor the program, so it works when one of them is gone or is not what it was. Your calls go on signed out, or with the token you give them.
+
+It signs you out of nothing else. The login is `gh`'s or `glab`'s, and other tools act with it: `gh auth logout` and `glab auth logout` end it. A profile that names `login:gh` states it for itself, for you and for an agent that holds a grant on it, so the answer names each one, with the command that ends it:
+
+```text
+taken back     github on github.com
+now            your calls there no longer act with a login
+gh             stays signed in
+still used by  the profile work, until `rta profile rm work --plugin github`
+```
 
 ## An agent gets none of it
 
