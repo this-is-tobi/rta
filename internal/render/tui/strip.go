@@ -105,16 +105,21 @@ func (m Model) stripItems() []stripItem {
 		return *m.layout.items
 	}
 	var items, rest []stripItem
+	shared := m.sharedNames()
 	for i := range m.tiles {
 		t, phrases := m.tilePhrases(i)
 		if len(phrases) == 0 {
 			continue
 		}
-		own := m.builtIn(t.cap.ID)
+		own, source, about := m.builtIn(t.cap.ID), "", ""
+		if shared[m.tiles[i].stripName()] {
+			about = stripAbout(m.tiles[i])
+		}
+		source = strings.TrimSpace(stripSource(t, own) + " " + about)
 		for nth, p := range phrases {
 			it := stripItem{
-				phrase: p, tile: i, nth: nth, source: stripSource(t, own),
-				bare: own && p.alone && t.profile == "",
+				phrase: p, tile: i, nth: nth, source: source,
+				bare: own && p.alone && t.profile == "" && about == "",
 				old:  t.kept != nil && !t.kept.failed,
 			}
 			if p.rest {
@@ -169,6 +174,46 @@ func stripSource(t tile, own bool) string {
 		name = title
 	}
 	return stripText(name + " " + t.profile)
+}
+
+// stripName is what a tile's items go by, for telling which tiles go by the same.
+type stripName struct{ id, profile string }
+
+func (t tile) stripName() stripName { return stripName{t.cap.ID, t.profile} }
+
+// sharedNames are the names on the strip that more than one tile of the dashboard goes
+// by, whether or not each has something to say: of four panels of one capability the
+// line said `github main is red`, and not that it was the second's.
+func (m Model) sharedNames() map[stripName]bool {
+	seen := make(map[stripName]bool, len(m.tiles))
+	for _, t := range m.tiles {
+		if !t.search {
+			_, again := seen[t.stripName()]
+			seen[t.stripName()] = again
+		}
+	}
+	return seen
+}
+
+// stripAboutCells is the most that an item says of what its tile asks about.
+const stripAboutCells = 20
+
+// stripAbout is what the entry of a tile asks about, as the strip says it: whole where
+// it is short, the last part of a path where it is not, since the repositories of one
+// owner and the directories of one home differ there, and cut otherwise.
+func stripAbout(t tile) string {
+	about := stripText(askedFor(t.cap, t.values))
+	if measure.Width(about) <= stripAboutCells {
+		return about
+	}
+	at := strings.LastIndex(about, "/")
+	if at < 0 {
+		return cutWords(about, stripAboutCells)
+	}
+	if last := "…" + about[at:]; measure.Width(last) <= stripAboutCells {
+		return last
+	}
+	return aboutIn(about, stripAboutCells)
 }
 
 // stripForm is one way to draw the strip, for the room there is.

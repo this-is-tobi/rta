@@ -24,6 +24,8 @@ import (
 // holds.
 type boardTile struct {
 	id, title, profile, section string
+	// repo is what the entry asks about, which its capability then has an input for.
+	repo string
 	// installed says the capability is an installed plugin's and none of rta's own.
 	installed bool
 	v         view.View
@@ -57,9 +59,16 @@ func board(t *testing.T, w, h int, sections map[string]config.DashboardSection, 
 		if !slices.ContainsFunc(plugins[ns].Capabilities, func(c plugin.Capability) bool { return c.ID == bt.id }) {
 			c := never(bt.id)
 			c.Title = bt.title
+			if bt.repo != "" {
+				c.Inputs = []plugin.Field{{Name: "repo", Type: plugin.String, Help: "the repository"}}
+			}
 			plugins[ns].Capabilities = append(plugins[ns].Capabilities, c)
 		}
-		stated = append(stated, config.Tile{ID: bt.id, Profile: bt.profile, Section: bt.section})
+		entry := config.Tile{ID: bt.id, Profile: bt.profile, Section: bt.section}
+		if bt.repo != "" {
+			entry.With = map[string]any{"repo": bt.repo}
+		}
+		stated = append(stated, entry)
 	}
 	reg := registry.New()
 	for ns, p := range plugins {
@@ -77,7 +86,8 @@ func board(t *testing.T, w, h int, sections map[string]config.DashboardSection, 
 			continue
 		}
 		at := slices.IndexFunc(tiles, func(bt boardTile) bool {
-			return bt.id == m.tiles[i].cap.ID && bt.profile == m.tiles[i].profile
+			repo, _ := m.tiles[i].values["repo"].(string)
+			return bt.id == m.tiles[i].cap.ID && bt.profile == m.tiles[i].profile && bt.repo == repo
 		})
 		if at < 0 {
 			t.Fatalf("a tile nobody stated: %s", m.tiles[i].key())
@@ -405,6 +415,52 @@ func TestAPinnedTileKeepsItsProfileOnTheStrip(t *testing.T) {
 	assertNamed(t, m, "● Postgres staging a replica", "● Postgres prod a replica")
 }
 
+// Four panels of one capability, one for each repository, said `github main is red` and
+// not of which. A tile that shares its name on the line with another says what its entry
+// asks about, the end of a path, which is where the repositories of one owner differ. One
+// that is alone under its name says no more than it did.
+func TestTilesThatShareANameSayWhatTheyAskAboutOnTheStrip(t *testing.T) {
+	red := pairsOf("main", "fail — CI is red")
+	shared := []boardTile{
+		{id: "hub.overview", installed: true, repo: "acme/billing", v: red},
+		{id: "hub.overview", installed: true, repo: "acme/billing-web", v: red},
+		{id: "hub.overview", installed: true, repo: "tools", v: red},
+		{id: "hub.overview", installed: true, repo: "acme/a-repository-with-a-long-name", v: red},
+		{id: "hub.run.list", installed: true, repo: "acme/billing", v: statusTable([]string{"deploy", "failed"})},
+		{id: "watch.overview", title: "Watch", repo: "acme/billing", v: pairsOf("needs grant", "fail — 4 refused")},
+		{id: "watch.overview", title: "Watch", repo: "acme/web", v: pairsOf("needs grant", "fail — 4 refused")},
+	}
+	m := board(t, 320, 60, nil, shared...)
+	want := " ● hub repo acme/billing main CI is red · ● hub …/billing-web main CI is red · ● hub repo tools main CI is red" +
+		" · ● hub …ry-with-a-long-name main CI is red · ● hub.run.list deploy failed" +
+		" · ● Watch repo acme/billing needs grant 4 refused · ● Watch repo acme/web needs grant 4 refused"
+	if got := stripSays(t, m); got != want {
+		t.Errorf("the strip says\n\t%q\nwant\n\t%q", got, want)
+	}
+	// Not without it on a narrow line, where a built-in that is alone goes unnamed.
+	assertNamed(t, m, "● hub repo", "● hub …", "● hub.run.list", "● Watch repo")
+
+	// What is no path is cut where a word ends.
+	words := board(t, 200, 40, nil,
+		boardTile{id: "hub.overview", installed: true, repo: "one two three four five", v: red},
+		boardTile{id: "hub.overview", installed: true, repo: "one two", v: red})
+	if got := stripSays(t, words); got != ` ● hub repo "one two three… main CI is red · ● hub repo "one two" main CI is red` {
+		t.Errorf("tiles that ask in words say %q", got)
+	}
+
+	alone := board(t, 200, 40, nil, shared[0])
+	if got := stripSays(t, alone); got != " ● hub main CI is red" {
+		t.Errorf("a tile alone under its name says %q", got)
+	}
+	// Under two profiles the profile tells them apart already.
+	pinned := board(t, 200, 40, nil,
+		boardTile{id: "hub.overview", installed: true, profile: "work", repo: "acme/billing", v: red},
+		boardTile{id: "hub.overview", installed: true, profile: "home", repo: "acme/web", v: red})
+	if got := stripSays(t, pinned); got != " ● hub work main CI is red · ● hub home main CI is red" {
+		t.Errorf("tiles of two profiles say %q", got)
+	}
+}
+
 // assertNamed fails for an item of the strip that starts with none of names, at any
 // width and with any tile selected.
 func assertNamed(t *testing.T, m Model, names ...string) {
@@ -413,7 +469,8 @@ func assertNamed(t *testing.T, m Model, names ...string) {
 	for width := 40; width < 200; width++ {
 		for sel := range m.tiles {
 			m.width, m.selected = width, sel
-			for _, item := range strings.Split(stripSays(t, m), " · ") {
+			// The line alone: a frame for each of a thousand is most of what this costs.
+			for _, item := range strings.Split(plain(m.stripWords().line), " · ") {
 				if item = strings.TrimSpace(item); !strings.HasPrefix(item, "●") {
 					continue
 				}
