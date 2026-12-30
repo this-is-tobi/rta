@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/oci"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -55,6 +56,19 @@ func (p platform) String() string {
 
 // name is p as it is shown, which is what a stranger's document calls it.
 func (p platform) name() string { return format.Clip(p.String(), maxName) }
+
+// quoted is p's name in a sentence of rta's own, where a bare one went on as the sentence,
+// over as many lines as it held. One of letters, digits and what joins them stays bare, as
+// nearly every one is: with no blank in it there is no sentence to read, and it is there to
+// be copied.
+func (p platform) quoted() string {
+	const plain = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-/"
+	name := p.String()
+	if len(name) <= maxName && strings.Trim(name, plain) == "" {
+		return name
+	}
+	return textclean.Quoted(name, maxName)
+}
 
 // said reports whether p says what an image is for.
 func (p platform) said() bool { return p.OS != "" && p.Architecture != "" }
@@ -137,7 +151,7 @@ func runShow(ctx context.Context, req plugin.Request, src source) (view.View, er
 			return nil, verr
 		}
 		if !oci.IsDigest(one.Digest) {
-			return nil, view.Errorf(codeManifest, "%s: the registry gives %s a digest rta cannot read: %q", full, one.Platform.name(), format.Clip(one.Digest, 80))
+			return nil, view.Errorf(codeManifest, "%s: the registry gives %s a digest rta cannot read: %q", full, one.Platform.quoted(), format.Clip(one.Digest, 80))
 		}
 		at.Name, own, out.listed = one.Digest, one.Digest, one.Platform
 		if doc, _, verr = client.Manifest(ctx, at); verr != nil {
@@ -147,7 +161,7 @@ func runShow(ctx context.Context, req plugin.Request, src source) (view.View, er
 			return nil, verr
 		}
 		if len(m.Manifests) > 0 {
-			return nil, view.Errorf(codeManifest, "%s: what it holds for %s is an index again, and not an image", full, one.Platform.name())
+			return nil, view.Errorf(codeManifest, "%s: what it holds for %s is an index again, and not an image", full, one.Platform.quoted())
 		}
 	}
 	out.manifest = m
@@ -158,7 +172,7 @@ func runShow(ctx context.Context, req plugin.Request, src source) (view.View, er
 		}
 		out.config = &config{}
 		if err := json.Unmarshal(raw, out.config); err != nil {
-			return nil, view.Errorf(codeManifest, "%s: its configuration is not JSON rta understands: %v", full, err)
+			return nil, view.Errorf(codeManifest, "%s: its configuration is not JSON rta understands: %s", full, unread(err))
 		}
 		out.notes = append([]map[string]string{out.config.Config.Labels, m.Annotations}, out.notes...)
 		// An image for one platform is held to the one asked for as well: shown for
@@ -180,10 +194,14 @@ func runShow(ctx context.Context, req plugin.Request, src source) (view.View, er
 	return out.view(), nil
 }
 
+// unread is why a document of the registry's did not parse. That quotes the date or the number
+// it stopped at, which is as long as whoever wrote it made it.
+func unread(err error) string { return format.Clip(err.Error(), maxSaid) }
+
 func read(full string, doc []byte) (manifest, *view.Error) {
 	var m manifest
 	if err := json.Unmarshal(doc, &m); err != nil {
-		return m, view.Errorf(codeManifest, "%s: the registry's manifest is not JSON rta understands: %v", full, err)
+		return m, view.Errorf(codeManifest, "%s: the registry's manifest is not JSON rta understands: %s", full, unread(err))
 	}
 	if m.SchemaVersion != 2 {
 		return m, view.Errorf(codeManifest, "%s: its manifest is of schema version %d, and only 2 is read", full, m.SchemaVersion).
@@ -232,7 +250,7 @@ func pick(sf plugin.Surface, full string, platforms []descriptor, want string) (
 	for _, d := range platforms {
 		name := d.Platform.name()
 		if !seen[name] && len(names) < most {
-			names = append(names, name)
+			names = append(names, d.Platform.quoted())
 		}
 		seen[name] = true
 	}
@@ -328,7 +346,7 @@ func (f found) platform(kv *view.KeyValue) view.Pair {
 		out.Value = own.name()
 		if f.listed != nil && !own.base().is(f.listed.base().String()) {
 			warn := view.Errorf("image.platform.mismatch", "the registry lists this image for %s, and the image itself says it is for %s",
-				f.listed.name(), own.name()).WithHint("it was likely built for the wrong platform: rebuild it for the one it is listed for")
+				f.listed.quoted(), own.quoted()).WithHint("it was likely built for the wrong platform: rebuild it for the one it is listed for")
 			warn.Advisory = true
 			kv.Warnings = append(kv.Warnings, *warn)
 		}

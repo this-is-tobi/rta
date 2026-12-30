@@ -51,6 +51,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/internal/redirect"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -314,9 +315,13 @@ func (c *Client) answer(resp *http.Response, target string, ref Ref) (*http.Resp
 		}
 		return nil, view.Errorf(c.Code, "%s answers no more anonymous reads of %s for now", ref.Host, ref.Repo).WithHint(hint)
 	default:
-		return nil, view.Errorf(c.Code, "fetching %s: %s", target, resp.Status)
+		return nil, view.Errorf(c.Code, "fetching %s: %s", target, redirect.Status(target, resp))
 	}
 }
+
+// maxChallenge is how much is shown of a challenge that has no realm to go to, in cells: a
+// realm, a service and a scope are some two hundred.
+const maxChallenge = 300
 
 // issued is the token that answers a `Bearer realm=…,service=…,scope=…` challenge.
 //
@@ -330,9 +335,13 @@ func (c *Client) issued(ctx context.Context, challenge string, ref Ref) (string,
 	fields := challengeOf(challenge)
 	realm := fields["realm"]
 	if !strings.HasPrefix(realm, c.scheme()+"://") {
+		was := "(none)"
+		if challenge != "" {
+			was = textclean.Quoted(challenge, maxChallenge)
+		}
 		return "", view.Errorf(c.Code,
 			"%s asked rta to authenticate somewhere that is not an https realm", ref.Host).
-			WithHint("the challenge was: " + cmp.Or(challenge, "(none)"))
+			WithHint("the challenge was: " + was)
 	}
 	q := url.Values{}
 	if s := fields["service"]; s != "" {

@@ -1233,3 +1233,26 @@ func TestASignatureGoDoesNotKnowIsNamedAndGraded(t *testing.T) {
 		}
 	}
 }
+
+// The words beside a status are the server's, and a line of the report is a line of it.
+func TestTheStatusOfAReportIsCutToALine(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		fmt.Fprintf(conn, "HTTP/1.1 520 %s\r\nContent-Length: 0\r\n\r\n", strings.Repeat("A", 1<<20))
+	}))
+	defer srv.Close()
+	got := ""
+	for _, p := range detailSections(t, srv).Items[0].View.(view.KeyValue).Pairs {
+		if p.Key == "status" {
+			got = p.Value
+		}
+	}
+	if !strings.HasPrefix(got, `520 "AAA`) || len(got) > 200 {
+		t.Errorf("a status of %d bytes: %.200s", len(got), got)
+	}
+}

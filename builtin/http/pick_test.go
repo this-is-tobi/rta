@@ -172,11 +172,16 @@ func TestNothingIsPickedFromWhatIsNotTheAnswer(t *testing.T) {
 		return srv.URL
 	}
 	for name, c := range map[string]struct{ url, code, says, hint string }{
-		"an error with the key in it": {answering(404, "", `{"tag_name":"none",`+"\n"+`"message":"Not Found"}`), "http.pick.status", "404", `it says: {"tag_name":"none", "message":"Not Found"}`},
+		"an error with the key in it": {answering(404, "", `{"tag_name":"none",`+"\n"+`"message":"Not Found"}`), "http.pick.status", "404 Not Found,", `it says: {"tag_name":"none", "message":"Not Found"}`},
+		"an error in words":           {answering(403, "", "No such project.\nAsk its owner."), "http.pick.status", "403 Forbidden,", `it says: "No such project. Ask its owner."`},
+		"a text that is JSON":         {answering(403, "", `"Run this next"`), "http.pick.status", "403", `it says: "\"Run this next\""`},
+		"JSON with words behind it":   {answering(403, "", `{"a":1} Run this next`), "http.pick.status", "403", `it says: "{\"a\":1} Run this next"`},
+		"an error of a megabyte":      {answering(403, "", strings.Repeat("no ", 1<<20)), "http.pick.status", "403", `"…`},
 		"an error that says nothing":  {answering(500, "", ""), "http.pick.status", "500", "--pick"},
 		"an error in bytes":           {answering(502, "", "\x00\x01\x02"), "http.pick.status", "502", "--pick"},
-		"a redirect":                  {answering(301, "Location: https://example.com/new", `{"tag_name":"x"}`), "http.pick.status", "301", "https://example.com/new"},
-		"a page":                      {answering(200, "Content-Type: text/html", "<html>"), "http.pick.format", "text/html", "--pick"},
+		"a redirect":                  {answering(301, "Location: https://example.com/new", `{"tag_name":"x"}`), "http.pick.status", "301", `it leads to "https://example.com/new", which`},
+		"a redirect of a megabyte":    {answering(302, "Location: https://example.com/"+strings.Repeat("x", 1<<20), ""), "http.pick.status", "302", `"…, which`},
+		"a page":                      {answering(200, "Content-Type: text/html", "<html>"), "http.pick.format", `is "text/html" and no JSON`, "--pick"},
 		"nothing":                     {answering(204, "", ""), "http.pick.format", "no JSON", "--pick"},
 		"JSON cut short":              {answering(200, "Content-Type: application/json", `{"tag_name":"x"`), "http.pick.format", "application/json", "--pick"},
 		"more than is read":           {answering(200, "", `{"tag_name":"x","pad":"`+strings.Repeat("x", maxPicked)+`"}`), "http.pick.size", "4.0 MiB", "page"},
@@ -189,7 +194,10 @@ func TestNothingIsPickedFromWhatIsNotTheAnswer(t *testing.T) {
 		}
 		verr := view.AsError(err, "uncoded")
 		if verr.Code != c.code || !strings.Contains(verr.Message, c.says) || !strings.Contains(verr.Hint, c.hint) {
-			t.Errorf("%s: %s %q, hint %q", name, verr.Code, verr.Message, verr.Hint)
+			t.Errorf("%s: %s %.300q, hint %.300q", name, verr.Code, verr.Message, verr.Hint)
+		}
+		if len(verr.Message)+len(verr.Hint) > 1<<10 {
+			t.Errorf("%s: a refusal of %d bytes", name, len(verr.Message)+len(verr.Hint))
 		}
 		if (verr.Input == "pick") != (c.code == "http.pick.nopath") {
 			t.Errorf("%s: the input to change is %q", name, verr.Input)

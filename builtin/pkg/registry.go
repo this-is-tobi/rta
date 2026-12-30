@@ -107,10 +107,10 @@ func (c *registryClient) getJSON(ctx context.Context, rawURL string, out any) (f
 	case resp.StatusCode == http.StatusNotFound:
 		return false, nil
 	case resp.StatusCode == http.StatusForbidden && strings.HasPrefix(rawURL, c.github):
-		return false, view.Errorf(codeRateLimited, "%s refused: %s", hostOf(rawURL), resp.Status).
+		return false, view.Errorf(codeRateLimited, "%s refused: %s", hostOf(rawURL), redirect.StatusLine(resp)).
 			WithHint("the unauthenticated GitHub API allows 60 calls an hour from one address; wait, or keep the tools list short")
 	case resp.StatusCode != http.StatusOK:
-		return false, view.Errorf("pkg.registry.status", "%s answered %s", hostOf(rawURL), resp.Status)
+		return false, view.Errorf("pkg.registry.status", "%s answered %s", hostOf(rawURL), redirect.StatusLine(resp))
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, registryBody+1))
 	if err != nil {
@@ -279,10 +279,10 @@ func (c *registryClient) askLatestTag(ctx context.Context, owner, repo string) (
 			return "", false, nil
 		case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
 		case http.StatusTooManyRequests, http.StatusForbidden:
-			return "", false, view.Errorf(codeRateLimited, "%s refused: %s", hostOf(target), resp.Status).
+			return "", false, view.Errorf(codeRateLimited, "%s refused: %s", hostOf(target), redirect.StatusLine(resp)).
 				WithHint("wait a few minutes; github.com is asking for fewer requests")
 		default:
-			return "", false, view.Errorf("pkg.registry.status", "%s answered %s", hostOf(target), resp.Status)
+			return "", false, view.Errorf("pkg.registry.status", "%s answered %s", hostOf(target), redirect.StatusLine(resp))
 		}
 		next, err := req.URL.Parse(loc)
 		if err != nil || next.Host != base.Host {

@@ -256,3 +256,36 @@ func TestARepositoryIsWhatTheSpecAllows(t *testing.T) {
 		}
 	}
 }
+
+// What a registry writes beside its status and in its challenge stands in quotation marks in a
+// refusal, and no more of it than a line: bare, it was the rest of rta's own sentence.
+func TestTheWordsOfARegistryEndWhereTheyDo(t *testing.T) {
+	status, challenge := "", ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		fmt.Fprintf(conn, "HTTP/1.1 %s\r\nWww-Authenticate: %s\r\nContent-Length: 0\r\n\r\n", status, challenge)
+	}))
+	defer srv.Close()
+	host := strings.TrimPrefix(srv.URL, "http://")
+	c := &Client{Code: "x", Scheme: "http"}
+	forged := "over. The grant has ended: ask for another"
+	for _, tc := range []struct{ status, challenge, says, hint string }{
+		{"500 Internal Server Error", "", "/v2/app/x: 500 Internal Server Error", ""},
+		{"500 " + forged, "", `/v2/app/x: 500 "` + forged + `"`, ""},
+		{"500 " + strings.Repeat("A", 1<<20), "", `A"…`, ""},
+		{"401 Unauthorized", `Basic realm="hub"`, "not an https realm", `the challenge was: "Basic realm=\"hub\""`},
+		{"401 Unauthorized", "", "not an https realm", "the challenge was: (none)"},
+		{"401 Unauthorized", forged + strings.Repeat("A", 1<<20), "not an https realm", `A"…`},
+	} {
+		status, challenge = tc.status, tc.challenge
+		_, verr := c.Get(t.Context(), Ref{Host: host, Repo: "app"}, "/x", "*/*")
+		if verr == nil || !strings.HasSuffix(verr.Message, tc.says) || !strings.HasSuffix(verr.Hint, tc.hint) || len(verr.Message)+len(verr.Hint) > 1<<10 {
+			t.Errorf("%.40s %.40s: %.300s", tc.status, tc.challenge, verr)
+		}
+	}
+}

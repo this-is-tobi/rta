@@ -9,6 +9,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/datapath"
 	"github.com/this-is-tobi/rta/internal/jsonlayout"
+	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -28,8 +29,13 @@ func pickField() plugin.Field {
 const maxPicked = 4 << 20
 
 // maxSaid is how much of an answer that nothing was picked from is quoted, which is where a
-// server says what was wrong with the request.
-const maxSaid = 200
+// server says what was wrong with the request. maxLed is how much of the address it leads to
+// is, which is there to be asked for. In cells, as maxKind is.
+const (
+	maxSaid = 200
+	maxLed  = 500
+	maxKind = 80
+)
 
 // part is what the path names in the JSON that asked was answered with: a text as it is,
 // with syntax "", and anything else laid out as JSON.
@@ -37,29 +43,37 @@ const maxSaid = 200
 // **Only an answer that is one, whole.** An error's body is JSON as often as the answer's
 // is, and a value of that name in it would be taken for the one that was asked for: a script
 // reads what is printed, and not the status beside it.
+//
+// What the server says of it is quoted in the refusal, since the rest of the sentence is
+// rta's: an answer in words of its own read as the hint of the refusal. An object or a list
+// says itself where it ends, and is how most APIs say what was wrong, so it is shown as it came:
+// in quotation marks each of its own had a backslash before it.
 func part(sf plugin.Surface, asked string, path datapath.Path, resp *stdhttp.Response, body []byte, size string) (value, syntax string, verr *view.Error) {
 	asked = textclean.Address(asked)
 	whole := "leave " + sf.InputName("pick") + " out to see the whole answer"
 	body = bytes.TrimPrefix(body, utf8BOM)
 	switch {
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
-		verr = view.Errorf("http.pick.status", "%s answered %s, so nothing was picked from it", asked, resp.Status)
+		verr = view.Errorf("http.pick.status", "%s answered %s, so nothing was picked from it", asked, redirect.StatusLine(resp))
 		if to := resp.Header.Get("Location"); to != "" {
-			return "", "", verr.WithHint("it leads to " + textclean.Address(to) + ", which is not followed: ask for that")
+			return "", "", verr.WithHint("it leads to " + textclean.Quoted(textclean.Address(to), maxLed) + ", which is not followed: ask for that")
 		}
 		if said := strings.Join(strings.Fields(string(body)), " "); said != "" && format.PlainText(body) {
-			return "", "", verr.WithHint("it says: " + format.Clip(said, maxSaid))
+			if json.Valid(body) && strings.ContainsRune("{[", rune(said[0])) {
+				return "", "", verr.WithHint("it says: " + format.Clip(said, maxSaid))
+			}
+			return "", "", verr.WithHint("it says: " + textclean.Quoted(said, maxSaid))
 		}
 		return "", "", verr.WithHint(whole)
 	case len(body) > maxPicked:
 		return "", "", view.Errorf("http.pick.size", "the answer is %s, and rta reads at most %s of one to pick from", size, format.Bytes(maxPicked)).
 			WithHint("ask for less of it: most APIs take a page or a limit in the address")
 	case !json.Valid(body):
-		kind := resp.Header.Get("Content-Type")
-		if kind == "" {
-			kind = "of no type it says"
+		kind := "of no type it says"
+		if said := resp.Header.Get("Content-Type"); said != "" {
+			kind = textclean.Quoted(said, maxKind)
 		}
-		return "", "", view.Errorf("http.pick.format", "the answer is %s and no JSON, so nothing was picked from it", format.Clip(kind, 80)).WithHint(whole)
+		return "", "", view.Errorf("http.pick.format", "the answer is %s and no JSON, so nothing was picked from it", kind).WithHint(whole)
 	}
 	found, err := path.Find(sentJSON{}, json.RawMessage(body))
 	var missing *datapath.Missing
