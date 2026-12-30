@@ -1155,8 +1155,8 @@ type Plugin struct {
 	// the decision attaches to the artifact's digest exactly as trust does, so
 	// a rebuild asks again. A plugin whose need is not granted still runs —
 	// with the ordinary denials — and fails at the operation that wanted the
-	// file, which is the honest outcome and the one that tells the operator
-	// what to grant.
+	// file, which is the honest outcome, and the host puts what to grant in the
+	// hint of that failure.
 	Needs []Need
 	// Runs is the programs this plugin starts: kubectl, pg_dump, pandoc.
 	//

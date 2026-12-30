@@ -75,14 +75,17 @@ func (c *Client) call(ctx context.Context, id string, req plugin.Request) (view.
 		}
 		return nil, c.transportError(ctx, id, err)
 	}
+	d, asks := c.policy(), c.Declared.Needs
+	kept := Confined() || d.Strict
 	if e := resp.GetError(); e != nil {
-		failed := failure(id, req.Surface(), e)
+		failed := d.ungiven(id, req.Surface(), asks, kept, failure(id, req.Surface(), e))
 		if resp.GetAnswered() != nil {
-			return nil, &plugin.AnsweredError{View: wire.ViewFromProto(resp.GetAnswered()), Err: failed}
+			v := d.withoutKubeconfig(id, req.Surface(), asks, kept, wire.ViewFromProto(resp.GetAnswered()))
+			return nil, &plugin.AnsweredError{View: v, Err: failed}
 		}
 		return nil, failed
 	}
-	return wire.AnswerFromProto(resp), nil
+	return d.withoutKubeconfig(id, req.Surface(), asks, kept, wire.AnswerFromProto(resp)), nil
 }
 
 // reworded is verr, what the host says in place of err, with the answer err carried
