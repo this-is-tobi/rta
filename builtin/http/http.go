@@ -52,14 +52,36 @@ const maxBody = 1 << 20 // 1 MiB
 // headers, its Location — so whoever asked can see exactly where it would
 // have gone and, if that's fine, ask for it explicitly as its own,
 // separately grant-checked call.
-var client = &stdhttp.Client{
-	CheckRedirect: func(*stdhttp.Request, []*stdhttp.Request) error {
-		return stdhttp.ErrUseLastResponse
-	},
-	// See internal/publicnet: a grant authorizes the URL named, not wherever its
-	// DNS answer points at connection time, and the guard is what checks the
-	// difference.
-	Transport: guard.Transport(),
+var client = newClient()
+
+// ownClient is client for a call that may reach a service of one's own (reaching).
+var ownClient = newClient()
+
+func newClient() *stdhttp.Client {
+	return &stdhttp.Client{
+		CheckRedirect: func(*stdhttp.Request, []*stdhttp.Request) error {
+			return stdhttp.ErrUseLastResponse
+		},
+		// See internal/publicnet: a grant authorizes the URL named, not wherever its
+		// DNS answer points at connection time, and the guard is what checks the
+		// difference.
+		Transport: guard.Transport(),
+	}
+}
+
+// reaching is the context a request goes out under and the client that sends it, own
+// saying whether it may reach a service of the person's own.
+//
+// **The permission and the connections made by it go together.** The guard judges an
+// address when it is dialled, and a connection that is kept is not dialled again: with one
+// client for both, a private address reached with the permission was there for the next
+// call without it, whose own look-up of the name had passed on a public address. A request
+// that timed out is no exception, since net/http finishes the dial and keeps what it opened.
+func reaching(ctx context.Context, own bool) (context.Context, *stdhttp.Client) {
+	if own {
+		return publicnet.WithOwnNetwork(ctx), ownClient
+	}
+	return ctx, client
 }
 
 // guard is where an http.* call is allowed to connect, whoever makes it. The one way
@@ -605,9 +627,7 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 	timeout := req.Duration("timeout")
 	ctx, cancel := noanswer.WithTimeout(ctx, timeout)
 	defer cancel()
-	if own {
-		ctx = publicnet.WithOwnNetwork(ctx)
-	}
+	ctx, sender := reaching(ctx, own)
 
 	wanted := req.String("pick")
 	path, verr := datapath.Read("http.pick", "pick", wanted)
@@ -697,7 +717,7 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 	}
 	httpReq = httpReq.WithContext(httptrace.WithClientTrace(httpReq.Context(), trace))
 
-	resp, err := client.Do(httpReq)
+	resp, err := sender.Do(httpReq)
 	if err != nil {
 		if verr := blockedRefusal(req.Surface(), method, url, err); verr != nil {
 			return nil, verr

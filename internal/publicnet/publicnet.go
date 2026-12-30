@@ -345,6 +345,9 @@ type ownNetworkKey struct{}
 // would carry it to every URL a later call names. What stays refused is what
 // no service of one's own is on: link-local, where cloud metadata is, the
 // shared address space, and the reserved ranges.
+//
+// It is read when an address is dialled, and a kept connection outlives the request it
+// was dialled for: a client that keeps its connections has one of its own for these.
 func WithOwnNetwork(ctx context.Context) context.Context {
 	return context.WithValue(ctx, ownNetworkKey{}, true)
 }

@@ -6,6 +6,7 @@ import (
 	stdhttp "net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -50,6 +51,32 @@ func TestAPersonAtTheTerminalMayReachAServiceOfTheirOwn(t *testing.T) {
 	_, err := doRequest(context.Background(), "GET", req(map[string]any{"url": srv.URL, "local-network": true}).WithSurface(plugin.SurfaceMCP))
 	if verr := view.AsError(err, "x"); err == nil || verr.Code != "http.request.blocked" || hit {
 		t.Errorf("over MCP the flag opened the way: %v (reached %v)", err, hit)
+	}
+}
+
+// The guard judges an address when it is dialled, so a connection that is kept is one the
+// next call is not judged for. What was opened with the permission is kept for the calls
+// that have it.
+func TestAConnectionMadeWithThePermissionIsNotKeptForACallWithoutIt(t *testing.T) {
+	var opened atomic.Int32
+	srv := httptest.NewUnstartedServer(stdhttp.HandlerFunc(func(stdhttp.ResponseWriter, *stdhttp.Request) {}))
+	srv.Config.ConnState = func(_ stdnet.Conn, s stdhttp.ConnState) {
+		if s == stdhttp.StateNew {
+			opened.Add(1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	for i, call := range []struct {
+		own  bool
+		want int32
+	}{{true, 1}, {true, 1}, {false, 2}, {false, 2}, {true, 2}} {
+		if _, err := doRequest(t.Context(), "GET", req(map[string]any{"url": srv.URL, "local-network": call.own}).WithSurface(plugin.SurfaceTUI)); err != nil {
+			t.Fatal(err)
+		}
+		if got := opened.Load(); got != call.want {
+			t.Fatalf("after call %d, with the permission %v: %d connections, want %d", i+1, call.own, got, call.want)
+		}
 	}
 }
 
