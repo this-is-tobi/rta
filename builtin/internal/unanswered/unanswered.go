@@ -102,16 +102,22 @@ func Hint(sf plugin.Surface, target string, err error) (hint string, mistyped bo
 }
 
 // Blocked is the hint for a request err says the address guard stopped, and the input
-// that would let it through where one would. ok is false when err is some other failure.
+// that would let it through where one would: local-network, or address, the input the host
+// was written in, where another spelling of it would. ok is false when err is some other
+// failure.
 //
 // Worded for who asked. An agent is told a grant does not move it, so it
 // does not go asking for one; a person at the terminal was told the same
 // about a grant nobody had issued, when what they need to know is that
 // the guard holds for them too.
-func Blocked(sf plugin.Surface, err error) (hint, input string, ok bool) {
+func Blocked(sf plugin.Surface, address string, err error) (hint, input string, ok bool) {
 	var blocked *publicnet.Blocked
 	if !errors.As(err, &blocked) {
 		return "", "", false
+	}
+	if blocked.IP == nil {
+		return "write the address as its four numbers, as in 192.0.2.10: one with fewer, with a leading zero or in " +
+			"hexadecimal is an address here and can be another to a proxy", address, true
 	}
 	hint = "rta's http client connects only to public addresses — never loopback, private, " +
 		"link-local, shared (100.64.0.0/10) or reserved ones, where cloud metadata endpoints live"

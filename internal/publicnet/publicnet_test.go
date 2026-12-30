@@ -40,6 +40,7 @@ func TestOnlyAPublicAddressIsNotRefused(t *testing.T) {
 		"198.18.0.1",      // benchmarking, 198.18.0.0/15
 		"240.0.0.1",       // reserved, 240.0.0.0/4
 		"255.255.255.255", // broadcast
+		"168.63.129.16",   // public by its number: Azure's platform, to its machines alone
 		"239.255.255.250", // multicast, beyond the link-local block
 		"ff05::1",         // multicast, IPv6, beyond the link-local scope
 		"fec0::1",         // site-local, IPv6 (deprecated, still routed by some stacks)
@@ -80,6 +81,8 @@ func TestOnlyAPublicAddressIsNotRefused(t *testing.T) {
 		"172.32.0.1",           // just outside 172.16.0.0/12
 		"100.63.255.255",       // just below 100.64.0.0/10
 		"100.128.0.1",          // just above it
+		"168.63.129.15",        // beside Azure's platform
+		"168.63.129.17",        // on its other side
 		"64:ff9b::808:808",     // NAT64 of 8.8.8.8, public
 		"2002:808:808::1",      // 6to4 of 8.8.8.8, public
 		"::ffff:0:808:808",     // IPv4-translated (SIIT) 8.8.8.8, public
@@ -233,9 +236,58 @@ func TestOwnNetworkAllowsExactlyTheIPv6Loopback(t *testing.T) {
 // of the one AWS serves metadata at over IPv6 contradicted the hint that offered
 // the flag for private addresses.
 func TestARefusalUnderTheFlagNamesWhatTheFlagDoesNotCover(t *testing.T) {
-	e := &Blocked{Host: "fd00:ec2::254", IP: stdnet.ParseIP("fd00:ec2::254"), Own: true}
-	if got := e.Error(); !strings.Contains(got, "instance metadata") || strings.Contains(got, "private") {
-		t.Errorf("the refusal said %q", got)
+	for ip, cloud := range map[string]string{
+		"fd00:ec2::254":      "AWS",
+		"fd20:ce::254":       "Google Cloud",
+		"fd00:c1::a9fe:a9fe": "Oracle Cloud",
+		"fd00:42::42":        "Scaleway",
+	} {
+		e := &Blocked{Host: ip, IP: stdnet.ParseIP(ip), Own: true}
+		if got := e.Error(); !strings.Contains(got, cloud+" serves instance metadata") || strings.Contains(got, "private") {
+			t.Errorf("the refusal said %q", got)
+		}
+	}
+	if got := Reason(stdnet.ParseIP("168.63.129.16"), true); !strings.Contains(got, "Azure") {
+		t.Errorf("Azure's platform with the flag: %q", got)
+	}
+	// A machine of one's own in the network of any of these clouds is beside the metadata service.
+	for _, ip := range []string{"fd20:ce::253", "fd00:c1::1", "fd00:42::1"} {
+		if got := Reason(stdnet.ParseIP(ip), true); got != "" {
+			t.Errorf("%s is refused as %s", ip, got)
+		}
+	}
+}
+
+// What a number that is not written as an address means is up to who reads it, and the one
+// who connects may not be the one who judged it. It is refused for whoever asks, whatever
+// it is read as here, and a name is not taken for one.
+func TestANumberThatIsNotWrittenAsAnAddressIsRefused(t *testing.T) {
+	open := &Guard{Refuses: func(stdnet.IP) bool { return false }}
+	for _, host := range []string{
+		"012.0.0.5", "0177.0.0.1", "1.2.3.08", "127.1", "0x7f.1", "127.0x1", "127.0X1", "0X7F000001", "2130706433", "0x7f000001", "0",
+		"0x", "127.0.0.1.", "127.1.", "127.1..", "1.2.3.4.5", "256.1.1.1", "host.1", "[012.0.0.5]",
+	} {
+		for _, ctx := range []context.Context{t.Context(), WithOwnNetwork(t.Context())} {
+			var blocked *Blocked
+			err := open.Check(ctx, &url.URL{Scheme: "http", Host: host + ":8080"})
+			if !errors.As(err, &blocked) || blocked.IP != nil || !strings.HasPrefix(err.Error(), blocked.Host+" is a number") {
+				t.Errorf("%s: %v", host, err)
+			}
+		}
+	}
+	for _, host := range []string{"127.0.0.1", "[::1]", "[::ffff:127.0.0.1]", "[fe80::1%25lo0]", "93.184.216.34"} {
+		u, err := url.Parse("http://" + host + ":8080/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := open.Check(t.Context(), u); err != nil {
+			t.Errorf("%s, an address: %v", host, err)
+		}
+	}
+	for _, name := range []string{"host1", "1.example.com", "127.0.0.1.example.com.", "example.0xyz", "0xdeadbeef.example", "example.x1", "1a", ".", ""} {
+		if numbered(name) {
+			t.Errorf("%q is taken for a number", name)
+		}
 	}
 }
 
