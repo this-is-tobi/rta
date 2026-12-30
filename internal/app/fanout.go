@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"strings"
@@ -168,8 +169,11 @@ func runFanOut(ctx context.Context, cmd *cobra.Command, c plugin.Capability, val
 	}
 	// Of the targets that answered. What the page warns of, one that did not, is what
 	// partial says.
-	return judged(cmd, c, page.Items, refuse(cmd, partial, renderOpts), renderOpts)
+	return judged(cmd, c, page.Items, refuseRun(ctx, cmd, c, partial, renderOpts), renderOpts)
 }
+
+// codeTargetStopped is a target whose read was still running when the command was stopped.
+const codeTargetStopped = "core.profile.fanout.stopped"
 
 // targetsAtOnce is how many targets of a fan-out are read at the same time: enough
 // that an environment's page takes about as long as its slowest target, and few
@@ -203,6 +207,7 @@ type targetAnswer struct {
 func runOnTargets(ctx context.Context, cmd *cobra.Command, c plugin.Capability, values, piped map[string]any,
 	opts *globalOpts, targets []string, done *atomic.Int32,
 ) []targetAnswer {
+	command := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	reveal := oneAtATime(kv.RevealAs(plugin.SurfaceCLI))
@@ -224,7 +229,13 @@ func runOnTargets(ctx context.Context, cmd *cobra.Command, c plugin.Capability, 
 				connect()
 				<-gate
 			}()
-			answers[i].view, answers[i].verr = runOnTarget(ctx, cmd, target, c, values, piped, opts, reveal, connect)
+			v, verr := runOnTarget(ctx, cmd, target, c, values, piped, opts, reveal, connect)
+			if v == nil && verr != nil && errors.Is(command.Err(), context.Canceled) {
+				// What it says of that is how its read ended, "kubectl failed: signal: killed",
+				// which is not what is wrong with the target: nothing is known to be.
+				verr = &view.Error{Code: codeTargetStopped, Message: "stopped before it answered"}
+			}
+			answers[i] = targetAnswer{view: v, verr: verr}
 			done.Add(1)
 		})
 		if i == 0 {
