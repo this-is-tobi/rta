@@ -376,9 +376,13 @@ func (m Model) completeFromService(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return completeMsg{form: cf, field: f.Name, err: verr}
 			}
 		}
-		resolved := plugin.Resolve(c, cfg.inputs(plugin.Inputs{
+		inputs, verr := cfg.signed(context.Background(), c, plugin.Inputs{
 			Caller: values, Profile: filled, ProfileName: name, Fence: fence,
-		}))
+		})
+		if verr != nil {
+			return completeMsg{form: cf, field: f.Name, err: verr}
+		}
+		resolved := plugin.Resolve(c, inputs)
 		// The box's own text is the partial, whatever any layer had in mind for
 		// this field: a listing narrows on what is typed, not on a default. For a
 		// list that text is the element being typed, as the string it is: the

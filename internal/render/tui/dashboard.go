@@ -1286,10 +1286,16 @@ func tileCmd(t tile, cfg statedConfig, profileName string,
 			}
 			filled = merged
 		}
-		inputs := cfg.inputs(plugin.Inputs{
+		inputs, verr := cfg.signed(ctx, t.cap, plugin.Inputs{
 			Caller: t.values, Profile: filled, ProfileName: profileName, Tunnel: via,
 			Coordinate: profile.Coordinate(conn, via), Fence: profile.FenceOf(conn),
 		})
+		if verr != nil {
+			if timed := deadlineHit(); timed != nil {
+				return tileMsg{asks: t.asks, err: timed}
+			}
+			return tileMsg{asks: t.asks, err: worded(verr)}
+		}
 		req := plugin.ResolveRequest(t.cap, inputs, false, false).WithSurface(plugin.SurfaceTUI)
 		ran := tileMsg{asks: t.asks, checkout: checkoutGave(t.cap, inputs)}
 		v, err := t.cap.Run(ctx, req)

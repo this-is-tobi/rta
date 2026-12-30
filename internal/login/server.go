@@ -56,6 +56,44 @@ func Server(namespace, address string) (string, bool) {
 	return host, true
 }
 
+// ServerOf is Server for the address a call of c goes to with values, which are the
+// ones every layer has had its say in: none for a capability that names no address, or
+// names more than one place to go, where which of them a login is for would be a guess.
+func ServerOf(c plugin.Capability, values map[string]any) (string, bool) {
+	return Server(plugin.Namespace(c.ID), addressOf(c, values))
+}
+
+func addressOf(c plugin.Capability, values map[string]any) string {
+	address := ""
+	for _, f := range c.Inputs {
+		if f.Endpoint == plugin.EndpointNone || f.Endpoint == plugin.EndpointTLS {
+			continue
+		}
+		if f.Endpoint != plugin.EndpointURL || address != "" {
+			return ""
+		}
+		address = f.Name
+	}
+	stated, _ := values[address].(string)
+	return stated
+}
+
+// CheckedFor is the name that the certificate of a call of c is checked for with values,
+// where it is another than the host its address has, and "" where it is that host.
+//
+// **The certificate is what says which server answers.** Checked for another name, it lets
+// whoever has that name answer at the agreed address, and be sent the login agreed for it.
+func CheckedFor(c plugin.Capability, values map[string]any) string {
+	name, _ := values["tls-server-name"].(string)
+	name = strings.TrimSpace(name)
+	authority, _, _ := strings.Cut(strings.TrimPrefix(addressOf(c, values), "https://"), "/")
+	host, _, _ := strings.Cut(authority, ":")
+	if name == "" || plainHost(name) && strings.EqualFold(name, host) {
+		return ""
+	}
+	return name
+}
+
 // githubServer is the server gh signs in to for the host GitHub's API is on: the
 // two are one name at a GitHub Enterprise Server and two at github.com and at an
 // enterprise's own ghe.com name. "" is a host gh keeps no login for by that name.

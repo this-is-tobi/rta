@@ -7,6 +7,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
+	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -22,6 +23,7 @@ func (s statedConfigOf) For(string) map[string]any                       { retur
 func (s statedConfigOf) Section(string) string                           { return "" }
 func (s statedConfigOf) Withheld(string) (p pluginconf.Problem, no bool) { return p, false }
 func (s statedConfigOf) Displaced(string) bool                           { return false }
+func (s statedConfigOf) Origin(string) (o registry.Origin, known bool)   { return o, false }
 
 func originsPlugin() plugin.Plugin {
 	run := func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ok"}, nil }
@@ -236,6 +238,7 @@ func TestEveryLayerHasWords(t *testing.T) {
 		"from the git remote":        {Layer: plugin.LayerCheckout},
 		"from $RTA_ORG_HOST":         {Layer: plugin.LayerEnvironment, Name: "RTA_ORG_HOST"},
 		"from staging":               {Layer: plugin.LayerProfile, Name: "staging"},
+		"from gh's login":            {Layer: plugin.LayerLogin, Name: "gh"},
 		"from the ad hoc connection": {Layer: plugin.LayerProfile, Name: "ad hoc"},
 		"":                           {Layer: plugin.LayerCaller},
 	} {

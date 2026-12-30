@@ -25,6 +25,9 @@ func (b builtinConfig) Withheld(string) (pluginconf.Problem, bool) {
 	return pluginconf.Problem{}, false
 }
 func (b builtinConfig) Displaced(string) bool { return false }
+func (b builtinConfig) Origin(string) (registry.Origin, bool) {
+	return registry.Origin{}, true
+}
 
 // A config value naming none of a closed set's options is refused by the
 // CLI, naming the key. The run form seeds from the same config, and huh,

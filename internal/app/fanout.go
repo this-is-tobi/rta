@@ -176,7 +176,7 @@ func runOnTarget(ctx context.Context, cmd *cobra.Command, c plugin.Capability, v
 	if verr != nil {
 		return nil, verr
 	}
-	_, req, verr := preparedRun(c, values, piped, bound, opts)
+	_, req, verr := preparedRun(ctx, c, values, piped, bound, opts)
 	if verr != nil {
 		return nil, verr
 	}
