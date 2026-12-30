@@ -191,7 +191,14 @@ What a plugin may read is fixed when its process starts. A plugin that runs in a
 
 You can only give a plugin what its artifact asked for. A location a plugin never declared is access nobody requested, so there is no way to hand it over — and a record that names one anyway, written by anything but `rta plugin access add`, opens nothing.
 
-A plugin whose need is not granted still runs. It fails at the call that wanted the file, which is the honest outcome — and `rta doctor` names it as a decision rather than leaving you to read someone else's "operation not permitted":
+A plugin whose need is not granted still runs. It fails at the call that wanted the file, which is the honest outcome, and rta puts the decision that is waiting under the failure rather than leaving you with someone else's "operation not permitted":
+
+```
+ERROR kube.failed open ~/.kube/config: operation not permitted
+HINT kube has no access to kubeconfig, a credential location it asks to read: `rta plugin access add kube` gives it
+```
+
+A kubeconfig that `$KUBECONFIG` or your config names is one such a plugin is not told of, so it can also find none, or find another one, and answer all the same. What it answers then carries a warning, `plugin.access.missing`, with the same command. A dashboard tile says it in place of its answer, and an agent is told to ask you. `rta doctor` lists every plugin in that state:
 
 ```
 plugin cnpg   warn   ~/.local/bin/rta-plugin-cnpg (5 capabilities, e1a4fcaacd73)
