@@ -733,5 +733,11 @@ func checkKeep(c Capability) error {
 		return fmt.Errorf("capability %q: Keep with a Refresh of %s; it is for one of %s or more, which a dashboard does not run as it opens",
 			c.ID, c.Refresh, SlowPace)
 	}
+	for _, f := range c.Inputs {
+		if f.Checkout != "" {
+			return fmt.Errorf("capability %q: Keep beside the input %q, which the checkout fills; a dashboard opened in another folder would show the answer about this one",
+				c.ID, f.Name)
+		}
+	}
 	return nil
 }

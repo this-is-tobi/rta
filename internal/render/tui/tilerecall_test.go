@@ -62,7 +62,7 @@ func (s startsOver) open(t *testing.T, entries ...config.Tile) Model {
 func (s startsOver) question(t *testing.T) string {
 	t.Helper()
 	m := New(keptRegistry(t, s.script, s.keep), config.Dashboard{Tiles: []config.Tile{{ID: "db.status"}}}, nil)
-	return m.tiles[1].asks.kept()
+	return m.tiles[1].keptAs
 }
 
 // **A slow tile said "not run yet" at every start of the TUI**, for as long as its pace, so
@@ -136,6 +136,65 @@ func TestATileIsNotGivenTheAnswerToAnotherQuestion(t *testing.T) {
 	}
 }
 
+// An upgrade is where a wrong answer is put right: what the build before said is not shown
+// for as long as the pace, a day for some, in place of what this one says.
+func TestAnotherBuildIsAskedAgain(t *testing.T) {
+	t.Run("of rta, for a built-in", func(t *testing.T) {
+		script := &scriptedRuns{errs: []*view.Error{nil}}
+		starts := newStarts(t, script)
+		for i, version := range []string{"v1.0.0", "v1.0.0", "v1.0.1"} {
+			m := New(keptRegistry(t, script, true), config.Dashboard{Tiles: []config.Tile{{ID: "db.status"}}}, nil, WithVersion(version))
+			land(t, m, refreshTiles(m.tiles, m.tickGen, nil, nil))
+			if want := []int{1, 1, 2}[i]; script.runs != want {
+				t.Errorf("start %d, by %s: %d runs so far, want %d", i+1, version, script.runs, want)
+			}
+		}
+		if _, _, ok := lastanswer.Read(starts.question(t), time.Now()); ok {
+			t.Error("an rta that says no version is given an answer of one that does")
+		}
+	})
+	t.Run("of the plugin", func(t *testing.T) {
+		signedInModel(t, "exit 1")
+		for i, digest := range []string{"a", "a", "b"} {
+			if got, want := keptMine(t, digest), i == 1; got != want {
+				t.Errorf("start %d, on build %s: opened on an answer: %v, want %v", i+1, digest, got, want)
+			}
+		}
+	})
+}
+
+// What a plugin read with a login is not what it reads without: the dashboard opened after
+// `rta logout` is not one that shows it, nor is the one opened after `rta login` one that
+// shows what was read signed out.
+func TestAnAnswerReadWithALoginGoesWithIt(t *testing.T) {
+	signedInModel(t, "exit 1")
+	for i, config := range []string{agreedLogin, agreedLogin, "output: json\n", agreedLogin + "# and again\n"} {
+		stateConfig(t, config)
+		if got, want := keptMine(t, "a"), i == 1 || i == 3; got != want {
+			t.Errorf("start %d: opened on an answer: %v, want %v", i+1, got, want)
+		}
+	}
+}
+
+// keptMine opens the TUI over a build of a github plugin with one kept tile, says whether it
+// opened on an answer, and leaves one for the next.
+func keptMine(t *testing.T, digest string) bool {
+	t.Helper()
+	reg := registry.New()
+	if err := reg.RegisterFrom(plugin.Plugin{Name: "github", Summary: "github", Capabilities: []plugin.Capability{{
+		ID: "github.mine", Title: "Mine", Summary: "mine", Safety: plugin.Read, Refresh: 2 * time.Hour, Keep: true,
+		Run: func(context.Context, plugin.Request) (view.View, error) {
+			return view.Text{Body: "a private repository"}, nil
+		},
+	}}}, registry.Origin{Path: "/usr/local/bin/rta-plugin-github", Digest: strings.Repeat(digest, 64)}); err != nil {
+		t.Fatal(err)
+	}
+	m := New(reg, config.Dashboard{Tiles: []config.Tile{{ID: "github.mine"}}}, nil)
+	opened := m.tiles[1].view != nil
+	land(t, m, refreshTiles(m.tiles, m.tickGen, nil, nil))
+	return opened
+}
+
 // A capability that does not declare it writes nothing, and waits for its pace as before.
 func TestAnAnswerNobodyDeclaredKeptStaysOffTheDisk(t *testing.T) {
 	script := &scriptedRuns{errs: []*view.Error{nil}}
@@ -148,11 +207,11 @@ func TestAnAnswerNobodyDeclaredKeptStaysOffTheDisk(t *testing.T) {
 	if script.runs != 1 {
 		t.Fatalf("r made %d runs", script.runs)
 	}
-	if _, _, ok := lastanswer.Read(m.tiles[1].asks.kept(), time.Now()); ok {
+	if _, _, ok := lastanswer.Read(m.tiles[1].keptAs, time.Now()); ok {
 		t.Error("the answer is on the disk")
 	}
 	// Nor is one read that a build of the plugin which declared it left there.
-	lastanswer.Write(m.tiles[1].asks.kept(), view.Text{Body: "up"}, time.Now())
+	lastanswer.Write(m.tiles[1].keptAs, view.Text{Body: "up"}, time.Now())
 	if text := plain(drawn(starts.open(t), 60)); !strings.Contains(text, "not run yet") {
 		t.Errorf("the second start draws:\n%s", text)
 	}

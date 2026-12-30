@@ -1209,7 +1209,7 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 			// The screen of the switched-on profile, when it selects one.
 			drawn := drawnView(cfg)
 			session := []tui.Option{
-				tui.WithView(drawn), tui.WithUntrusted(untrustedPluginsFound), tui.WithFailed(failedPluginsFound),
+				tui.WithVersion(version), tui.WithView(drawn), tui.WithUntrusted(untrustedPluginsFound), tui.WithFailed(failedPluginsFound),
 				tui.WithConfigProblems(func() tui.ConfigProblems { return dashboardConfigProblems(reg) }),
 			}
 			if opts.noColor {
