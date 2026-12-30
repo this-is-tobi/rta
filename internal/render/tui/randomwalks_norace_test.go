@@ -265,9 +265,10 @@ func TestAStormOfKeysOverTheRecord(t *testing.T) {
 // Whatever the tiles come to say once each of them has answered, no box gets shorter
 // than the cap or than it was under it, none starts further up unless one gave back lines
 // it was lent, none changes columns, and one that nobody gave a height is never past the
-// most a tile takes, nor past the cap on a canvas that is longer than the screen. What is
-// selected stays on its line of the screen while the ones above it grow, as long as there
-// is canvas left to move the window over.
+// most a tile takes, nor, on a canvas that is longer than the screen, past the cap into
+// lines that something else would have had. What is selected stays on its line of the
+// screen while the ones above it grow, as long as there is canvas left to move the window
+// over.
 func TestABoxNeverShrinksWhileTheScreenIsUp(t *testing.T) {
 	overCanvases(t, func(t *testing.T, name string, m Model) {
 		r := rand.New(rand.NewPCG(uint64(len(m.tiles)*m.width), 3))
@@ -309,8 +310,18 @@ func TestABoxNeverShrinksWhileTheScreenIsUp(t *testing.T) {
 				if p.stop.header != "" || m.tiles[p.stop.tile].height > 0 {
 					continue
 				}
-				if p.h > tileMostHeight || p.h > m.heightCap() && m.canvasHeight() > m.restingRoom() {
+				if p.h > tileMostHeight {
 					t.Fatalf("%s: %+v is taller than a tile may be: %s", name, p, canvasOf(m))
+				}
+				if p.h > m.heightCap() && m.canvasHeight() > m.restingRoom() {
+					capped := slices.Clone(after)
+					capped[k].h = m.heightCap()
+					rise(capped)
+					for j := range capped {
+						if capped[j].y != after[j].y {
+							t.Fatalf("%s: %+v is past the cap, and %+v is lower for it: %s", name, p, after[j], canvasOf(m))
+						}
+					}
 				}
 			}
 			if !isOn || top == 0 || !whole || held.h > m.tilesRoom() || m.windowTop() == m.maxScroll() {

@@ -98,6 +98,8 @@ func (m Model) places() []place {
 	}
 	if rest := m.restingRoom(); rise(out) < rest {
 		lend(out, want, rest)
+	} else {
+		fill(out, want, rest)
 	}
 	if m.layout != nil {
 		m.layout.places = &out
@@ -339,6 +341,35 @@ func lend(places []place, want []int, room int) {
 		}
 	}
 	rise(places)
+}
+
+// fill gives a tile that is cut the lines nothing is drawn on under it, on a canvas that
+// is longer than the screen and has none to lend: a list of nine nodes ended in "… 3 more"
+// over six blank lines, because the list beside it was longer. Those lines are on the
+// canvas whatever is in them, so no tile moves for it and the canvas is no longer.
+//
+// They end at the first tile under it in any of its tracks, or where its block does. Two
+// tiles over one gap do not both have it: each takes its own tracks, and a gap is as wide
+// as the tile above it. None is given more than room, or the whole of it could never be in
+// the window at once.
+func fill(places []place, want []int, room int) {
+	ends := map[int]int{}
+	for _, p := range places {
+		ends[p.block] = max(ends[p.block], p.bottom())
+	}
+	for i := range places {
+		p := &places[i]
+		if p.h >= want[i] {
+			continue
+		}
+		end := ends[p.block]
+		for _, under := range places[i+1:] {
+			if under.block == p.block && under.track < p.track+p.span && p.track < under.track+under.span {
+				end = min(end, under.y)
+			}
+		}
+		p.h = max(p.h, min(want[i], end-p.y, room))
+	}
 }
 
 // canvasHeight is how many lines the canvas has.

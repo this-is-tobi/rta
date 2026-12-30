@@ -112,6 +112,59 @@ func TestAWidthTooNarrowForTheTerminalIsTheLeastThatReads(t *testing.T) {
 	}
 }
 
+// Tiles that state a width the terminal cannot draw are as many to a row as leaves none of
+// them alone on the last one, where there is such a number: four quarters are two rows of
+// two on 120 cells, and not three and one.
+func TestTilesTooWideForTheirRowFoldEvenly(t *testing.T) {
+	names := []string{"alpha", "beta", "gamma", "delta", "epsilon", "zeta"}
+	tiles := func(widths ...int) config.Dashboard {
+		var dash config.Dashboard
+		for i, w := range widths {
+			dash.Tiles = append(dash.Tiles, config.Tile{ID: names[i] + ".status", Section: "one", Width: w})
+		}
+		return dash
+	}
+	bySection := func(n int) config.Dashboard {
+		dash := tiles(make([]int, n)...)
+		dash.Sections = map[string]config.DashboardSection{"one": {Width: 3}}
+		return dash
+	}
+	for name, c := range map[string]struct {
+		dash  config.Dashboard
+		width int
+		want  string
+	}{
+		"four quarters that fit":        {tiles(3, 3, 3, 3), 160, "#one [1 2 3 4]"},
+		"four quarters":                 {tiles(3, 3, 3, 3), 120, "#one [1 2] [3 4]"},
+		"four, of the section's width":  {bySection(4), 120, "#one [1 2] [3 4]"},
+		"four on a small terminal":      {tiles(3, 3, 3, 3), 80, "#one [1 2] [3 4]"},
+		"four on a smaller one":         {tiles(3, 3, 3, 3), 60, "#one [1] [2] [3] [4]"},
+		"three quarters fill a row":     {tiles(3, 3, 3), 120, "#one [1 2 3]"},
+		"two under two halves":          {tiles(6, 6, 3, 3), 120, "#one [1 2] [3 4]"},
+		"six fill two":                  {tiles(3, 3, 3, 3, 3, 3), 120, "#one [1 2 3] [4 5 6]"},
+		"five, which nothing divides":   {tiles(3, 3, 3, 3, 3), 120, "#one [1 2 3] [4 5]"},
+		"six sixths":                    {tiles(2, 2, 2, 2, 2, 2), 160, "#one [1 2 3] [4 5 6]"},
+		"quarters over halves":          {tiles(3, 3, 3, 3, 6, 6), 120, "#one [1 2] [3 4] [5 6]"},
+		"two quarters beside a half":    {tiles(3, 3, 6), 160, "#one [1 2 3]"},
+		"three thirds, two at the most": {tiles(4, 4, 4), 80, "#one [1 2] [3]"},
+	} {
+		if got := shape(sectioned(t, c.dash, c.width, 60)); got != c.want {
+			t.Errorf("%s, on %d cells: %s, want %s", name, c.width, got, c.want)
+		}
+	}
+	// Under halves two quarters are halves, with no hole beside them.
+	m := sectioned(t, tiles(6, 6, 3, 3), 120, 60)
+	if above, under := placed(t, m, 2), placed(t, m, 4); above.x != under.x || above.w != under.w {
+		t.Errorf("a half is %+v and the quarter under it %+v", above, under)
+	}
+	// The tiles of another section are another row, whatever they state.
+	apart := tiles(3, 3, 3, 3)
+	apart.Tiles[3].Section = "two"
+	if got := shape(sectioned(t, apart, 120, 60)); got != "#one [1 2 3] #two [4]" {
+		t.Errorf("three quarters and one of another section: %s", got)
+	}
+}
+
 // Halves, thirds and the rest are sentences of widths that add to twelve.
 func TestWidthsThatAddToTwelveShareARow(t *testing.T) {
 	m := sectioned(t, config.Dashboard{Tiles: []config.Tile{

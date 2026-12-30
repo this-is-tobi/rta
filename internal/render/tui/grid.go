@@ -102,15 +102,49 @@ func (m Model) span(i int) int {
 	}
 	t := m.tiles[i]
 	floor := m.minTracks()
+	stated := t.width
+	if stated > 0 && stated < floor {
+		stated = m.evenSpan(i, floor)
+	}
 	if t.widthFrom == fromTile {
-		return min(max(t.width, floor), config.GridTracks)
+		return min(max(stated, floor), config.GridTracks)
 	}
 	s := m.autoSpan()
-	if t.width > 0 {
-		s = t.width
+	if stated > 0 {
+		s = stated
 	}
 	s = max(s, m.tracksFor(t.cap.MinWidth), floor)
 	return min(s, config.GridTracks)
+}
+
+// evenSpan is how wide tile i is drawn where the width stated for it is less than floor,
+// the least the terminal has: floor, or wider where that leaves none of the tiles it
+// stands with alone on a row.
+//
+// Four quarters are one row on 160 cells. On 120 the least is a third, which put three
+// of them on a row and the fourth under them, by itself beside a hole two tiles wide;
+// they are two rows of two there, which is what the row was meant to be, folded once,
+// with its edges under those of the halves above and below. It costs no row, since the
+// fourth took one. Tiles that fill their rows as thirds stay thirds, and so do five,
+// which no width divides.
+//
+// The tiles it stands with are the ones beside it in its section that state the same,
+// so what another width does to the row is not guessed at.
+func (m Model) evenSpan(i, floor int) int {
+	t, alike := m.tiles[i], 1
+	same := func(j int) bool { return m.tiles[j].width == t.width && m.tiles[j].section == t.section }
+	for j := i - 1; j > 0 && same(j); j-- {
+		alike++
+	}
+	for j := i + 1; j < len(m.tiles) && same(j); j++ {
+		alike++
+	}
+	for across := config.GridTracks / floor; across > 1; across-- {
+		if alike%across == 0 && config.GridTracks%across == 0 {
+			return config.GridTracks / across
+		}
+	}
+	return floor
 }
 
 // tileRows groups the capability tiles into the rows that fill the grid: a
