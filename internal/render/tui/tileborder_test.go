@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -81,7 +82,7 @@ func TestATileWithItsFailingRowBelowTheCutStillDrawsTheBorderForIt(t *testing.T)
 	}
 	cells[len(cells)-1] = "NotReady"
 	panel := renderTile(nodesTile(cells...), 40, 8, false, false)
-	if strings.Contains(plain(panel), "node-29") {
+	if slices.ContainsFunc(insideOf(panel), func(line string) bool { return strings.HasPrefix(line, "node-29") }) {
 		t.Fatalf("the fixture shows the failing row, which is not what it tests:\n%s", plain(panel))
 	}
 	if got, want := borderOf(t, panel), colourOf(t, theme.BadText); got != want {
