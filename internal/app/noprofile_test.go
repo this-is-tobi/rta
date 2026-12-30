@@ -112,6 +112,61 @@ func TestNoProfileStatesAConnectionWhereTheEnvironmentHoldsSeveralInstances(t *t
 	}
 }
 
+// The profile that is switched on and that nobody can find any more, renamed in the
+// file or in another file than this one, stops the calls it would have changed: run
+// against the base configuration they reached somewhere the person had left. The
+// refusal says both ways on, one for good and one for the call.
+func TestACallUnderAProfileTheConfigDoesNotHaveIsRefused(t *testing.T) {
+	on(t, "gone", nil)
+	reg := connRegistry(t)
+
+	out, errOut, err := runSwitchedOutcome(t, reg, noProfileConfig, "db", "status")
+	if err == nil || !strings.Contains(errOut, "core.profile.unknown") || strings.Contains(out, "reached") {
+		t.Fatalf("the call ran: %q %v\n%s", out, err, errOut)
+	}
+	for _, want := range []string{"gone is switched on", "rta use --off", "--no-profile, to leave gone for this call"} {
+		if !strings.Contains(strings.Join(strings.Fields(errOut), " "), want) {
+			t.Errorf("the refusal does not say %q:\n%s", want, errOut)
+		}
+	}
+
+	out, errOut, err = runSwitchedOutcome(t, reg, noProfileConfig, "db", "status", "--no-profile")
+	if err != nil || !strings.Contains(out, "reached localhost") {
+		t.Errorf("a call that leaves it was %q: %v\n%s", out, err, errOut)
+	}
+	out, errOut, err = runSwitchedOutcome(t, reg, noProfileConfig, "db", "status", "--profile", "staging")
+	if err != nil || !strings.Contains(out, "reached db.staging") {
+		t.Errorf("a call that names another was %q: %v\n%s", out, err, errOut)
+	}
+}
+
+// And each page that says which profile is on says that this one is nowhere.
+func TestThePagesSayThatTheSwitchedOnProfileIsNotConfigured(t *testing.T) {
+	on(t, "gone", nil)
+	reg := connRegistry(t)
+	for _, args := range [][]string{{"use"}, {"profile", "list"}, {"doctor"}} {
+		out, errOut, err := runSwitchedOutcome(t, reg, noProfileConfig, args...)
+		said := strings.Join(strings.Fields(out+errOut), " ")
+		if err != nil || !strings.Contains(said, "no profile of that name") || !strings.Contains(said, "rta use --off") {
+			t.Errorf("rta %s: %v\n%s%s", strings.Join(args, " "), err, out, errOut)
+		}
+		for _, fine := range []string{"staging", ""} {
+			on(t, fine, nil)
+			if out, errOut, _ := runSwitchedOutcome(t, reg, noProfileConfig, args...); strings.Contains(out+errOut, "no profile of that name") {
+				t.Errorf("rta %s says it with %q switched on:\n%s%s", strings.Join(args, " "), fine, out, errOut)
+			}
+		}
+		on(t, "gone", nil)
+	}
+	// With no profile configured at all the one that is on is as absent.
+	for _, args := range [][]string{{"use"}, {"profile", "list"}, {"doctor"}} {
+		out, errOut, _ := runSwitchedOutcome(t, reg, "", args...)
+		if said := strings.Join(strings.Fields(out+errOut), " "); !strings.Contains(said, "no profile of that name") {
+			t.Errorf("rta %s, with no profiles:\n%s%s", strings.Join(args, " "), out, errOut)
+		}
+	}
+}
+
 // The hint offers the way out of an environment to a call that did not name
 // one. A call that named the environment itself, by a bare name that is
 // ambiguous, asked for it, and is told which instance to add instead.

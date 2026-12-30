@@ -1028,6 +1028,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		landed := false
 		if msg.stamp == m.boundStamp {
 			m.bound, m.bindErr = msg.bound, msg.err
+			// Of a tile pinned to a profile that is not there the way out is the
+			// name it is pinned to. Of the one switched on it is the switch.
+			if msg.err != nil && msg.err.Code == "core.profile.unknown" {
+				m.bindErr = profile.Gone(m.readStated(), msg.name)
+			}
 			// Every tile following the environment, whatever pace it
 			// declared: the environment just changed, and a tile's answer
 			// for the previous one is wrong however recently it was

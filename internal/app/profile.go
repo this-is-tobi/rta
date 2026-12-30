@@ -132,8 +132,10 @@ func resolveProfile(ctx context.Context, cmd *cobra.Command, c plugin.Capability
 			// A call that named no environment is refused for the one that is
 			// on holding several connections to this plugin, and the refusal
 			// lists them. It did not ask for that environment, so the list is
-			// not the only way on: the call can leave it.
-			if verr != nil && verr.Code == "core.profile.instance.required" {
+			// not the only way on: the call can leave it. The same for one the
+			// config does not have, which is a refusal of every call it could
+			// have changed.
+			if verr != nil && (verr.Code == "core.profile.instance.required" || verr.Code == "core.profile.unknown") {
 				verr = withLeaveHint(cmd, verr, active)
 			}
 		}
@@ -808,6 +810,11 @@ func profileTable(cfg config.Config, reg *registry.Registry) view.Table {
 			view.Plain(p.Dashboard.Describe()), view.Plain(colours), view.Plain(note))
 	}
 	t.Total = len(t.Rows)
+	if _, known := cfg.Profiles[active]; active != "" && !known {
+		gone := profile.Gone(cfg, active)
+		t.Warnings = append(t.Warnings, view.Error{Code: gone.Code, Advisory: true,
+			Message: gone.Message + " — `rta use --off` switches it off"})
+	}
 	return t
 }
 
@@ -1395,12 +1402,8 @@ func unknownProfile(cfg config.Config, name string) *view.Error {
 		create = base
 	}
 	hint := "no profiles are configured — `rta profile set " + create + " --plugin <plugin> --set <key>=<value>` creates one"
-	if all := cfg.ProfileNames(); len(all) > 0 {
-		listed := make([]string, len(all))
-		for i, n := range all {
-			listed[i] = plugin.ListedName(n)
-		}
-		hint = "configured: " + strings.Join(listed, ", ")
+	if listed := profile.Listed(cfg); listed != "" {
+		hint = "configured: " + listed
 	}
 	return view.Errorf("core.profile.unknown", "no profile named %q", name).WithHint(hint)
 }
@@ -1417,12 +1420,18 @@ func currentView(cfg config.Config, s profile.Selection, now time.Time) view.Vie
 		}
 		return view.Text{Body: body}
 	}
-	p := cfg.Profiles[name]
+	p, known := cfg.Profiles[name]
 	pairs := []view.Pair{{Key: "on", Value: name, Status: view.GradePlain}}
+	if !known {
+		pairs = append(pairs, view.Pair{Key: view.StatusKey, Status: view.GradeFail,
+			Value: "fail — the config has no profile of that name, so a command it could have changed is refused"})
+	}
 	if p.Note != "" {
 		pairs = append(pairs, view.Pair{Key: "note", Value: p.Note, Status: view.GradePlain})
 	}
-	pairs = append(pairs, view.Pair{Key: "covers", Value: strings.Join(p.Namespaces(), ", ")})
+	if known {
+		pairs = append(pairs, view.Pair{Key: "covers", Value: strings.Join(p.Namespaces(), ", ")})
+	}
 	if _, deadline := s.Left(now); deadline {
 		pairs = append(pairs, view.Pair{Key: "until", Value: format.When(*s.Until)})
 	} else {

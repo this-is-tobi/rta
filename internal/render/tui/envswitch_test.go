@@ -167,10 +167,12 @@ func TestATileWaitsForItsEnvironmentToBeBound(t *testing.T) {
 func TestATileOfAnEnvironmentThatCannotBeBoundSaysWhy(t *testing.T) {
 	for _, tt := range []struct {
 		name, code string
-		breakIt    func(*testing.T)
+		// off is whether the way out is to switch it off.
+		off     bool
+		breakIt func(*testing.T)
 	}{
-		{"a profile that is gone", "core.profile.unknown", func(t *testing.T) { switchTo(t, "gone") }},
-		{"a file that does not parse", "config.invalid", func(t *testing.T) {
+		{"a profile that is gone", "core.profile.unknown", true, func(t *testing.T) { switchTo(t, "gone") }},
+		{"a file that does not parse", "config.invalid", false, func(t *testing.T) {
 			if err := os.WriteFile(os.Getenv("RTA_CONFIG"), []byte("profiles: [not, a, map"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -188,9 +190,15 @@ func TestATileOfAnEnvironmentThatCannotBeBoundSaysWhy(t *testing.T) {
 			}
 			if err := m.tiles[1].err; err == nil || err.Code != tt.code {
 				t.Errorf("the tile's error is %v, want %s", err, tt.code)
+			} else if tt.off && !strings.Contains(err.Hint, "`rta use --off`") {
+				t.Errorf("the tile does not say how to leave it: %s", err.Hint)
 			}
 			if err := m.tiles[2].err; err != nil {
 				t.Errorf("the tile no environment speaks to fails too: %v", err)
+			}
+			// And enter is refused as the tile is: it ran on the base configuration.
+			if name, _, _, verr := m.pickedConn(m.tiles[1].cap, nil); verr == nil || verr.Code != tt.code {
+				t.Errorf("a run from the tile goes to %q with %v, want %s", name, verr, tt.code)
 			}
 		})
 	}
