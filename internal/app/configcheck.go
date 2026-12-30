@@ -419,7 +419,7 @@ func configCheckCommand(reg *registry.Registry, render renderFn) *cobra.Command 
 				return render(cmd, problemsTable(reg, nil, "No config file at "+config.Path()+
 					", so there is nothing to check: every key is at its default."), nil)
 			}
-			table := problemsTable(reg, problems, where+" has nothing rta ignores.")
+			table := problemsTable(reg, problems, "There is nothing to fix in "+where+".")
 			if len(table.Rows) == 0 {
 				return render(cmd, table, nil)
 			}
