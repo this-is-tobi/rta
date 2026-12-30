@@ -64,8 +64,10 @@ var rtaCommands = sync.OnceValue(func() []RTACommand {
 		out = append(out, RTACommand{Path: "config set", Arg: key}, RTACommand{Path: "config unset", Arg: key})
 	}
 	// Alone, rta use only says which environment is on. With one, it moves
-	// a grant that names no profile onto that environment's connections.
-	return append(out, RTACommand{Path: "use", Arg: "<profile>"})
+	// a grant that names no profile onto that environment's connections. And rta
+	// login alone lists: with a plugin it makes every rta command run on this
+	// machine, an agent's in its shell among them, act with a person's own login.
+	return append(out, RTACommand{Path: "use", Arg: "<profile>"}, RTACommand{Path: "login", Arg: "<plugin>"})
 })
 
 // rtaCommandOf is the first of a command's simple commands that decides what

@@ -120,7 +120,7 @@ func (f *configFault) before(cmd *cobra.Command, verr *view.Error) {
 // states: over a file that does not read they are refused for it, or say it in
 // their answer. The hooks are written for the rules it turns on, and the rest of
 // `rta hook` reads what is on disk.
-var aboutConfig = []string{"config", "dashboard", "profile", "use", "doctor", "hook install", "hook rules"}
+var aboutConfig = []string{"config", "dashboard", "profile", "use", "login", "doctor", "hook install", "hook rules"}
 
 // goesOnOverFault is whether cmd is known before it runs to need nothing of the
 // configuration, so that the warning can stand above whatever it writes: a command of

@@ -1264,8 +1264,9 @@ func HumanOnlyVerbs(catalog func() []plugin.Capability) []string {
 // trusts the new build as an install does, and an index is where it is read
 // from, so leaving either out left the way round the two that were named. A server
 // registered with an entry of the store is a program that is handed it, as
-// `rta kv exec` starts one.
-var handDenied = []string{"kv", "mcp add", "plugin trust", "plugin access", "plugin install", "plugin upgrade", "plugin index"}
+// `rta kv exec` starts one. A login agreed to is what every call of that plugin then acts
+// with, so the yes is the person's.
+var handDenied = []string{"kv", "login", "mcp add", "plugin trust", "plugin access", "plugin install", "plugin upgrade", "plugin index"}
 
 // HandDenied are those commands, for the tests that hold the docs and the command
 // tree to them.

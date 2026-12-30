@@ -78,7 +78,7 @@ func ResolveLogins(cfg config.Config, cat Pins) (*Logins, []Problem) {
 // upgrade, since signed out it would answer a person who thinks they agreed.
 func agreedServers(ns string, stated []string, problem func(reason, hint string) int) (servers []string, meant map[string]int) {
 	if len(stated) == 0 {
-		problem("names no server", "a line that names none agrees to nothing: write the server's name, or remove the line")
+		problem("names no server", "a line that names none agrees to nothing: `rta login "+ns+"` writes one, or remove the line")
 	}
 	servers, meant = make([]string, 0, len(stated)), map[string]int{}
 	for _, entry := range stated {

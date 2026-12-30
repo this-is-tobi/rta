@@ -46,7 +46,7 @@ func Add(ctx context.Context, load func() (config.Config, error), pins plugincon
 		return in, verr
 	}
 	if verr != nil {
-		back := "with the server taken out of its line of logins: (`rta config edit`), " + ns + " is read signed out"
+		back := "`rta login " + ns + " --off` takes the login back, and " + ns + " is read signed out"
 		if verr.Hint != "" {
 			back = verr.Hint + "; " + back
 		}
