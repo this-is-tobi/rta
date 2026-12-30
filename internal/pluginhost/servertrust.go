@@ -24,6 +24,11 @@ import (
 // call sent anything, so a write is no more done twice than a read. Anywhere
 // else, and for a certificate other than the one trusted, it waits for the
 // operator, and the refusal says how they look at it.
+//
+// A call that set out with nothing trusted, and finds the very certificate it was
+// presented trusted since, is made again with it too: that is what the next call to the
+// server would carry. Two targets of one environment on one server are read at the same
+// time, and the first certificate of it is trusted by whichever is refused first.
 func (c *Client) trusting(ctx context.Context, id string, inputs []plugin.Field, req plugin.Request) (view.View, error) {
 	ns, server := plugin.Namespace(id), tlstrust.ServerOf(inputs, req)
 	if server == "" {
@@ -34,8 +39,8 @@ func (c *Client) trusting(ctx context.Context, id string, inputs []plugin.Field,
 	// why only if that is what refuses it.
 	trusted, unread := tlstrust.Trusted(ns, server)
 	v, err := c.call(ctx, id, req.WithTrusted(trusted))
-	// At most twice round: a certificate trusted as it arrived leaves trusted
-	// set, so a refusal on the call made again with it is kept, never trusted.
+	// At most twice round: a call made again carries what is trusted, so a
+	// refusal of that one is kept, never trusted and never made a third time.
 	for {
 		refused := presenting(err)
 		if refused == nil {
@@ -55,6 +60,10 @@ func (c *Client) trusting(ctx context.Context, id string, inputs []plugin.Field,
 			trusted = rec.Trusted.Chain
 			tlstrust.Note(ctx, "trusted the certificate "+server+" presented, as it arrived through the kube: forward"+
 				", sha256 "+rec.Trusted.Fingerprint())
+			v, err = c.call(ctx, id, req.WithTrusted(trusted))
+			continue
+		case outcome == tlstrust.Known && trusted == nil && rec.Trusted != nil:
+			trusted = rec.Trusted.Chain
 			v, err = c.call(ctx, id, req.WithTrusted(trusted))
 			continue
 		case outcome == tlstrust.Waiting:
