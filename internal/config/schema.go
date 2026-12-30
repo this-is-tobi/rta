@@ -290,6 +290,13 @@ func Schema() map[string]any {
 					"width":   widthSchema("this tile is", "its section's, then the screen's, then the terminal's"),
 					"height":  heightSchema("this tile's box is", "its section's, then the screen's, then what it has to say"),
 					"refresh": refreshSchema("this tile is re-run", "its section's, then the screen's, then its capability's"),
+					"ask": map[string]any{
+						"description": "Whether this tile only offers its capability: it never runs by itself, " +
+							"and enter opens the form with what `with:` states already in it. For a capability " +
+							"that has to be told something each time, such as http.get and its url. " +
+							"`refresh:` does nothing beside it.",
+						"type": "boolean",
+					},
 					"section": map[string]any{
 						"description": "The group this tile is drawn in, under a header that folds. " +
 							"Tiles that name the same section are drawn together, at the place of the " +

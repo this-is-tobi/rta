@@ -50,6 +50,7 @@ dashboard:
     - {id: eol.watch, section: dates}
     - {id: pkg.overview, section: dates}
     - {id: cert.expiry, with: {targets: [example.com, shop.example.com]}, section: dates}
+    - {id: http.get, ask: true}                  # never runs by itself: enter opens its form and asks for the url
   views:                                         # whole screens, each drawn in place of the one above
     production:
       sections:

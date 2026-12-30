@@ -567,12 +567,13 @@ func dashboardRow(reg *registry.Registry, c plugin.Capability) view.Pair {
 		return view.Pair{Key: "dashboard",
 			Value: "never a tile — a tile runs on a timer with no confirmation, and this mutates"}
 	}
-	// Before the line offering `rta dashboard add`, which refuses this one
+	asks := "`rta dashboard add " + c.ID + " --ask`, or + on it in the TUI,"
+	// Before the line offering a bare `rta dashboard add`, which refuses this one
 	// (tileCanRunUnasked): codec.jwt's card offered it all the same.
 	if credential := tui.Untileable(c); len(credential) > 0 {
 		return view.Pair{Key: "dashboard",
-			Value: "never a tile — it reads " + strings.Join(credential, ", ") +
-				", a credential only the caller gives, and a tile has no one to ask"}
+			Value: "only a tile that asks — it reads " + strings.Join(credential, ", ") +
+				", a credential only the caller gives, and no entry may hold; " + asks + " puts one there, which asks for it on enter"}
 	}
 	every := "every " + pace(c.Pace())
 	if c.Keep {
@@ -582,18 +583,20 @@ func dashboardRow(reg *registry.Registry, c plugin.Capability) view.Pair {
 	// And the add it takes, when a bare one is refused (tileCanRunUnasked):
 	// debug.ansi's card offered `rta dashboard add debug.ansi`, which wrote a
 	// tile answering "no text to explain" on every refresh, and is refused
-	// now its text is declared Piped. What a tile has to state is what + in
-	// the TUI refuses without, so + is not offered beside it.
+	// now its text is declared Piped. + in the TUI has nowhere to state it, and
+	// adds a tile that asks, so it is offered beside `--ask` and not here.
+	either := ""
 	if missing := tui.MissingInputs(c, nil, plugin.Profilable(c)); len(missing) > 0 {
 		add = "`rta dashboard add " + c.ID
 		for _, name := range missing {
 			add += " --with " + name + "=…"
 		}
 		add += "`"
+		either = "; " + asks + " puts one there that never runs by itself and asks for " + strings.Join(missing, ", ") + " on enter"
 	}
 	if why := tui.Unasked(c); why != "" {
 		return view.Pair{Key: "dashboard",
-			Value: "not on the automatic dashboard — " + why + "; " + add + " puts it there, re-run " + every}
+			Value: "not on the automatic dashboard — " + why + "; " + add + " puts it there, re-run " + every + either}
 	}
 	for _, p := range reg.Plugins() {
 		if p.Name != plugin.Namespace(c.ID) {

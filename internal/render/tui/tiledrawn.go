@@ -69,6 +69,9 @@ var answersDrawn atomic.Int64
 // lines it was not given.
 func drawTile(t tile, width int, selected bool, most int) tileDrawing {
 	inner := width - 4
+	if t.onDemand {
+		return tileDrawing{lines: t.offered(inner), inner: inner}
+	}
 	if t.kept == nil && t.err == nil && t.view == nil {
 		return tileDrawing{lines: strings.Split(theme.Subtle.Render(t.waitsFor(inner)), "\n"), inner: inner}
 	}

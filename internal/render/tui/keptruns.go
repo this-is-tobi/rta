@@ -23,7 +23,8 @@ import (
 // suggest. Offered again a day later, under a capability nobody remembers
 // choosing, those are somebody else's values one key from being sent. A name
 // picked in the catalogue, the search bar or the command list has nothing
-// behind it but what the person then typed.
+// behind it but what the person then typed, and a tile that asks has what they
+// wrote in its entry.
 //
 // So a form is marked when it is opened, and the mark goes where the form goes:
 // to the form that takes its place, to the page its run answers on, and to the

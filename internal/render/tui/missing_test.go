@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -39,8 +40,7 @@ func TestAPipedInputNoTileStatesIsMissing(t *testing.T) {
 // debug.ansi has codec.jwt's shape with no credential in it, and inferring
 // the shape from "a positional credential" missed it: `rta dashboard add
 // debug.ansi` and + wrote a tile answering "no text to explain" on every
-// refresh. Its text is no credential, so --with states it, and the refusal
-// says so.
+// refresh. Its text is no credential, so --with can state it.
 func TestAPipedInputATileCanStateIsHintedWithSet(t *testing.T) {
 	c := plugin.Capability{
 		ID: "debug.ansi", Summary: "explain", Safety: plugin.Read,
@@ -52,9 +52,6 @@ func TestAPipedInputATileCanStateIsHintedWithSet(t *testing.T) {
 	}
 	if got := Untileable(c); len(got) != 0 {
 		t.Errorf("untileable = %v, want nothing: --with can state text", got)
-	}
-	if why := addRefusal(c, false); !strings.Contains(why, "--with input=") {
-		t.Errorf("+ on debug.ansi: %q, want a --with hint", why)
 	}
 	// Nor does the automatic dashboard run it unasked, NoPreview or not.
 	if previewable(c) {
@@ -88,9 +85,6 @@ func TestARequiredInputStillNeedsAForm(t *testing.T) {
 	if got := MissingInputs(c, nil, false); !slices.Equal(got, []string{"schema"}) {
 		t.Errorf("missing = %v, want [schema]", got)
 	}
-	if why := addRefusal(c, false); !strings.Contains(why, "--with schema=") {
-		t.Errorf("+ on it: %q, want the input it needs named", why)
-	}
 }
 
 // A TUI form will not submit without a Piped input: there is no pipe behind
@@ -109,30 +103,20 @@ func TestAPipedInputIsRequiredInAForm(t *testing.T) {
 	}
 }
 
-// + refuses such a capability in words that lead somewhere. It hinted
-// `rta dashboard add codec.jwt --with token=…`, which `rta dashboard add`
-// refuses in turn — a credential is never written into the config — so the
-// flash sent the reader from one refusal to the next. The way on is the
-// capability's own form, named as the TUI's catalogue lists it.
-func TestPlusRefusesAnUntileableCredentialWithoutPointingAtSet(t *testing.T) {
-	c := plugin.Capability{
-		ID: "codec.jwt", Summary: "decode", Safety: plugin.Read,
-		Run: func(context.Context, plugin.Request) (view.View, error) { return nil, nil },
-		Inputs: []plugin.Field{
-			{Name: "token", Type: plugin.Secret, Positional: true, Piped: true},
-			{Name: "key", Type: plugin.Secret},
-		},
+// + puts such a capability on the dashboard as a tile that asks, and never with a hint
+// at a `--with` for the credential: `rta dashboard add` refuses one, since a tile's
+// inputs are written into the config.
+func TestPlusAddsAnUntileableCredentialAsATileThatAsks(t *testing.T) {
+	m := inCatalogue(t, addModel(t, twoInstanceConfig(), config.Dashboard{}), "clock.sign")
+	if got := Untileable(m.list.SelectedItem().(capItem).c); !slices.Equal(got, []string{"token"}) {
+		t.Fatalf("a tile of it cannot be given %v, so this is not the capability that was meant", got)
 	}
-	for _, pinned := range []bool{false, true} {
-		why := addRefusal(c, pinned)
-		if strings.Contains(why, "--with") || !strings.Contains(why, "token") ||
-			!strings.Contains(why, "run `codec.jwt` when") {
-			t.Errorf("pinned=%v: %q", pinned, why)
-		}
+	m, _ = plus(m)
+	add := savedConfig(t).Dashboard.Add
+	if m.mode != modeDashboard || len(add) != 1 || !add[0].Ask || len(add[0].With) != 0 {
+		t.Fatalf("mode %v, saved %+v", m.mode, add)
 	}
-	// A required input a --with can state is still hinted with one.
-	c.Inputs = []plugin.Field{{Name: "namespace", Type: plugin.String, Required: true}}
-	if why := addRefusal(c, false); !strings.Contains(why, "--with namespace=") {
-		t.Errorf("a settable input lost its hint: %q", why)
+	if !strings.Contains(m.flash, "asks for token") || strings.Contains(m.flash, "--with") {
+		t.Errorf("the status line reads %q", m.flash)
 	}
 }

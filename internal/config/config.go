@@ -87,6 +87,19 @@ type Tile struct {
 	// it, and the nearest one wins (ParseRefresh, plugin.ClampPace). Empty
 	// leaves it to the section, then the screen, then the capability.
 	Refresh string `yaml:"refresh,omitempty" json:"refresh,omitempty"`
+	// Ask makes the tile one that never runs by itself: it offers the capability,
+	// and enter opens its form with what With states already in it. It is how a
+	// capability that has to be told something, http.get and its url, is on the
+	// dashboard at all, since a tile that runs on a timer has nobody to ask.
+	//
+	// Stated, and not concluded from an input that is missing: an entry that forgot
+	// its `with:` would otherwise become a tile that quietly never shows anything,
+	// where it is refused by name today. Refresh does nothing beside it, which
+	// `rta config check` says.
+	//
+	// Not part of Key, for Section's reason: it is how the tile runs and not which
+	// tile it is.
+	Ask bool `yaml:"ask,omitempty" json:"ask,omitempty"`
 }
 
 // Key is how Order refers to a tile and how `rta dashboard rm` addresses
@@ -132,6 +145,9 @@ func (t Tile) AddArgs() string {
 	}
 	if t.Refresh != "" {
 		args = append(args, "--refresh", t.Refresh)
+	}
+	if t.Ask {
+		args = append(args, "--ask")
 	}
 	keys := make([]string, 0, len(t.With))
 	for k := range t.With {

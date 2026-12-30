@@ -224,6 +224,9 @@ func addTileArgs(tile config.Tile) []string {
 			args = append(args, fmt.Sprintf("--%s=%d", flag, value))
 		}
 	}
+	if tile.Ask {
+		args = append(args, "--ask")
+	}
 	return args
 }
 

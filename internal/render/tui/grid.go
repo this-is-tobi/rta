@@ -358,7 +358,16 @@ func trendWith(prev map[string][]float64, v view.View) map[string][]float64 {
 // once per host, holds two tiles of one key (question says so), and
 // keyed by it alone each panel drew whichever host had answered last.
 // fmt prints a map with its keys sorted, so equal values name one tile.
-func rawKey(t tile) string { return t.key() + "\x00" + fmt.Sprint(t.values) }
+//
+// One that runs on demand is another tile than one of the same entry that runs: it takes
+// over no answer from it, which it would draw for good, and hands it none of its silence.
+func rawKey(t tile) string {
+	key := t.key() + "\x00" + fmt.Sprint(t.values)
+	if t.onDemand {
+		key += "\x00on demand"
+	}
+	return key
+}
 
 // asReturned is tile i carrying what its capability returned in place of the
 // cleaned copy the tile holds, for cli.Render, which draws the panel and
@@ -900,6 +909,8 @@ func (m Model) dashOwnItems() []hintItem {
 		open = alias(labelled(bindOpen, "search"), bindSearch.keys...)
 	case m.selected < len(m.tiles) && m.tiles[m.selected].refusal != nil:
 		open = labelled(bindOpen, "why")
+	case m.selected < len(m.tiles) && m.tiles[m.selected].onDemand:
+		open = item(bindOpen)
 	}
 	items := []hintItem{
 		leads(open), item(bindSelect),

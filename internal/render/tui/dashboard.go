@@ -42,6 +42,10 @@ type tile struct {
 	// to run (registry.Refused). cap is then its name and its summary, with nothing to
 	// run, and nothing is bound, expanded or paced for it. Nil for every other tile.
 	refusal *view.Error
+	// onDemand is a tile that never runs by itself (config.Tile.Ask): what it draws is
+	// what enter does, and no answer is ever put on it. False for one whose entry asks and
+	// has a refusal to say, which it says as every tile does, there being no form to open.
+	onDemand bool
 	// profile is the connection this tile is pinned to (config.Tile.Profile),
 	// "" for one that follows the switched-on environment. It is part of the
 	// tile's identity — see key — and what the panel's title says beside the
@@ -518,8 +522,8 @@ func previewable(c plugin.Capability) bool {
 // with no config key a file could fill, nothing under with, and — for a
 // pinned tile — nothing a profile could fill either. A tile
 // has no form to ask with, so one such input is the same "missing input"
-// error on every refresh forever; `rta dashboard add` and `+` in the TUI
-// both refuse it here rather than write it.
+// error on every refresh forever. `rta dashboard add` refuses it here rather than
+// write it, unless it is told `--ask`, and `+` in the TUI writes the tile that asks.
 //
 // And a Piped input with nothing under with, pinned or not. codec.jwt's
 // token is not Required, because a pipe supplies it on the CLI, and Required
@@ -566,10 +570,10 @@ func MissingInputs(c plugin.Capability, with map[string]any, pinned bool) []stri
 // so what is left is a credential nothing but the caller supplies — the
 // token codec.jwt decodes, the key codec.jwk reads.
 //
-// Beside MissingInputs, and exported, because every refusal of a tile words
-// itself by it: `rta dashboard add`, explain's dashboard row, and + in the
-// TUI, whose refusal kept hinting `--with token=…` for codec.jwt after the
-// CLI's had stopped — a command refused in turn, as a credential.
+// Beside MissingInputs, and exported, because everything that says how a tile is
+// given what it needs words itself by it: `rta dashboard add` and explain's dashboard
+// row, which would otherwise offer `--with token=…` for codec.jwt, a command refused
+// in turn, as a credential. A tile that asks is what such a capability can be.
 func Untileable(c plugin.Capability) []string {
 	settable := map[string]any{}
 	for _, f := range c.Inputs {
@@ -584,7 +588,7 @@ func Untileable(c plugin.Capability) []string {
 // other refusal of a tile is worded. The host names the input the way a form
 // does — "fill in the host box" — and a tile has no box: it runs with its
 // entry's with:, the profile it runs against and the config, and nobody is
-// there to ask. `rta dashboard add` and + refuse such a tile before writing it
+// there to ask. Neither `rta dashboard add` nor + writes such a tile
 // (MissingInputs), so what reaches this is an entry written by hand, or a
 // profile that stopped setting an input the tile counted on. The code and the
 // sentence stay the host's; only the hint changes, and it never says to write
@@ -600,12 +604,12 @@ func tileNeeds(verr *view.Error, c plugin.Capability, values map[string]any) *vi
 	switch {
 	case slices.Contains(Untileable(c), f.Name):
 		out.Hint = f.Name + " is a credential, which a tile cannot be given — run `" +
-			plugin.SurfaceTUI.Call(c.ID) + "` when you have one"
+			plugin.SurfaceTUI.Call(c.ID) + "` when you have one, or `ask: true` in its dashboard entry has enter ask for it"
 	case f.Type.Sensitive():
 		out.Hint = f.Name + " is a credential, which a tile's entry must not hold — `rta explain " +
 			c.ID + "` says where else it can come from"
 	default:
-		out.Hint = "`with: {" + f.Name + ": <value>}` in its dashboard entry states it for every run"
+		out.Hint = "`with: {" + f.Name + ": <value>}` in its dashboard entry states it for every run, or `ask: true` has enter ask for it"
 	}
 	return &out
 }
@@ -826,6 +830,11 @@ func buildTilesWith(reg *registry.Registry, dash config.Dashboard, instances Ins
 	tiles = groupSections(arrange(expandTiles(tiles, instances), dash))
 	for i := range tiles {
 		tiles[i].actions = capActions(reg, tiles[i].cap.ID)
+		if tiles[i].onDemand {
+			// A key about a record opens the page its rows are on, by running the
+			// capability without what it has to be told.
+			tiles[i].actions = slices.DeleteFunc(tiles[i].actions, func(a capAction) bool { return a.src != srcNone })
+		}
 		tiles[i].every, tiles[i].paceFrom = resolvePace(tiles[i], dash)
 		resolveGrid(&tiles[i], dash)
 	}
@@ -1087,6 +1096,7 @@ func statedTiles(reg *registry.Registry, entries []config.Tile, source tileSourc
 		if refusal == nil {
 			t.withRefused = pluginconf.TileWith(c, pluginconf.RenamedIn(reg.Plugins(), plugin.Namespace(c.ID)), ct.With)
 		}
+		t.onDemand = ct.Ask && refusal == nil && t.withRefused == nil
 		// A value that cannot be read is the config check's to name; the tile runs
 		// at the pace it would have had without the line.
 		t.refresh, _ = config.ParseRefresh(ct.Refresh)
@@ -1127,6 +1137,9 @@ type Placement struct {
 	// Refused is what the tile says in place of an answer, for good: its capability
 	// is one this rta refuses to run. Nil for every other tile.
 	Refused *view.Error
+	// Ask marks a tile that runs when somebody asks it to and at no pace: Refresh is
+	// then what it would have been and nothing that happens.
+	Ask bool
 }
 
 // Layout is the arrangement bare `rta` would draw for this config and the
@@ -1150,6 +1163,7 @@ func Layout(reg *registry.Registry, dash config.Dashboard, instances Instances) 
 			Refresh: t.pace(), PaceFrom: t.paceFrom, Width: t.width, WidthFrom: t.widthFrom, Height: t.height, HeightFrom: t.heightFrom,
 			With: t.values, Expanded: t.expanded, Section: t.section,
 			Hidden: (t.source == tileAuto && hidden[t.cap.ID]) || (t.expanded && hidden[t.key()]), Refused: t.refusal,
+			Ask: t.stated.Ask,
 		})
 	}
 	return out
@@ -1325,6 +1339,10 @@ func tileCmd(t tile, cfg statedConfig, profileName string,
 // something has to resume it first. A deferred one does not either, until the
 // clock or r lifts the deferral. One of a refused capability has nothing to run.
 //
+// Nor is one that runs on demand due, whatever made the others so. Everything that
+// starts a tile asks here, so this is the one line that keeps a request from being sent
+// because a clock went round.
+//
 // A capability that declared no Refresh runs on every tick, exactly as every
 // tile did before the field existed. One that declared a pace waits it out:
 // the dashboard's tick keeps its five-second rhythm for the tiles that want
@@ -1335,7 +1353,7 @@ func tileCmd(t tile, cfg statedConfig, profileName string,
 // that stops being what it said (watchesStoreSession): it paces what it costs,
 // and what it costs is the decrypt, which a look at the session does not make.
 func (t tile) due(now time.Time) bool {
-	if t.search || t.refusal != nil || t.paused() || t.deferred(now) {
+	if t.search || t.refusal != nil || t.onDemand || t.paused() || t.deferred(now) {
 		return false
 	}
 	// Before the store-session rule below, which must not start a second run on

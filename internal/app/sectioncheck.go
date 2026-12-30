@@ -167,12 +167,13 @@ func hooksProblems(cfg config.Config) []sectionProblem {
 
 // refreshProblems is every `refresh:` of one screen that cannot be what it says.
 //
-// The same three questions at every level, since the key is meant to work the
-// same wherever it is written: can it be read, and, on a tile, can the capability
-// run that often. A section's or the screen's value is a default for the tiles
-// under it and is never reported for being faster than one capability's declared
-// pace — that tile keeps its own, which is what a default is — while a tile's own
-// is a demand, and a demand that cannot be met is said, with the pace it will get.
+// The same questions at every level, since the key is meant to work the same
+// wherever it is written: can it be read, and, on a tile, does the tile run by itself
+// at all, and can the capability run that often. A section's or the screen's value is
+// a default for the tiles under it and is never reported for being faster than one
+// capability's declared pace — that tile keeps its own, which is what a default is —
+// while a tile's own is a demand, and a demand that cannot be met is said, with the
+// pace it will get.
 func refreshProblems(reg *registry.Registry, prefix string, d config.Dashboard) []sectionProblem {
 	var out []sectionProblem
 	readable := func(key, text string) {
@@ -193,6 +194,10 @@ func refreshProblems(reg *registry.Registry, prefix string, d config.Dashboard) 
 			want, err := config.ParseRefresh(t.Refresh)
 			if err != nil {
 				out = append(out, sectionProblem{key, "refresh " + err.Error()})
+				continue
+			}
+			if t.Ask && t.Refresh != "" {
+				out = append(out, sectionProblem{key, "refresh " + t.Refresh + " does nothing on a tile with `ask: true`, which never runs by itself"})
 				continue
 			}
 			c, ok := reg.Capability(t.ID)
