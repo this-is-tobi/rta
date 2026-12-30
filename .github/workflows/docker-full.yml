@@ -1,13 +1,11 @@
 # The batteries-included image, published when what it ships changes.
 #
-# It builds from main whenever Dockerfile.full changes there, which is a
-# merged plugin bump from bump-plugins.yml or a deliberate edit, and never
-# on an rta release itself: at release time the plugins have not been
-# rebuilt against the new rta yet — rta-plugins does that within the hour,
-# the index moves, the bump follows — so an image built at the release would
-# pair the new binary with the old plugins and be replaced as soon as the
-# bump merged. One image per cycle, built after the plugins caught up, the
-# same image CI built on the bump's pull request. The rta inside is the latest
+# It builds when either half of it changes: at an rta release, called by cd.yml
+# once the narrow image is out, and from main whenever Dockerfile.full changes
+# there, which is a merged plugin bump from bump-plugins.yml or a deliberate
+# edit. At a release the plugins are the ones the index already holds, built
+# against an older rta: rta-plugins rebuilds them on its own pace, and only when
+# something they compile has changed. The rta inside is the latest
 # release's own binary, taken from its published image and never compiled from
 # main (Dockerfile.full), so it carries that release's version and moves :latest
 # and the major/minor tags: the version names the rta, and the plugins in it are
@@ -23,6 +21,14 @@ on:
   push:
     branches: [main]
     paths: [Dockerfile.full]
+  # From cd.yml, whose event is a push as well, so it publishes and moves the
+  # tags like the one above.
+  workflow_call:
+    inputs:
+      version:
+        description: The release of rta to put in it and to tag with
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       version:

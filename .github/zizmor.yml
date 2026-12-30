@@ -12,3 +12,9 @@ rules:
         # Pin it by commit too once the catalogue ships v1. Every other action
         # stays under zizmor's default, a commit pin, which they all have.
         this-is-tobi/github-workflows/*: ref-pin
+  # Asks for GitHub's `uses: $/...` instead of `uses: ./...` where cd.yml calls
+  # docker-full.yml. For a reusable workflow both are the file at the running
+  # commit, and actionlint 1.7.12, the newest there is, refuses the new form.
+  # Switch once it accepts `$/`.
+  self-repository:
+    disable: true
