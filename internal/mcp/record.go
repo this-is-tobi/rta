@@ -538,7 +538,7 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 		// The person was told the call was released, so their record says what
 		// became of it instead of that nobody answered in time.
 		rec.Note = fmt.Sprintf("request %s was %s, and nothing ran: the client had gone", id, approvedWords(answer.By))
-		return false, abandoned(rec, "the client stopped waiting as the answer came", verr)
+		return false, abandoned(rec, "the client stopped waiting as the answer came")
 	case answer.Spent:
 		settled := approvedWords(answer.By)
 		if answer.Granted {
@@ -558,7 +558,7 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 		// what it withdrew is not run because the answer came with a grant that
 		// would cover it: the work would be done twice, for nobody.
 		if ctx.Err() != nil {
-			return false, abandoned(rec, "the client stopped waiting for an answer", verr)
+			return false, abandoned(rec, "the client stopped waiting for an answer")
 		}
 		// Otherwise the row is filled in by the caller, which looks first at whether
 		// the answer issued a grant this call can go on under.
@@ -596,7 +596,7 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 		// The client hung up while its call was parked: the record says
 		// so, distinctly from a request that ran out of time with a client
 		// still waiting, and the answer goes to nobody.
-		return false, abandoned(rec, "the client stopped waiting for an answer", verr)
+		return false, abandoned(rec, "the client stopped waiting for an answer")
 	default:
 		// Parked.Wait gives up before its deadline in one case only: it cannot
 		// read the key that seals answers. Nobody was given any time then, and
@@ -637,13 +637,14 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 	}
 }
 
-// abandoned records a parked call whose client went away, and hands back the gate's
-// own refusal, which is what there was before anybody was asked and which nobody is
-// left to read.
-func abandoned(rec *row, reason string, verr *view.Error) *view.Error {
+// abandoned records a parked call whose client went away, and is what the call is answered
+// with. Not the gate's own refusal, which names the records as the operator is asked about
+// them, those their configuration filled included (grant.WithoutConfigured): a client that
+// says it stopped waiting can go on reading.
+func abandoned(rec *row, reason string) *view.Error {
 	rec.Outcome, rec.Auth = agentlog.Refused, agentlog.Blocked
 	rec.Code, rec.Reason = "core.consent.abandoned", reason
-	return verr
+	return view.Errorf(rec.Code, "this call was not run: %s", reason)
 }
 
 // previewWait bounds the dry run. A preview that takes longer than this is

@@ -71,6 +71,45 @@ func DestructiveSummary(ids []string) string {
 	return which + ")"
 }
 
+// WithoutConfigured is verr, the gate's refusal, as the agent that made the call is told
+// it: the gate's own words, or for a call that left the record to the operator's
+// configuration (sources), words that hold neither the record nor how many there are.
+//
+// **What configuration filled is never read back to an agent that no grant covers for
+// it.** The gate names every record it compared, which is what whoever sent them needs to
+// hear, and what the operator reads on the record and on the page they answer from. A call
+// that sends none is judged on the operator's list, and answered in the same words it was
+// the operator's private hosts, for the asking.
+//
+// It takes the place of the whole refusal and not only of the names, since the rest tells
+// of them as well: a count of the commands left out, that one looks like a credential or is
+// only white space, that the grant on the only one ended. So every configured list is
+// refused in one sentence. The command is still one that works, on a record the operator
+// reads where the agent cannot.
+//
+// The input is named and what was sent beside it is not repeated: a caller that sends an
+// input replaces what is configured for it, so the two are never in one list.
+func WithoutConfigured(verr *view.Error, c plugin.Capability, values map[string]any, sources map[string]plugin.Source, by Caller) *view.Error {
+	if verr == nil || verr.Code != "core.grant.required" {
+		return verr
+	}
+	var filled []string
+	for _, input := range append([]string{c.Scope}, c.ScopeAlso...) {
+		// One the configuration leaves empty names no record, and the gate's words hold none.
+		if sources[input].Layer == plugin.LayerConfig && Scopes(plugin.Capability{Scope: input}, values)[0] != "" {
+			filled = append(filled, input)
+		}
+	}
+	if len(filled) == 0 {
+		return verr
+	}
+	return view.Errorf(verr.Code, "no active grant for %s on the operator's own configured %s",
+		plugin.ToolName(c.ID), strings.Join(filled, " and ")).
+		WithHint("a person has to allow this first — " + plugin.AskOperator("agent log --detail") +
+			", whose row for this call names each record that no grant covers, and " +
+			plugin.AskOperator(allowCommand(c.ID, "<record>", by.Profile, by.Agent)) + " for each")
+}
+
 // WithPluginWide is a refusal for a call over a profile with one more command
 // after the one it hands on: the grant on the whole plugin over that profile,
 // followed by what it covers, in the receipt's words.

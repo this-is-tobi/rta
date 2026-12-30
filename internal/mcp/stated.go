@@ -179,6 +179,17 @@ func (s *statedValues) probes(hint string) bool {
 	return false
 }
 
+// withoutConfiguredPath is the root's refusal of a path of c, without the path when the
+// operator's configuration named it. No grant has been asked for yet, so whoever calls would
+// read it back by leaving the argument out: the record keeps it, and says so to the operator.
+func withoutConfiguredPath(c plugin.Capability, sources map[string]plugin.Source, verr *view.Error) *view.Error {
+	if sources[verr.Input].Layer != plugin.LayerConfig {
+		return verr
+	}
+	return view.Errorf(verr.Code, "%s was not run: the %s of the operator's own configuration is not a path this server may read",
+		plugin.ToolName(c.ID), verr.Input).WithHint(readTheRecord()).WithInput(verr.Input)
+}
+
 // agentError is e as an agent is to be told it: with the hint dropped when it
 // is a probe of what the operator stated. The values in what remains are named
 // when the error is written out (errResultAs).
