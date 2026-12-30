@@ -51,6 +51,7 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 		Capabilities: []plugin.Capability{
 			{
 				ID:         "audit.web",
+				Title:      "Web host",
 				Summary:    "Audit a web host: TLS, certificate, headers, cookies, exposure",
 				Safety:     plugin.Read,
 				Idempotent: true,
@@ -100,6 +101,7 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 			},
 			{
 				ID:         "audit.mail",
+				Title:      "Email authentication",
 				Summary:    "Audit a domain's email authentication: SPF, DKIM, DMARC, MTA-STS",
 				Safety:     plugin.Read,
 				Idempotent: true,
@@ -146,6 +148,7 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 			},
 			{
 				ID:           "audit.deps",
+				Title:        "Vulnerable packages",
 				Summary:      "Check declared dependencies against the OSV vulnerability database",
 				Safety:       plugin.Read,
 				HostSpecific: true,
@@ -234,6 +237,7 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 			},
 			{
 				ID:         "audit.doctor",
+				Title:      "Setup check",
 				Summary:    "Check rta's environment and report actionable findings",
 				Safety:     plugin.Read,
 				Idempotent: true,
@@ -264,6 +268,7 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 			},
 			{
 				ID:         "audit.clients",
+				Title:      "AI clients",
 				Summary:    "Audit the AI clients configured on this machine — tools, servers, credentials",
 				Safety:     plugin.Read,
 				Idempotent: true,
@@ -306,6 +311,7 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 			},
 			{
 				ID:         "audit.kube.rbac",
+				Title:      "Broad roles",
 				Summary:    "Broad RBAC: cluster-admin bindings and wildcard rules",
 				Safety:     plugin.Read,
 				Idempotent: true,
@@ -358,6 +364,7 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 			},
 			{
 				ID:         "audit.kube.podsecurity",
+				Title:      "Pod security",
 				Summary:    "Pods running privileged, in a host namespace, or with root not excluded",
 				Safety:     plugin.Read,
 				Idempotent: true,
@@ -387,6 +394,7 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 			},
 			{
 				ID:         "audit.kube.quotas",
+				Title:      "Missing quotas",
 				Summary:    "Namespaces with no ResourceQuota — unbounded resource consumption",
 				Safety:     plugin.Read,
 				Idempotent: true,
@@ -411,6 +419,7 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 			},
 			{
 				ID:         "audit.kube.netpol",
+				Title:      "Open namespaces",
 				Summary:    "Namespaces with no NetworkPolicy — unrestricted pod-to-pod traffic",
 				Safety:     plugin.Read,
 				Idempotent: true,
@@ -430,6 +439,7 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 			},
 			{
 				ID:      "audit.kube.eol",
+				Title:   "Unsupported software",
 				Summary: "Software past or near its end of life: the control plane, the kubelets, and every image's release", Keywords: []string{"kubernetes", "outdated", "unsupported", "upgrade", "stale", "components"},
 				Safety:     plugin.Read,
 				Idempotent: true,

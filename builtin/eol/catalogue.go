@@ -13,6 +13,7 @@ import (
 func productsCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:         "eol.products",
+		Title:      "Product catalogue",
 		Summary:    "Search the endoflife.date catalogue: names, aliases and categories",
 		Safety:     plugin.Read,
 		Idempotent: true,

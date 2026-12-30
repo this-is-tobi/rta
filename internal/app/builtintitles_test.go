@@ -11,6 +11,10 @@ import (
 // each names what it shows. Titles are also what tells two tiles apart at a
 // glance, so no two built-ins share one, and none says again what the ID drawn
 // beside it already does, which is the note sdktest gives a plugin author.
+//
+// So does one that states how often its tile is run again: it is made to be put on a
+// dashboard, and a panel of certificates was headed `cert.expiry` between Object storage
+// and Volume usage.
 func TestEveryBuiltInOverviewNamesWhatItShows(t *testing.T) {
 	reg, err := NewRegistry()
 	if err != nil {
@@ -26,6 +30,9 @@ func TestEveryBuiltInOverviewNamesWhatItShows(t *testing.T) {
 			}
 		}
 		if c.Title == "" {
+			if c.Refresh > 0 && c.Safety == plugin.Read {
+				t.Errorf("%s states the pace of its tile and has no title to head it with", c.ID)
+			}
 			continue
 		}
 		if other, taken := titled[strings.ToLower(c.Title)]; taken {
