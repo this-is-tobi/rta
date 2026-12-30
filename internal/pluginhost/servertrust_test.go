@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -330,4 +331,81 @@ func TestACallReachingNoServerTouchesNoTrust(t *testing.T) {
 	if _, err := os.Stat(tlstrust.Path()); !os.IsNotExist(err) {
 		t.Errorf("a store was touched: %v", err)
 	}
+}
+
+// meeting is a plugin whose first calls are answered only once as many of them as want
+// have arrived, each with what it carried.
+type meeting struct {
+	rtav1.PluginServiceClient
+	want    int
+	mu      sync.Mutex
+	carried [][][]byte
+	met     chan struct{}
+}
+
+func (m *meeting) Call(ctx context.Context, req *rtav1.CallRequest, o ...grpc.CallOption) (*rtav1.CallResponse, error) {
+	m.mu.Lock()
+	m.carried = append(m.carried, req.GetTrusted())
+	if len(m.carried) == m.want {
+		close(m.met)
+	}
+	m.mu.Unlock()
+	<-m.met
+	return (&serviceStub{}).Call(ctx, req, o...)
+}
+
+// Two targets of an environment on one server are read at the same time, and both set
+// out with nothing trusted. One of them trusts the certificate as it arrives through the
+// forward, and the other is presented the same one: it is made again with it, as the
+// next call would be, and not refused for having been second.
+func TestTwoFirstCallsToOneServerBothReachIt(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	srv := serving(t)
+	stub := &meeting{want: 2, met: make(chan struct{})}
+	c := reaching(stub)
+	var verrs [2]*view.Error
+	var wg sync.WaitGroup
+	for i := range verrs {
+		wg.Go(func() { _, verrs[i] = healthAt(c, srv.URL, plugin.SurfaceCLI, "kube:lab/vault/svc/vault:8200") })
+	}
+	wg.Wait()
+	for i, verr := range verrs {
+		if verr != nil {
+			t.Errorf("call %d: %s", i, told(verr))
+		}
+	}
+	if len(stub.carried) != 4 || stub.carried[0] != nil || stub.carried[1] != nil || stub.carried[2] == nil || stub.carried[3] == nil {
+		t.Errorf("%d calls: want each made with nothing trusted, and once more with the certificate", len(stub.carried))
+	}
+}
+
+// What is trusted while a call is on its way counts for the certificate the call was
+// presented and for no other: a server that presents another one is refused, and asked
+// about, as ever.
+func TestACertificateTrustedMeanwhileIsNotAnotherOnes(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	srv, other := serving(t), serving(t)
+	stub := &trustingMeanwhile{t: t, chain: [][]byte{other.TLS.Certificates[0].Certificate[0]}}
+	_, verr := healthAt(reaching(stub), srv.URL, plugin.SurfaceCLI, "kube:lab/vault/svc/vault:8200")
+	if codeOf(verr) != "vault.tls.untrusted" || !strings.Contains(verr.Hint, "rta cert trust") {
+		t.Errorf("another certificate than the one trusted: %s", told(verr))
+	}
+	if stub.calls != 1 {
+		t.Errorf("made %d calls, want the one", stub.calls)
+	}
+}
+
+// trustingMeanwhile is a plugin during whose call the server's certificate is trusted
+// to be chain.
+type trustingMeanwhile struct {
+	serviceStub
+	t     *testing.T
+	chain [][]byte
+}
+
+func (m *trustingMeanwhile) Call(ctx context.Context, req *rtav1.CallRequest, o ...grpc.CallOption) (*rtav1.CallResponse, error) {
+	if outcome, _, verr := tlstrust.Record("vault", "kube:lab/vault/svc/vault:8200", "lab", m.chain, true); verr != nil || outcome != tlstrust.TrustedNow {
+		m.t.Errorf("trusting it meanwhile: %v, %v", outcome, verr)
+	}
+	return m.serviceStub.Call(ctx, req, o...)
 }
