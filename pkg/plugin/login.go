@@ -19,3 +19,6 @@ func LoginProgram(namespace string) (program, input string) {
 	}
 	return "", ""
 }
+
+// LoginPlugins is the namespaces LoginProgram has a program for, sorted.
+func LoginPlugins() []string { return []string{"github", "gitlab"} }

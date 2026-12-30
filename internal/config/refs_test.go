@@ -151,8 +151,12 @@ func TestASecretReferenceWithAnUnknownSchemeIsNamed(t *testing.T) {
 		"password": "kv:prod-db-password",
 		"token":    "vault:secret/token",
 		"cert":     "kube:pg-creds/tls.crt",
+		"key":      "login:gh",
+		"other":    "login:glab",
+		"pasted":   "login:hunter2",
+		"unnamed":  "login:",
 	}}
-	if got := strings.Join(c.BadSecretRefs(), " "); got != "secrets.token" {
-		t.Errorf("BadSecretRefs() = %q, want the vault: one alone", got)
+	if got := strings.Join(c.BadSecretRefs(), " "); got != "secrets.pasted secrets.token secrets.unnamed" {
+		t.Errorf("BadSecretRefs() = %q, want the vault: one and the two that name no program", got)
 	}
 }

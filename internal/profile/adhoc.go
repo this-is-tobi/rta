@@ -70,8 +70,7 @@ func AdHoc(c plugin.Capability, conn config.Connection, inst Installed) *view.Er
 	}
 	if bad := conn.BadSecretRefs(); len(bad) > 0 {
 		return view.Errorf("core.adhoc.secret.scheme", "%s names no source", bad[0]).
-			WithHint("write it as `kv:<entry>`, or `kube:<secret>/<key>` for a credential in the cluster — " +
-				"a bare name would be ambiguous the day a second source exists")
+			WithHint("write it as " + refSources + " — a bare name would be ambiguous")
 	}
 	if verr := checkTunnel(conn); verr != nil {
 		return view.Errorf("core.adhoc.tunnel", "%s", inFlags(verr.Message)).WithHint(inFlags(verr.Hint))

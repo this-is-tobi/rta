@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -367,9 +368,10 @@ func (c Connection) TunnelKey() string {
 type SecretRef struct {
 	// Input is the declared input this fills.
 	Input string
-	// Scheme is "kv" or "kube".
+	// Scheme is "kv", "kube" or "login".
 	Scheme string
-	// Ref is the rest: an entry name for kv, "<secret>/<key>" for kube.
+	// Ref is the rest: an entry name for kv, "<secret>/<key>" for kube, the
+	// program whose login it is for login.
 	Ref string
 }
 
@@ -392,12 +394,18 @@ func (c Connection) SecretRefs() []SecretRef {
 }
 
 // BadSecretRefs reports the entries of Secrets whose scheme rta does not
-// recognise at all, sorted.
+// recognise at all, sorted. `login:` before anything but a program of rta's table is
+// one of them: there is nothing else it could name, and what stands there may be the
+// token itself, which a reference no one recognises is not repeated for (ShownRef).
 func (c Connection) BadSecretRefs() []string {
 	var out []string
 	for _, ref := range c.SecretRefs() {
-		switch ref.Scheme {
-		case "kv", "kube":
+		switch {
+		case ref.Scheme == "kv", ref.Scheme == "kube":
+		case ref.Scheme == "login" && slices.ContainsFunc(plugin.LoginPlugins(), func(ns string) bool {
+			program, _ := plugin.LoginProgram(ns)
+			return ref.Ref == program
+		}):
 		default:
 			out = append(out, "secrets."+ref.Input)
 		}

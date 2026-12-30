@@ -813,9 +813,11 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 		// for one that does, which is the whole inventory one call at a time.
 		var filled map[string]any
 		var fence plugin.Fence
+		var conn config.Connection
 		via, coordinate := plugin.TunnelNone, ""
 		if profileName != "" {
-			conn, verr := profile.Lookup(connections, c, profileName, reg)
+			var verr *view.Error
+			conn, verr = profile.Lookup(connections, c, profileName, reg)
 			if verr != nil {
 				release()
 				rec.Outcome, rec.Code = agentlog.Refused, "core.profile.unusable"
@@ -868,30 +870,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			filled, verr2 = profile.Fill(ctx, profileName, conn, c, values, os.LookupEnv, opts.Secrets)
 			if verr2 != nil {
 				release()
-				// Genericised the way Lookup's reason is, and for the same
-				// reason one layer along: Fill's message names the store entry
-				// the operator mapped ("reading prod-db-password for password"),
-				// and builtin/kv.Reveal already refuses to list entry names to
-				// anything that might be an agent. Handing one over in a failure
-				// would undo that from the other side.
-				//
-				// The operator is sent to the record, where the real message is,
-				// and not to `rta doctor`: doctor reads the profile file and, when
-				// its own shell can open the store, the entries in it, but it
-				// cannot see the environment this server was started in, and the
-				// commonest cause is exactly that — a passphrase store whose
-				// passphrase the server was never given. An operator who followed
-				// the old hint found every row green and a refusal that would not
-				// go away.
-				agentErr := view.Errorf("core.profile.secret.unavailable",
-					"%s could not resolve a credential for profile %q", plugin.ToolName(c.ID), profileName).
-					WithHint(readTheRecord())
-				// On the record, where only a person reads it: the sentence the
-				// agent heard in the row's own fields, and in Note what it was
-				// not told, with what to do about it when the refusal says.
-				refusedBy(rec, agentErr)
-				noted(rec, rec.kept(withRemedy(verr2)))
-				return errResult(agentErr), nil
+				return errResult(noCredential(rec, c, profileName, verr2)), nil
 			}
 			// The forward, if this connection names a cluster. Last, because it
 			// is the only step that opens something, and a refusal from any step
@@ -925,7 +904,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			}
 			via, coordinate = opened, profile.Coordinate(conn, opened)
 		}
-		run := plugin.ResolveRequest(c, plugin.Inputs{
+		in := plugin.Inputs{
 			Caller:      values,
 			Profile:     filled,
 			ProfileName: profileName,
@@ -936,7 +915,18 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			// The heading Config sits under, for a refusal to name the line.
 			ConfigSection: opts.configSection(c),
 			HoldAmbient:   opts.displaced(c),
-		}, false, true).WithSurface(plugin.SurfaceMCP).
+		}
+		if profileName != "" {
+			// The login of a program, where the connection names one. Asked for the
+			// address the call goes to, so after everything that has a say in it, and
+			// after the gate with the other credentials.
+			var verr4 *view.Error
+			if in, verr4 = profile.WithLogin(ctx, profileName, conn, c, in); verr4 != nil {
+				release()
+				return errResult(noCredential(rec, c, profileName, verr4)), nil
+			}
+		}
+		run := plugin.ResolveRequest(c, in, false, true).WithSurface(plugin.SurfaceMCP).
 			// The same guard the arguments went through, carried into the
 			// handler for the paths it derives from them rather than
 			// receives. checkPaths cannot see those: it walks the declared
@@ -1303,6 +1293,33 @@ func storeRefusal(rec *row, verr *view.Error) *view.Error {
 // unusable") and leaves the sentence for it.
 func readTheRecord() string {
 	return plugin.AskOperator("agent log --detail") + " — the row for this call says why"
+}
+
+// noCredential is what an agent is told where a credential its profile names cannot be
+// read, whichever source it is in: the store, a cluster, or the login of a program.
+//
+// Genericised the way Lookup's reason is, and for the same reason one layer along: the
+// message of a refusal names the store entry the operator mapped ("reading
+// prod-db-password for password"), and builtin/kv.Reveal already refuses to list entry
+// names to anything that might be an agent. Handing one over in a failure would undo
+// that from the other side.
+//
+// The operator is sent to the record, where the real message is, and not to `rta
+// doctor`: doctor reads the profile file and, when its own shell can open the store,
+// the entries in it, but it cannot see the environment this server was started in, and
+// the commonest cause is exactly that — a passphrase store whose passphrase the server
+// was never given. An operator who followed the old hint found every row green and a
+// refusal that would not go away.
+func noCredential(rec *row, c plugin.Capability, profileName string, why *view.Error) *view.Error {
+	agentErr := view.Errorf("core.profile.secret.unavailable",
+		"%s could not resolve a credential for profile %q", plugin.ToolName(c.ID), profileName).
+		WithHint(readTheRecord())
+	// On the record, where only a person reads it: the sentence the agent heard in the
+	// row's own fields, and in Note what it was not told, with what to do about it when
+	// the refusal says.
+	refusedBy(rec, agentErr)
+	noted(rec, rec.kept(withRemedy(why)))
+	return agentErr
 }
 
 // withRemedy is a refusal's message for the record's Note, with its hint after
