@@ -184,10 +184,12 @@ func TestTheCatalogueMarksWhatItsFilterMatched(t *testing.T) {
 			if len(caps) == 0 {
 				t.Fatalf("premise: the catalogue lists nothing for %q", query)
 			}
+			ids, _, _ := m.catalogueColumns().columns(tableWidth(width))
 			for i, c := range caps {
 				where := fmt.Sprintf("at %d columns, %s on %s", width, query, c.ID)
 				row, by := drawnRunes(lines[i]), foundBy(t, query, c)
-				if n := assertMarked(t, where, row, c.ID, by); n != len(c.ID) {
+				// One longer than its column is cut in the middle, and marked as far as that.
+				if n := assertMarked(t, where, row, c.ID, by); n != len(c.ID) && len(c.ID) <= ids {
 					t.Errorf("%s: premise: the ID is not on its row: %q", where, ansi.Strip(lines[i]))
 				}
 				assertMarked(t, where, row, c.Summary, by)

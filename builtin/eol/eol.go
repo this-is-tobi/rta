@@ -46,6 +46,7 @@ func Plugin() plugin.Plugin {
 		Capabilities: []plugin.Capability{
 			{
 				ID:         "eol.check",
+				Title:      "Support dates",
 				Summary:    "Whether a product, or one of its release cycles, is still supported",
 				Safety:     plugin.Read,
 				Idempotent: true,

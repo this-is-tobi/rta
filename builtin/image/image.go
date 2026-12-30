@@ -91,6 +91,7 @@ func showCapability() plugin.Capability {
 func tagsCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:         "image.tags",
+		Title:      "Image tags",
 		Summary:    "The tags of an image in its registry, newest version first",
 		Safety:     plugin.Read,
 		Idempotent: true,

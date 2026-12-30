@@ -111,6 +111,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:         "net.ping",
+				Title:      "Latency",
 				Summary:    "Ping a host and report latency statistics",
 				Safety:     plugin.Read,
 				Idempotent: true,
@@ -132,6 +133,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:         "net.dns",
+				Title:      "DNS records",
 				Summary:    "Resolve DNS records for a name, or a name for an address",
 				Keywords:   []string{"dig", "nslookup"},
 				Safety:     plugin.Read,

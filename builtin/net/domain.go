@@ -62,6 +62,7 @@ const notSaid = "not said by the registry"
 func domainCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:         "net.domain",
+		Title:      "Domain",
 		Summary:    "When a domain ends, who it is registered with, its name servers and locks",
 		Keywords:   []string{"whois", "rdap", "registrar", "expiry", "renew"},
 		Safety:     plugin.Read,

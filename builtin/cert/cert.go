@@ -116,6 +116,7 @@ func Plugin() plugin.Plugin {
 		Capabilities: append([]plugin.Capability{
 			{
 				ID:          "cert.inspect",
+				Title:       "Certificate",
 				Summary:     "Show certificate details for a host or PEM file",
 				Keywords:    []string{"openssl"},
 				Safety:      plugin.Read,
@@ -127,6 +128,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:          "cert.chain",
+				Title:       "Certificate chain",
 				Summary:     "Show the certificate chain presented by a host",
 				Keywords:    []string{"openssl"},
 				Safety:      plugin.Read,
@@ -174,6 +176,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:         "cert.expiry",
+				Title:      "Certificate expiry",
 				Summary:    "Check certificate expiry for one or more hosts",
 				Safety:     plugin.Read,
 				Idempotent: true,
@@ -218,6 +221,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:         "cert.tls",
+				Title:      "TLS version",
 				Summary:    "Report the negotiated TLS version and cipher for a host",
 				Safety:     plugin.Read,
 				Idempotent: true,
