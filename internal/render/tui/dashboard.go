@@ -17,6 +17,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/clock"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/lastanswer"
+	"github.com/this-is-tobi/rta/internal/ownlogin"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
@@ -120,6 +121,8 @@ type tile struct {
 	// checkout is what the checkout gave the run that answered, as a page keeps it
 	// (checkoutGave), for a key of the tile.
 	checkout map[string]any
+	// offer is the login the run could have acted with (statedConfig.offer), nil for none.
+	offer *ownlogin.Offer
 	// search marks the live search tile: a full-width query bar over the
 	// registry, always first.
 	search bool
@@ -1186,6 +1189,7 @@ type tileMsg struct {
 	err   *view.Error
 	// checkout is resultMsg.checkout of the run, nil for one that was never sent.
 	checkout map[string]any
+	offer    *ownlogin.Offer
 }
 
 // tickMsg schedules the next dashboard refresh. gen names which refresh
@@ -1302,7 +1306,7 @@ func tileCmd(t tile, cfg statedConfig, profileName string,
 			return tileMsg{asks: t.asks, err: worded(verr)}
 		}
 		req := plugin.ResolveRequest(t.cap, inputs, false, false).WithSurface(plugin.SurfaceTUI)
-		ran := tileMsg{asks: t.asks, checkout: checkoutGave(t.cap, inputs)}
+		ran := tileMsg{asks: t.asks, checkout: checkoutGave(t.cap, inputs), offer: cfg.offer(t.cap, inputs)}
 		v, err := t.cap.Run(ctx, req)
 		if err == nil {
 			ran.v = v
@@ -1532,7 +1536,7 @@ func (m *Model) tileBack(msg tileMsg) {
 	if i := m.tileIndexFor(msg); i >= 0 {
 		m.tiles[i].inFlight = false
 		m.landTile(i, msg.v, msg.err)
-		m.tiles[i].checkout = msg.checkout
+		m.tiles[i].checkout, m.tiles[i].offer = msg.checkout, msg.offer
 	}
 }
 
@@ -1559,7 +1563,7 @@ func (m *Model) landTile(i int, v view.View, err *view.Error) {
 	reading := m.hold()
 	t := &m.tiles[i]
 	if t.from != t.asks.of {
-		t.checkout = nil
+		t.checkout, t.offer = nil, nil
 	}
 	t.refused, t.failed = refusedAfter(t.refused, err), failedAfter(t.failed, err)
 	t.view, t.err, t.from = view.MapStrings(v, textclean.Terminal), view.MapErrorStrings(err, textclean.Terminal), t.asks.of

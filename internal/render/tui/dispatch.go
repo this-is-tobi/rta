@@ -149,6 +149,12 @@ func (m Model) dashboardKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		// is where a person does (kvunlock.go).
 		nm, cmd := m.unlockStore()
 		return nm, cmd, true
+	case "I":
+		if o := m.signInHere(); o != nil {
+			nm, cmd := m.startSignIn(o)
+			return nm, cmd, true
+		}
+		return m.tileAction(msg.String())
 	case "+":
 		// The other half of H, from the screen it is about: what to add
 		// is chosen in the catalogue, where + on a row is the add itself.
@@ -778,6 +784,11 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "M":
 		if limit, ok := m.moreRows(); ok {
 			return m, m.runRaised(limit), true
+		}
+	case "I":
+		if o := m.signInHere(); o != nil {
+			nm, cmd := m.startSignIn(o)
+			return nm, cmd, true
 		}
 	case "q":
 		return m.quit()

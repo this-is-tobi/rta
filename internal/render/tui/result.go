@@ -17,6 +17,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/inputgroup"
+	"github.com/this-is-tobi/rta/internal/ownlogin"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/measure"
 	"github.com/this-is-tobi/rta/internal/render/picture"
@@ -104,6 +105,8 @@ type resultMsg struct {
 	// checkout is what the git checkout rta works in gave the run (checkoutGave), by the
 	// name of each input.
 	checkout map[string]any
+	// offer is the login the run could have acted with (statedConfig.offer), nil for none.
+	offer *ownlogin.Offer
 	// columns are the columns lens leaves each table, as the pane is drawn
 	// with them (lens.columnsOf), nil for every column. Made once for each
 	// lens and kept, because the pane's drawing is kept by its options
@@ -1866,6 +1869,9 @@ func (m Model) resultFooterItems() []hintItem {
 			}
 			keys = append(keys, leads(t.hint(label)))
 		}
+	}
+	if o := m.signInHere(); o != nil {
+		keys = append(keys, signInItem(o))
 	}
 	if !m.full && m.fills() {
 		keys = append(keys, leads(m.fullHint()))

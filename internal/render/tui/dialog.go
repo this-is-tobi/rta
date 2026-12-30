@@ -62,6 +62,7 @@ const (
 	dialogDiscardForm
 	dialogDiscardStep
 	dialogNewStore
+	dialogSignIn
 )
 
 const (
@@ -85,6 +86,14 @@ type dialog struct {
 	// form: esc closes it and goes back to the form, as it closes a dialog over
 	// a web page, rather than taking the second button the way it takes Cancel.
 	back bool
+	// came is when a question came up by itself, a while after the key that asked for it:
+	// no yes is taken before it could be read (noYesYet). Zero for one that a key put up.
+	came time.Time
+	// whole says that the body is what a yes agrees to, and not what explains the title:
+	// none is taken while the window has no room for all of it.
+	whole bool
+	// elsewhere is where the same question can be read in full, said where it is cut.
+	elsewhere string
 }
 
 // dialogAnswers are the keys that close a dialog, whichever way they answer it.
@@ -106,10 +115,10 @@ func (m Model) dialogKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "ctrl+c":
 		return m.quit()
 	case "enter", " ", "space":
-		nm, cmd := m.answerDialog(d.focus == focusConfirm)
+		nm, cmd := m.answerDialogBy(msg.String(), d.focus == focusConfirm)
 		return nm, cmd, true
 	case "y", "Y":
-		nm, cmd := m.answerDialog(true)
+		nm, cmd := m.answerDialogBy(msg.String(), true)
 		return nm, cmd, true
 	case "esc":
 		if d.back {
@@ -128,6 +137,36 @@ func (m Model) dialogKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	return m, nil, true
 }
 
+// noYesYet is why a yes given by key is none yet, "" for one that is.
+func (m Model) noYesYet(key string) string {
+	d := m.dialog
+	switch {
+	case !d.came.IsZero() && keysClock().Sub(d.came) < heldFor:
+		if key == byClick {
+			return "that click came too soon — read this first, then click it"
+		}
+		return tooSoon(key)
+	case d.whole && m.dialogGeometry().cut:
+		return "there is no yes while part of this is cut — make the window larger" + d.elsewhere
+	}
+	return ""
+}
+
+// byClick is the key of an answer that was given with the mouse.
+const byClick = "click"
+
+// answerDialogBy is answerDialog for an answer a person gave with key, and holds back a yes
+// to what they cannot have read.
+func (m Model) answerDialogBy(key string, yes bool) (tea.Model, tea.Cmd) {
+	if yes {
+		if why := m.noYesYet(key); why != "" {
+			m.sayWhole(why)
+			return m, nil
+		}
+	}
+	return m.answerDialog(yes)
+}
+
 // answerDialog closes the dialog and does what the answer says.
 func (m Model) answerDialog(yes bool) (tea.Model, tea.Cmd) {
 	d := *m.dialog
@@ -141,6 +180,8 @@ func (m Model) answerDialog(yes bool) (tea.Model, tea.Cmd) {
 		return m.discardStepAnswer(yes)
 	case dialogNewStore:
 		return m.newStoreAnswer(yes)
+	case dialogSignIn:
+		return m.signInAnswer(yes)
 	}
 	return m, nil
 }
@@ -208,6 +249,8 @@ type dialogGeometry struct {
 	buttonRow       int
 	confirm, cancel [2]int // [from, to) columns within the screen
 	boxWidth        int
+	// cut says that the screen has no room for the whole body.
+	cut bool
 }
 
 func (m Model) dialogGeometry() dialogGeometry {
@@ -238,7 +281,9 @@ func (m Model) dialogGeometry() dialogGeometry {
 	// is the screen less the bar, which overlayDialog keeps clear, and less the
 	// box's own four lines: two borders, the gap above the buttons, the buttons.
 	bar, top := lipgloss.Height(m.footerFor(m.mode)), m.overStrip(0)
-	if room := m.height - bar - top - 4; room > 0 && len(body) > room {
+	room := m.height - bar - top - 4
+	cut := len(body) > room
+	if cut && room > 0 {
 		body = append(body[:max(room-1, 0)], "…")
 	}
 	rows := append(append(body, ""), buttonLine)
@@ -249,7 +294,7 @@ func (m Model) dialogGeometry() dialogGeometry {
 	}
 	box := panel(panelHead{Title: textclean.Terminal(d.title), Right: esc}, strings.Join(rows, "\n"), width, 0, true)
 	lines := strings.Split(box, "\n")
-	g := dialogGeometry{lines: lines, boxWidth: width}
+	g := dialogGeometry{lines: lines, boxWidth: width, cut: cut}
 	g.x = max((m.width-width)/2, 0)
 	g.y = max((m.height-bar-len(lines))/2, top)
 	g.buttonRow = g.y + 1 + len(body) + 1
@@ -273,7 +318,7 @@ func (m Model) dialogClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	}
 	switch {
 	case x >= g.confirm[0] && x < g.confirm[1]:
-		return m.answerDialog(true)
+		return m.answerDialogBy(byClick, true)
 	case x >= g.cancel[0] && x < g.cancel[1]:
 		return m.answerDialog(false)
 	}

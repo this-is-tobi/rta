@@ -30,6 +30,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/charset"
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/ownlogin"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/profile"
@@ -267,6 +268,11 @@ type Model struct {
 	// dialog is a question over the screen, modal while it is up (dialog.go); nil
 	// when none is asked.
 	dialog *dialog
+	// signing is the login somebody pressed the key for and whose question has not come
+	// yet, nil once anything else was pressed, and agreement what the question on screen is
+	// about (signin.go).
+	signing   *signInWait
+	agreement *ownlogin.Agreement
 	// keyDown is the key pressed last, which answers nothing that came up while it was
 	// down (heldkey.go); nil before the first. Replaced whole and never edited in place.
 	keyDown *heldKey
@@ -967,7 +973,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.tileBack(msg)
 		return m, nil
 
+	case signIn:
+		return m.signInAnswered(msg)
+
 	case tea.MouseClickMsg:
+		m.stopSigning()
 		if m.dialog != nil {
 			return m.dialogClick(msg)
 		}
@@ -1368,6 +1378,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.dialog != nil {
 			return m, nil
 		}
+		m.stopSigning()
 		if nm, ok := m.pasteIntoSearch(msg); ok {
 			return nm, nil
 		}
@@ -1385,7 +1396,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if nm, down := m.stillDown(); down {
 			return nm, nil
 		}
+		if m.asksAgain(msg.String()) {
+			return m, nil
+		}
 		m.flash = ""
+		m.stopSigning()
 		if l := m.boxesOnScreen(); l != nil {
 			l.follow()
 		}
