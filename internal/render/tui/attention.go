@@ -477,9 +477,17 @@ const maxVerdict = 24
 // is gives way to the one word written after it, "soon" in "WARN soon · Dec 24"; not to
 // a figure or a sentence, "WARN >80%" and "WARN TLS 1.0", nor to the subject of a
 // reason, "fail brew: no such command", which are what it says of it.
+//
+// A count that opens a line its producer graded is how many there are and not what is
+// wrong with them: "164 · 6 over 10 restarts" is a warning about the six, and the head of
+// its tile said "164".
 func verdictOf(value string, kind view.Grade) (word, says string) {
 	value = strings.TrimSpace(value)
 	verdict, rest := grading.Split(value)
+	if reason := afterVerdict(rest); isCount(verdict) && reason != "" &&
+		(strings.HasPrefix(rest, " · ") || strings.HasPrefix(rest, " — ")) {
+		return verdictOf(reason, kind)
+	}
 	word, more := verdict, ""
 	if end := strings.IndexAny(verdict, " \t\r\n,;:()—·"); end > 0 &&
 		view.GradeOf(verdict[:end]) == kind {
@@ -511,6 +519,9 @@ func verdictOf(value string, kind view.Grade) (word, says string) {
 func afterVerdict(rest string) string {
 	return strings.TrimSpace(oneLine(strings.TrimLeft(rest, " \t\r\n,;:—·")))
 }
+
+// isCount is whether s is a number and nothing with it: "93%" and "3/5" say how it is.
+func isCount(s string) bool { return s != "" && strings.Trim(s, "0123456789.,") == "" }
 
 // isOneWord is whether s is a single word of letters.
 func isOneWord(s string) bool {
