@@ -416,11 +416,13 @@ func Schema() map[string]any {
 					"secrets": map[string]any{
 						"description": "Where each credential input's value comes from — a " +
 							"reference, never a value: kv:<entry> for the local " +
-							"store, kube:<secret>/<key> for a cluster Secret.",
+							"store, kube:<secret>/<key> for a cluster Secret, " +
+							"login:gh or login:glab for the login that program " +
+							"holds for the connection's server.",
 						"type": "object",
 						"additionalProperties": map[string]any{
 							"type":    "string",
-							"pattern": `^(kv|kube):.+$`,
+							"pattern": `^((kv|kube):.+|login:(gh|glab))$`,
 						},
 					},
 					"kube": map[string]any{

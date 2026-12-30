@@ -303,7 +303,11 @@ func completeSecretInputs(cmd *cobra.Command, _ []string, prefix string) ([]cobr
 		// this runs on a keystroke and the entry names in an operator's store
 		// are not something to unlock a store for. The scheme is the useful
 		// part anyway — it is what makes the value a reference.
-		return []cobra.Completion{cobra.CompletionWithDesc(prefix, "kv:<entry> or kube:<secret>/<key>")},
+		says := "kv:<entry> or kube:<secret>/<key>"
+		if program, input := plugin.LoginProgram(ns); program != "" && strings.HasPrefix(prefix, input+"=") {
+			says = "login:" + program + ", " + says
+		}
+		return []cobra.Completion{cobra.CompletionWithDesc(prefix, says)},
 			cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveNoSpace
 	}
 	var out []cobra.Completion

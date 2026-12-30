@@ -244,8 +244,8 @@ func Lookup(cfg config.Config, c plugin.Capability, ref string, inst Installed) 
 	if bad := conn.BadSecretRefs(); len(bad) > 0 {
 		return none, view.Errorf("core.profile.secret.scheme",
 			"profile %q: %s under %s names no source", name, strings.Join(bad, ", "), key).
-			WithHint("write it as `kv:<entry>` — a bare name would be ambiguous the day " +
-				"a second source exists, and guessing is not something to do about a credential")
+			WithHint("write it as " + refSources + " — a bare name would be ambiguous, " +
+				"and guessing is not something to do about a credential")
 	}
 	if p.BadTTL() {
 		return none, view.Errorf("core.profile.ttl",
@@ -598,7 +598,8 @@ func Bind(name string, conn config.Connection, c plugin.Capability, look func(st
 type Reader func(ref string) (string, *view.Error)
 
 // Fill is Bind plus the credentials a profile's `secrets:` block references —
-// a local store entry for `kv:`, a cluster Secret for `kube:`.
+// a local store entry for `kv:`, a cluster Secret for `kube:`. A program's login,
+// `login:`, is read by WithLogin.
 //
 // Split from Bind because Bind must stay pure. It runs on the completion
 // surface, which resolves on every keystroke, and inside the TUI's form seed,
@@ -665,6 +666,10 @@ func Fill(ctx context.Context, name string, conn config.Connection, c plugin.Cap
 		switch ref.Scheme {
 		case "kube":
 			wanted[ref.Input] = ref
+			continue
+		case "login":
+			// For the address of one call, and this answers for every call an
+			// environment stands for: WithLogin.
 			continue
 		case "kv":
 		default:
@@ -1156,7 +1161,7 @@ func CheckConnection(name, key string, conn config.Connection, inst Installed) [
 		return problems
 	}
 	if bad := conn.BadSecretRefs(); len(bad) > 0 {
-		at(strings.Join(bad, ", ")+" names no source", "write it as `kv:<entry>`")
+		at(strings.Join(bad, ", ")+" names no source", "write it as "+refSources)
 		return problems
 	}
 	// The same check Lookup enforces, in the same words. Two copies of
@@ -1494,7 +1499,7 @@ func checkSecretRefs(name, key string, conn config.Connection, ns string, inst I
 	}
 	var problems []Problem
 	for _, ref := range conn.SecretRefs() {
-		if ref.Scheme != "kv" && ref.Scheme != "kube" {
+		if ref.Scheme != "kv" && ref.Scheme != "kube" && ref.Scheme != "login" {
 			continue
 		}
 		at := func(reason, hint string) {
@@ -1517,6 +1522,12 @@ func checkSecretRefs(name, key string, conn config.Connection, ns string, inst I
 				"which that input refuses", ref.Input, f.Type),
 				"only a text-shaped input can carry a secret's value")
 			continue
+		}
+		if ref.Scheme == "login" {
+			if reason, hint := loginRefusal(conn, ns, ref, runningIn(ns, inst)); reason != "" {
+				at(reason, hint)
+				continue
+			}
 		}
 		if ref.Scheme == "kube" && conn.Kube == "" && conn.SecretsFrom == "" {
 			hint := "name where to read it: `secrets-from: <context>/<namespace>` for a connection " +

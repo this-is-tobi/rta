@@ -376,7 +376,7 @@ func (m Model) completeFromService(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return completeMsg{form: cf, field: f.Name, err: verr}
 			}
 		}
-		inputs, verr := cfg.signed(context.Background(), c, plugin.Inputs{
+		inputs, verr := cfg.signed(context.Background(), conn, c, plugin.Inputs{
 			Caller: values, Profile: filled, ProfileName: name, Fence: fence,
 		})
 		if verr != nil {

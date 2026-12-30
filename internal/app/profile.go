@@ -38,6 +38,9 @@ type boundProfile struct {
 	// with: the check made here is about what the values are, and a one-entry
 	// list is also the value of an input nobody filled.
 	fence plugin.Fence
+	// conn is the connection itself, for the login it may name: that one is asked for
+	// once the address of the call is known (profile.WithLogin).
+	conn config.Connection
 }
 
 // resolveProfile decides which environment this CLI invocation runs against,
@@ -192,7 +195,7 @@ func resolveProfile(ctx context.Context, cmd *cobra.Command, c plugin.Capability
 		filled[input] = v
 	}
 	return boundProfile{name: name, filled: filled, tunnel: via, coordinate: profile.Coordinate(conn, via),
-		fence: profile.FenceOf(conn)}, closeTunnel, nil
+		fence: profile.FenceOf(conn), conn: conn}, closeTunnel, nil
 }
 
 // installed is what this machine has registered, for profile resolution.

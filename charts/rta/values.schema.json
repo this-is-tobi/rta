@@ -33,10 +33,10 @@
             },
             "secrets": {
               "additionalProperties": {
-                "pattern": "^(kv|kube):.+$",
+                "pattern": "^((kv|kube):.+|login:(gh|glab))$",
                 "type": "string"
               },
-              "description": "Where each credential input's value comes from \u2014 a reference, never a value: kv:<entry> for the local store, kube:<secret>/<key> for a cluster Secret.",
+              "description": "Where each credential input's value comes from \u2014 a reference, never a value: kv:<entry> for the local store, kube:<secret>/<key> for a cluster Secret, login:gh or login:glab for the login that program holds for the connection's server.",
               "type": "object"
             },
             "secrets-from": {

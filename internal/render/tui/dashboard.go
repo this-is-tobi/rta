@@ -1286,7 +1286,7 @@ func tileCmd(t tile, cfg statedConfig, profileName string,
 			}
 			filled = merged
 		}
-		inputs, verr := cfg.signed(ctx, t.cap, plugin.Inputs{
+		inputs, verr := cfg.signed(ctx, conn, t.cap, plugin.Inputs{
 			Caller: t.values, Profile: filled, ProfileName: profileName, Tunnel: via,
 			Coordinate: profile.Coordinate(conn, via), Fence: profile.FenceOf(conn),
 		})

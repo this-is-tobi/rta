@@ -2548,7 +2548,8 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 // preparedRun is the request a capability runs with once its environment is
 // resolved: what was typed or piped and what the environment fills, with the
 // plugin's configuration, held to the inputs it must carry, and made with the login
-// the person agreed to where nothing else answers for the credential.
+// its connection names, or the one the person agreed to where nothing else answers
+// for the credential.
 //
 // It and ranAs are the run of a single call (runCapability) and of each target
 // of a fan-out (runOnTarget) alike. Fan-out began as a copy of the single
@@ -2586,8 +2587,11 @@ func preparedRun(ctx context.Context, c plugin.Capability, values, piped map[str
 		return inputs, req, verr
 	}
 	// Last, for a call that nothing above refuses: it starts another program.
-	signed, verr := ownlogin.Add(ctx, opts.loadedConfig, installed, c, inputs)
-	if verr != nil || signed.Login == inputs.Login {
+	signed, verr := profile.WithLogin(ctx, bound.name, bound.conn, c, inputs)
+	if verr == nil {
+		signed, verr = ownlogin.Add(ctx, opts.loadedConfig, installed, c, signed)
+	}
+	if verr != nil {
 		return inputs, req, verr
 	}
 	return signed, plugin.ResolveRequest(c, signed, opts.dryRun, opts.yes).WithSurface(plugin.SurfaceCLI), nil

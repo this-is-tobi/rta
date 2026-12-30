@@ -66,7 +66,8 @@ func addAdHocFlags(cmd *cobra.Command, c plugin.Capability) {
 	// StringArray, as profile set's is: StringSlice would split a reference on
 	// its commas.
 	cmd.Flags().StringArray("secret", nil, "an `input=reference` for this call: kube:<secret>/<key> reads "+
-		"it from the cluster, kv:<entry> from the local store — never the credential itself")
+		"it from the cluster, kv:<entry> from the local store, login:gh and login:glab are the logins of gh and glab — "+
+		"never the credential itself")
 	cmd.Flags().String("secrets-from", "", "which cluster `context/namespace` holds the Secrets --secret reads, "+
 		"when the service is reached directly and not through --kube")
 	for _, name := range adHocFlags {

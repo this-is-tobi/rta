@@ -237,7 +237,13 @@ func (m Model) startAdHocForm(from *capForm, seed map[string]any) (tea.Model, te
 	for _, name := range entries {
 		starters = append(starters, "kv:"+name)
 	}
+	program, signs := plugin.LoginProgram(ns)
 	for _, input := range inputs {
+		starters, help := starters, "kube:<secret>/<key> or kv:<entry> — listing keys reads the Secret; blank when none"
+		if input == signs {
+			starters = append(slices.Clone(starters), "login:"+program)
+			help = "login:" + program + " for the login " + program + " holds, " + help
+		}
 		box := adHocSecretPrefix + input
 		fields = append(fields, plugin.Field{
 			Name: box, Type: plugin.String,
@@ -253,7 +259,7 @@ func (m Model) startAdHocForm(from *capForm, seed map[string]any) (tea.Model, te
 			},
 			// The listing of a Secret's keys is a real read of it, which is why
 			// it is on tab and never on typing; the profile form says the same.
-			Help: "kube:<secret>/<key> or kv:<entry> — listing keys reads the Secret; blank when none",
+			Help: help,
 		})
 	}
 
@@ -287,8 +293,11 @@ func (m Model) startAdHocForm(from *capForm, seed map[string]any) (tea.Model, te
 		opts = append(opts, withCheck(adHocSecretPrefix+input, func(v string) error {
 			probe := config.Connection{Secrets: map[string]string{input: v}}
 			if len(probe.BadSecretRefs()) > 0 {
-				return errors.New("a reference names its source: kube:<secret>/<key> or kv:<entry> — " +
-					"never the value itself")
+				said := "kube:<secret>/<key> or kv:<entry>"
+				if input == signs {
+					said = "kube:<secret>/<key>, kv:<entry> or login:" + program
+				}
+				return errors.New("a reference names its source: " + said + " — never the value itself")
 			}
 			return nil
 		}))

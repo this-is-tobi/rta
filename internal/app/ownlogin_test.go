@@ -111,3 +111,53 @@ func TestALoginThatCannotBeUsedRefusesTheCall(t *testing.T) {
 		t.Errorf("another build's: %v %q, %d starts\n%s", err, errOut, len(starts())-before, out)
 	}
 }
+
+// `login:gh` in a profile is that connection's credential, on every surface a
+// connection is stated on. Each target of a fan-out is a call, and asks for its own.
+func TestAConnectionThatNamesALoginActsWithIt(t *testing.T) {
+	run := repinSession(t)
+	token := invented("gho_")
+	starts := stubLogins(t, "printf '"+token+"\\n'")
+	reg := forgeAt(t, pgNewDigest)
+	SetInstalled(reg)
+	writeConfig(t, "output: pretty\n")
+
+	if _, errOut, err := run(reg, "profile", "set", "work", "--plugin", "github", "--secret", "token=login:gh"); err != nil {
+		t.Fatalf("%v %q", err, errOut)
+	}
+	if out, errOut, err := run(reg, "profile", "show", "work"); err != nil || !strings.Contains(out, "login:gh") {
+		t.Errorf("%v %q\n%s", err, errOut, out)
+	}
+	for _, args := range [][]string{
+		{"github", "overview", "--profile", "work"},
+		{"github", "overview", "--profile", "work", "--dry-run"},
+		{"github", "overview", "--secret", "token=login:gh", "--url", "https://git.example.com/api/v3"},
+	} {
+		before := len(starts())
+		out, errOut, err := run(reg, args...)
+		if err != nil || !strings.Contains(out, "signed in with gho") || strings.Contains(out+errOut, token) {
+			t.Errorf("%q: %v %q\n%s", args, err, errOut, out)
+		}
+		if n := len(starts()) - before; n != 1 {
+			t.Errorf("%q started gh %d times", args, n)
+		}
+	}
+	before := len(starts())
+	if out, errOut, err := run(reg, "github", "overview", "--profile", "work", "--url", "https://git.example.com"); err == nil ||
+		!strings.Contains(errOut, "core.profile.login.elsewhere") || len(starts()) != before {
+		t.Errorf("another server's address: %v %q\n%s", err, errOut, out)
+	}
+
+	writeConfig(t, "profiles:\n  forges:\n    plugins:\n"+
+		"      github/a@222222222222: {secrets: {token: 'login:gh'}}\n"+
+		"      github/b@222222222222: {set: {url: 'https://git.example.com/api/v3'}, secrets: {token: 'login:gh'}}\n")
+	before = len(starts())
+	out, errOut, err := run(reg, "github", "overview", "--profile", "forges")
+	if err != nil || strings.Contains(out, "signed out") || strings.Contains(out+errOut, token) {
+		t.Errorf("%v %q\n%s", err, errOut, out)
+	}
+	asked := strings.Join(starts()[before:], "\n")
+	if len(starts())-before != 2 || !strings.Contains(asked, "--hostname github.com") || !strings.Contains(asked, "--hostname git.example.com") {
+		t.Errorf("the two targets asked %q", asked)
+	}
+}

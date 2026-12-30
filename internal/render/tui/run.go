@@ -506,13 +506,18 @@ func (cfg statedConfig) inputs(in plugin.Inputs) plugin.Inputs {
 	return in
 }
 
-// signed is inputs for a call that is about to be made, with the login the person
-// agreed it acts with, or why that cannot be had. It starts another program, so it is
-// for the paths off the update loop alone: a run and its preview, a tile, a tab. The
-// file is read for the call and not at the start, as it is for a profile, so a login
-// taken back in another terminal is taken back here.
-func (cfg statedConfig) signed(ctx context.Context, c plugin.Capability, in plugin.Inputs) (plugin.Inputs, *view.Error) {
-	return ownlogin.Add(ctx, config.Load, cfg.pins, c, cfg.inputs(in))
+// signed is inputs for a call that is about to be made, with the login its connection
+// names, or the one the person agreed it acts with, or why that cannot be had. It
+// starts another program, so it is for the paths off the update loop alone: a run and
+// its preview, a tile, a tab. The file is read for the call and not at the start, as it
+// is for a profile, so a login taken back in another terminal is taken back here.
+func (cfg statedConfig) signed(ctx context.Context, conn config.Connection, c plugin.Capability, in plugin.Inputs,
+) (plugin.Inputs, *view.Error) {
+	in, verr := profile.WithLogin(ctx, in.ProfileName, conn, c, cfg.inputs(in))
+	if verr != nil {
+		return in, verr
+	}
+	return ownlogin.Add(ctx, config.Load, cfg.pins, c, in)
 }
 
 // runCmd executes a capability off the update loop. yes reflects an explicit
@@ -605,7 +610,7 @@ func runWithRows(ctx context.Context, seq int, c plugin.Capability, values map[s
 		}
 		// Resolve rather than "fill defaults only when nothing was given":
 		// a caller who supplies one value must not lose the other defaults.
-		inputs, verr := cfg.signed(ctx, c, plugin.Inputs{
+		inputs, verr := cfg.signed(ctx, conn, c, plugin.Inputs{
 			Caller: values, Profile: filled, ProfileName: profileName, Tunnel: via,
 			Coordinate: profile.Coordinate(conn, via), Fence: profile.FenceOf(conn),
 		})

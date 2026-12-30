@@ -4,11 +4,13 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
+	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -189,4 +191,58 @@ func TestATabWithoutTheAgreedLoginAsksTheServiceNothing(t *testing.T) {
 	if got := next.(Model).flashBad; !strings.Contains(got, "gh") {
 		t.Errorf("the refusal is not said: %q", got)
 	}
+}
+
+// A connection that names a login acts with it for each call, and the environment's
+// values, which the TUI keeps while it stands, never hold the token.
+func TestAConnectionThatNamesALoginAsksForItAtEachCall(t *testing.T) {
+	m, c, _, starts := signedInModel(t, "printf '"+inventedToken()+"\\n'")
+	conn := config.Connection{Secrets: map[string]string{"token": "login:gh"}}
+	filled := map[string]any{"url": "https://api.github.com"}
+	run := func(name string) resultMsg {
+		return runCmd(context.Background(), 1, c, nil, false, m.configFor(c), name, filled, conn, false)().(resultMsg)
+	}
+	for i, name := range []string{"work", profile.AdHocName} {
+		res := run(name)
+		if text, _ := res.view.(view.Text); res.err != nil || text.Body != "signed in" || starts() != i+1 {
+			t.Errorf("%s: %q, %v, %d starts", name, text.Body, res.err, starts())
+		}
+	}
+	drawn := tileCmd(tile{cap: c}, m.configFor(c), "work", filled, conn)().(tileMsg)
+	if text, _ := drawn.v.(view.Text); drawn.err != nil || text.Body != "signed in" {
+		t.Errorf("a tile: %q, %v", text.Body, drawn.err)
+	}
+	if len(filled) != 1 {
+		t.Errorf("the environment's values hold %d inputs", len(filled))
+	}
+}
+
+// The form of a connection held for the session offers the login beside the other
+// sources, for the credential it is for.
+func TestTheAdHocFormOffersTheLogin(t *testing.T) {
+	m, c, _, starts := signedInModel(t, "printf '"+inventedToken()+"\\n'")
+	m = pickAdHoc(t, openFormOn(t, m, c))
+	box := adHocSecretPrefix + "token"
+	if got := m.form.candidates(fieldNamed(t, m, box)); !slices.Contains(got, "login:gh") {
+		t.Errorf("the box offers %q", got)
+	}
+	*m.form.bindings[box] = "login:gh"
+	next, _ := m.saveAdHocForm()
+	if held := next.(Model).adHoc["github"]; held.Secrets["token"] != "login:gh" {
+		t.Errorf("held %+v, %q", held, next.(Model).flash+next.(Model).flashBad)
+	}
+	if n := starts(); n != 0 {
+		t.Errorf("a form started gh %d times", n)
+	}
+}
+
+func fieldNamed(t *testing.T, m Model, name string) plugin.Field {
+	t.Helper()
+	for _, f := range m.current.Inputs {
+		if f.Name == name {
+			return f
+		}
+	}
+	t.Fatalf("no box %s", name)
+	return plugin.Field{}
 }
