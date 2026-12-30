@@ -1,11 +1,17 @@
 package git
 
 import (
+	"cmp"
+	"reflect"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
+
+	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 func TestBranchesMarksTheCheckedOutOne(t *testing.T) {
@@ -150,5 +156,50 @@ func setRemoteRef(t *testing.T, repo *git.Repository, remote, branch string, has
 	ref := plumbing.NewHashReference(plumbing.NewRemoteReferenceName(remote, branch), hash)
 	if err := repo.Storer.SetReference(ref); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Enter on a branch opens the history that git lists for that branch, whatever else goes by
+// its name, on the list and in the page of the repository. A script reads the name alone.
+func TestARowOfABranchNamesThatBranch(t *testing.T) {
+	dir, repo := testRepo(t)
+	first := commitFile(t, repo, dir, "a.txt", "v1\n", "one").String()
+	second := commitFile(t, repo, dir, "a.txt", "v2\n", "two").String()
+	hashlike := strings.Repeat("ab", 20)
+	for _, name := range []string{"v1", "ORIG_HEAD", "heads/v1", "odd/top", "bi\u202edi", hashlike} {
+		byGit(t, dir, "update-ref", "refs/heads/"+name, first)
+	}
+	byGit(t, dir, "tag", "v1", "HEAD")
+	byGit(t, dir, "update-ref", "ORIG_HEAD", "HEAD")
+	byGit(t, dir, "update-ref", "refs/odd/top", "HEAD")
+	byGit(t, dir, "update-ref", "refs/remotes/origin/main", first)
+	byGit(t, dir, "checkout", "-q", "--detach", "HEAD")
+
+	keyed := map[string]string{
+		"master": "master", "v1": "refs/heads/v1", "ORIG_HEAD": "refs/heads/ORIG_HEAD", "heads/v1": "refs/heads/heads/v1",
+		"odd/top": "refs/heads/odd/top", "bi\u202edi": "bi\u202edi", hashlike: "refs/heads/" + hashlike, "remotes/origin/main": "remotes/origin/main",
+		"(detached at " + second[:7] + ")": second,
+	}
+	all := map[string]any{"all": true}
+	tbl := table(t, runBranches, req(t, dir, all).WithSurface(plugin.SurfaceTUI))
+	if len(tbl.Rows) != len(keyed) {
+		t.Errorf("%d rows, want %d: %v", len(tbl.Rows), len(keyed), tbl.Rows)
+	}
+	for i, row := range tbl.Rows {
+		named := cmp.Or(tbl.Value(i, 0), row[0])
+		if named != keyed[row[0]] {
+			t.Errorf("the row of %q opens %q, want %q", row[0], named, keyed[row[0]])
+		}
+		got := table(t, runLog, req(t, dir, map[string]any{"range": named, "limit": 20}))
+		want := strings.TrimSpace(byGit(t, dir, "rev-list", "--count", named))
+		if strconv.Itoa(len(got.Rows)) != want {
+			t.Errorf("the history of %q has %d commits, and git lists %s", named, len(got.Rows), want)
+		}
+	}
+	for _, surface := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceMCP} {
+		plainly := table(t, runBranches, req(t, dir, all).WithSurface(surface))
+		if len(plainly.Values) != 0 || !reflect.DeepEqual(plainly.Rows, tbl.Rows) {
+			t.Errorf("%s: rows %v, values %v", surface, plainly.Rows, plainly.Values)
+		}
 	}
 }

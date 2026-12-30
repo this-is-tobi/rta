@@ -48,7 +48,7 @@ func logCapability() plugin.Capability {
 			{Name: "range", Type: plugin.String, Suggest: suggestRanges,
 				Help: "a branch, tag or commit in place of HEAD, or main..feature for what feature adds to main"},
 		},
-		Actions: []plugin.Action{openPatch("")},
+		Actions: []plugin.Action{openPatch("", "range")},
 		Run:     runLog,
 	}
 }
@@ -167,10 +167,14 @@ func stoppedLog(read int) view.Error {
 // openPatch is enter on a row that names a commit: the patch of that commit, in
 // the repository the list was read from. The file is left alone, since the row is
 // about the whole commit and holds no file: without the word, the hash was taken
-// for one (plugin.NoColumn).
-func openPatch(section string) plugin.Action {
-	return plugin.Action{Key: "enter", Label: "patch", Target: "git.diff", Source: plugin.ActionRow, Section: section,
-		Seed: map[string]string{"commit": "Hash", "file": plugin.NoColumn}}
+// for one (plugin.NoColumn). So is each of left, an input of the list that the patch
+// of one commit has no use for.
+func openPatch(section string, left ...string) plugin.Action {
+	seed := map[string]string{"commit": "Hash", "file": plugin.NoColumn}
+	for _, input := range left {
+		seed[input] = plugin.NoColumn
+	}
+	return plugin.Action{Key: "enter", Label: "patch", Target: "git.diff", Source: plugin.ActionRow, Section: section, Seed: seed}
 }
 
 // olderCommits says that the history goes on past the commits shown, in place

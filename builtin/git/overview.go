@@ -56,7 +56,7 @@ func overviewCapability() plugin.Capability {
 		Inputs: []plugin.Field{
 			pathField("repository path, or a subdirectory of one"),
 		},
-		Actions: []plugin.Action{openDiff("status"), openPatch("log")},
+		Actions: []plugin.Action{openDiff("status"), openPatch("log"), openLog("branches")},
 		Run:     runOverview,
 	}
 }

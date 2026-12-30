@@ -47,8 +47,42 @@ func branchesCapability() plugin.Capability {
 			pathField("repository path, or a subdirectory of one"),
 			{Name: "all", Type: plugin.Bool, Config: "all", Help: "include remote-tracking branches"},
 		},
-		Run: runBranches,
+		Actions: []plugin.Action{openLog("")},
+		Run:     runBranches,
 	}
+}
+
+// openLog is the key on a branch that opens its history, on the list of them and on the
+// section of a page that holds the same one. No row says which repository it is a branch
+// of, so the page does.
+func openLog(section string) plugin.Action {
+	return plugin.Action{Key: "enter", Label: "log", Target: "git.log", Source: plugin.ActionRow, Section: section,
+		Seed: map[string]string{"path": plugin.FromPage, "range": "Name"}}
+}
+
+// branchCell is a branch as its row draws it, and in the TUI what `range` takes for it
+// beside that, for the key that opens its history. No other surface has the key, and what
+// a script or an agent reads stays the name alone.
+func branchCell(drawn, named string, surface plugin.Surface) view.Cell {
+	c := view.Plain(drawn)
+	if surface == plugin.SurfaceTUI && view.ValueOK(view.KindName, named) {
+		c.Value = named
+	}
+	return c
+}
+
+// ownName is the shortest name that ref goes by and no other commit does.
+//
+// **A branch's name alone can be another commit's.** git looks for a tag before it looks for
+// a branch, so with both called `v1` the history of `v1` is the tag's; a word in capitals is
+// first a file git keeps of its own, as ORIG_HEAD is; and forty hexadecimal digits are a hash.
+func ownName(ref plumbing.ReferenceName, taken map[plumbing.ReferenceName]bool) string {
+	short := ref.Short()
+	if plumbing.IsHash(short) || strings.Trim(short, "ABCDEFGHIJKLMNOPQRSTUVWXYZ_-") == "" ||
+		taken[plumbing.ReferenceName("refs/"+short)] || taken[plumbing.NewTagReferenceName(short)] {
+		return ref.String()
+	}
+	return short
 }
 
 func runBranches(ctx context.Context, req plugin.Request) (view.View, error) {
@@ -91,12 +125,22 @@ func runBranches(ctx context.Context, req plugin.Request) (view.View, error) {
 	all := refsOnce(repo)
 
 	t := view.Table{Columns: []view.Column{
-		{Name: "Name"},
+		{Name: "Name", Kind: view.KindName},
 		{Name: "Current"},
 		{Name: "Upstream"},
 		{Name: "Status"},
 	}, Empty: "no branches yet: a branch is made by its first commit",
 		Warnings: unfollowedIncludes("git.branches", "an upstream set there is missing from this table", pieces)}
+	taken := map[plumbing.ReferenceName]bool{}
+	if req.Surface() == plugin.SurfaceTUI {
+		for _, ref := range all() {
+			taken[ref.Name()] = true
+		}
+	}
+	if detached {
+		t.Add(branchCell("(detached at "+shortHash(head.Hash())+")", head.Hash().String(), req.Surface()),
+			view.Plain("yes"), view.Plain(""), view.Plain(""))
+	}
 	for _, ref := range locals {
 		name := ref.Name().Short()
 		current := ""
@@ -107,14 +151,11 @@ func runBranches(ctx context.Context, req plugin.Request) (view.View, error) {
 			current = "worktree"
 		}
 		upstream, status := upstreamStatus(repo, all, tracks, name, ref.Hash())
-		t.Rows = append(t.Rows, []string{name, current, upstream, status})
-	}
-	if detached {
-		t.Rows = append([][]string{{"(detached at " + shortHash(head.Hash()) + ")", "yes", "", ""}}, t.Rows...)
+		t.Add(branchCell(name, ownName(ref.Name(), taken), req.Surface()), view.Plain(current), view.Plain(upstream), view.Plain(status))
 	}
 	if req.Bool("all") {
 		for _, ref := range remotes {
-			t.Rows = append(t.Rows, []string{"remotes/" + ref.Name().Short(), "", "", ""})
+			t.Add(view.Plain("remotes/"+ref.Name().Short()), view.Plain(""), view.Plain(""), view.Plain(""))
 		}
 	}
 	if !req.Bool("all") {
