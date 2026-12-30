@@ -435,19 +435,19 @@ func TestTheLinesLeftOverGoToTheTilesThatAreCut(t *testing.T) {
 		lines []int
 		want  []int
 	}{
-		"every one that is cut":                {nil, 80, 60, []int{long, 1, long, long}, []int{20, 3, 20, 20}},
-		"no more than it says":                 {nil, 80, 60, []int{long, 1, 14, 1}, []int{20, 3, 16, 3}},
-		"with others under it":                 {nil, 80, 60, []int{long, 1, 1, 1}, []int{20, 3, 3, 3}},
-		"evenly":                               {nil, 80, 31, []int{long, 1, long, 1}, []int{13, 3, 13, 3}},
-		"an odd line to the first":             {nil, 80, 32, []int{long, 1, long, 1}, []int{14, 3, 13, 3}},
-		"what one has no use for to the other": {nil, 80, 31, []int{long, 1, 9, 1}, []int{15, 3, 11, 3}},
-		"by the room in its own column":        {nil, 80, 31, []int{long, long, long, 1}, []int{13, 20, 13, 3}},
-		"not while one has not answered":       {nil, 80, 60, []int{long, -1, long, 1}, []int{10, 6, 10, 3}},
-		"not on a canvas past the screen":      {nil, 60, 40, []int{long, long, long, long}, []int{10, 10, 10, 10}},
-		"not beside a column past it":          {beside, 80, 31, []int{long, long, long, long}, []int{26, 10, 10, 10}},
-		"in every section":                     {section, 80, 60, []int{long, 1, long, long}, []int{20, 3, 20, 20}},
-		"by the room under every section":      {section, 80, 31, []int{long, 1, long, long}, []int{13, 3, 12, 12}},
-		"not one that states its height":       {stated, 80, 60, []int{long, 1, long, long}, []int{20, 3, 12, 20}},
+		"every one that is cut":                  {nil, 80, 60, []int{long, 1, long, long}, []int{20, 3, 20, 20}},
+		"no more than it says":                   {nil, 80, 60, []int{long, 1, 14, 1}, []int{20, 3, 16, 3}},
+		"with others under it":                   {nil, 80, 60, []int{long, 1, 1, 1}, []int{20, 3, 3, 3}},
+		"evenly":                                 {nil, 80, 31, []int{long, 1, long, 1}, []int{13, 3, 13, 3}},
+		"an odd line to the first":               {nil, 80, 32, []int{long, 1, long, 1}, []int{14, 3, 13, 3}},
+		"what one has no use for to the other":   {nil, 80, 31, []int{long, 1, 9, 1}, []int{15, 3, 11, 3}},
+		"by the room in its own column":          {nil, 80, 31, []int{long, long, long, 1}, []int{13, 20, 13, 3}},
+		"not while one has not answered":         {nil, 80, 60, []int{long, -1, long, 1}, []int{10, 6, 10, 3}},
+		"not on a canvas past the screen":        {nil, 60, 40, []int{long, long, long, long}, []int{10, 10, 10, 10}},
+		"beside a column past it, what is blank": {beside, 80, 31, []int{long, long, long, long}, []int{26, 10, 10, 20}},
+		"in every section":                       {section, 80, 60, []int{long, 1, long, long}, []int{20, 3, 20, 20}},
+		"by the room under every section":        {section, 80, 31, []int{long, 1, long, long}, []int{13, 3, 12, 12}},
+		"not one that states its height":         {stated, 80, 60, []int{long, 1, long, long}, []int{20, 3, 12, 20}},
 	} {
 		m := laidOut(t, tilesOf(4, c.edit), c.w, c.h, c.lines...)
 		for i, want := range c.want {
@@ -456,6 +456,74 @@ func TestTheLinesLeftOverGoToTheTilesThatAreCut(t *testing.T) {
 			}
 		}
 	}
+}
+
+// On a canvas longer than the screen there is nothing to lend, and a tile that is cut has
+// the lines that are blank under it all the same, down to the next tile in its columns or
+// the end of its section: no other tile moves for it, and the canvas is no longer.
+func TestATileThatIsCutHasTheBlankLinesUnderIt(t *testing.T) {
+	const long = 40
+	tall := func(at, lines, sectioned int) func(int, *config.Tile) {
+		return func(i int, tile *config.Tile) {
+			if i == at || i == at+2 && sectioned == 3 {
+				tile.Height = lines
+			}
+			if i <= sectioned {
+				tile.Section = "one"
+			}
+		}
+	}
+	wide := func(i int, tile *config.Tile) {
+		tall(1, 16, 0)(i, tile)
+		if i == 3 {
+			tile.Width = 12
+		}
+	}
+	for name, c := range map[string]struct {
+		edit  func(int, *config.Tile)
+		h     int
+		lines []int
+		want  []int
+	}{
+		"to the end of its section":              {tall(1, 16, 2), 24, []int{long, long, long, long}, []int{16, 16, 10, 10}},
+		"to a tile across both columns":          {wide, 24, []int{long, long, long, long}, []int{16, 16, 10, 10}},
+		"no more than it says":                   {tall(1, 16, 2), 24, []int{long, 11, long, long}, []int{16, 13, 10, 10}},
+		"no more than twenty":                    {tall(1, 30, 2), 40, []int{long, long, long, long}, []int{30, 20, 10, 10}},
+		"no more than the screen shows at once":  {tall(1, 30, 2), 16, []int{long, long, long, long}, []int{11, 11, 6, 6}},
+		"nor of a blank taller than the screen":  {tall(1, 30, 3), 16, []int{long, long, long, long}, []int{11, 11, 11, 6}},
+		"the last of a column and not the first": {tall(1, 30, 4), 40, []int{long, long, long, long}, []int{30, 10, 10, 20}},
+		"not while one has not answered":         {tall(1, 16, 2), 24, []int{long, long, -1, long}, []int{16, 10, 6, 10}},
+	} {
+		m := laidOut(t, tilesOf(4, c.edit), 80, c.h, c.lines...)
+		for i, want := range c.want {
+			if got := placed(t, m, i+1).h; got != want {
+				t.Errorf("%s: tile %d is %d lines, want %d: %s", name, i+1, got, want, canvasOf(m))
+			}
+		}
+	}
+}
+
+// The lines a tile is given that way move nothing, on any canvas there is.
+func TestFillingABlankMovesNoTile(t *testing.T) {
+	overCanvases(t, func(t *testing.T, name string, m Model) {
+		before := m.columns()
+		want := make([]int, len(before))
+		for i, p := range before {
+			before[i].h, want[i] = m.boxHeight(p, tileMostHeight)
+		}
+		tall := rise(before)
+		after := slices.Clone(before)
+		fill(after, want, m.restingRoom())
+		filled := slices.Clone(after)
+		if got := rise(after); got != tall {
+			t.Fatalf("%s: the canvas went from %d lines to %d", name, tall, got)
+		}
+		for i := range after {
+			if after[i].y != before[i].y || filled[i].h < before[i].h {
+				t.Fatalf("%s: place %d was %+v and is %+v", name, i, before[i], after[i])
+			}
+		}
+	})
 }
 
 // A tile that has not answered is six lines, and its first answer makes it as tall as
