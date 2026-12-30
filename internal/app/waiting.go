@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -16,6 +18,8 @@ import (
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/waitline"
 	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // whileWaiting says that the command is still running, until answered is called
@@ -52,6 +56,34 @@ func whileWaiting(ctx context.Context, cmd *cobra.Command, opts *globalOpts, dra
 
 // drawable is stdio.Drawable, a variable for the reason stderrIsTerminal is one.
 var drawable = stdio.Drawable
+
+// refuseRun is refuse for a call of c that had begun.
+func refuseRun(ctx context.Context, cmd *cobra.Command, c plugin.Capability, verr *view.Error, opts cli.Options) error {
+	if saidCancelled(ctx, cmd, c, opts) {
+		return Rendered(verr)
+	}
+	return refuse(cmd, verr, opts)
+}
+
+// saidCancelled says so in a word where a person stopped a read, and reports whether it did.
+//
+// What the read says to that is that its service did not answer, with a hint to check
+// whether it can be reached, and neither is so. A read leaves nothing half done to be told
+// of. A write may have, and what it says of that is shown, as is all that a program reads:
+// the exit status is the command's own either way.
+func saidCancelled(ctx context.Context, cmd *cobra.Command, c plugin.Capability, opts cli.Options) bool {
+	if !errors.Is(ctx.Err(), context.Canceled) || c.Safety != plugin.Read || opts.Format != cli.Pretty || !stderrIsTerminal() {
+		return false
+	}
+	waitline.Yield()
+	// The terminal has echoed the ^C where the cursor was.
+	start := "\r\x1b[K"
+	if !erases(os.Getenv("TERM")) {
+		start = "\n"
+	}
+	fmt.Fprintln(cmd.ErrOrStderr(), start+"cancelled")
+	return true
+}
 
 func erases(term string) bool { return term != "" && term != "dumb" }
 

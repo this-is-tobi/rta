@@ -2454,11 +2454,11 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	defer closeTunnel()
 	defer answered()
 	if verr != nil {
-		return refuse(cmd, verr, renderOpts)
+		return refuseRun(ctx, cmd, c, verr, renderOpts)
 	}
 	inputs, req, verr := preparedRun(ctx, c, values, piped, bound, opts)
 	if verr != nil {
-		return refuse(cmd, verr, renderOpts)
+		return refuseRun(ctx, cmd, c, verr, renderOpts)
 	}
 	// Before the run, which may take a minute or change something, and not under
 	// its answer: from here the call is one on the defaults.
@@ -2544,7 +2544,7 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 				return err
 			}
 		}
-		return judged(cmd, c, []view.Section{{View: v}}, refuse(cmd, ve, refusalOf(c, renderOpts)), renderOpts)
+		return judged(cmd, c, []view.Section{{View: v}}, refuseRun(ctx, cmd, c, ve, refusalOf(c, renderOpts)), renderOpts)
 	}
 	if v != nil {
 		if err := show(v); err != nil {

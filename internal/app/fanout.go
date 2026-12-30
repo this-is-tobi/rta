@@ -142,6 +142,9 @@ func runFanOut(ctx context.Context, cmd *cobra.Command, c plugin.Capability, val
 			page.Items = append(page.Items, view.Section{Title: target, View: v})
 		}
 	}
+	if len(page.Items) == 0 && saidCancelled(ctx, cmd, c, renderOpts) {
+		return Rendered(&page.Warnings[0])
+	}
 	said := "the page says which and why"
 	if opts.sarif {
 		if err := writeSARIF(cmd, c, opts.version, page.Items, page.Warnings); err != nil {
