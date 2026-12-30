@@ -20,6 +20,9 @@ import (
 // headers when the Service names no other wait.
 const defaultResponseTimeout = 30 * time.Second
 
+// idleConnection is how long a connection waits for the next request of its call.
+const idleConnection = 10 * time.Second
+
 // proxyFromEnvironment is the proxy a request goes through, as HTTP(S)_PROXY
 // and NO_PROXY say: the host hands both to every plugin. A variable so a test
 // can stand in for net/http's, which reads the environment once per process.
@@ -35,7 +38,7 @@ var proxyFromEnvironment = http.ProxyFromEnvironment
 // would carry the next profile's request.
 //
 // Its transport states every setting a call relies on: the proxy, HTTP/2, and
-// the dial, handshake and idle timeouts http.DefaultTransport has. Stated, not
+// the dial and handshake timeouts http.DefaultTransport has. Stated, not
 // cloned from that global, which any dependency may have replaced or changed;
 // and never a bare http.Transport, which has none of them — two plugins built
 // one the moment a CA was named, and lost the operator's proxy with it. Its
@@ -156,6 +159,11 @@ func (s Service) notCarried(proxy, target *url.URL, status int) *view.Error {
 // transport is the transport an HTTP API's calls go through, with cfg as its
 // TLS settings. A proxy that does not carry a call is worded here, where its answer
 // is still a proxy's (notCarried).
+//
+// Its connections are kept for the next request of the same call and for nothing else
+// (HTTPClient), so not for the minute and a half that is usual for a client a program
+// keeps: a plugin that answers an agent makes a transport a call, and held the
+// connections of every call of that time.
 func (s Service) transport(cfg *tls.Config) *http.Transport {
 	wait := s.ResponseTimeout
 	switch {
@@ -170,7 +178,7 @@ func (s Service) transport(cfg *tls.Config) *http.Transport {
 		DialContext:           dialer.DialContext,
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          100,
-		IdleConnTimeout:       90 * time.Second,
+		IdleConnTimeout:       idleConnection,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ExpectContinueTimeout: time.Second,
 		ResponseHeaderTimeout: wait,

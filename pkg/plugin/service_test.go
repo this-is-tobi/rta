@@ -425,7 +425,7 @@ func TestTheHTTPClientIsTheOneEveryHTTPPluginWrote(t *testing.T) {
 	}
 	transport := client.Transport.(*http.Transport)
 	if client.Jar != nil || client.Timeout != 0 || transport.Proxy == nil || transport.ResponseHeaderTimeout != 30*time.Second ||
-		!transport.ForceAttemptHTTP2 || transport.TLSClientConfig.RootCAs == nil {
+		!transport.ForceAttemptHTTP2 || transport.TLSClientConfig.RootCAs == nil || transport.IdleConnTimeout != 10*time.Second {
 		t.Errorf("client %+v, transport %+v", client, transport)
 	}
 	resp, err := client.Get(srv.URL + "/")
