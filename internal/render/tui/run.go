@@ -14,6 +14,8 @@ import (
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/inputgroup"
+	"github.com/this-is-tobi/rta/internal/ownlogin"
+	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/recent"
 	"github.com/this-is-tobi/rta/internal/render/picture"
@@ -70,9 +72,14 @@ const forwardCeiling = 15 * time.Minute
 // credentials answers boxes the seed had to leave empty (environmentNotes).
 func (m Model) formSeed(c plugin.Capability, defaults map[string]any, on string) (map[string]any, map[string]bool, formEnv) {
 	name, filled, conn := m.profileSeed(c, on)
-	in := m.configFor(c).inputs(plugin.Inputs{
+	cfg := m.configFor(c)
+	in := cfg.inputs(plugin.Inputs{
 		Caller: defaults, Profile: filled, ProfileName: name, Fence: profile.FenceOf(conn),
 	})
+	// Named and not asked for: a form is drawn on the update loop, and what the login
+	// is made of is nothing it could show.
+	agreed, _ := ownlogin.For(config.Load, cfg.pins, c, in)
+	in.Login.Program = agreed.Program
 	seed := plugin.Resolve(c, in)
 	derived := map[string]bool{}
 	for input := range seed {
@@ -80,7 +87,7 @@ func (m Model) formSeed(c plugin.Capability, defaults map[string]any, on string)
 			derived[input] = true
 		}
 	}
-	return seed, derived, formEnv{name: name, conn: conn, sources: plugin.Sources(c, in)}
+	return seed, derived, formEnv{name: name, conn: conn, sources: plugin.Sources(c, in), server: agreed.Server}
 }
 
 // formEnv is the environment a form was seeded from: the name profileSeed
@@ -91,6 +98,8 @@ type formEnv struct {
 	name    string
 	conn    config.Connection
 	sources map[string]plugin.Source
+	// server is the one the login a run would act with is for, "" without one.
+	server string
 }
 
 // origins says who filled each seeded box, by input name, and nothing of one the
@@ -131,6 +140,8 @@ func originWords(from plugin.Source) string {
 		return "from the git remote"
 	case plugin.LayerEnvironment:
 		return "from $" + from.Name
+	case plugin.LayerLogin:
+		return "from " + from.Name + "'s login"
 	case plugin.LayerConfig:
 		return "from the config"
 	case plugin.LayerDefault:
@@ -213,6 +224,13 @@ func (m Model) runForm(c plugin.Capability, fs []plugin.Field, defaults, base ma
 	shown := fs
 	origins := env.origins()
 	notes := environmentNotes(c, fs, env.settled(seed), env.name, env.conn)
+	for input, from := range env.sources {
+		// With its server, since the address is a box of the same form: typed over, it
+		// is another server's, and the run goes there without this login.
+		if from.Layer == plugin.LayerLogin {
+			notes[input] = originWords(from) + " for " + env.server
+		}
+	}
 	var forwarded []string
 	if env.conn.Tunnelled() {
 		var shows map[string]any
@@ -450,6 +468,8 @@ type statedConfig struct {
 	// displaced is a run that dropped the section for another build
 	// (PluginConfig.Displaced), for plugin.Inputs.HoldAmbient.
 	displaced bool
+	// pins is what a line of `logins:` is matched against (signed).
+	pins pluginconf.Pins
 }
 
 // configFor is the operator's stated config for the plugin a capability
@@ -466,7 +486,7 @@ func configOf(pc PluginConfig, c plugin.Capability) statedConfig {
 	if pc == nil || len(words) == 0 {
 		return statedConfig{}
 	}
-	cfg := statedConfig{values: pc.For(words[0]), section: pc.Section(words[0]), displaced: pc.Displaced(words[0])}
+	cfg := statedConfig{values: pc.For(words[0]), section: pc.Section(words[0]), displaced: pc.Displaced(words[0]), pins: pc}
 	if p, withheld := pc.Withheld(words[0]); withheld {
 		cfg.withheld = p.Refusal()
 	}
@@ -484,6 +504,15 @@ func configOf(pc PluginConfig, c plugin.Capability) statedConfig {
 func (cfg statedConfig) inputs(in plugin.Inputs) plugin.Inputs {
 	in.Config, in.ConfigSection, in.HoldAmbient = cfg.values, cfg.section, cfg.displaced
 	return in
+}
+
+// signed is inputs for a call that is about to be made, with the login the person
+// agreed it acts with, or why that cannot be had. It starts another program, so it is
+// for the paths off the update loop alone: a run and its preview, a tile, a tab. The
+// file is read for the call and not at the start, as it is for a profile, so a login
+// taken back in another terminal is taken back here.
+func (cfg statedConfig) signed(ctx context.Context, c plugin.Capability, in plugin.Inputs) (plugin.Inputs, *view.Error) {
+	return ownlogin.Add(ctx, config.Load, cfg.pins, c, cfg.inputs(in))
 }
 
 // runCmd executes a capability off the update loop. yes reflects an explicit
@@ -576,10 +605,16 @@ func runWithRows(ctx context.Context, seq int, c plugin.Capability, values map[s
 		}
 		// Resolve rather than "fill defaults only when nothing was given":
 		// a caller who supplies one value must not lose the other defaults.
-		inputs := cfg.inputs(plugin.Inputs{
+		inputs, verr := cfg.signed(ctx, c, plugin.Inputs{
 			Caller: values, Profile: filled, ProfileName: profileName, Tunnel: via,
 			Coordinate: profile.Coordinate(conn, via), Fence: profile.FenceOf(conn),
 		})
+		if verr != nil {
+			if dryRun {
+				return previewMsg{cap: c, err: verr, seq: seq}
+			}
+			return resultMsg{cap: c, err: verr, seq: seq}
+		}
 		req := rows.fill(c, inputs, plugin.ResolveRequest(c, inputs, dryRun, yes).WithSurface(plugin.SurfaceTUI))
 		// A default, not an override. Forcing detail on unconditionally made
 		// the D toggle on kv.list dead: toggleView set detail=false, this put

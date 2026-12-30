@@ -7,6 +7,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
+	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -24,6 +25,9 @@ func (w withheldConfig) Withheld(ns string) (pluginconf.Problem, bool) {
 	return w.p, w.p.Section != "" && strings.HasPrefix(w.p.Section, ns+"@")
 }
 func (w withheldConfig) Displaced(string) bool { return w.displaced }
+func (w withheldConfig) Origin(string) (registry.Origin, bool) {
+	return registry.Origin{}, false
+}
 
 // A tab is a call too. On a plugin whose section rta could not apply it asks the
 // service nothing, as the run would not: the listing would have gone to the

@@ -34,6 +34,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/match"
 	"github.com/this-is-tobi/rta/internal/near"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
+	"github.com/this-is-tobi/rta/internal/ownlogin"
 	"github.com/this-is-tobi/rta/internal/passkey"
 	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
@@ -2448,7 +2449,7 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	if verr != nil {
 		return refuse(cmd, verr, renderOpts)
 	}
-	inputs, req, verr := preparedRun(c, values, piped, bound, opts)
+	inputs, req, verr := preparedRun(ctx, c, values, piped, bound, opts)
 	if verr != nil {
 		return refuse(cmd, verr, renderOpts)
 	}
@@ -2546,14 +2547,15 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 
 // preparedRun is the request a capability runs with once its environment is
 // resolved: what was typed or piped and what the environment fills, with the
-// plugin's configuration, held to the inputs it must carry.
+// plugin's configuration, held to the inputs it must carry, and made with the login
+// the person agreed to where nothing else answers for the credential.
 //
 // It and ranAs are the run of a single call (runCapability) and of each target
 // of a fan-out (runOnTarget) alike. Fan-out began as a copy of the single
 // path, and the rules the single path gained after it — a warning's undeclared
 // input cut, an answered failure's table kept, what was typed remembered —
 // did not reach the copy; one run in two places is how the next one does.
-func preparedRun(c plugin.Capability, values, piped map[string]any, bound boundProfile,
+func preparedRun(ctx context.Context, c plugin.Capability, values, piped map[string]any, bound boundProfile,
 	opts *globalOpts,
 ) (plugin.Inputs, plugin.Request, *view.Error) {
 	given := maps.Clone(values)
@@ -2580,7 +2582,15 @@ func preparedRun(c plugin.Capability, values, piped map[string]any, bound boundP
 	// guard inside c.Run: a refusal from there is a failure, and a failure
 	// gets ConfigNotApplied's "so this ran without it" beside it, about a call
 	// that did not run.
-	return inputs, req, registry.CheckRequired(c, req)
+	if verr := registry.CheckRequired(c, req); verr != nil {
+		return inputs, req, verr
+	}
+	// Last, for a call that nothing above refuses: it starts another program.
+	signed, verr := ownlogin.Add(ctx, opts.loadedConfig, installed, c, inputs)
+	if verr != nil || signed.Login == inputs.Login {
+		return inputs, req, verr
+	}
+	return signed, plugin.ResolveRequest(c, signed, opts.dryRun, opts.yes).WithSurface(plugin.SurfaceCLI), nil
 }
 
 // ranAs makes what a run returned, v and runErr, what the command shows: the

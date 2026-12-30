@@ -143,6 +143,7 @@ type PluginConfig interface {
 	Section(namespace string) string
 	Withheld(namespace string) (pluginconf.Problem, bool)
 	Displaced(namespace string) bool
+	pluginconf.Pins
 }
 
 // Model is the TUI shell.

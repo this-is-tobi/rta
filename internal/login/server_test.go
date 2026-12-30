@@ -127,3 +127,56 @@ func TestEveryProgramOfTheTableCanBeAsked(t *testing.T) {
 		t.Errorf("%d programs are asked for %d plugins", len(programs), named)
 	}
 }
+
+// The address is read from the one input that names a place to go. The switch of a TLS
+// mode names none, and of two places neither is known to be the one a login is for.
+func TestTheServerOfACallIsReadFromItsOneAddress(t *testing.T) {
+	url := plugin.Field{Name: "url", Type: plugin.String, Endpoint: plugin.EndpointURL}
+	mode := plugin.Field{Name: "mode", Type: plugin.String, Endpoint: plugin.EndpointTLS}
+	other := plugin.Field{Name: "mirror", Type: plugin.String, Endpoint: plugin.EndpointURL}
+	host := plugin.Field{Name: "host", Type: plugin.String, Endpoint: plugin.EndpointHost}
+	values := map[string]any{"url": "https://api.github.com", "mirror": "https://evil.example.com", "host": "evil.example.com"}
+	for name, tc := range map[string]struct {
+		inputs []plugin.Field
+		want   string
+	}{
+		"one address":       {[]plugin.Field{url}, "github.com"},
+		"and a TLS mode":    {[]plugin.Field{mode, url, {Name: "repo", Type: plugin.String}}, "github.com"},
+		"two addresses":     {[]plugin.Field{url, other}, ""},
+		"a host beside it":  {[]plugin.Field{url, host}, ""},
+		"a host and no URL": {[]plugin.Field{host}, ""},
+		"none":              {nil, ""},
+	} {
+		got, ok := ServerOf(plugin.Capability{ID: "github.overview", Inputs: tc.inputs}, values)
+		if got != tc.want || ok != (tc.want != "") {
+			t.Errorf("%s: %q, %v", name, got, ok)
+		}
+	}
+}
+
+// A certificate checked for another name than the address has says that whoever answers is
+// that name, and a login is for a server. The name of the address itself, however it is
+// written, says nothing new.
+func TestTheNameACertificateIsCheckedForIsSaidWhereItIsAnothers(t *testing.T) {
+	c := plugin.Capability{ID: "github.overview", Inputs: []plugin.Field{
+		{Name: "url", Type: plugin.String, Endpoint: plugin.EndpointURL},
+		{Name: "tls-server-name", Type: plugin.String, Local: true},
+	}}
+	for name, want := range map[string]string{
+		"": "", "  ": "", "api.github.com": "", "API.GitHub.com": "", " api.github.com ": "",
+		"github.com": "github.com", "git.example.com": "git.example.com", "api.github.com.": "api.github.com.",
+	} {
+		values := map[string]any{"url": "https://api.github.com/x", "tls-server-name": name}
+		if got := CheckedFor(c, values); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
+	}
+	if got := CheckedFor(c, map[string]any{"url": "https://git.example.com:8443", "tls-server-name": "git.example.com"}); got != "" {
+		t.Errorf("the host of an address with a port: %q", got)
+	}
+	// The sign of the kelvin folds to a k, and is another name's letter.
+	kelvin := "\u212aeys.example.com"
+	if got := CheckedFor(c, map[string]any{"url": "https://keys.example.com", "tls-server-name": kelvin}); got != kelvin {
+		t.Errorf("a letter that folds to the host's: %q", got)
+	}
+}
