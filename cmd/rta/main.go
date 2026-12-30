@@ -248,7 +248,8 @@ func main() {
 
 	// The command returned on its own: no grace applies any more. It waits
 	// instead when an exit without the command is already under way, which
-	// then ends the process with the status the signal gave it.
+	// then ends the process with the status the signal gave it, and until what
+	// the command left at work has finished, where that may not be cut.
 	interrupts.Stop()
 	// Explicitly, not deferred: os.Exit does not run deferred functions, so a
 	// defer here would leave a plugin subprocess behind on every single

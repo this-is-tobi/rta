@@ -96,14 +96,16 @@ type Interrupts struct {
 	grace   time.Duration
 	// after starts the grace's clock: time.After, except under a test that
 	// has to say when the grace ran out rather than race it.
-	after   func(time.Duration) <-chan time.Time
-	owned   func() bool
-	lent    func() bool
-	settle  func() (resume func())
-	atExit  func()
-	restore func()
-	exit    func(code int)
-	stderr  io.Writer
+	after func(time.Duration) <-chan time.Time
+	// patience is how long Stop waits before it says that it is waiting.
+	patience time.Duration
+	owned    func() bool
+	lent     func() bool
+	settle   func() (resume func())
+	atExit   func()
+	restore  func()
+	exit     func(code int)
+	stderr   io.Writer
 	// onTTY is whether stderr is a terminal, and prompting whether a prompt
 	// is waiting for its answer: either way the report starts on a line of
 	// its own (report).
@@ -142,6 +144,7 @@ func WatchSignals(parent context.Context) (context.Context, *Interrupts) {
 		cancel:     cancel,
 		grace:      signalGrace,
 		after:      time.After,
+		patience:   time.Second,
 		owned:      shutdownOwned.Load,
 		lent:       shutdown.TerminalLent,
 		settle:     shutdown.Settle,
@@ -195,6 +198,12 @@ func (i *Interrupts) AskedToStop() (code int, asked bool) {
 // Stop ends the watch once the command has returned: its grace no longer
 // applies, and a signal after this has its default action back. A forced
 // exit already under way is let finish, so Stop does not return then.
+//
+// Nor while anything is held (internal/shutdown). **A command that returned may have
+// left work behind it**: one that is cancelled does not wait for gh to renew its login,
+// and the exit that followed at once left gh to it, with the lock that keeps a second
+// renewal away still on disk and nobody to say it was held. The wait is as long as that
+// work, so a person is told of it, and the signal's default action is their way out.
 func (i *Interrupts) Stop() {
 	i.stop.Do(func() {
 		i.mu.Lock()
@@ -202,6 +211,13 @@ func (i *Interrupts) Stop() {
 		i.mu.Unlock()
 		signal.Stop(i.signals)
 		close(i.done)
+		said := time.AfterFunc(i.patience, func() {
+			if i.onTTY {
+				fmt.Fprintln(i.stderr, "waiting for work that must not be cut short; ctrl-c exits without waiting")
+			}
+		})
+		i.settle()()
+		said.Stop()
 	})
 }
 

@@ -298,8 +298,9 @@ func TestTheExitWaitsForHeldWork(t *testing.T) {
 		t.Fatalf("a second signal while waiting: exited %v with %d, want 143", ok, code)
 	}
 
-	// A command returning while the work settles is not exited under: the
-	// settling is undone and the command's own status stands.
+	// A command returning while the work settles is not exited under: Stop waits
+	// for the same work, each settling is undone, and the command's own status
+	// stands.
 	//
 	// Stop comes once the watch is settling, which settle itself says, and
 	// not after a pause long enough for the grace to have run out: a runner
@@ -308,8 +309,9 @@ func TestTheExitWaitsForHeldWork(t *testing.T) {
 	release = make(chan struct{})
 	settling := make(chan struct{})
 	resumes := make(chan struct{}, 2)
+	var once sync.Once
 	w = newWatch(t, 10*time.Millisecond, never, never, func() func() {
-		close(settling)
+		once.Do(func() { close(settling) })
 		<-release
 		return func() {
 			resumed.Add(1)
@@ -318,18 +320,72 @@ func TestTheExitWaitsForHeldWork(t *testing.T) {
 	})
 	w.signals <- syscall.SIGTERM
 	<-settling
-	w.Stop()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		w.Stop()
+	}()
+	<-w.done
 	close(release)
 	if code, ok := w.exited(200 * time.Millisecond); ok {
 		t.Fatalf("exited %d after the command returned", code)
 	}
-	select {
-	case <-resumes:
-	case <-time.After(owed):
-		t.Fatal("settling was never resumed for the command that returned")
+	for range 2 {
+		select {
+		case <-resumes:
+		case <-time.After(owed):
+			t.Fatal("settling was not resumed for the command that returned")
+		}
 	}
-	if n := resumed.Load(); n != 1 {
-		t.Errorf("settling was resumed %d times, want once, for the command that returned", n)
+	<-stopped
+	if n := resumed.Load(); n != 2 {
+		t.Errorf("settling was resumed %d times, want once for the watch and once for Stop", n)
+	}
+}
+
+// A command that was cancelled returns, and what it started may still be at work: a
+// program renewing the login it was asked for is let finish, and the lock against a second
+// renewal is on the disk until then. An exit in between leaves both to nobody.
+func TestStopWaitsForWhatTheCommandLeftAtWork(t *testing.T) {
+	for name, onTTY := range map[string]bool{"a terminal": true, "a file": false} {
+		t.Run(name, func(t *testing.T) {
+			release := make(chan struct{})
+			var resumed atomic.Int32
+			w := newWatch(t, time.Hour, never, never, func() func() {
+				<-release
+				return func() { resumed.Add(1) }
+			})
+			w.onTTY, w.patience = onTTY, time.Millisecond
+			w.signals <- os.Interrupt
+			<-w.ctx.Done()
+			stopped := make(chan struct{})
+			go func() {
+				defer close(stopped)
+				w.Stop()
+			}()
+			// The person is told, once, and only the person.
+			for end := time.Now().Add(owed); onTTY && w.stderr.String() == "" && time.Now().Before(end); {
+				time.Sleep(time.Millisecond)
+			}
+			select {
+			case <-stopped:
+				t.Fatal("Stop returned with work still held")
+			case <-time.After(50 * time.Millisecond):
+			}
+			if said := strings.Count(w.stderr.String(), "ctrl-c exits without waiting"); (said == 1) != onTTY || !onTTY && w.stderr.String() != "" {
+				t.Errorf("said %q", w.stderr.String())
+			}
+			close(release)
+			select {
+			case <-stopped:
+			case <-time.After(owed):
+				t.Fatal("Stop did not return once the work was done")
+			}
+			// What main still has to write on its way out is let through.
+			if resumed.Load() != 1 {
+				t.Errorf("settling was resumed %d times, want once", resumed.Load())
+			}
+		})
 	}
 }
 
