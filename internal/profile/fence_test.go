@@ -321,10 +321,10 @@ func TestFenceBreachedLeavesOutTheValueOfTheUnfinishedBox(t *testing.T) {
 		"namespace": []any{"staging"}, "mode": []any{"safe"},
 	}}
 	ask := func(caller map[string]any, look func(string) (string, bool)) *plugin.FenceBreach {
-		return FenceBreached("staging", conn, c, plugin.Inputs{Caller: caller, Unfinished: "namespace"}, look)
+		return FenceBreached("staging", conn, c, plugin.Inputs{Caller: caller, Unfinished: "namespace"}, look, plugin.SurfaceCLI)
 	}
 
-	if breach := FenceBreached("staging", conn, c, plugin.Inputs{Caller: map[string]any{"namespace": "pr", "mode": "safe"}}, noEnv); breach == nil {
+	if breach := FenceBreached("staging", conn, c, plugin.Inputs{Caller: map[string]any{"namespace": "pr", "mode": "safe"}}, noEnv, plugin.SurfaceCLI); breach == nil {
 		t.Fatal("the whole check let the value through, so this proves nothing")
 	}
 	if breach := ask(map[string]any{"namespace": "pr", "mode": "safe"}, noEnv); breach != nil {
@@ -345,7 +345,7 @@ func TestFenceBreachedLeavesOutTheValueOfTheUnfinishedBox(t *testing.T) {
 	if breach := ask(map[string]any{"namespace": "pr"}, env); breach == nil || breach.Input.Name != "mode" {
 		t.Errorf("what the environment fills in was not seen: %+v", breach)
 	}
-	if breach := FenceBreached("staging", config.Connection{}, c, plugin.Inputs{Caller: map[string]any{"all-namespaces": true}, Unfinished: "namespace"}, noEnv); breach != nil {
+	if breach := FenceBreached("staging", config.Connection{}, c, plugin.Inputs{Caller: map[string]any{"all-namespaces": true}, Unfinished: "namespace"}, noEnv, plugin.SurfaceCLI); breach != nil {
 		t.Errorf("a connection with no fence held a call: %+v", breach)
 	}
 }

@@ -59,3 +59,49 @@ func TestAFenceRefusalSaysTheConnectionStatesWhatACallHasToName(t *testing.T) {
 		t.Errorf("a blank sent over an input the profile fills = %v", verr)
 	}
 }
+
+// Who is calling decides whether a blank scope is answered: nobody checked a grant
+// for a person's own read, and an agent's was checked against the record it named.
+// A surface nobody declared is not a person.
+func TestABlankScopeIsAnsweredForAPersonAndNotForAnAgent(t *testing.T) {
+	c := mustCap(t, clusterRegistry(t), "cluster.pod.list")
+	conn := config.Connection{Only: map[string]any{"namespace": []any{"apps"}}}
+	for sf, answered := range map[plugin.Surface]bool{
+		plugin.SurfaceCLI: true, plugin.SurfaceTUI: true, plugin.SurfaceCompletion: true,
+		plugin.SurfaceMCP: false, plugin.SurfaceUnknown: false,
+	} {
+		in := Hold(plugin.Inputs{ProfileName: "staging"}, conn, c, sf)
+		if in.WholeScope != answered || len(in.Fence["namespace"]) != 1 {
+			t.Errorf("%q: Hold = %+v, want the fence, and the scope answered: %v", sf, in, answered)
+		}
+		if breach := FenceBreached("staging", conn, c, plugin.Inputs{}, noEnv, sf); (breach == nil) != answered {
+			t.Errorf("%q: the check says %+v, want what the run would do", sf, breach)
+		}
+	}
+	// A caller cannot say it for itself: what the surface is decides.
+	if in := Hold(plugin.Inputs{WholeScope: true}, conn, c, plugin.SurfaceMCP); in.WholeScope {
+		t.Error("an agent's call kept a scope answered by whoever built it")
+	}
+	if in := Hold(plugin.Inputs{}, config.Connection{}, c, plugin.SurfaceCLI); in.Fence != nil || in.WholeScope {
+		t.Errorf("a connection that fences nothing holds the call to %+v", in)
+	}
+}
+
+// The one line a fence does not read past: a connection that states the scope under
+// `set:` keeps the refusal that says so. One that states another key does not.
+func TestAScopeTheConnectionStatesIsNotReadPast(t *testing.T) {
+	c := mustCap(t, clusterRegistry(t), "cluster.pod.list")
+	only := map[string]any{"namespace": []any{"apps"}}
+	for name, tc := range map[string]struct {
+		set   map[string]any
+		whole bool
+	}{
+		"the scope":      {map[string]any{"namespace": "apps"}, false},
+		"another key":    {map[string]any{"context": "lab"}, true},
+		"nothing at all": {nil, true},
+	} {
+		if in := Hold(plugin.Inputs{}, config.Connection{Set: tc.set, Only: only}, c, plugin.SurfaceCLI); in.WholeScope != tc.whole {
+			t.Errorf("%s stated: the scope is answered: %v, want %v", name, in.WholeScope, tc.whole)
+		}
+	}
+}

@@ -1,11 +1,14 @@
 package tui
 
 import (
+	"context"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // The TUI holds the values a form collected, the switched-on environment and a
@@ -87,5 +90,58 @@ func TestATileThroughAFencedEnvironmentIsRefused(t *testing.T) {
 	ti.values = map[string]any{"schema": "app"}
 	if msg := tileCmd(ti, statedConfig{}, "staging", nil, conn)().(tileMsg); msg.err != nil {
 		t.Errorf("a tile inside the fence was refused: %v", msg.err)
+	}
+}
+
+// scopedList is a read whose namespaces are the record a grant names, which says what
+// it was handed.
+func scopedList(ran *[]string) plugin.Capability {
+	return plugin.Capability{
+		ID: "db.workloads", Summary: "workloads", Safety: plugin.Read, Scope: "schema",
+		Inputs: []plugin.Field{
+			{Name: "schema", Type: plugin.StringSlice, Config: "schema"},
+			{Name: "host", Type: plugin.String, Config: "host"},
+		},
+		Run: func(_ context.Context, req plugin.Request) (view.View, error) {
+			*ran = req.StringSlice("schema")
+			return view.Text{Body: "ran"}, nil
+		},
+	}
+}
+
+// A person's read that names no scope is a read of what the environment reaches, on
+// each path of this package that runs one: the page, with the check and the run
+// agreeing on it, the form that shows it before the run, and a tile. A tile had to
+// carry the whole list a second time in the dashboard's file, and went on reading the
+// old one when the profile's changed.
+func TestABlankScopeReadsWhatTheEnvironmentReaches(t *testing.T) {
+	noHistory(t)
+	m := fencedStagingModel(t, []any{"app", "app-jobs"})
+	var ran []string
+	c := scopedList(&ran)
+	want := []string{"app", "app-jobs"}
+
+	seed, derived, env := m.formSeed(c, nil, "staging")
+	if got, _ := seed["schema"].([]string); !slices.Equal(got, want) || !derived["schema"] {
+		t.Errorf("the form opens on %v (a display: %v), want what the environment reaches", seed["schema"], derived["schema"])
+	}
+
+	msg := runCmd(t.Context(), 1, c, nil, false, statedConfig{}, "staging", map[string]any{}, env.conn, false)()
+	if res, ok := msg.(resultMsg); !ok || res.err != nil || !slices.Equal(ran, want) {
+		t.Errorf("the page read %v: %+v, want %v", ran, msg, want)
+	}
+	if _, _, _, verr := m.resolveProfile(c, map[string]any{profileInput: "staging"}); verr != nil {
+		t.Errorf("and the check in front of it says %v", verr)
+	}
+
+	ran = nil
+	if msg := tileCmd(tile{cap: c}, statedConfig{}, "staging", nil, env.conn)().(tileMsg); msg.err != nil || !slices.Equal(ran, want) {
+		t.Errorf("the tile read %v: %v, want %v", ran, msg.err, want)
+	}
+
+	// A write still says where.
+	c.Safety = plugin.Write
+	if _, _, _, verr := m.resolveProfile(c, map[string]any{profileInput: "staging"}); verr == nil || verr.Code != "core.profile.fenced" {
+		t.Errorf("a write that names no schema: %v, want the fence's refusal", verr)
 	}
 }

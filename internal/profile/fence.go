@@ -243,6 +243,35 @@ func FenceOf(conn config.Connection) plugin.Fence {
 	return fence
 }
 
+// Hold is in held to what conn's fence says for a call of c made on sf: the
+// allowlist, and whether it answers a scope the call left blank
+// (plugin.Inputs.WholeScope).
+//
+// **The one place either is set**, for the check of a call and for its run, which
+// have to agree: a run that did not fill what the check had filled would go out
+// blank, past the fence, and read whatever the plugin makes of a blank — for kube
+// the namespace of a kubeconfig's context, which the profile may not reach.
+// TestTheFenceOfACallIsSetInOnePlace holds the surfaces to it.
+//
+// By the surface, and a list of those where a person makes the call: an agent's call
+// is checked for a grant against the record it names, and a surface this does not
+// know is not taken for a person.
+//
+// Not for a connection that states the scope under `set:`. That line is no answer
+// for a scope (noteInertSet), and reading past it to every value of the list would be
+// more than the one the operator wrote down; the refusal says which it is.
+func Hold(in plugin.Inputs, conn config.Connection, c plugin.Capability, sf plugin.Surface) plugin.Inputs {
+	in.Fence, in.WholeScope = FenceOf(conn), false
+	switch sf {
+	case plugin.SurfaceCLI, plugin.SurfaceTUI, plugin.SurfaceCompletion:
+		in.WholeScope = in.Fence != nil && !slices.ContainsFunc(c.Inputs, func(f plugin.Field) bool {
+			_, stated := conn.Set[f.Config]
+			return stated && plugin.IsScope(c, f)
+		})
+	}
+	return in
+}
+
 // Fenced holds a call to the allowlist its connection states, before anything
 // is fetched or opened for it, and returns the refusal when the call goes
 // outside — nil when it does not, and always nil for a connection that fences
@@ -270,7 +299,7 @@ func FenceOf(conn config.Connection) plugin.Fence {
 func Fenced(name string, conn config.Connection, c plugin.Capability, in plugin.Inputs,
 	look func(string) (string, bool), sf plugin.Surface,
 ) *view.Error {
-	breach := FenceBreached(name, conn, c, in, look)
+	breach := FenceBreached(name, conn, c, in, look, sf)
 	if breach == nil {
 		return nil
 	}
@@ -281,13 +310,12 @@ func Fenced(name string, conn config.Connection, c plugin.Capability, in plugin.
 // the connection's fence, or nil. For the caller that has to say it in its own
 // — the MCP bridge, whose reader must not be told what the fence holds.
 func FenceBreached(name string, conn config.Connection, c plugin.Capability, in plugin.Inputs,
-	look func(string) (string, bool),
+	look func(string) (string, bool), sf plugin.Surface,
 ) *plugin.FenceBreach {
-	fence := FenceOf(conn)
-	if len(fence) == 0 {
+	in = Hold(in, conn, c, sf)
+	if len(in.Fence) == 0 {
 		return nil
 	}
-	in.Fence = fence
 	in.Profile = Bind(name, conn, c, look)
 	in.ProfileName = name
 	return plugin.CheckFence(c, in)

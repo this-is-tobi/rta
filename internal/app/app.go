@@ -1974,10 +1974,12 @@ func candidates(cmd *cobra.Command, c plugin.Capability, f plugin.Field, args []
 	// Through the environment as well, so a suggestion is computed against the
 	// connection the command would actually reach. Bind, never Fill: this runs
 	// on every keystroke and must not open a store — see bindProfile.
-	name, bound, fence := bindProfile(cmd, c)
-	req := plugin.CompletionRequest(c, plugin.Resolve(c, plugin.Inputs{
-		Caller: values, Profile: bound, ProfileName: name, Config: PluginConfig(c), Fence: fence,
-	}))
+	name, bound, conn := bindProfile(cmd, c)
+	in := profile.Hold(plugin.Inputs{
+		Caller: values, Profile: bound, ProfileName: name, Config: PluginConfig(c),
+	}, conn, c, plugin.SurfaceCompletion)
+	fence := in.Fence
+	req := plugin.CompletionRequest(c, plugin.Resolve(c, in))
 
 	// A path keeps file completion alongside whatever was declared: zsh offers
 	// the suggestions first and falls back to the filesystem when none of them
@@ -2563,18 +2565,17 @@ func preparedRun(ctx context.Context, c plugin.Capability, values, piped map[str
 ) (plugin.Inputs, plugin.Request, *view.Error) {
 	given := maps.Clone(values)
 	maps.Copy(given, piped)
-	inputs := plugin.Inputs{
+	inputs := profile.Hold(plugin.Inputs{
 		Caller:      given,
 		Profile:     bound.filled,
 		ProfileName: bound.name,
 		Tunnel:      bound.tunnel,
 		Coordinate:  bound.coordinate,
-		Fence:       bound.fence,
 		Config:      PluginConfig(c),
 		// The heading Config sits under, for a refusal to name the line.
 		ConfigSection: PluginConfigSection(c),
 		HoldAmbient:   ConfigDisplaced(c),
-	}
+	}, bound.conn, c, plugin.SurfaceCLI)
 	req := plugin.ResolveRequest(c, inputs, opts.dryRun, opts.yes).WithSurface(plugin.SurfaceCLI)
 	// The required checks cobra cannot make: of a config-backed input, since
 	// making it at parse time would run before config was consulted, and of

@@ -53,9 +53,9 @@ func (o Options) runsWith(cfg config.Config, inst profile.Installed, c plugin.Ca
 			fills[server] = ""
 		}
 	}
-	values := plugin.Resolve(c, plugin.Inputs{
-		Caller: caller, Profile: fills, ProfileName: name, Fence: profile.FenceOf(conn), Config: o.pluginConfig(c),
-	})
+	values := plugin.Resolve(c, profile.Hold(plugin.Inputs{
+		Caller: caller, Profile: fills, ProfileName: name, Config: o.pluginConfig(c),
+	}, conn, c, plugin.SurfaceMCP))
 	ofCheckout(c, values, func(input string) bool { return caller[input] != nil || fills[input] != nil })
 	return withoutLocal(c, values)
 }

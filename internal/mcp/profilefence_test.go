@@ -341,6 +341,30 @@ func TestABlankScopeUnderAStatedValueIsExplainedToTheOperatorAndNotToTheAgent(t 
 	}
 }
 
+// At a terminal a read that leaves its scope out reads what the profile reaches. An
+// agent's is refused, however short the list: its grant is checked against the record
+// the call names, and what comes back would name every value the operator allowed.
+func TestAnAgentsBlankScopeIsNotFilledInFromTheFence(t *testing.T) {
+	f := newScopedFenceFixture(t, fenced, t.TempDir(), "namespace")
+	for _, name := range []string{"pinned", "shared"} {
+		f.grantFor(t, name, 0)
+		res := f.call(t, map[string]any{"profile": name})
+		assertCode(t, res, "core.profile.fenced")
+		for _, leaked := range []string{"only-this", "alpha"} {
+			if text := contentText(t, res); strings.Contains(text, leaked) {
+				t.Errorf("%s: the refusal tells the agent %q:\n%s", name, leaked, text)
+			}
+		}
+	}
+	if *f.ran != 0 {
+		t.Fatal("a call that named no scope reached the handler")
+	}
+	f.grantFor(t, "pinned", 0)
+	if res := f.call(t, map[string]any{"profile": "pinned", "namespace": "only-this"}); res.IsError {
+		t.Errorf("naming it was refused: %s", contentText(t, res))
+	}
+}
+
 // The switch the plugin declares widens the input is a second way past the
 // list that never passes through the input's own value.
 func TestAWideningSwitchCannotReadPastAFencedInput(t *testing.T) {

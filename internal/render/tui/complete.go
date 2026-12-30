@@ -376,9 +376,9 @@ func (m Model) completeFromService(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return completeMsg{form: cf, field: f.Name, err: verr}
 			}
 		}
-		inputs, verr := cfg.signed(context.Background(), conn, c, plugin.Inputs{
-			Caller: values, Profile: filled, ProfileName: name, Fence: fence,
-		})
+		inputs, verr := cfg.signed(context.Background(), conn, c, profile.Hold(plugin.Inputs{
+			Caller: values, Profile: filled, ProfileName: name,
+		}, conn, c, plugin.SurfaceTUI))
 		if verr != nil {
 			return completeMsg{form: cf, field: f.Name, err: verr}
 		}
@@ -477,7 +477,7 @@ func (m Model) heldByFence(ref string, conn config.Connection, c plugin.Capabili
 ) string {
 	b := profile.FenceBreached(ref, conn, c, m.configFor(c).inputs(plugin.Inputs{
 		Caller: values, Unfinished: f.Name,
-	}), os.LookupEnv)
+	}), os.LookupEnv, plugin.SurfaceTUI)
 	if b == nil && !continuesAnEntry(profile.FenceOf(conn), f, partial) {
 		b = &plugin.FenceBreach{Input: f}
 	}

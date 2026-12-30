@@ -62,6 +62,24 @@ type Inputs struct {
 	// runs without it would run the input blank.
 	Fence Fence
 
+	// WholeScope lets the fence answer a scope that was left blank, as it does any
+	// other input nobody filled (fenceDefault): one value is that value, and a list
+	// is every value it allows. For a read, and nothing else.
+	//
+	// **Only where no grant stands in front of the call.** A grant is checked against
+	// the record a call names, before the call is resolved, and a scope filled in
+	// after that is a record the gate never saw — which is why the zero value, what an
+	// agent's call has, leaves a blank scope blank for CheckFence to refuse. A person
+	// at a terminal is asked by no gate, and the call that names none is the plain way
+	// to say "what this environment reaches": refused, it left them typing every
+	// namespace of the list on each line, and copying the list into each tile.
+	//
+	// Set by internal/profile (Hold) from the surface and in no other place, with the
+	// Fence it goes with, so that the check of a call and its run cannot differ on it:
+	// a check that filled the scope in front of a run that did not would send the
+	// blank past the fence.
+	WholeScope bool
+
 	// Unfinished names the input whose value is still being typed, for a check
 	// made on a call that is not complete: CheckFence leaves that value untested,
 	// since what a box holds mid-typing is the start of a value and not a value of
@@ -263,13 +281,21 @@ type origin struct {
 func fencedInputs(c Capability, in Inputs) map[string]any {
 	out := map[string]any{}
 	for _, f := range c.Inputs {
-		if allowed, fenced := in.Fence.of(f); fenced && ProfileFillable(c, f) {
+		if allowed, fenced := in.Fence.of(f); fenced && fenceFills(c, f, in) {
 			if v, filled := fenceDefault(f, allowed); filled {
 				out[f.Name] = v
 			}
 		}
 	}
 	return out
+}
+
+// fenceFills reports whether the allowlist may answer f when nobody did: what a
+// profile may fill, and the scope of a read where nothing checked a grant for the
+// call (Inputs.WholeScope). A write names what it changes, whoever makes it. A file
+// is the third clause of ProfileFillable and holds here for the reason it gives.
+func fenceFills(c Capability, f Field, in Inputs) bool {
+	return ProfileFillable(c, f) || (in.WholeScope && c.Safety == Read && f.Type != Path && IsScope(c, f))
 }
 
 // exportedInputs is what the host's environment answers, by input name: nothing
@@ -333,7 +359,8 @@ func resolve(c Capability, in Inputs) (map[string]any, map[string]origin) {
 	// grant names as its scope is checked against the record the call names,
 	// before this runs, and a default filled in afterwards would be a record
 	// the gate never saw. Left unset it reads blank, and blank is outside the
-	// list, so the call has to name the value and the gate sees it.
+	// list, so the call has to name the value and the gate sees it. A read that
+	// no gate was in front of is the exception (Inputs.WholeScope).
 	maps.Copy(out, fencedInputs(c, in))
 	// Between the defaults and the caller's values, so it beats the first and
 	// loses to the second — by position, not by a check. An earlier draft also
