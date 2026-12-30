@@ -1257,32 +1257,19 @@ func expiryChain(ctx context.Context, req plugin.Request, target string, timeout
 //
 // **The leaf alone is not the answer.** An intermediate two days from its end
 // under a leaf with eighty read ok, and the outage it caused arrived with no
-// warning from the one command that exists to give it. A self-signed
-// certificate past the leaf is a root the host sent along; whether it is
-// trusted is the client's store and its end is the store's to manage, so it
-// does not grade the host (a self-signed leaf still does: it is the target).
+// warning from the one command that exists to give it. Which certificates grade
+// a host is x509check.Graded's to say, for http.watch as well.
 func gradeChain(chain []*x509.Certificate, now time.Time, within time.Duration) (*x509.Certificate, string) {
-	graded := []*x509.Certificate{chain[0]}
-	for _, c := range chain[1:] {
-		if !bytes.Equal(c.RawIssuer, c.RawSubject) {
-			graded = append(graded, c)
-		}
-	}
 	// Not valid yet comes first, and is not ok: such a certificate fails every
 	// client's check as surely as an expired one, and read ok here for as long
 	// as its end date was far off. INVALID is a word the table colours as the
 	// failure it is.
-	for _, c := range graded {
+	for _, c := range x509check.Graded(chain) {
 		if now.Before(c.NotBefore) {
 			return c, namedIn(chain, c, "INVALID — not valid until "+c.NotBefore.Format("2006-01-02"))
 		}
 	}
-	decider := graded[0]
-	for _, c := range graded[1:] {
-		if c.NotAfter.Before(decider.NotAfter) {
-			decider = c
-		}
-	}
+	decider := x509check.EndsFirst(chain)
 	status := "ok"
 	switch {
 	case now.After(decider.NotAfter):

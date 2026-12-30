@@ -261,6 +261,7 @@ func Plugin() plugin.Plugin {
 				Primary: "body",
 				Run:     runMethod(stdhttp.MethodDelete),
 			},
+			watchCapability(),
 			statusCapability(),
 		},
 	}
@@ -594,12 +595,20 @@ func giveHost(r *stdhttp.Request, sf plugin.Surface, host string) *view.Error {
 	// Asked for a plain http URL, a proxy is written the whole address, and net/http makes
 	// it from this host: the request would go there and not to the server the URL names,
 	// past the check of where that one is (publicnet.Guard.Check).
-	if proxy, err := guard.ProxyOf(r); r.URL.Scheme == "http" && err == nil && proxy != nil && strings.HasPrefix(proxy.Scheme, "http") {
+	if relayed(r) {
 		return view.Errorf("http.header.host", "the proxy this request goes through would take it to %s and not to the server of the URL", ascii).
 			WithHint("list the server in NO_PROXY, or use https")
 	}
 	r.Host = ascii
 	return nil
+}
+
+// relayed reports whether a proxy is asked for r itself, as it is for a plain http address,
+// and can answer it in the server's place. An https one goes through a tunnel, and what comes
+// back through it is the server's.
+func relayed(r *stdhttp.Request) bool {
+	proxy, err := guard.ProxyOf(r)
+	return r.URL.Scheme == "http" && err == nil && proxy != nil && strings.HasPrefix(proxy.Scheme, "http")
 }
 
 // encodedQuery is raw with each space and each byte past ASCII percent-encoded, as a

@@ -18,7 +18,7 @@ import (
 // The list was 97,441 bytes over 96 tools before the titles, the grant
 // sentence, the repeated property text and the longest descriptions were cut,
 // and 80,216 after.
-const toolListCeiling = 85_400
+const toolListCeiling = 88_400
 
 // toolListBytes is the size of the tools array a client receives, one JSON
 // object per tool as the SDK writes it.

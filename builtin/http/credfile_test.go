@@ -76,7 +76,7 @@ func TestACredentialGivenTwiceOrEmptyIsRefused(t *testing.T) {
 // the inputs are Local, so no agent's schema offers them.
 func TestTheCredentialFileInputsAreNeverOfferedToAnAgent(t *testing.T) {
 	for _, c := range Plugin().Capabilities {
-		if c.ID == "http.status" {
+		if c.ID == "http.status" || c.ID == "http.watch" {
 			continue
 		}
 		for _, name := range []string{"bearer-file", "basic-file"} {

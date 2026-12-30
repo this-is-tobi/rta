@@ -1368,6 +1368,37 @@
     }
   },
   {
+    "name": "http_watch",
+    "description": "Check whether the websites on a list are up\n\nOne GET to each address: ok for any answer below 500 (the code says which), WARN for a 404, a 410 or a certificate ending within `warn-within`, down for a 5xx, no answer or a certificate that does not verify, refused for an address rta does not connect to. No redirect is followed and no body is returned. Rows keep the order of `urls`, which left out is the operator's own list.\n\nAlso called: uptime, health, monitor, domain.\n\nSafety: read.\n\nRequires a grant.",
+    "read_only_hint": true,
+    "idempotent_hint": true,
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "timeout": {
+          "default": "10s",
+          "description": "how long each address has to answer (with its unit, e.g. 30s, 5m; from 1s to 2m)",
+          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|µs|μs|ms|s|m|h|d|w))+)$",
+          "type": "string"
+        },
+        "urls": {
+          "description": "web address, https:// when it names no scheme, repeatable — usually from `plugins: http: watch.urls:` in your config",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "warn-within": {
+          "default": "30d",
+          "description": "flag a certificate that ends within this long, such as 30d (with its unit, e.g. 30s, 5m; from 1d to 730d)",
+          "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|µs|μs|ms|s|m|h|d|w))+)$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
     "name": "image_show",
     "description": "What an image is, from its registry: digest, platforms, size, user, command, source\n\nNothing is pulled. `digest` is what the reference means now, to pin it by: name:tag@sha256:…. Also when it was built, its ports, and the labels that say its version and commit. Public images over https only; no signature is checked.\n\nAlso called: docker, container, manifest, inspect, pin, sha256, oci, helm.\n\nSafety: read.\n\nRequires a grant.",
     "read_only_hint": true,
