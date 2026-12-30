@@ -283,6 +283,18 @@ func TestALineIsGradedAsDeclaredAndSaidInItsText(t *testing.T) {
 		[3]string{"disk", "warn — 81% of 1.0 TB", ""},
 	),
 		`bad ×1 "replicas" "0 of 3 ready" ""`, `warn ×1 "lag" "4h behind" "and growing"`, `warn ×1 "disk" "warn" "81% of 1.0 TB"`)
+	assertFacts(t, "lines that open with a count",
+		declaredLines(
+			[3]string{"pods", "164 · 6 over 10 restarts", "warn"},
+			[3]string{"claims", "1,204 — 2 lost, 1 pending", "fail"},
+			[3]string{"slots", "93% · 12 free", "warn"},
+			[3]string{"ready", "3/5 · 2 starting", "warn"},
+			[3]string{"shards", "4, 6 and 7 are down", "fail"},
+			[3]string{"restarts", "164", "warn"},
+		),
+		`warn ×1 "pods" "6 over 10 restarts" ""`, `bad ×1 "claims" "2 lost" "1 pending"`,
+		`warn ×1 "slots" "93%" "12 free"`, `warn ×1 "ready" "3/5" "2 starting"`,
+		`bad ×1 "shards" "4" "6 and 7 are down"`, `warn ×1 "restarts" "164" ""`)
 	assertFacts(t, "a status line said in other words",
 		declaredLines([3]string{"status", "all 3 nodes answer", "ok"}, [3]string{"host", "a", ""}), `good ×1 "" "" ""`)
 	assertFacts(t, "a status line that is no verdict",
