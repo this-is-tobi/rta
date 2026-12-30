@@ -252,10 +252,10 @@ const (
 //     show against.
 //
 // For a tile (Options.Tile) the same steps run with the changes of giveUpRanking:
-// only the title is required, a column that says the same in every row is left
-// off, one the table says it can do without is let in beside the title whole and
-// not beside half the line, the floors may cut a heading, a table is never
-// records, and no note names what was left off.
+// only the title is required, a column that says the same in every row is let in
+// last and only whole beside every other one whole (spare), one the table says it can
+// do without is let in beside the title whole and not beside half the line, the floors
+// may cut a heading, a table is never records, and no note names what was left off.
 func Fit(t view.Table, o Options) Plan {
 	st := stylesFor(o)
 	t, _ = view.Redact(o.clean(t)).(view.Table)
@@ -302,12 +302,15 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	// what would be there. Nor with --wide, which asked for every column, nor
 	// for a column somebody asked for (ColumnChoice).
 	//
-	// A tile leaves the same off, and one more: a column that holds the same in
-	// every one of several rows (sameInEveryRow). "open" down a list of open notes
-	// is not a thing to glance at, and a column of "ok" is no more of one: what
-	// a box that is a third of a screen has room for is what tells the rows
-	// apart. Neither is named, since a tile has nowhere to say it.
+	// A tile leaves the same off, and sets one more aside: a column that holds the
+	// same in every one of several rows (sameInEveryRow). What a box that is a third
+	// of a screen has room for is what tells the rows apart, so "open" down a list of
+	// open notes takes no cell from another column. It is on a tile that has the cells
+	// to spare (spare): off it whatever the room, a wide panel of databases that are
+	// all well was three names beside forty empty cells, and nothing on it said that
+	// they were well. Neither is named, since a tile has nowhere to say it.
 	left := make([]bool, len(t.Columns))
+	same := make([]bool, len(t.Columns))
 	var shown []int
 	var blank []HiddenColumn
 	for i, c := range t.Columns {
@@ -320,7 +323,7 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 			}
 			continue
 		case st.tile && !st.wide && movable && sameInEveryRow(t.Rows, i):
-			left[i] = true
+			left[i], same[i] = true, true
 			continue
 		}
 		shown = append(shown, i)
@@ -366,6 +369,8 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	}
 
 	if st.width <= 0 || st.wide {
+		shown = append(shown, spare(t, same, title)...)
+		slices.Sort(shown)
 		widths := natural
 		if barred := bars(shown); barred != nil {
 			widths, plan.Bars = barred, true
@@ -487,6 +492,23 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 			kept = append(kept, figure)
 		}
 	}
+	every := len(admitted) == len(optional)
+	if every {
+		// Measured with the bars where the table has any, and so whether or not the
+		// line has room for them: a column that says nothing new costs no row its bar,
+		// and one more cell never takes the column off again for a bar.
+		whole := natural
+		if barred, ok := usageBars(t, st.glyphs); ok && slices.Contains(same, true) {
+			whole = naturalWidths(barred, headers)
+		}
+		for _, i := range spare(t, same, title) {
+			if spanOf(append(kept, i), whole, plan.Lead) > st.width {
+				break
+			}
+			admitted[i] = true
+			kept = append(kept, i)
+		}
+	}
 	// In the order the table declares them, which is the order a grid draws
 	// them in: a column given up and let back in comes back to its place,
 	// not to the end of the line.
@@ -500,7 +522,7 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 		}
 	}
 
-	if len(admitted) == len(optional) {
+	if every {
 		if barred := bars(kept); barred != nil {
 			plan.Bars = true
 			plan.Cols = place(kept, barred)
@@ -933,7 +955,7 @@ const (
 // Which columns survive when there is not room for all of them is decided from
 // the table alone, by rules a reader can predict. A column that says nothing
 // is already off (fit): empty in every row, or on a tile the same in every row
-// of several.
+// of several, which has no part in this and is let in after all of it (spare).
 // Then the ones the table said it can do without, by their priority
 // (view.Table.DropOrder). Then the ids, which a program keys a row on and the
 // title is what a person reads the row by. Then the mostly empty ones, which
@@ -1024,6 +1046,24 @@ func sameInEveryRow(rows [][]string, col int) bool {
 		}
 	}
 	return true
+}
+
+// spare is the columns among same, the ones that hold the same in every row, that a
+// tile lets in with the cells no other column has a use for, the first to be let in
+// first: the reverse of the order a tile gives columns up in (giveUpRanking), so what
+// grades is before what only names. One the table says it can do without is not
+// among them, which is off for a reason of its own.
+func spare(t view.Table, same []bool, title int) []int {
+	if !slices.Contains(same, true) {
+		return nil
+	}
+	others := make([]bool, len(same))
+	for i := range same {
+		others[i] = !same[i] || t.Columns[i].Priority > 0
+	}
+	order, _ := giveUpRanking(t, others, title)
+	slices.Reverse(order)
+	return order
 }
 
 // spanOf is the cells the columns cols take side by side at widths, with the

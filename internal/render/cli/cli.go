@@ -205,9 +205,10 @@ type Options struct {
 	// never drawn as records, which is a block of lines a row in a box that has
 	// a handful of lines; only its title is held on to, and the other columns
 	// are kept while they fit, the secondary facts going first; a column that
-	// says the same in every row of several is left off; a heading may be cut;
-	// and nothing names what was left off, since a tile has no key to show it
-	// with. Fill, which a line chart tile asks for, never reaches a table.
+	// says the same in every row of several is there only with cells no other
+	// has a use for; a heading may be cut; and nothing names what was left off,
+	// since a tile has no key to show it with. Fill, which a line chart tile
+	// asks for, never reaches a table.
 	//
 	// A tile's height is counted in rows, so its host asks for no Wrap and clears
 	// view.Column.Whole from what it hands over: the page a tile opens on is where
