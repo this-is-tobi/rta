@@ -2,6 +2,7 @@ package plugindist
 
 import (
 	"context"
+	"slices"
 
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -42,24 +43,29 @@ func (o UpgradeOutcome) Skipped() bool { return len(o.Widenings) > 0 || o.Older 
 // One plugin's failure never ends the run — the rule Manifests and LoadInto
 // already follow, applied to an action rather than a listing. An index
 // detached months ago must not be why the other nine went un-upgraded.
-func UpgradeAll(ctx context.Context, index string) []UpgradeOutcome {
-	return upgradeAll(ctx, index, false)
+//
+// over is told, before each of them, how many are done; nil is nobody.
+func UpgradeAll(ctx context.Context, index string, over func(done, of int)) []UpgradeOutcome {
+	return upgradeAll(ctx, index, false, over)
 }
 
 // PreviewUpgradeAll is UpgradeAll without the durable writes: every fetch,
 // every launch, every verdict, and nothing recorded.
-func PreviewUpgradeAll(ctx context.Context, index string) []UpgradeOutcome {
-	return upgradeAll(ctx, index, true)
+func PreviewUpgradeAll(ctx context.Context, index string, over func(done, of int)) []UpgradeOutcome {
+	return upgradeAll(ctx, index, true, over)
 }
 
-func upgradeAll(ctx context.Context, index string, dryRun bool) []UpgradeOutcome {
+func upgradeAll(ctx context.Context, index string, dryRun bool, over func(done, of int)) []UpgradeOutcome {
 	var out []UpgradeOutcome
 	// ReadLock sorts by name, so the report's order is the operator's own
 	// alphabetical one rather than whatever order the file happens to hold.
-	for _, e := range ReadLock() {
-		if index != "" && e.Index != index {
-			continue
-		}
+	entries := slices.DeleteFunc(ReadLock(), func(e LockEntry) bool { return index != "" && e.Index != index })
+	if over == nil {
+		over = func(int, int) {}
+	}
+	for _, e := range entries {
+		// Each of them comes to one outcome.
+		over(len(out), len(entries))
 		up, verr := upgrade(ctx, e.Name, dryRun, true, "")
 		if verr != nil && (len(up.Widenings) > 0 || up.Older) {
 			// A refusal by the guard, not a failure: the run did what it was

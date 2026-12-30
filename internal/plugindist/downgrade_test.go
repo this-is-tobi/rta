@@ -197,10 +197,10 @@ func TestASweepHoldsBackAPluginItsIndexMovedBack(t *testing.T) {
 	first, repo := installedAt(t, "1.4.0")
 	claims(t, repo, nowhere(t, "1.3.2"))
 
-	for name, sweep := range map[string]func(context.Context, string) []UpgradeOutcome{
+	for name, sweep := range map[string]func(context.Context, string, func(done, of int)) []UpgradeOutcome{
 		"UpgradeAll": UpgradeAll, "PreviewUpgradeAll": PreviewUpgradeAll,
 	} {
-		outcomes := sweep(context.Background(), "")
+		outcomes := sweep(context.Background(), "", nil)
 		if len(outcomes) != 1 {
 			t.Fatalf("%s = %+v, want one outcome", name, outcomes)
 		}

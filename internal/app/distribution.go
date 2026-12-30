@@ -20,6 +20,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/registry"
 	agentsession "github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/internal/shellquote"
+	"github.com/this-is-tobi/rta/internal/waitline"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -87,11 +88,13 @@ func newPluginInstallCommand(opts *globalOpts) *cobra.Command {
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeInstallable,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			install := plugindist.Install
+			install := installPlugin
 			if opts.dryRun {
 				install = plugindist.PreviewInstall
 			}
+			answered := whileItWorks(cmd, opts, nil)
 			rep, verr := install(cmd.Context(), args[0])
+			answered()
 			if verr != nil {
 				return verr
 			}
@@ -852,9 +855,12 @@ func nothingOutdated(index string) string {
 	return "every installed plugin matches what its index claims " + asLastUpdated
 }
 
-// The moves `rta plugin upgrade <name>` makes, variables so a test can stand
-// in for the index and the artifact.
+// The moves `rta plugin install`, `rta plugin upgrade <name>` and `rta plugin index` make,
+// variables so a test can stand in for the index and the artifact.
 var (
+	installPlugin          = plugindist.Install
+	attachIndex            = plugindist.AddIndexAt
+	updateIndexes          = plugindist.UpdateIndex
 	upgradePlugin          = plugindist.Upgrade
 	previewUpgradePlugin   = plugindist.PreviewUpgrade
 	downgradePlugin        = plugindist.Downgrade
@@ -897,6 +903,7 @@ func upgradeNamed(cmd *cobra.Command, opts *globalOpts, name string) (plugindist
 					Hint:    "re-run with --yes to confirm, or --dry-run to preview"}
 			}
 			w := cmd.ErrOrStderr()
+			waitline.Yield()
 			fmt.Fprintln(w, onRows(fmt.Sprintf("%s %s is installed, and index %s now claims %s — an older version.",
 				name, up.FromVersion, up.Index, up.Version)))
 			if !askYes(ctx, w, "Move "+name+" back to "+up.Version+"? [y/N] ") {
@@ -998,7 +1005,9 @@ func newPluginUpgradeCommand(opts *globalOpts) *cobra.Command {
 			if all {
 				return runPluginUpgradeAll(cmd, opts, index)
 			}
+			answered := whileItWorks(cmd, opts, nil)
 			up, err := upgradeNamed(cmd, opts, name)
+			answered()
 			if err != nil {
 				return err
 			}
@@ -1188,11 +1197,14 @@ func newPluginIndexCommand(opts *globalOpts) *cobra.Command {
 			if len(args) == 2 {
 				repository = args[1]
 			}
-			addIndex := plugindist.AddIndexAt
+			addIndex := attachIndex
 			if opts.dryRun {
 				addIndex = plugindist.PreviewAddIndexAt
 			}
-			if verr := addIndex(cmd.Context(), args[0], repository, ref); verr != nil {
+			answered := whileItWorks(cmd, opts, nil)
+			verr := addIndex(cmd.Context(), args[0], repository, ref)
+			answered()
+			if verr != nil {
 				return verr
 			}
 			if repository == "" {
@@ -1284,13 +1296,16 @@ func newPluginIndexCommand(opts *globalOpts) *cobra.Command {
 			if len(args) == 1 {
 				name = args[0]
 			}
-			updateIndex := plugindist.UpdateIndex
+			updateIndex := updateIndexes
 			body := "updated"
 			if opts.dryRun {
 				updateIndex = plugindist.PreviewUpdateIndex
 				body = "would update"
 			}
-			if verr := updateIndex(cmd.Context(), name); verr != nil {
+			answered := whileItWorks(cmd, opts, nil)
+			verr := updateIndex(cmd.Context(), name)
+			answered()
+			if verr != nil {
 				return verr
 			}
 			// A pinned index was left where it was attached, and "updated"

@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/waitline"
@@ -92,7 +93,8 @@ func atAScreen(t *testing.T, stopped time.Duration, args ...string) (stdout, std
 		if stopped > 0 {
 			time.AfterFunc(stopped, cancel)
 		}
-		var out, errOut, both bytes.Buffer
+		// The line and the command write to it in turn, as to a terminal, which takes both.
+		var out, errOut, both lockedBuffer
 		root := NewRoot(reg, "test")
 		root.SetOut(io.MultiWriter(&out, &both))
 		root.SetErr(io.MultiWriter(&errOut, &both))
@@ -334,5 +336,97 @@ func TestWhatIsDrawnOnStandardErrorTakesTheLineAway(t *testing.T) {
 				t.Errorf("%s: on the screen: %q", name, left)
 			}
 		})
+	}
+}
+
+// Each of these fetches from the network, and a sweep does it once for each plugin.
+func TestAPluginCommandThatTakesAWhileSaysSo(t *testing.T) {
+	wasInstall, wasOne, wasAll, wasAttach, wasUpdate := installPlugin, upgradePlugin, upgradeEveryPlugin, attachIndex, updateIndexes
+	t.Cleanup(func() {
+		installPlugin, upgradePlugin, upgradeEveryPlugin, attachIndex, updateIndexes = wasInstall, wasOne, wasAll, wasAttach, wasUpdate
+	})
+	refused := view.Errorf("plugin.fetch.failed", "the index did not answer")
+	wait := func() { time.Sleep(3500 * time.Millisecond) }
+	installPlugin = func(context.Context, string) (plugindist.Report, *view.Error) {
+		wait()
+		return plugindist.Report{}, refused
+	}
+	upgradePlugin = func(context.Context, string) (plugindist.Upgraded, *view.Error) {
+		wait()
+		return plugindist.Upgraded{UpToDate: true}, nil
+	}
+	upgradeEveryPlugin = func(_ context.Context, _ string, over func(done, of int)) []plugindist.UpgradeOutcome {
+		over(0, 2)
+		time.Sleep(2500 * time.Millisecond)
+		over(1, 2)
+		time.Sleep(time.Second)
+		return []plugindist.UpgradeOutcome{{Upgraded: plugindist.Upgraded{UpToDate: true}}}
+	}
+	attachIndex = func(context.Context, string, string, string) *view.Error { wait(); return nil }
+	updateIndexes = func(context.Context, string) *view.Error { wait(); return nil }
+
+	for args, want := range map[string]string{
+		"plugin install lab/pg":              "still running · 3s · ctrl-c quits",
+		"plugin upgrade pg":                  "still running · 3s · ctrl-c quits",
+		"plugin upgrade --all":               "still running · 3s · 1 of 2 plugins checked · ctrl-c quits",
+		"plugin index add lab https://x.lab": "still running · 3s · ctrl-c quits",
+		"plugin index update":                "still running · 3s · ctrl-c quits",
+	} {
+		t.Run(args, func(t *testing.T) {
+			aTerminal(t, "xterm-256color")
+			out, errOut, screen, err := atAScreen(t, 0, strings.Fields(args)...)
+			if (err != nil) != strings.Contains(args, "install") || !strings.Contains(errOut, want) {
+				t.Errorf("%v: %q, want %q", err, errOut, want)
+			}
+			if strings.Contains(screen, "running") || !strings.HasPrefix(screen, out) {
+				t.Errorf("on the screen: %q, want the answer and nothing of the line: %q", screen, out)
+			}
+			if _, errOut, _, _ = atAScreen(t, 0, append(strings.Fields(args), "-o", "json")...); strings.Contains(errOut, "running") {
+				t.Errorf("for a program: %q", errOut)
+			}
+		})
+	}
+}
+
+// What such a command says before it is done stands on a row of its own, and the line is
+// back while it goes on.
+func TestWhatAPluginCommandSaysOnTheWayIsNotOnTheLine(t *testing.T) {
+	stubMoves(t)
+	older := upgradePlugin
+	upgradePlugin = func(ctx context.Context, name string) (plugindist.Upgraded, *view.Error) {
+		time.Sleep(2 * time.Second)
+		return older(ctx, name)
+	}
+	wasTerminal, wasAsk := confirmTerminal, askLine
+	t.Cleanup(func() { confirmTerminal, askLine = wasTerminal, wasAsk })
+	confirmTerminal = func() bool { return true }
+	askLine = func(context.Context, string) (string, error) { return "n\n", nil }
+
+	aTerminal(t, "xterm-256color")
+	_, errOut, screen, err := atAScreen(t, 0, "plugin", "upgrade", "hello")
+	if err == nil || !strings.Contains(errOut, "still running") || !strings.HasPrefix(screen, "hello 1.4.0 is installed") {
+		t.Errorf("a question on the way: %v, on the screen %q", err, screen)
+	}
+
+	s := newOfferSession(t)
+	s.terminal, s.answer = true, true
+	ask, attach, wasInstall := askToAttach, attachFirstPartyIndex, installPlugin
+	t.Cleanup(func() { installPlugin = wasInstall })
+	askToAttach = func(url string) (bool, error) { time.Sleep(2 * time.Second); return ask(url) }
+	attachFirstPartyIndex = func(ctx context.Context) *view.Error { time.Sleep(3 * time.Second); return attach(ctx) }
+	installPlugin = func(context.Context, string) (plugindist.Report, *view.Error) {
+		if s.attached == 0 {
+			return plugindist.Report{}, view.Errorf("plugin.index.none", "no index is attached")
+		}
+		return plugindist.Report{}, view.Errorf("plugin.fetch.failed", "the index did not answer")
+	}
+	_, errOut, screen, err = atAScreen(t, 0, "plugin", "install", "pg")
+	if err == nil || strings.Count(errOut, "still running") < 2 || strings.Contains(screen, "running") {
+		t.Errorf("an index attached on the way: %v, %q, on the screen %q", err, errOut, screen)
+	}
+	for _, want := range []string{"\nattaching https://", "\nattached official"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("%q is not a row of the screen: %q", want, screen)
+		}
 	}
 }

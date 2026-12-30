@@ -124,7 +124,7 @@ func TestASweepNamesTheIndexUpdateThatCouldChangeIt(t *testing.T) {
 		"a preview for a file": {[]plugindist.UpgradeOutcome{still}, []string{"--dry-run", "-o", "csv"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			sweep := func(context.Context, string) []plugindist.UpgradeOutcome { return tc.outcomes }
+			sweep := func(context.Context, string, func(done, of int)) []plugindist.UpgradeOutcome { return tc.outcomes }
 			was, wasPreview := upgradeEveryPlugin, previewUpgradeEveryPlugin
 			t.Cleanup(func() { upgradeEveryPlugin, previewUpgradeEveryPlugin = was, wasPreview })
 			upgradeEveryPlugin, previewUpgradeEveryPlugin = sweep, sweep

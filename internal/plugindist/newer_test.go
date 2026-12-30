@@ -154,7 +154,7 @@ func TestASweepHoldsBackARefusedCapabilityThatArrives(t *testing.T) {
 		t.Fatal(verr)
 	}
 
-	outcomes := UpgradeAll(context.Background(), "")
+	outcomes := UpgradeAll(context.Background(), "", nil)
 	if len(outcomes) != 1 || !outcomes[0].Skipped() || outcomes[0].Problem != nil ||
 		len(outcomes[0].Widenings) != 1 || !strings.Contains(outcomes[0].Widenings[0], "newer.item.wipe") {
 		t.Errorf("the sweep answered %+v", outcomes)
@@ -288,7 +288,7 @@ func TestASweepHoldsBackABuildThatLoosensAnUnknownRestriction(t *testing.T) {
 				t.Fatal(verr)
 			}
 
-			outcomes := UpgradeAll(context.Background(), "")
+			outcomes := UpgradeAll(context.Background(), "", nil)
 			if len(outcomes) != 1 || !outcomes[0].Skipped() || outcomes[0].Problem != nil || len(outcomes[0].Widenings) != 1 ||
 				!strings.Contains(outcomes[0].Widenings[0], tc.held) {
 				t.Errorf("the sweep answered %+v", outcomes)

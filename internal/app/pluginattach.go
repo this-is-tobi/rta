@@ -17,6 +17,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/internal/stdio"
+	"github.com/this-is-tobi/rta/internal/waitline"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -76,7 +77,9 @@ func withFirstPartyOffer(install *cobra.Command, opts *globalOpts) {
 			ask = func(string) (bool, error) { return true, nil }
 		}
 		fmt.Fprintf(cmd.ErrOrStderr(), "%s is a first-party plugin, and no attached index carries it.\n", name)
+		answered := whileItWorks(cmd, opts, nil)
 		attached, aerr := offerFirstPartyIndex(cmd.Context(), ask, cmd.ErrOrStderr())
+		answered()
 		if aerr != nil {
 			return aerr
 		}
@@ -156,6 +159,7 @@ func offerFirstPartyIndex(ctx context.Context, ask func(url string) (bool, error
 	if !yes {
 		return false, nil
 	}
+	waitline.Yield()
 	fmt.Fprintf(said, "attaching %s …\n", plugindist.OriginForDisplay(url))
 	if verr := attachFirstPartyIndex(ctx); verr != nil {
 		return false, verr
@@ -173,6 +177,7 @@ func offerFirstPartyIndex(ctx context.Context, ask func(url string) (bool, error
 				" this rta cannot read (`rta plugin index list` says why)"
 		}
 	}
+	waitline.Yield()
 	fmt.Fprintf(said, "attached %s%s\n", plugindist.FirstPartyIndex, claims)
 	return true, nil
 }
