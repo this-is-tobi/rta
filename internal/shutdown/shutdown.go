@@ -21,13 +21,18 @@
 // its answer (internal/stdio's ReadSecret), whose line the exit's report
 // would otherwise run on from.
 //
-// A leaf, so that all of those — under internal, and a built-in — can say so
+// A prompt and a lent terminal take the line of a command that is still running away as
+// well (internal/waitline), since it would be drawn over them.
+//
+// A leaf but for that, so that all of those — under internal, and a built-in — can say so
 // without importing the application that acts on it.
 package shutdown
 
 import (
 	"sync"
 	"sync/atomic"
+
+	"github.com/this-is-tobi/rta/internal/waitline"
 )
 
 var (
@@ -136,8 +141,9 @@ var lent atomic.Int32
 // to stop. git ignores SIGINT around its editor for the same reason.
 func LendTerminal() (takeBack func()) {
 	lent.Add(1)
+	release := waitline.Hold()
 	var once sync.Once
-	return func() { once.Do(func() { lent.Add(-1) }) }
+	return func() { once.Do(func() { lent.Add(-1); release() }) }
 }
 
 // TerminalLent reports whether a child process has the terminal.
@@ -158,8 +164,9 @@ var prompts, hearing atomic.Int32
 // the context says so with PromptingWithContext.
 func Prompting() (answered func()) {
 	prompts.Add(1)
+	release := waitline.Hold()
 	var once sync.Once
-	return func() { once.Do(func() { prompts.Add(-1) }) }
+	return func() { once.Do(func() { prompts.Add(-1); release() }) }
 }
 
 // PromptingWithContext is Prompting for a prompt that stops waiting by itself
@@ -168,11 +175,13 @@ func Prompting() (answered func()) {
 func PromptingWithContext() (answered func()) {
 	prompts.Add(1)
 	hearing.Add(1)
+	release := waitline.Hold()
 	var once sync.Once
 	return func() {
 		once.Do(func() {
 			prompts.Add(-1)
 			hearing.Add(-1)
+			release()
 		})
 	}
 }

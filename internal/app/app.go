@@ -47,6 +47,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/toolcall"
+	"github.com/this-is-tobi/rta/internal/waitline"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -2445,11 +2446,13 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	// needs no grant for any of this: the gate is on the MCP surface, because
 	// the operator writing the profile and the operator running the command
 	// are the same person, and consent to yourself is not a thing.
+	answered := whileWaiting(ctx, cmd, opts, renderOpts, nil)
 	bound, closeTunnel, verr := resolveProfile(ctx, cmd, c, values, opts)
 	// Deferred before the error check on purpose: a `kube:` connection whose
 	// forward came up and whose next step then failed still has a port open,
 	// and closeTunnel is never nil.
 	defer closeTunnel()
+	defer answered()
 	if verr != nil {
 		return refuse(cmd, verr, renderOpts)
 	}
@@ -2490,6 +2493,7 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	// typing (Request.WithConfirmer).
 	if renderOpts.Format == cli.Pretty && confirmTerminal() {
 		draw := func(w io.Writer, card string) {
+			waitline.Yield()
 			_ = cli.Render(w, view.Text{Body: card}, questionOptions(cmd, opts.noColor))
 		}
 		req = req.WithConfirmer(func(card string) bool {
@@ -2525,6 +2529,7 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 		return cli.Render(cmd.OutOrStdout(), v, answerOf(c, v, renderOpts))
 	}
 	v, runErr := c.Run(ctx, req)
+	answered()
 	v, ve := ranAs(c, v, runErr, values, bound, opts)
 	if !faultOf(cmd).is(ve) {
 		faultOf(cmd).warn(cmd)

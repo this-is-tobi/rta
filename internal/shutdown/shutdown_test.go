@@ -1,8 +1,12 @@
 package shutdown
 
 import (
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/this-is-tobi/rta/internal/waitline"
 )
 
 // returns reports whether fn returns within a short wait, running it on its
@@ -128,5 +132,42 @@ func TestAPromptIsDeafUnlessItHearsTheContext(t *testing.T) {
 	hearing()
 	if PromptOpen() {
 		t.Error("a prompt is open after all were answered")
+	}
+}
+
+// A command that waits for a person, or for the program it gave the terminal to, draws
+// nothing over them, and goes on saying that it runs once they are done.
+func TestAPromptTakesTheLineAwayOfACommandThatIsRunning(t *testing.T) {
+	for name, open := range map[string]func() func(){
+		"a prompt":                      Prompting,
+		"a prompt with a context":       PromptingWithContext,
+		"a terminal that has been lent": LendTerminal,
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			var out strings.Builder
+			stop := waitline.Line{
+				Out: &out, Free: func() bool { return true },
+				Say: func(time.Duration) string { return "LINE" },
+			}.Start(t.Context())
+			defer stop()
+			time.Sleep(waitline.Quiet)
+			synctest.Wait()
+			done := open()
+			if got := out.String(); got != "\rLINE\x1b[K\r\x1b[K" {
+				t.Errorf("%s: %q was written before it, want the line and then nothing of it", name, got)
+			}
+			before := out.Len()
+			time.Sleep(time.Minute)
+			synctest.Wait()
+			if out.Len() != before {
+				t.Errorf("%s: drawn over while it is open: %q", name, out.String()[before:])
+			}
+			done()
+			time.Sleep(waitline.Quiet)
+			synctest.Wait()
+			if got := out.String()[before:]; got != "\rLINE\x1b[K" {
+				t.Errorf("%s: %q was written after it, want the line", name, got)
+			}
+		})
 	}
 }

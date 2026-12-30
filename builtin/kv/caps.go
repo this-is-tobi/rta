@@ -17,6 +17,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/pathguard"
 	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/internal/waitline"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -952,6 +953,7 @@ func noteValueInArgv(req plugin.Request, key string) {
 	if !canPrompt(req) {
 		return
 	}
+	waitline.Yield()
 	fmt.Fprintf(os.Stderr, "a value given on the command line is in your shell history and in the process list; "+
 		"`%s` prompts for it instead, with echo off\n", req.Surface().Call("kv.set", keyArg(key)))
 }

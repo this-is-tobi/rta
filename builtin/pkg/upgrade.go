@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/procgroup"
+	"github.com/this-is-tobi/rta/internal/waitline"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -183,6 +184,7 @@ func upgradeManager(ctx context.Context, req plugin.Request, m manager, pkg stri
 	if fromTUI {
 		out = &captured
 	}
+	defer waitline.Hold()()
 	if err := runUpgrade(ctx, argv, out); err != nil {
 		hint := "the manager's own output above says why"
 		if fromTUI {

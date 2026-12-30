@@ -12,6 +12,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/charset"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/waitline"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -62,11 +63,13 @@ func refuse(cmd *cobra.Command, verr *view.Error, opts cli.Options) error {
 // standard output is, and `rta x | cat` refuses on the terminal all the same. A test holds
 // every refusal to these two (TestARefusalIsDrawnForStandardError).
 func drawError(w io.Writer, verr *view.Error, opts cli.Options) error {
+	waitline.Yield()
 	opts.Spell = spelledOut(stderrIsTerminal())
 	return cli.RenderError(w, verr, opts)
 }
 
 func drawWarning(w io.Writer, verr *view.Error, opts cli.Options) error {
+	waitline.Yield()
 	opts.Spell = spelledOut(stderrIsTerminal())
 	return cli.RenderWarning(w, verr, opts)
 }
