@@ -218,6 +218,39 @@ func TestAProxyNamedWithoutAPortIsTrustedAtItsDefaultPort(t *testing.T) {
 	}
 }
 
+// A proxy is handed the host as it was typed, and reads a number by rules of its own: with a
+// leading zero, one that is a public address here is a private one to a proxy that takes it
+// for octal. So none reaches it, and the person who typed one is told how it is written.
+func TestAnAddressAProxyMayReadOtherwiseIsNotHandedToIt(t *testing.T) {
+	useRealBlocklist(t)
+	var asked []string
+	proxy := httptest.NewServer(stdhttp.HandlerFunc(func(_ stdhttp.ResponseWriter, r *stdhttp.Request) {
+		asked = append(asked, r.RequestURI)
+	}))
+	defer proxy.Close()
+	proxyURL, err := url.Parse(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withProxy(t, proxyURL)
+	for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceMCP} {
+		for _, host := range []string{"012.0.0.5", "0x0c.5"} {
+			_, err := doRequest(context.Background(), "GET", req(map[string]any{"url": "http://" + host + "/latest"}).WithSurface(sf))
+			if err == nil {
+				t.Errorf("%s was asked for", host)
+				continue
+			}
+			ve := view.AsError(err, "x")
+			if ve.Code != "http.request.blocked" || ve.Input != "url" || !strings.Contains(ve.Hint, "four numbers") {
+				t.Errorf("%s: %+v", host, ve)
+			}
+		}
+	}
+	if len(asked) != 0 {
+		t.Errorf("the proxy was asked for %q", asked)
+	}
+}
+
 // The refusal is worded for who asked: an agent learns that a grant does not
 // move the guard, and a person at the terminal — who holds no grant — that
 // the guard holds for them as well, not a sentence about a grant nobody

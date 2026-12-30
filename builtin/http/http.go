@@ -273,7 +273,7 @@ func requestFailed(sf plugin.Surface, method, url string, err error) *view.Error
 // and again as each connection is dialed, and the reader of either refusal
 // is owed the same account of it.
 func blockedRefusal(sf plugin.Surface, method, url string, err error) *view.Error {
-	hint, input, blocked := unanswered.Blocked(sf, err)
+	hint, input, blocked := unanswered.Blocked(sf, "url", err)
 	if !blocked {
 		return nil
 	}

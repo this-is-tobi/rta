@@ -515,6 +515,10 @@ func TestNoRegistryIsReachedInsideTheNetwork(t *testing.T) {
 			t.Errorf("%v, asking for it %v: %+v, want %s on input %q", c.sf, c.own, verr, codeBlocked, c.input)
 		}
 	}
+	_, err := runTags(t.Context(), asked(map[string]any{"ref": "012.0.0.5:5000/app"}), guarded)
+	if verr := view.AsError(err, "x"); err == nil || verr.Code != codeBlocked || verr.Input != "ref" || !strings.Contains(verr.Hint, "four numbers") {
+		t.Errorf("an address that can be read as another: %+v", verr)
+	}
 	if public.guard.Refuses != nil || public.guard.Proxy != nil || public.scheme != "" {
 		t.Error("what the capabilities run with is opened")
 	}

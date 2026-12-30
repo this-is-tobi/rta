@@ -127,6 +127,10 @@ func Reason(ip stdnet.IP, own bool) string {
 
 // reserved is the ranges Reason refuses that Go's predicates do not
 // cover. 240.0.0.0/4 takes the broadcast address with it.
+//
+// Azure's is a public address by its number, which nothing else here would refuse. Only a
+// virtual machine of Azure reaches it, in every region the same one, and what answers there
+// hands the machine its goal state: the settings and the certificates of its extensions.
 var reserved = []struct {
 	prefix netip.Prefix
 	why    string
@@ -137,18 +141,33 @@ var reserved = []struct {
 	{netip.MustParsePrefix("192.0.0.0/24"), "an IETF protocol address, 192.0.0.0/24"},
 	{netip.MustParsePrefix("198.18.0.0/15"), "a benchmarking address, 198.18.0.0/15"},
 	{netip.MustParsePrefix("240.0.0.0/4"), "a reserved address, 240.0.0.0/4"},
+	{netip.MustParsePrefix("168.63.129.16/32"), "the address Azure's platform answers a virtual machine at"},
 	{netip.MustParsePrefix("fec0::/10"), "a site-local address"},
 	{netip.MustParsePrefix("64:ff9b:1::/48"), "a local-use NAT64 address (RFC 8215)"},
 }
 
-// awsMetadataV6 is where AWS serves instance metadata over IPv6, in the unique
+// metadataV6 is where a cloud serves instance metadata over IPv6, in the unique
 // local range, which is private to Go and so what a service of one's own may
-// be on: the one private address that is not.
-var awsMetadataV6 = netip.MustParsePrefix("fd00:ec2::/32")
+// be on: the private addresses that are not. AWS keeps the whole prefix for its
+// services. The others are one address each, since what is beside them is a
+// customer's to give a machine.
+var metadataV6 = []struct {
+	prefix netip.Prefix
+	cloud  string
+}{
+	{netip.MustParsePrefix("fd00:ec2::/32"), "AWS"},
+	{netip.MustParsePrefix("fd20:ce::254/128"), "Google Cloud"},
+	{netip.MustParsePrefix("fd00:c1::a9fe:a9fe/128"), "Oracle Cloud"},
+	{netip.MustParsePrefix("fd00:42::42/128"), "Scaleway"},
+}
 
 func addrReason(a netip.Addr, own bool) string {
-	if own && awsMetadataV6.Contains(a) {
-		return "the address AWS serves instance metadata at over IPv6"
+	if own {
+		for _, m := range metadataV6 {
+			if m.prefix.Contains(a) {
+				return "the address " + m.cloud + " serves instance metadata at over IPv6"
+			}
+		}
 	}
 	switch {
 	case a.IsUnspecified():
@@ -230,12 +249,17 @@ func embeddedIPv4(a netip.Addr) (netip.Addr, string, bool) {
 // the wrong advice for a request refused on purpose.
 type Blocked struct {
 	Host string
-	IP   stdnet.IP
+	// IP is nil for a host that is a number and no address (numbered), which was not
+	// looked up.
+	IP stdnet.IP
 	// Own is whether a loopback or private address was allowed, and this is another.
 	Own bool
 }
 
 func (e *Blocked) Error() string {
+	if e.IP == nil {
+		return e.Host + " is a number that not every program reads as the same address — rta refuses to connect there"
+	}
 	why := Reason(e.IP, e.Own)
 	if why == "" {
 		// Only a test's Refuses gets here.
@@ -256,6 +280,9 @@ func (e *Blocked) Error() string {
 // legitimately return a different answer than the first, which is the
 // TOCTOU this whole file exists to close.
 func (g *Guard) resolveAndCheck(ctx context.Context, host string) ([]stdnet.IPAddr, error) {
+	if numbered(host) {
+		return nil, &Blocked{Host: host, Own: ownNetwork(ctx)}
+	}
 	ips, err := stdnet.DefaultResolver.LookupIPAddr(ctx, host)
 	if err != nil {
 		return nil, err
@@ -267,6 +294,27 @@ func (g *Guard) resolveAndCheck(ctx context.Context, host string) ([]stdnet.IPAd
 		return nil, err
 	}
 	return ips, nil
+}
+
+// numbered reports whether host is an address by the last of its labels, which is a number,
+// and not one that net/netip reads: it takes four decimal numbers, and IPv6.
+//
+// The resolver under this takes more, 127.1 and 0x7f.1 and 2130706433 among them, and
+// programs do not agree on what one means: 012.0.0.5 is 12.0.0.5 to macOS and 10.0.0.5
+// to a C library that takes a leading zero for octal. A proxy is handed the host as it was
+// typed, so the address that was judged here is not always the one it connects to. No name is
+// refused with them: a top-level domain is not a number (RFC 3696), and a browser goes by the
+// same label.
+func numbered(host string) bool {
+	if _, err := netip.ParseAddr(host); err == nil {
+		return false
+	}
+	host = strings.TrimRight(host, ".")
+	last, digits := strings.ToLower(host[strings.LastIndexByte(host, '.')+1:]), "0123456789"
+	if hex, ok := strings.CutPrefix(last, "0x"); ok {
+		last, digits = "0"+hex, digits+"abcdef"
+	}
+	return last != "" && strings.Trim(last, digits) == ""
 }
 
 // judge refuses a host for any one of its addresses: which of them a connection ends up

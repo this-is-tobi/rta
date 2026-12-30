@@ -150,7 +150,7 @@ func (s source) client(ctx context.Context, req plugin.Request) (context.Context
 		Unanswered: func(asked string, err error) *view.Error {
 			err = noanswer.Cause(ctx, "", err)
 			said := redirect.Cause(asked, err)
-			if hint, input, blocked := unanswered.Blocked(sf, err); blocked {
+			if hint, input, blocked := unanswered.Blocked(sf, "ref", err); blocked {
 				return view.Errorf(codeBlocked, "reaching %s: %v", asked, said).WithHint(hint).WithInput(input)
 			}
 			verr := view.Errorf(codeRegistry, "reaching %s: %v", asked, said)
