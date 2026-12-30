@@ -28,6 +28,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/passkey"
 	"github.com/this-is-tobi/rta/internal/pathguard"
 	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -334,8 +335,7 @@ func askWhoReads(req plugin.Request) bool {
 // reports a yes. No is the default, the passphrase store a first write has
 // always made. Overridable in tests.
 var promptWhoReads = func() (key bool, err error) {
-	fmt.Fprintln(os.Stderr, newStoreNote())
-	answer, err := readAnswer("Lock it to a key file instead of a passphrase? [y/N] ")
+	answer, err := readAnswer(newStoreNote() + "\nLock it to a key file instead of a passphrase? [y/N] ")
 	switch strings.ToLower(strings.TrimSpace(answer)) {
 	case "y", "yes":
 		return true, err
@@ -349,6 +349,7 @@ var promptWhoReads = func() (key bool, err error) {
 // read and its first 64 bytes kept: stopping at the 64th left the rest of a
 // longer line for that prompt, which took it as the first answer.
 var readAnswer = func(prompt string) (string, error) {
+	defer shutdown.Prompting()()
 	fmt.Fprint(os.Stderr, charset.Shown(os.Getenv, prompt))
 	in, done := answerFrom()
 	defer done()

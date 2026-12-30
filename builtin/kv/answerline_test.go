@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/internal/shutdown"
 )
 
 // The first store's question reads its answer a byte at a time, so the
@@ -38,5 +40,32 @@ func TestTheFirstStoreQuestionReadsItsWholeLine(t *testing.T) {
 	}
 	if string(rest) != "next\n" {
 		t.Errorf("the prompt after the question would read %q, want only what was typed after the answer", rest)
+	}
+}
+
+// The read does not return for a ctrl-c, so the exit is not to wait for it: it was three
+// seconds of nothing at the first question a new store asks.
+func TestTheFirstStoreQuestionIsAnOpenPrompt(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	was, open := answerFrom, false
+	answerFrom = func() (*os.File, func()) {
+		open = shutdown.DeafPromptOpen()
+		return r, func() {}
+	}
+	t.Cleanup(func() { answerFrom = was; _ = r.Close() })
+	_, _ = w.WriteString("y\n")
+	_ = w.Close()
+
+	if _, err := readAnswer(""); err != nil {
+		t.Fatal(err)
+	}
+	if !open {
+		t.Error("the question is read with no prompt marked as open")
+	}
+	if shutdown.PromptOpen() {
+		t.Error("the prompt is still open after its answer")
 	}
 }
