@@ -174,6 +174,21 @@ func TestATilesActionOnTheProblemKeyIsNotOffered(t *testing.T) {
 	}
 }
 
+// Two tiles of one capability that ask about two things are told apart in the list too.
+func TestAnEntryForATileSaysWhatTheTileAsksAbout(t *testing.T) {
+	m := board(t, 80, 24, nil, troubled()[:2]...)
+	for i := range m.tiles {
+		if m.tiles[i].cap.ID == "sys.overview" {
+			m.tiles[i].cap.Inputs = []plugin.Field{{Name: "repo", Type: plugin.String}}
+			m.tiles[i].values = map[string]any{"repo": "acme/billing"}
+		}
+	}
+	entries := m.attentionCommands()
+	if len(entries) != 2 || entries[0].detail != "go to sys.overview repo acme/billing" || entries[1].detail != "go to agent.overview" {
+		t.Errorf("the entries are %q and %q", entries[0].detail, entries[len(entries)-1].detail)
+	}
+}
+
 // What is on the strip is in the command list on the dashboard, one entry each, after
 // the answer to a waiting call and before what the selected tile does, and enter on one
 // selects the tile and runs nothing.

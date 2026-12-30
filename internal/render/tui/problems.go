@@ -103,6 +103,9 @@ func (m Model) attentionCommands() []command {
 		}
 		t := m.tiles[it.tile]
 		key, name := rawKey(t), strings.TrimSpace(t.cap.ID+" "+t.profile)
+		if about := askedFor(t.cap, t.values); about != "" {
+			name += " " + about
+		}
 		detail := "go to " + name
 		if it.old {
 			detail += ", no longer current"
