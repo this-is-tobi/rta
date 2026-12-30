@@ -38,6 +38,14 @@ const longestSaid = 512
 // hold that is no input of c, the connection that was picked and the detail a page asks
 // for on its own, is no answer to a question c asks.
 func askedFor(c plugin.Capability, values map[string]any) string {
+	said, _ := askedOf(c, values)
+	return said
+}
+
+// askedOf is askedFor, and the path that is all of it, without the name of its input: the
+// `acme/billing` of `repo acme/billing`, which is a repository without the word. "" for
+// anything else: a number, a state or a namespace says little without what it is of.
+func askedOf(c plugin.Capability, values map[string]any) (all, path string) {
 	fields, _ := blocked(c, c.Inputs)
 	var placed, named []string
 	for _, f := range fields {
@@ -50,9 +58,13 @@ func askedFor(c plugin.Capability, values map[string]any) string {
 			placed = append(placed, said)
 		default:
 			named = append(named, f.Name+" "+said)
+			path = said
 		}
 	}
-	return strings.Join(append(placed, named...), " · ")
+	if len(placed)+len(named) != 1 || !strings.Contains(path, "/") {
+		path = ""
+	}
+	return strings.Join(append(placed, named...), " · "), path
 }
 
 // saidOf is what askedFor says of the value v of f, and "" for nothing.

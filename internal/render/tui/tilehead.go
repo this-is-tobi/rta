@@ -27,6 +27,8 @@ type tileHead struct {
 	// states nothing: two tiles of one capability about two repositories are the same
 	// panel twice without it, as two against two clusters are without their profile.
 	about string
+	// path is about without the name of its input, where that is a path (askedOf).
+	path string
 	// notes are what may be said on the right, the fullest first and "" where there
 	// is no other form, and least is what is said once the title has gone and the
 	// room is still short.
@@ -50,8 +52,8 @@ type tileHead struct {
 // nothing any tool says.
 func (t tile) head(now time.Time) tileHead {
 	r := t.reading()
-	h := tileHead{grade: r.grade, title: oneLine(textclean.Terminal(t.cap.Title)), id: t.cap.ID, profile: textclean.Terminal(t.profile),
-		about: askedFor(t.cap, t.values)}
+	h := tileHead{grade: r.grade, title: oneLine(textclean.Terminal(t.cap.Title)), id: t.cap.ID, profile: textclean.Terminal(t.profile)}
+	h.about, h.path = askedOf(t.cap, t.values)
 	switch n := waitingCalls(t.view); {
 	case t.kept != nil:
 		h.notes, h.least = t.kept.says(now)
@@ -109,13 +111,20 @@ const (
 // the grade as well, which the dot and the colour of the border still say. The state of the
 // tile has no other place, and is said as far as it is on a tile about nothing: rows from
 // an hour ago look like the rows of now. What the tile is about is cut where it is long, and
-// is not said at all in less room than that.
+// is not said at all in less room than that. A repository is said without the word `repo`
+// first, and then from its end, for as long as its last part is whole: the panels of a row
+// are a cell apart in width, and one had a title where its neighbour had the word.
 func (h tileHead) fit(width int) panelHead {
-	if head, said := h.fitAbout(width); said {
-		h.about = ""
-		if h.verdict || h.fit(width).Right == head.Right {
-			return head
+	if h.about != "" {
+		plain := h
+		plain.about = ""
+		without := plain.fit(width)
+		for _, cells := range h.aboutCells() {
+			if head, said := h.fitAbout(width, cells); said && (h.verdict || head.Right == without.Right) {
+				return head
+			}
 		}
+		return without
 	}
 	head := panelHead{Title: h.title, ID: h.id, Note: h.profile, Dot: h.grade}
 	if h.title == "" {
@@ -186,13 +195,10 @@ func (h tileHead) fit(width int) panelHead {
 	return say("")
 }
 
-// fitAbout is fit for a head that has room for what the tile is about, whole or as far as
-// aboutEnd, and false for one that has not or whose tile is about nothing in particular.
-func (h tileHead) fitAbout(width int) (panelHead, bool) {
-	if h.about == "" {
-		return panelHead{}, false
-	}
-	id := measure.Width(h.id) + 2 + min(measure.Width(h.about), aboutEnd)
+// fitAbout is fit for a head that has room for about cells at least of what the tile is
+// about, and false for one that has not.
+func (h tileHead) fitAbout(width, about int) (panelHead, bool) {
+	id := measure.Width(h.id) + 2 + about
 	if h.grade != gradeNone {
 		id += 2
 	}
@@ -205,7 +211,7 @@ func (h tileHead) fitAbout(width int) (panelHead, bool) {
 		if !drawn || room < cells {
 			return false
 		}
-		head.About = aboutIn(h.about, room-cells+min(measure.Width(h.about), aboutEnd))
+		head.About = h.aboutIn(room - cells + about)
 		if head.Right = note; h.verdict && note != "" {
 			head.RightGrade = h.grade
 		}
@@ -229,6 +235,32 @@ func (h tileHead) fitAbout(width int) (panelHead, bool) {
 		}
 	}
 	return head, (h.least == "" || h.verdict) && says("", id)
+}
+
+// aboutCells is the fewest cells that what the tile is about is said in: all of it where
+// it is short, and where there is no room for that the last part of a path, which a long
+// one has from the start.
+func (h tileHead) aboutCells() []int {
+	about := cmp.Or(h.path, h.about)
+	cells := measure.Width(about)
+	at := strings.LastIndex(strings.TrimRight(about, "/"), "/")
+	if at < 0 {
+		return []int{min(cells, aboutEnd)}
+	}
+	last := min(1+measure.Width(about[at:]), aboutEnd)
+	if cells > aboutEnd {
+		return []int{last}
+	}
+	return []int{cells, last}
+}
+
+// aboutIn is what the tile is about in room cells: whole, or without the name of its
+// input, or the end of that.
+func (h tileHead) aboutIn(room int) string {
+	if h.path == "" || measure.Width(h.about) <= room {
+		return aboutIn(h.about, room)
+	}
+	return aboutIn(h.path, room)
 }
 
 // aboutIn is about in room cells. One that names something by its path, a repository or a
