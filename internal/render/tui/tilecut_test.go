@@ -226,7 +226,7 @@ func TestATileSaysOnceHowManyRowsItIsMissing(t *testing.T) {
 			}
 			cut, last := len(whole) > height-2, inside[len(inside)-1]
 			// With one line for all of it, the count is at the end of the first row.
-			said := strings.HasPrefix(last, "… ") || height == tileMinHeight && strings.HasPrefix(last, "deploy-00  … ")
+			said := strings.HasPrefix(last, "… ") || height == tileMinHeight && strings.HasPrefix(last, "deploy-00  ok  … ")
 			if cut != said {
 				t.Errorf("%s, %d lines tall, is cut %v and ends with %q", name, height, cut, last)
 			}

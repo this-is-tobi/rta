@@ -255,21 +255,30 @@ func TestAColumnATileCanDoWithoutTakesNothingFromTheTitle(t *testing.T) {
 	}
 }
 
-// "open" down a list of open notes is not a thing to glance at: a column that
-// holds the same in every row of several is left off a tile, unnamed, and a page
-// keeps it. A lone row is not "the same as the others", so it keeps its columns.
-func TestAColumnTheSameInEveryRowIsLeftOffATileButNotAPage(t *testing.T) {
+// "open" down a list of open notes tells no row from another, so a column that holds
+// the same in every row of several is the first thing a tile goes without, unnamed:
+// it is on one that has the room for it whole beside every other column whole, and
+// takes no cell from any of them. A page keeps it whatever the width, and a lone row
+// is not "the same as the others", so it keeps its columns.
+func TestAColumnTheSameInEveryRowTakesOnlyTheRoomATileHasToSpare(t *testing.T) {
 	tbl := view.Table{Columns: []view.Column{{Name: "Note"}, {Name: "State"}, {Name: "Owner"}}}
 	tbl.Add(view.Plain("call the dentist"), view.Plain("open"), view.Plain("ada"))
 	tbl.Add(view.Plain("write the notes"), view.Plain("open"), view.Plain("grace"))
 	tbl.Add(view.Plain("file the report"), view.Plain("open"), view.Plain("ada"))
-	for _, width := range []int{24, 32, 40, 60, 100} {
+	whole := len("call the dentist") + columnGap + len("State") + columnGap + len("Owner")
+	for width := 20; width <= 100; width++ {
 		tile := strings.Join(drawTile(t, tbl, tileOpts(width)), "\n")
-		if strings.Contains(tile, "STATE") || strings.Contains(tile, "open") || strings.Contains(tile, "hidden") {
-			t.Errorf("%d cells: the column that says the same in every row is on the tile, or named:\n%s", width, tile)
+		if got, want := strings.Contains(tile, "STATE") && strings.Contains(tile, "open"), width >= whole; got != want {
+			t.Errorf("%d cells: the column that says the same in every row is on the tile %v, want %v:\n%s", width, got, want, tile)
+		}
+		if strings.Contains(tile, "hidden") {
+			t.Errorf("%d cells: the tile names what it left off:\n%s", width, tile)
 		}
 		if !strings.Contains(tile, "NOTE") {
 			t.Errorf("%d cells: the title is gone:\n%s", width, tile)
+		}
+		if width >= whole && !strings.Contains(tile, "call the dentist") {
+			t.Errorf("%d cells: the column took cells from the title:\n%s", width, tile)
 		}
 		page := tileOpts(width)
 		page.Tile = false
@@ -280,6 +289,85 @@ func TestAColumnTheSameInEveryRowIsLeftOffATileButNotAPage(t *testing.T) {
 	tbl.Rows = tbl.Rows[:1]
 	if out := strings.Join(drawTile(t, tbl, tileOpts(60)), "\n"); !strings.Contains(out, "STATE") {
 		t.Errorf("a lone row lost a column for being like its neighbours, which it has none of:\n%s", out)
+	}
+}
+
+// databases is a list of clusters that are all well: what it is opened for, whether
+// they are, is the same word in every row.
+func databases() view.Table {
+	t := view.Table{Columns: []view.Column{
+		{Name: "Namespace"},
+		{Name: "Cluster", Role: view.RoleTitle},
+		{Name: "Status", Kind: view.KindStatus},
+		{Name: "Backup"},
+		{Name: "Ready"},
+		{Name: "Primary"},
+		{Name: "Phase", Priority: 1},
+	}}
+	for _, name := range []string{"orders", "billing", "search"} {
+		t.Add(view.Plain("team-"+name), view.Plain(name+"-db"), view.Plain("ok"), view.Plain("7h ago"),
+			view.Plain("2/2"), view.Plain(name+"-db-1"), view.Plain("healthy"))
+	}
+	return t
+}
+
+// A panel of databases that are all well says so where it has the room: with those
+// columns off it whatever its width, forty empty cells stood beside three names and
+// nothing said that they were backed up. What grades comes back first, the plain ones
+// after it in the order a tile keeps them, and the one the table can do without does
+// not: it has two reasons to be off.
+func TestATileWithRoomSaysThatEveryRowIsWell(t *testing.T) {
+	tbl := databases()
+	names := len("team-billing") + columnGap + len("billing-db") + columnGap + len("billing-db-1")
+	status := names + columnGap + len("Status")
+	backup := status + columnGap + len("Backup")
+	ready := backup + columnGap + len("Ready")
+	for _, tc := range []struct {
+		width int
+		want  []string
+	}{
+		{names, []string{"Namespace", "Cluster", "Primary"}},
+		{status - 1, []string{"Namespace", "Cluster", "Primary"}},
+		{status, []string{"Namespace", "Cluster", "Status", "Primary"}},
+		{backup - 1, []string{"Namespace", "Cluster", "Status", "Primary"}},
+		{backup, []string{"Namespace", "Cluster", "Status", "Backup", "Primary"}},
+		{ready, []string{"Namespace", "Cluster", "Status", "Backup", "Ready", "Primary"}},
+		{200, []string{"Namespace", "Cluster", "Status", "Backup", "Ready", "Primary"}},
+		{0, []string{"Namespace", "Cluster", "Status", "Backup", "Ready", "Primary"}},
+	} {
+		plan := Fit(tbl, tileOpts(tc.width))
+		if got := namesOf(tbl, plan); !slices.Equal(got, tc.want) {
+			t.Errorf("%d cells shows %v, want %v", tc.width, got, tc.want)
+		}
+		if len(plan.Hidden) > 0 {
+			t.Errorf("%d cells names what it left off: %v", tc.width, plan.Hidden)
+		}
+	}
+}
+
+// The bar beside a usage is not given up for a column that says nothing new, and a
+// wider tile never shows fewer columns for having drawn the bars.
+func TestAColumnTheSameInEveryRowCostsATileNoBar(t *testing.T) {
+	tbl := view.Table{Columns: []view.Column{{Name: "Node"}, {Name: "CPU", Kind: view.KindUsage}, {Name: "OS"}}}
+	for i, cpu := range []string{"41%", "72%", "18%"} {
+		tbl.Add(view.Plain(fmt.Sprintf("node-%d", i)), view.Plain(cpu), view.Plain("v1"))
+	}
+	bars, shown := false, 0
+	for width := 10; width <= 80; width++ {
+		plan := Fit(tbl, tileOpts(width))
+		if bars && !plan.Bars {
+			t.Errorf("%d cells: the bars a narrower tile has are gone", width)
+		}
+		if len(plan.Cols) < shown {
+			t.Errorf("%d cells shows %v, fewer than a narrower tile", width, namesOf(tbl, plan))
+		}
+		if slices.Contains(namesOf(tbl, plan), "OS") && !plan.Bars {
+			t.Errorf("%d cells: the column is there and the bars are not", width)
+		}
+		bars, shown = plan.Bars, len(plan.Cols)
+	}
+	if !bars || shown != 3 {
+		t.Errorf("80 cells has bars %v and %d columns, want them and all three", bars, shown)
 	}
 }
 
