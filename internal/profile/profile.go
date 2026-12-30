@@ -437,6 +437,9 @@ func checkPin(key string, inst Installed) *view.Error {
 // is a statement, and running somewhere else instead is the wrong answer
 // delivered confidently.
 //
+// And so does a profile the config does not have (Gone), which says nothing about any
+// plugin and is not one that is silent: nobody can say what it covered.
+//
 // A reference, not only a name — `staging/analytics` as well as `staging` —
 // split the way Lookup splits it. A switch is always a bare name (`rta use`
 // refuses an instance), but the TUI's picker offers the refs a call would
@@ -451,7 +454,10 @@ func Ambient(cfg config.Config, c plugin.Capability, ref string, inst Installed)
 		return "", config.Connection{}, nil
 	}
 	p, known := cfg.Profiles[config.RefName(ref)]
-	if !known || !p.Covers(plugin.Namespace(c.ID)) {
+	if !known {
+		return "", config.Connection{}, Gone(cfg, config.RefName(ref))
+	}
+	if !p.Covers(plugin.Namespace(c.ID)) {
 		return "", config.Connection{}, nil
 	}
 	conn, verr := Lookup(cfg, c, ref, inst)
@@ -459,6 +465,32 @@ func Ambient(cfg config.Config, c plugin.Capability, ref string, inst Installed)
 		return "", config.Connection{}, verr
 	}
 	return ref, conn, nil
+}
+
+// Gone is the refusal of a call made while the profile called name is switched on and
+// the config has none of that name: renamed or taken out of the file by hand, or
+// switched on under another config file than this one. `rta profile rm` switches the one
+// it removes off, so nobody meant to be here.
+//
+// A refusal, where running on the base configuration would be one more place to be
+// wrong about: `rta use` goes on saying that the profile is on.
+func Gone(cfg config.Config, name string) *view.Error {
+	hint := "`rta use --off` switches it off"
+	if listed := Listed(cfg); listed != "" {
+		hint += ", `rta use <profile>` switches to another — configured: " + listed
+	}
+	return view.Errorf("core.profile.unknown", "%s is switched on, and the config has no profile of that name",
+		plugin.ListedName(name)).WithHint(hint)
+}
+
+// Listed is the names of the profiles the config has, for a sentence that offers them,
+// and "" where it has none.
+func Listed(cfg config.Config) string {
+	names := cfg.ProfileNames()
+	for i, n := range names {
+		names[i] = plugin.ListedName(n)
+	}
+	return strings.Join(names, ", ")
 }
 
 // originOf and capabilitiesOf read an Installed that may be nil, which is the

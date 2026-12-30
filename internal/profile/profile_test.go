@@ -201,6 +201,36 @@ profiles:
 	}
 }
 
+// A profile that is switched on and that the config does not have is not one that
+// says nothing about a plugin. It was read as that, so a profile renamed in the file
+// left every call running against the base configuration while `rta use` went on
+// saying it was on: a restart meant for staging went wherever kubectl pointed.
+func TestAmbientRefusesAProfileTheConfigDoesNotHave(t *testing.T) {
+	cfg := load(t, stagingPG)
+	reg := pgRegistry(t)
+
+	name, _, verr := Ambient(cfg, pgCap(), "stagin", reg)
+	if verr == nil || verr.Code != "core.profile.unknown" || name != "" {
+		t.Fatalf("Ambient = %q, %v, want core.profile.unknown", name, verr)
+	}
+	if !strings.Contains(verr.Message, "stagin is switched on") {
+		t.Errorf("the refusal does not say that the profile is the one switched on: %s", verr.Message)
+	}
+	for _, want := range []string{"`rta use --off`", "configured: staging"} {
+		if !strings.Contains(verr.Hint, want) {
+			t.Errorf("the hint does not say %q: %s", want, verr.Hint)
+		}
+	}
+	if _, _, verr := Ambient(config.Config{}, pgCap(), "stagin", reg); verr == nil || strings.Contains(verr.Hint, "configured:") {
+		t.Errorf("with no profile configured the refusal is %+v, want one that lists none", verr)
+	}
+
+	// A capability no profile can change runs as it does under any profile.
+	if name, _, verr := Ambient(cfg, plugin.Capability{ID: "sys.disk"}, "stagin", reg); verr != nil || name != "" {
+		t.Errorf("a capability no profile changes = %q, %v, want it left alone", name, verr)
+	}
+}
+
 // The refs the TUI's picker offers resolve through Ambient the way they do
 // through Lookup: `staging/analytics` is the analytics entry, silence for a
 // plugin the profile says nothing about, and the bare name over two labeled

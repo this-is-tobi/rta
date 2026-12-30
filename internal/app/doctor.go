@@ -835,7 +835,16 @@ func doctorLogins(reg *registry.Registry, add func(check, status, detail string)
 // Saying it here means an operator finds out before the call rather than
 // from it.
 func doctorProfiles(reg *registry.Registry, add func(check, status, detail string)) {
-	if cfg, err := config.Load(); err == nil && len(cfg.Profiles) > 0 {
+	cfg, err := config.Load()
+	// Ahead of the profiles there are, and with none configured too: it is why every
+	// command a profile could change is refused.
+	if active := profile.Active(); err == nil && active != "" {
+		if _, known := cfg.Profiles[active]; !known {
+			gone := profile.Gone(cfg, active)
+			add("profile", "warn", gone.Message+", so a command it could have changed is refused — "+gone.Hint)
+		}
+	}
+	if err == nil && len(cfg.Profiles) > 0 {
 		// The registry paired with what discovery refused to run — the view
 		// `rta profile list` and the TUI check against. The bare registry
 		// cannot tell a plugin that is not there from one that is there and
@@ -934,6 +943,9 @@ func doctorProfiles(reg *registry.Registry, add func(check, status, detail strin
 				add("profile", "info", sel.Active+" has lapsed — commands run against the "+
 					"base configuration, and agents may name any profile a grant covers")
 			default:
+				if _, known := cfg.Profiles[name]; !known {
+					break // said above
+				}
 				note := name + " is switched on with no deadline"
 				if left, deadline := sel.Left(now); deadline {
 					note = fmt.Sprintf("%s is switched on for another %s", name,

@@ -161,6 +161,8 @@ While a profile is on, every later command for a plugin it covers runs against i
 
 **The deadline is real.** `--for` overrides it (a length of time as everywhere else, in days too: `8h`, `1d`), a profile's own `ttl:` supplies it, and when it lapses everything falls back to the base configuration on its own. A deadline that depended on a process staying alive would not be a deadline.
 
+**A profile that is on and gone stops what it could have changed.** Rename the profile that is on in the file, take it out by hand, or run rta on another config file, and the name `rta use` keeps is of no profile any more. A command a profile can change is then refused, `core.profile.unknown`, and is not run against the base configuration: a restart you meant for staging would go wherever kubectl points. `rta use --off` switches it off, `rta use <profile>` switches to another, and `--no-profile` leaves it for one call. `rta use`, `rta profile list`, `rta doctor` and the dashboard's tiles say it as well. `rta profile rm` switches the profile it removes off by itself.
+
 ### Mark the ones you would rather not be in by accident
 
 A switch outlives the command that made it — that is the whole point of it — so the twentieth command afterwards runs against production with nothing but your memory saying so. Every environment that is on announces itself before the commands it can change, and giving one a colour makes it say so before every command, in that colour:
