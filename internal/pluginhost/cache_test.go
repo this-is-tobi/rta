@@ -201,12 +201,26 @@ func TestTheCacheRoundTripsHandlerPresence(t *testing.T) {
 func TestPruneKeepsTheDirectoryBounded(t *testing.T) {
 	dir := t.TempDir()
 	for i := 0; i < cacheEntries+20; i++ {
-		name := filepath.Join(dir, string(rune('a'+i%26))+string(rune('a'+i/26))+".pb")
+		name := filepath.Join(dir, fmt.Sprintf("%064x.pb", i))
 		if err := os.WriteFile(name, []byte{1}, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// Older than them all, and no declaration: the directory can be a link to another place.
+	theirs, old := filepath.Join(dir, "thesis.pb"), time.Now().Add(-time.Hour)
+	if err := os.WriteFile(theirs, []byte{1}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(theirs, old, old); err != nil {
+		t.Fatal(err)
+	}
 	pruneCache(dir)
+	if _, err := os.Stat(theirs); err != nil {
+		t.Errorf("a file rta did not write went with its own: %v", err)
+	}
+	if err := os.Remove(theirs); err != nil {
+		t.Fatal(err)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)

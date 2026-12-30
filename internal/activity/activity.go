@@ -24,6 +24,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -442,9 +443,14 @@ func Prune(dataDir string, r Retention, now time.Time) error {
 	return nil
 }
 
+// stateName is what the hooks call a state file and the lock beside it: the
+// client, and a digest of the session or of the plan it is about.
+var stateName = regexp.MustCompile(`^[a-z0-9-]+-[0-9a-f]{16}\.json(\.lock)?$`)
+
 // pruneStates removes the state files, and the locks beside them, last
-// written before cutoff. Only regular files: a link or a directory here is
-// nothing the hooks wrote, and is left as it is.
+// written before cutoff. Only regular files, and by their names: a link, a
+// directory or another name here is nothing the hooks wrote, and is left as
+// it is.
 func pruneStates(dataDir string, cutoff time.Time) error {
 	entries, err := os.ReadDir(StateDir(dataDir))
 	if errors.Is(err, os.ErrNotExist) {
@@ -454,7 +460,7 @@ func pruneStates(dataDir string, cutoff time.Time) error {
 		return err
 	}
 	for _, entry := range entries {
-		if !entry.Type().IsRegular() {
+		if !entry.Type().IsRegular() || !stateName.MatchString(atomicfile.NameFor(entry.Name())) {
 			continue
 		}
 		info, err := entry.Info()
