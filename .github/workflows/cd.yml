@@ -123,20 +123,28 @@ jobs:
         VERSION=${{ needs.release.outputs.version }}
         COMMIT=${{ github.sha }}
 
-  # **The full image does not ship from here.** It is the batteries-included
-  # image, published beside the narrow one rather than instead of it — two
-  # images because the narrowness is a security property (docs/30-boundary/20-mcp.md's
-  # "the image is the plugin allowlist"), so the one carrying every plugin and
-  # every tool is a deliberate second choice, not an upgrade of the first. See
-  # Dockerfile.full for the whole argument.
+  # The batteries-included image, published beside the narrow one rather than
+  # instead of it — two images because the narrowness is a security property
+  # (docs/30-boundary/20-mcp.md's "the image is the plugin allowlist"), so the
+  # one carrying every plugin and every tool is a deliberate second choice, not
+  # an upgrade of the first. See Dockerfile.full for the whole argument.
   #
-  # And it does not ship at release time on purpose: the plugins in it are
-  # rebuilt against a new rta by rta-plugins within the hour, the index
-  # moves, and bump-plugins.yml opens the pull request that pins the image to
-  # it. docker-full.yml publishes when that merges — Dockerfile.full changed
-  # on main — so the full image for a release appears once, after its plugins
-  # caught up, rather than twice with the old plugins first. `rta-full:latest`
-  # follows `rta:latest` by that route, one merge behind.
+  # It ships with the plugins the index holds today, built against an older rta,
+  # which is what anybody has who upgrades rta and not their plugins. It used to
+  # wait until every plugin was rebuilt against the new release, so a release
+  # that changed nothing for them cost twenty plugin releases to get this image
+  # out. It needs `docker` because it takes the release's binary from that image.
+  docker-full:
+    name: Release full Docker image
+    needs: [release, docker]
+    uses: ./.github/workflows/docker-full.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      version: ${{ needs.release.outputs.version }}
 
   # Same reasoning as attest-binaries, against the pushed image digest
   # instead of a release asset — see attest-docker.yml's own notes for why
@@ -157,12 +165,11 @@ jobs:
       SBOM: true
       SIGN: true
 
-  # The full image's attestations moved with it, into docker-full.yml — it
-  # needs them if anything more than the narrow one does, carrying eleven
-  # plugin binaries and a package manager's worth of tools, so "which build
-  # produced this, and what is in it" is a longer answer somebody is more
-  # likely to want. A push from there is attested exactly as a push from here
-  # was; what changed is who decides when it happens.
+  # The full image is attested in docker-full.yml, which publishes it on a
+  # plugin bump too — it needs that if anything more than the narrow one does,
+  # carrying every plugin and a package manager's worth of tools, so "which
+  # build produced this, and what is in it" is a longer answer somebody is more
+  # likely to want.
 
   # The chart ships on its own version stream, not the app's. Its unit of
   # change is a different thing: a values default, a template fix or a new
