@@ -3,10 +3,13 @@ package app
 import (
 	"context"
 	"fmt"
+	"runtime/debug"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 
+	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/render/cli"
@@ -35,7 +38,8 @@ import (
 //     warning on the page that the others still fill, with a non-zero exit so a
 //     script cannot take a partial answer for a whole one.
 //   - **Said on the page.** The sections are titled with the target, so what
-//     ran where is in the output and in a pipe.
+//     ran where is in the output and in a pipe. They are in the order the
+//     environment lists its targets, whichever answered first.
 //
 // Not for a call that typed a connection of its own (`--host`), which has said
 // where it goes, nor one that left the environment (`--no-profile`).
@@ -111,18 +115,10 @@ func typedWhatTargetsSet(p config.Profile, c plugin.Capability, ns string, value
 func runFanOut(ctx context.Context, cmd *cobra.Command, c plugin.Capability, values, piped map[string]any,
 	opts *globalOpts, renderOpts cli.Options, targets []string,
 ) error {
-	flag := cmd.Flags().Lookup("profile")
-	if flag == nil {
-		return nil
-	}
-	was := flag.Value.String()
-	defer func() { _ = flag.Value.Set(was) }()
-
 	page := view.Sections{}
 	failed := 0
-	for _, target := range targets {
-		_ = flag.Value.Set(target)
-		v, verr := runOnTarget(ctx, cmd, c, values, piped, opts)
+	for i, answer := range runOnTargets(ctx, cmd, c, values, piped, opts, targets) {
+		target, v, verr := targets[i], answer.view, answer.verr
 		if verr != nil {
 			failed++
 			w := *verr
@@ -164,15 +160,92 @@ func runFanOut(ctx context.Context, cmd *cobra.Command, c plugin.Capability, val
 	return judged(cmd, c, page.Items, refuse(cmd, partial, renderOpts), renderOpts)
 }
 
+// targetsAtOnce is how many targets of a fan-out are read at the same time: enough
+// that an environment's page takes about as long as its slowest target, and few
+// enough that one with thirty of them is not thirty port-forwards at once.
+const targetsAtOnce = 6
+
+// targetAnswer is what the call on one target came to.
+type targetAnswer struct {
+	view view.View
+	verr *view.Error
+}
+
+// runOnTargets is the call on each of targets, answered in their order.
+//
+// **At the same time, since nearly all of a target's time is waiting on it.** In turn,
+// six databases behind port-forwards took six times what one takes, and a target that
+// did not answer held up every one after it for as long as its timeout.
+//
+// **The first is connected before any other starts.** The targets of an environment are
+// mostly of one cluster, whose credential helper may have to ask the person to sign in:
+// six forwards opened together asked six times, where the first one's answer is what
+// the others find kept.
+//
+// **The store is opened for one target at a time.** Each opening derives a key, which
+// takes hundreds of megabytes on purpose, and six together would be six times that.
+//
+// **A panic is the caller's, once every other target has let go.** Left to the goroutine
+// it is in, it ends the program there and then, and a forward another target had open
+// stays open in a kubectl nobody is left to stop.
+func runOnTargets(ctx context.Context, cmd *cobra.Command, c plugin.Capability, values, piped map[string]any,
+	opts *globalOpts, targets []string,
+) []targetAnswer {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	reveal := oneAtATime(kv.RevealAs(plugin.SurfaceCLI))
+	answers := make([]targetAnswer, len(targets))
+	gate := make(chan struct{}, targetsAtOnce)
+	var wg sync.WaitGroup
+	var broke sync.Once
+	var broken string
+	for i, target := range targets {
+		gate <- struct{}{}
+		connected := make(chan struct{})
+		connect := sync.OnceFunc(func() { close(connected) })
+		wg.Go(func() {
+			defer func() {
+				if r := recover(); r != nil {
+					broke.Do(func() { broken = fmt.Sprintf("%s: %v\n\n%s", target, r, debug.Stack()) })
+					cancel()
+				}
+				connect()
+				<-gate
+			}()
+			answers[i].view, answers[i].verr = runOnTarget(ctx, cmd, target, c, values, piped, opts, reveal, connect)
+		})
+		if i == 0 {
+			<-connected
+		}
+	}
+	wg.Wait()
+	if broken != "" {
+		panic(broken)
+	}
+	return answers
+}
+
+// oneAtATime is read, with a call that comes during another made to wait for it.
+func oneAtATime(read func(string) (string, *view.Error)) func(string) (string, *view.Error) {
+	var mu sync.Mutex
+	return func(key string) (string, *view.Error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return read(key)
+	}
+}
+
 // runOnTarget is the single-target path of runCapability for a read: the
 // target's connection resolved, its forward opened for this call and closed
 // after it, then the run, which is runCapability's own (preparedRun, ranAs).
 // A refusal can come back with a view beside it, the answer a failure carried.
-func runOnTarget(ctx context.Context, cmd *cobra.Command, c plugin.Capability, values, piped map[string]any,
-	opts *globalOpts,
+// connected is called once the connection is resolved, or refused.
+func runOnTarget(ctx context.Context, cmd *cobra.Command, target string, c plugin.Capability, values, piped map[string]any,
+	opts *globalOpts, reveal func(string) (string, *view.Error), connected func(),
 ) (view.View, *view.Error) {
-	bound, closeTunnel, verr := resolveProfile(ctx, cmd, c, values, opts)
+	bound, closeTunnel, verr := resolveNamed(ctx, cmd, target, c, values, opts, reveal)
 	defer closeTunnel()
+	connected()
 	if verr != nil {
 		return nil, verr
 	}

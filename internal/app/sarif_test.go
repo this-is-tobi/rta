@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/registry"
@@ -15,13 +16,13 @@ import (
 
 // auditedRegistry has an audit of a site, which answers as the name of the site says, and
 // commands beside it whose answer is no report.
-func auditedRegistry(t *testing.T, ran *int) *registry.Registry {
+func auditedRegistry(t *testing.T, ran *atomic.Int32) *registry.Registry {
 	t.Helper()
 	host := plugin.Field{Name: "host", Type: plugin.String, Default: "localhost", Config: "host", Local: true, Help: "host"}
 	headers := findings.Group{ID: "headers", Title: "security headers"}
 	ref := findings.Reference{OWASP: findings.OWASPMisconfig, CWE: "CWE-319", Title: "Cleartext Transmission of Sensitive Information"}
 	audit := func(ctx context.Context, req plugin.Request) (view.View, error) {
-		*ran++
+		ran.Add(1)
 		site := req.String("host")
 		if site == "down.internal" {
 			return nil, view.Errorf("db.refused", "nothing listens on down.internal")
@@ -39,7 +40,7 @@ func auditedRegistry(t *testing.T, ran *int) *registry.Registry {
 		return r.Answer(r.Page(ctx, req, []findings.Group{headers}, view.KeyValue{Pairs: append(about, r.Grade()...)}), "db.audit.incomplete")
 	}
 	status := func(context.Context, plugin.Request) (view.View, error) {
-		*ran++
+		ran.Add(1)
 		return view.KeyValue{Pairs: []view.Pair{view.StatusLine("ok", "")}}, nil
 	}
 	reg := registry.New()
@@ -91,7 +92,7 @@ func sarifOf(t *testing.T, out string) sarifRun {
 // each finding whether or not the page was asked for, and the exit status is what it is in
 // any other format.
 func TestAnAuditIsWrittenAsSARIF(t *testing.T) {
-	var ran int
+	var ran atomic.Int32
 	out, errOut, err := run(t, auditedRegistry(t, &ran), "db", "audit", "--host", "up.internal", "-o", "sarif")
 	if err != nil || errOut != "" {
 		t.Fatalf("%v: %s", err, errOut)
@@ -119,7 +120,7 @@ func TestAnAuditIsWrittenAsSARIF(t *testing.T) {
 // error in words, since the format has a file for its answer and none for an error. One that
 // answered nothing writes nothing: a log with no results in it says that all is well.
 func TestAFailureIsSaidInTheLogOfWhatItAnswered(t *testing.T) {
-	var ran int
+	var ran atomic.Int32
 	out, errOut, err := run(t, auditedRegistry(t, &ran), "db", "audit", "--host", "partial.internal", "-o", "sarif")
 	if ExitCode(err) != 1 || !strings.Contains(errOut, "ERROR db.audit.incomplete") {
 		t.Errorf("exit %d: %s", ExitCode(err), errOut)
@@ -139,7 +140,7 @@ func TestAFailureIsSaidInTheLogOfWhatItAnswered(t *testing.T) {
 // An answer that is no report has no place in the format, and which it is shows only when
 // it is there: what has none is a mistake on the command line that says who has.
 func TestSARIFIsRefusedWhereTheAnswerIsNoReport(t *testing.T) {
-	var ran int
+	var ran atomic.Int32
 	reg := auditedRegistry(t, &ran)
 	out, errOut, err := run(t, reg, "db", "status", "-o", "sarif", "--fail-on", "fail")
 	ve := asCoded(t, err)
@@ -149,22 +150,22 @@ func TestSARIFIsRefusedWhereTheAnswerIsNoReport(t *testing.T) {
 	}
 	// What cannot be an audit is told so before it runs: a write, a command of rta's own,
 	// a group of commands.
-	ran = 0
+	ran.Store(0)
 	for _, args := range [][]string{{"db", "stop"}, {"doctor"}, {"db"}, {}} {
 		out, _, err := run(t, reg, append(slices.Clone(args), "-o", "sarif")...)
 		if err == nil || ExitCode(err) != 2 || out != "" || !strings.Contains(asCoded(t, err).Hint, "`rta db audit`") {
 			t.Errorf("rta %s -o sarif: exit %d, %v\n%s", strings.Join(args, " "), ExitCode(err), err, out)
 		}
 	}
-	if ran != 0 {
-		t.Errorf("%d of them ran", ran)
+	if ran.Load() != 0 {
+		t.Errorf("%d of them ran", ran.Load())
 	}
 }
 
 // With no audit there is nothing to name, and the refusal says so rather than end on a
 // colon.
 func TestSARIFIsRefusedWhereNoCommandHasIt(t *testing.T) {
-	var ran int
+	var ran atomic.Int32
 	_, _, err := run(t, gradedRegistry(t, &ran), "fleet", "name", "-o", "sarif")
 	if ve := asCoded(t, err); ve.Code != CodeUsage || strings.Contains(ve.Hint, "``") || strings.HasSuffix(strings.TrimSpace(ve.Hint), ":") {
 		t.Errorf("%+v", ve)
@@ -173,15 +174,15 @@ func TestSARIFIsRefusedWhereNoCommandHasIt(t *testing.T) {
 
 // Typed and never a default: every other command would be refused for it.
 func TestSARIFIsNoDefaultFormat(t *testing.T) {
-	var ran int
+	var ran atomic.Int32
 	_, _, err := runWith(t, auditedRegistry(t, &ran), "output: sarif\n", "db", "audit", "--host", "up.internal")
 	if ve := asCoded(t, err); ve.Code != CodeOutputInvalid {
 		t.Errorf("from the file: %+v", ve)
 	}
 	t.Setenv("RTA_OUTPUT", "sarif")
 	_, _, err = run(t, auditedRegistry(t, &ran), "db", "audit", "--host", "up.internal")
-	if ve := asCoded(t, err); ve.Code != CodeOutputInvalid || ran != 0 {
-		t.Errorf("from the environment, ran %d times: %+v", ran, ve)
+	if ve := asCoded(t, err); ve.Code != CodeOutputInvalid || ran.Load() != 0 {
+		t.Errorf("from the environment, ran %d times: %+v", ran.Load(), ve)
 	}
 	if out, _, err := run(t, auditedRegistry(t, &ran), "db", "audit", "--host", "up.internal", "-o", "sarif"); err != nil {
 		t.Errorf("typed over a default that is none: %v\n%s", err, out)
@@ -190,7 +191,7 @@ func TestSARIFIsNoDefaultFormat(t *testing.T) {
 
 // Offered where it can be answered, and named beside the others in a refusal of one.
 func TestSARIFIsOfferedOnAnAudit(t *testing.T) {
-	var ran int
+	var ran atomic.Int32
 	reg := auditedRegistry(t, &ran)
 	offered := func(args ...string) bool {
 		return slices.ContainsFunc(complete(t, reg, args...), func(l string) bool { return strings.HasPrefix(l, "sarif\t") })
@@ -233,7 +234,7 @@ func TestTheCommandsNamedForSARIFAreTheAudits(t *testing.T) {
 // An environment of several targets is one run, each finding at its target; and a target
 // that did not answer is a failure of the run and no word of the others.
 func TestSARIFOfAnEnvironmentIsOneRun(t *testing.T) {
-	var ran int
+	var ran atomic.Int32
 	reg := auditedRegistry(t, &ran)
 	out, errOut, err := runWith(t, reg, fanOutConfig, "db", "audit", "--profile", "shards", "-o", "sarif")
 	if err != nil {
@@ -258,7 +259,7 @@ func TestSARIFOfAnEnvironmentIsOneRun(t *testing.T) {
 // No target that answered is no log, for the reason a call that answered nothing writes
 // none.
 func TestSARIFOfNoTargetIsNoFile(t *testing.T) {
-	var ran int
+	var ran atomic.Int32
 	config := strings.ReplaceAll(fanOutConfig, "up.internal", "down.internal")
 	out, errOut, err := runWith(t, auditedRegistry(t, &ran), config, "db", "audit", "--profile", "mixed", "-o", "sarif")
 	if ExitCode(err) != 1 || out != "" || !strings.Contains(errOut, "nothing listens on down.internal") {

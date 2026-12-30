@@ -75,13 +75,23 @@ type boundProfile struct {
 func resolveProfile(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	caller map[string]any, opts *globalOpts,
 ) (boundProfile, func(), *view.Error) {
-	noop := func() {}
-	if !plugin.Profilable(c) {
-		return boundProfile{}, noop, nil
-	}
 	explicit := ""
 	if f := cmd.Flags().Lookup("profile"); f != nil {
 		explicit = strings.TrimSpace(f.Value.String())
+	}
+	return resolveNamed(ctx, cmd, explicit, c, caller, opts, kv.RevealAs(plugin.SurfaceCLI))
+}
+
+// resolveNamed is resolveProfile for the environment called explicit, "" for the one
+// that is on, whatever the command's own flag says: a fan-out resolves several for one
+// command line, at the same time, and a flag holds one. reveal reads an entry of the
+// store.
+func resolveNamed(ctx context.Context, cmd *cobra.Command, explicit string, c plugin.Capability,
+	caller map[string]any, opts *globalOpts, reveal func(string) (string, *view.Error),
+) (boundProfile, func(), *view.Error) {
+	noop := func() {}
+	if !plugin.Profilable(c) {
+		return boundProfile{}, noop, nil
 	}
 	// Two answers to which environment, and no ranking a reader of the command
 	// could use without looking it up: refused, as a connection typed beside
@@ -173,7 +183,7 @@ func resolveProfile(ctx context.Context, cmd *cobra.Command, c plugin.Capability
 	// keystroke and has no business knowing an encrypted store exists. It is
 	// told the caller is the CLI, so what it refuses with is the person's own
 	// command to run and not a request to ask somebody else.
-	filled, verr := profile.Fill(ctx, name, conn, c, caller, os.LookupEnv, kv.RevealAs(plugin.SurfaceCLI))
+	filled, verr := profile.Fill(ctx, name, conn, c, caller, os.LookupEnv, reveal)
 	if verr != nil {
 		// noop, never nil: the caller defers this before checking the error,
 		// so a nil here is a segfault on the *failure* path — which is the

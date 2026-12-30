@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/registry"
@@ -15,7 +16,7 @@ import (
 
 // gradedRegistry has a listing that answers as its one argument says, and one that
 // carries no grade.
-func gradedRegistry(t *testing.T, ran *int) *registry.Registry {
+func gradedRegistry(t *testing.T, ran *atomic.Int32) *registry.Registry {
 	t.Helper()
 	list := func(state string) (view.View, error) {
 		tbl := view.Table{Columns: []view.Column{{Name: "Host"}, {Name: "Status", Kind: view.KindStatus}, {Name: "Note"}}}
@@ -54,18 +55,18 @@ func gradedRegistry(t *testing.T, ran *int) *registry.Registry {
 		{ID: "fleet.host.list", Summary: "list the hosts", Safety: plugin.Read,
 			Inputs: []plugin.Field{state, {Name: "limit", Type: plugin.Int, Default: 1, Min: 1, Max: 50, Help: "how many"}},
 			Run: func(_ context.Context, req plugin.Request) (view.View, error) {
-				*ran++
+				ran.Add(1)
 				return list(req.String("state"))
 			}},
 		{ID: "fleet.name", Summary: "name a host", Safety: plugin.Read,
 			Run: func(context.Context, plugin.Request) (view.View, error) {
-				*ran++
+				ran.Add(1)
 				return view.Text{Body: "failed-alpha"}, nil
 			}},
 		{ID: "fleet.host.drain", Summary: "drain the hosts", Safety: plugin.Write, Inputs: []plugin.Field{state},
 			Run: func(_ context.Context, req plugin.Request) (view.View, error) {
 				if !req.DryRun {
-					*ran++
+					ran.Add(1)
 				}
 				return list(req.String("state"))
 			}},
@@ -94,7 +95,7 @@ func TestFailOnMakesWhatAnAnswerFoundItsExitStatus(t *testing.T) {
 		{"nothing", "fail", 1, codeUngraded, ""},
 	} {
 		t.Run(c.state+" on "+c.grade, func(t *testing.T) {
-			var ran int
+			var ran atomic.Int32
 			plain, _, _ := run(t, gradedRegistry(t, &ran), "fleet", "host", "list", c.state)
 			out, errOut, err := run(t, gradedRegistry(t, &ran), "fleet", "host", "list", c.state, "--fail-on", c.grade)
 			if got := ExitCode(err); got != c.exit {
@@ -106,8 +107,8 @@ func TestFailOnMakesWhatAnAnswerFoundItsExitStatus(t *testing.T) {
 			if !strings.Contains(errOut, c.code) || !strings.Contains(errOut, c.says) || c.exit == 0 && errOut != "" {
 				t.Errorf("standard error is %q, want %s and %q", errOut, c.code, c.says)
 			}
-			if ran != 2 {
-				t.Errorf("ran %d times in two calls", ran)
+			if ran.Load() != 2 {
+				t.Errorf("ran %d times in two calls", ran.Load())
 			}
 		})
 	}
@@ -116,7 +117,7 @@ func TestFailOnMakesWhatAnAnswerFoundItsExitStatus(t *testing.T) {
 // An answer that nothing grades cannot tell good from bad, so asking it to fail is an
 // error and never a pass, on a write as on a read.
 func TestFailOnRefusesAnAnswerNothingGrades(t *testing.T) {
-	var ran int
+	var ran atomic.Int32
 	out, errOut, err := run(t, gradedRegistry(t, &ran), "fleet", "name", "--fail-on", "fail")
 	if ExitCode(err) != 1 || !strings.Contains(errOut, codeUngraded) || !strings.Contains(out, "failed-alpha") {
 		t.Errorf("exit %d\n%s\n%s", ExitCode(err), out, errOut)
@@ -126,7 +127,7 @@ func TestFailOnRefusesAnAnswerNothingGrades(t *testing.T) {
 // What a check could not make is said as it is without the flag, and what was found is
 // said beside it: never 0, and 4 where something reached the grade.
 func TestFailOnStandsBesideACheckThatCouldNotBeMade(t *testing.T) {
-	var ran int
+	var ran atomic.Int32
 	for state, want := range map[string]int{"incomplete": 1, "incomplete and failing": 4} {
 		out, errOut, err := run(t, gradedRegistry(t, &ran), "fleet", "host", "list", state, "--fail-on", "fail")
 		if got := ExitCode(err); got != want {
@@ -144,7 +145,7 @@ func TestFailOnStandsBesideACheckThatCouldNotBeMade(t *testing.T) {
 // What is hidden is not what is right: a status left out by --columns counts, and the
 // answer is still the narrow one that was asked for.
 func TestFailOnCountsAColumnThatIsNotShown(t *testing.T) {
-	var ran int
+	var ran atomic.Int32
 	out, _, err := run(t, gradedRegistry(t, &ran), "fleet", "host", "list", "failing", "--columns", "host", "--fail-on", "fail")
 	if ExitCode(err) != 4 || strings.Contains(out, "NotReady") {
 		t.Errorf("exit %d:\n%s", ExitCode(err), out)
@@ -154,7 +155,7 @@ func TestFailOnCountsAColumnThatIsNotShown(t *testing.T) {
 // A listing cut to a limit nobody typed may leave out what is wrong. One that was typed
 // is the rows the person means: `--limit 1` asks of the last run.
 func TestFailOnPassesACutListOnlyWhereTheLimitWasTyped(t *testing.T) {
-	var ran int
+	var ran atomic.Int32
 	_, errOut, err := run(t, gradedRegistry(t, &ran), "fleet", "host", "list", "cut", "--limit", "1", "--fail-on", "fail")
 	if err != nil {
 		t.Errorf("exit %d: %s", ExitCode(err), errOut)
@@ -167,17 +168,17 @@ func TestFailOnPassesACutListOnlyWhereTheLimitWasTyped(t *testing.T) {
 
 // What a change would do is judged as it is drawn, and --dry-run still changes nothing.
 func TestFailOnJudgesADryRunAsItIsDrawn(t *testing.T) {
-	var ran int
+	var ran atomic.Int32
 	_, _, err := run(t, gradedRegistry(t, &ran), "fleet", "host", "drain", "failing", "--dry-run", "--fail-on", "fail")
-	if ExitCode(err) != 4 || ran != 0 {
-		t.Errorf("exit %d, and ran %d times", ExitCode(err), ran)
+	if ExitCode(err) != 4 || ran.Load() != 0 {
+		t.Errorf("exit %d, and ran %d times", ExitCode(err), ran.Load())
 	}
 }
 
 // In every format, and in the format the answer is in on standard error.
 func TestFailOnIsTheSameInEveryFormat(t *testing.T) {
 	for _, format := range []string{"pretty", "json", "yaml", "csv", "md"} {
-		var ran int
+		var ran atomic.Int32
 		out, errOut, err := run(t, gradedRegistry(t, &ran), "fleet", "host", "list", "failing", "--fail-on", "warn", "-o", format)
 		if ExitCode(err) != 4 || !strings.Contains(out, "gamma") || !strings.Contains(errOut, codeFound) {
 			t.Errorf("-o %s: exit %d\n%s\n%s", format, ExitCode(err), out, errOut)
@@ -225,7 +226,7 @@ func TestFailOnJudgesEveryTargetOfAnEnvironment(t *testing.T) {
 // Two words and no other: anything else is a mistake on the command line, said before
 // anything runs, in the words of a value refused.
 func TestFailOnTakesTwoWords(t *testing.T) {
-	var ran int
+	var ran atomic.Int32
 	for _, args := range [][]string{{"--fail-on", "error"}, {"--fail-on="}, {"--fail-on", "FAIL"}, {"--fail-on", "-o"}} {
 		_, errOut, err := run(t, gradedRegistry(t, &ran), append([]string{"fleet", "host", "list", "well"}, args...)...)
 		if ExitCode(err) != 2 || !strings.Contains(errOut+err.Error(), "takes warn or fail for --fail-on") {
@@ -236,8 +237,8 @@ func TestFailOnTakesTwoWords(t *testing.T) {
 	if ve := asCoded(t, err); ExitCode(err) != 2 || !strings.Contains(ve.Hint, "warn, fail") {
 		t.Errorf("with nothing after it: exit %d, %+v", ExitCode(err), ve)
 	}
-	if ran != 0 {
-		t.Errorf("ran %d times on a command line that is wrong", ran)
+	if ran.Load() != 0 {
+		t.Errorf("ran %d times on a command line that is wrong", ran.Load())
 	}
 	got := complete(t, gradedRegistry(t, &ran), "fleet", "host", "list", "--fail-on", "")
 	if len(got) != 2 || !strings.HasPrefix(got[0], "warn\t") || !strings.HasPrefix(got[1], "fail\t") {
@@ -261,7 +262,7 @@ func TestFailOnIsTheCommandLinesAlone(t *testing.T) {
 	if !slices.Contains(plugin.ReservedInputs(), "fail-on") {
 		t.Error("fail-on is not reserved")
 	}
-	var ran int
+	var ran atomic.Int32
 	reg := gradedRegistry(t, &ran)
 	for _, args := range [][]string{{"doctor"}, {"explain"}, {"plugin", "list"}} {
 		if _, _, err := run(t, reg, append(args, "--fail-on", "fail")...); ExitCode(err) != 2 {
