@@ -183,6 +183,13 @@ func installView(rep plugindist.Report, dryRun bool) view.View {
 		pairs = append(pairs, view.Pair{Key: "credentials",
 			Value: strings.Join(creds, ", ") +
 				" — from the environment or a profile's `secrets:`, never the config file"})
+		// Beside the variable, since the program is signed in already on most machines
+		// this plugin is put on, and the variable alone has its reader make a token.
+		if program, input := plugin.LoginProgram(rep.Name); program != "" &&
+			slices.Contains(creds, "$"+plugin.LocalEnvVar(rep.Name, input)) {
+			pairs = append(pairs, view.Pair{Key: "or a login",
+				Value: "`rta login " + rep.Name + "` has your own calls act with the login " + program + " holds, and asks before it does"})
+		}
 	}
 	return view.KeyValue{Pairs: pairs}
 }
