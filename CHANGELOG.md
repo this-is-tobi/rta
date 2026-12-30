@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.95.0](https://github.com/this-is-tobi/rta/compare/v0.94.0...v0.95.0) (2026-12-30)
+
+
+### Features
+
+* **cli:** a command that takes a while says that it is still running ([cf7f66b](https://github.com/this-is-tobi/rta/commit/cf7f66b69bb485faaba0dc1158645bc031b3df3a))
+* **cli:** installing and upgrading plugins says that it is still running ([caf2aaa](https://github.com/this-is-tobi/rta/commit/caf2aaa6c4509bec4bbafd58fbc21f6f2b52b509))
+
+
+### Bug Fixes
+
+* **cli:** a read stopped with ctrl-c says cancelled ([63dc06b](https://github.com/this-is-tobi/rta/commit/63dc06bb7fa116c3f1ae5be2dd1d67d405994f70))
+* **cli:** a target that ctrl-c stopped is said to be stopped, not failed ([7522efa](https://github.com/this-is-tobi/rta/commit/7522efa79969072a1a436a0180a5202721f0dea7))
+* **http:** an address that a proxy may read as another one is refused ([5b3b914](https://github.com/this-is-tobi/rta/commit/5b3b914f40db813442aa2a4c420f3d3f5c3b88aa))
+* **http:** what a server says is quoted in a refusal, and no more of it than a line ([67e8b34](https://github.com/this-is-tobi/rta/commit/67e8b34db5dfae3b74f1e2fd98ba8702226e3324))
+* **image:** a call closes its connections as it ends ([8d1acac](https://github.com/this-is-tobi/rta/commit/8d1acace9e55b2bb8800ed5a93186d9fee5bc623))
+* **image:** what an image says of itself stays on the line of its key ([cf3b9c3](https://github.com/this-is-tobi/rta/commit/cf3b9c3badabd2b6d861ce46b62f03e794b62715))
+* **kv:** ctrl-c at the question a new store asks is heard at once ([7767fe8](https://github.com/this-is-tobi/rta/commit/7767fe870bf28dbd540ae1d9b3408b166e7800b8))
+* **plugin:** a call's connections are closed ten seconds after its last request ([b70b78c](https://github.com/this-is-tobi/rta/commit/b70b78c0ef5797942c99e87a0b62b5e49e5bd082))
+* **plugin:** two first calls to one server both reach it ([a4cdb56](https://github.com/this-is-tobi/rta/commit/a4cdb5632329622e395b4edb432350a3331a0e57))
+* rta removes old files of its own, and only those ([d1c48e5](https://github.com/this-is-tobi/rta/commit/d1c48e5ee9e905548f5ad40c53789483e12577af))
+* **tui:** a slow tile does not open on what another build or login said ([22edd7d](https://github.com/this-is-tobi/rta/commit/22edd7d36ba02b8513a0516d573c4c95d874bcbc))
+
+
+### Performance Improvements
+
+* **cli:** a read of several targets asks them at the same time ([b05ce9d](https://github.com/this-is-tobi/rta/commit/b05ce9d46b7bed7c76413b04114b6cd2d3c793cd))
+
 ## [0.94.0](https://github.com/this-is-tobi/rta/compare/v0.93.0...v0.94.0) (2026-12-30)
 
 
