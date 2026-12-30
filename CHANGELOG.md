@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.93.0](https://github.com/this-is-tobi/rta/compare/v0.92.0...v0.93.0) (2026-12-30)
+
+
+### Features
+
+* **cli:** rta login says what a login gives, asks, and writes the line ([12c74d6](https://github.com/this-is-tobi/rta/commit/12c74d69c8b32a38e5a93592a660340e1079d4fb))
+* **cli:** rta logout takes back what rta login turned on ([1f68814](https://github.com/this-is-tobi/rta/commit/1f68814a6fc9234229eecbc297bb5cddc2198bae))
+* **config:** a logins block says which servers a plugin may use a login on ([a0d74c7](https://github.com/this-is-tobi/rta/commit/a0d74c74e335db8424131daaf1302b2922ba4dee))
+* **git:** enter on a branch opens its history ([f36b7df](https://github.com/this-is-tobi/rta/commit/f36b7df3f96b8dd5a0539940a133a7de8f53b55a))
+* **git:** git.log and git.diff take a range ([541a9a7](https://github.com/this-is-tobi/rta/commit/541a9a7e9917975cab5fa88be1db91a62a1e0a5c))
+* **login:** a person's call acts with the login they agreed to ([b5c786d](https://github.com/this-is-tobi/rta/commit/b5c786d1852a90b000f948ce8891074255850ffc))
+* **login:** ask gh and glab for the login they already hold ([db184e6](https://github.com/this-is-tobi/rta/commit/db184e6f4e7465971b691446f170c6d3fe3501cf))
+* **plugin:** a key can be for an optional flag, and leave an input with its page ([9000d8d](https://github.com/this-is-tobi/rta/commit/9000d8d512b6b65c7ba10404193b52e64e989b83))
+* **plugin:** argocd is one of the official plugins ([9899ea3](https://github.com/this-is-tobi/rta/commit/9899ea3036d63518ab7397b909ee439fb4e7a4c1))
+* **plugin:** the key | is the shell's, and no action of a plugin may bind it ([0937f98](https://github.com/this-is-tobi/rta/commit/0937f988b398b82e39d143af4477330440d9189f))
+* **profile:** login:gh and login:glab name a program's login as the credential ([da3e273](https://github.com/this-is-tobi/rta/commit/da3e27370c12d4c89a36e83912f3ceca87b489f7))
+* **tui:** what a key of a row opens stands beside its list ([9102df5](https://github.com/this-is-tobi/rta/commit/9102df519e1b733886950aa8649d5d7ad993068b))
+
+
+### Bug Fixes
+
+* **cli:** an exit waits for what the command left at work ([43416be](https://github.com/this-is-tobi/rta/commit/43416be93fba13614b0415b96aa2ae15edfc7053))
+* **cli:** explain says where a command is described ([d913fd9](https://github.com/this-is-tobi/rta/commit/d913fd9c80bb42606d01d90dbfa6633fa1d0d57e))
+* **cli:** the help of a command lists the flags of its connection apart ([fba7036](https://github.com/this-is-tobi/rta/commit/fba7036260269889edc037625f04f9849d48cf9e))
+* **git:** a name and the log of a path are read as git reads them ([4ae83b8](https://github.com/this-is-tobi/rta/commit/4ae83b80b346609b42b791074a1ab59308d68ab1))
+* **plugin:** a refusal for want of a credential names each place one can come from ([5265e14](https://github.com/this-is-tobi/rta/commit/5265e1430b3ac0ab1b236371ad394812d528910e))
+* **plugin:** an upgrade of every plugin says which copy of the index it read ([c456ef2](https://github.com/this-is-tobi/rta/commit/c456ef254e195a889147c715863b7b9f2f6a650f))
+
+
+### Code Refactoring
+
+* **tui:** what a person has of one answer is one struct ([690c195](https://github.com/this-is-tobi/rta/commit/690c195631fdaa23013c2ac1cebc89fdde31c7f9))
+
 ## [0.92.0](https://github.com/this-is-tobi/rta/compare/v0.91.0...v0.92.0) (2026-12-29)
 
 
