@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.98.0](https://github.com/this-is-tobi/rta/compare/v0.97.0...v0.98.0) (2026-12-31)
+
+
+### Features
+
+* **plugin:** a plugin is handed its connection and carries no gRPC ([a7702b1](https://github.com/this-is-tobi/rta/commit/a7702b1facbbe5bca484bc1c3063443fe93f8573))
+
+
+### Bug Fixes
+
+* **plugin:** a plugin on macOS opens no app and no page in the browser ([c8a74c4](https://github.com/this-is-tobi/rta/commit/c8a74c4e8158f61516bd3e79c9d7c4c7315d957b))
+* **plugin:** a plugin that is a script for Node starts on macOS ([265ccef](https://github.com/this-is-tobi/rta/commit/265ccef735bb4b1b8c0f6c9bef4f869fe82790e8))
+
+
+### Code Refactoring
+
+* **plugin:** calls to a plugin as frames over a pair of sockets ([19be16d](https://github.com/this-is-tobi/rta/commit/19be16daee4a76a43ccde37a5d3f41706b967ddc))
+
 ## [0.97.0](https://github.com/this-is-tobi/rta/compare/v0.96.0...v0.97.0) (2026-12-31)
 
 
