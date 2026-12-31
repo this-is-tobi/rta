@@ -178,10 +178,10 @@ func Asked() bool { return asked.Load() > 0 }
 var lent atomic.Int32
 
 // LendTerminal marks the terminal as a child process's for as long as it runs,
-// and returns what takes it back. While it is lent, a SIGINT is the child's:
-// the terminal sends one to the whole foreground group on the key that means
-// interrupt, and an editor that binds that key is being used, not asking rta
-// to stop. git ignores SIGINT around its editor for the same reason.
+// and returns what takes it back. While it is lent, a SIGINT is the child's, and
+// so is a SIGQUIT: the terminal sends one to the whole foreground group on the key
+// that means interrupt, or quit, and an editor that binds that key is being used,
+// not asking rta to stop. git ignores both around its editor for the same reason.
 func LendTerminal() (takeBack func()) {
 	lent.Add(1)
 	release := waitline.Hold()

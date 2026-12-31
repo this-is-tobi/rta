@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -44,6 +45,9 @@ import (
 // neither the second signal nor the first of two, though it does come twice, once from the
 // system and once from the shell that was in that terminal, and a SIGTERM may follow it:
 // nobody is there who has lost patience.
+//
+// SIGQUIT, ^\, exits at once and says first where every goroutine was, which is what the
+// runtime does with it. Taken here because the runtime takes nothing back on that way out.
 //
 // Three things are not cut by that exit. A command that stops on its own
 // terms — `mcp serve`, which drains its connections, and the TUI, which hands
@@ -167,8 +171,8 @@ type Interrupts struct {
 
 // WatchSignals returns parent's context cancelled by the first SIGINT, SIGTERM
 // or SIGHUP, and the watch that exits the process when the command does not
-// return within signalGrace of it. main calls Attach once the command tree and
-// its plugins exist, and Stop once the command has returned.
+// return within signalGrace of it, or at once for a SIGQUIT. main calls Attach once
+// the command tree and its plugins exist, and Stop once the command has returned.
 func WatchSignals(parent context.Context) (context.Context, *Interrupts) {
 	ctx, cancel := context.WithCancel(parent)
 	saved := savedTerminal()
@@ -201,7 +205,7 @@ func WatchSignals(parent context.Context) (context.Context, *Interrupts) {
 		attached:   make(chan struct{}),
 		over:       make(chan struct{}),
 	}
-	asks := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	asks := []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGQUIT}
 	// It is ignored in what nohup starts, which is to outlive its terminal, and to ask for
 	// it would undo that.
 	if !signal.Ignored(syscall.SIGHUP) {
@@ -337,10 +341,13 @@ func (i *Interrupts) run() {
 				return
 			default:
 			}
-			if sig == os.Interrupt && i.lent() {
+			if (sig == os.Interrupt || sig == syscall.SIGQUIT) && i.lent() {
 				continue
 			}
 			switch {
+			case sig == syscall.SIGQUIT:
+				i.quit()
+				return
 			case first == nil, first == syscall.SIGHUP && sig != syscall.SIGHUP:
 				hungUp := first != nil
 				first = sig
@@ -436,13 +443,37 @@ func (i *Interrupts) leaving(late os.Signal) {
 		i.mu.Lock()
 		i.asked = sig
 		i.mu.Unlock()
-		if sig == syscall.SIGHUP {
+		switch sig {
+		case syscall.SIGHUP:
 			continue
+		case syscall.SIGQUIT:
+			i.quit()
+		default:
+			i.restore()
+			i.exit(exitStatus(sig))
 		}
-		i.restore()
-		i.exit(exitStatus(sig))
 		return
 	}
+}
+
+// quit is the exit of a SIGQUIT. Where everything was is written before anything is taken
+// back, since that ends the very calls that somebody may have wanted to see hang.
+func (i *Interrupts) quit() {
+	// Kept to the exit, so that a command that returns as it is told waits in Stop rather than
+	// ending rta with a status of its own. Taken already where the report of an exit without the
+	// command is under way.
+	i.mu.TryLock()
+	outliveReaders()
+	stacks := make([]byte, 1<<16)
+	n := runtime.Stack(stacks, true)
+	for n == len(stacks) {
+		stacks = make([]byte, 2*len(stacks))
+		n = runtime.Stack(stacks, true)
+	}
+	shutdown.LastWords(func() { fmt.Fprintf(i.stderr, "SIGQUIT: quit\n\n%s\n", stacks[:n]) })
+	i.cancel()
+	i.restore()
+	i.exit(exitStatus(syscall.SIGQUIT))
 }
 
 // passHangup sends the hang-up that rta got to its process group, for the editor that has the
@@ -510,6 +541,8 @@ func signalName(sig os.Signal) string {
 		return "SIGTERM"
 	case syscall.SIGHUP:
 		return "SIGHUP"
+	case syscall.SIGQUIT:
+		return "SIGQUIT"
 	}
 	return sig.String()
 }
