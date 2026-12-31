@@ -121,7 +121,7 @@ func TestALaunchThatWaitedForASweepMakesTheCopyAgain(t *testing.T) {
 	t.Cleanup(func() { flock = turn })
 	swept := false
 	flock = func(fd, how int) error {
-		if how == syscall.LOCK_SH && !swept {
+		if how&syscall.LOCK_SH != 0 && !swept {
 			swept = true
 			if err := os.RemoveAll(dir); err != nil {
 				t.Error(err)
@@ -178,4 +178,70 @@ func TestCopiesAreMadeAndSweptWhereTheFilesystemHasNoFlock(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("an old copy was kept: %v", err)
 	}
+}
+
+// locked takes dir for itself, as a process that a plugin left behind can.
+func locked(t *testing.T, dir string) (release func()) {
+	t.Helper()
+	f, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	return func() { _ = f.Close() }
+}
+
+// A plugin can lock the directory it runs from, and only its own launches are
+// refused for it: they come back, and those of other plugins do not wait.
+func TestACopyThatIsKeptLockedIsRefusedAndHangsNobody(t *testing.T) {
+	id, dir := stagedDir(t)
+	rtaEnds(t, dir)
+	release := locked(t, dir)
+	defer release()
+
+	refused := make(chan error, 1)
+	go func() {
+		_, err := stage(id)
+		refused <- err
+	}()
+	other := filepath.Join(ManagedRun(), "other")
+	start := time.Now()
+	for range 10 {
+		if err := holdCopy(other); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if took := time.Since(start); took > holdWait/2 {
+		t.Errorf("another plugin's launch took %s beside it", took)
+	}
+	select {
+	case err := <-refused:
+		if err == nil {
+			t.Error("a copy that somebody else has locked was started")
+		}
+	case <-time.After(20 * holdWait):
+		t.Fatal("the launch never came back")
+	}
+
+	release()
+	if _, err := stage(id); err != nil {
+		t.Errorf("once it is let go of: %v", err)
+	}
+	rtaEnds(t, dir)
+	rtaEnds(t, other)
+}
+
+// A sweep that is at it when a launch comes is waited for.
+func TestALaunchWaitsForTheSweepThatIsRemovingItsCopy(t *testing.T) {
+	id, dir := stagedDir(t)
+	rtaEnds(t, dir)
+	release := locked(t, dir)
+	time.AfterFunc(50*time.Millisecond, release)
+	if _, err := stage(id); err != nil {
+		t.Errorf("a launch did not wait 50 ms: %v", err)
+	}
+	rtaEnds(t, dir)
 }

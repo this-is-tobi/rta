@@ -2,9 +2,11 @@ package pluginhost
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"sync"
 	"syscall"
+	"time"
 )
 
 // flock is the system call the holds turn on, overridable so a test can have a
@@ -35,19 +37,13 @@ var (
 // holdCopy makes dir, the directory of a private copy, and holds it against
 // every sweep.
 //
-// A sweep that has claimed the directory first is waited for, which is as long
-// as removing one directory takes, and what is held then is a directory that is
-// gone: so the name is looked up again under the hold, and the directory made
-// again where it is no longer the one that is held.
+// A sweep that has claimed the directory first is waited for (share), which is
+// as long as removing one directory takes, and what is held then is a directory
+// that is gone: so the name is looked up again under the hold, and the directory
+// made again where it is no longer the one that is held.
 func holdCopy(dir string) error {
-	heldMu.Lock()
-	defer heldMu.Unlock()
-	if f := held[dir]; f != nil {
-		if stillNames(dir, f) {
-			return nil
-		}
-		_ = f.Close()
-		delete(held, dir)
+	if holding(dir) {
+		return nil
 	}
 	for {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -60,14 +56,71 @@ func holdCopy(dir string) error {
 		if err != nil {
 			return err
 		}
-		// A filesystem with no flock(2) is no reason not to start a plugin:
-		// nothing is held on one, and the copy's age is all a sweep there has.
-		_ = lock(f, syscall.LOCK_SH)
+		if !share(f) {
+			_ = f.Close()
+			return fmt.Errorf("another process has kept %s locked", dir)
+		}
 		if stillNames(dir, f) {
-			held[dir] = f
+			hold(dir, f)
 			return nil
 		}
 		_ = f.Close()
+	}
+}
+
+// holding reports whether this rta holds dir, and lets go of a hold on a
+// directory that has since been removed and made again.
+func holding(dir string) bool {
+	heldMu.Lock()
+	defer heldMu.Unlock()
+	f := held[dir]
+	if f == nil {
+		return false
+	}
+	if stillNames(dir, f) {
+		return true
+	}
+	_ = f.Close()
+	delete(held, dir)
+	return false
+}
+
+// hold keeps f, dir open and shared, until this rta ends. Two launches of one
+// plugin can both come here: either hold is as good as the other.
+func hold(dir string, f *os.File) {
+	heldMu.Lock()
+	defer heldMu.Unlock()
+	if was := held[dir]; was != nil {
+		_ = was.Close()
+	}
+	held[dir] = f
+}
+
+// holdWait is how long share waits. A sweep has the lock while it removes one
+// directory of one file, which takes milliseconds.
+const holdWait = 500 * time.Millisecond
+
+// share takes the shared lock on f, and reports whether nobody kept it from
+// doing so for all of holdWait.
+//
+// **Not for as long as it takes.** A plugin may read the directory it runs from,
+// and flock(2) asks for no more than that: a process it leaves behind can wait
+// for the rta that started it to end and take the lock for itself. A launch that
+// waited without a limit then never came back, no rta could start that plugin
+// again, and one that was loading its plugins hung there. A plugin that does
+// this is refused now, and nothing else is: the wait is under no lock of this
+// rta's own.
+//
+// A filesystem with no flock(2) is no reason not to start a plugin: nothing is
+// held on one, and the copy's age is all a sweep there has.
+func share(f *os.File) bool {
+	for until := time.Now().Add(holdWait); ; time.Sleep(5 * time.Millisecond) {
+		if !errors.Is(lock(f, syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK) {
+			return true
+		}
+		if time.Now().After(until) {
+			return false
+		}
 	}
 }
 
