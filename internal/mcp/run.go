@@ -47,8 +47,10 @@ func Run(ctx context.Context, server *sdk.Server, t sdk.Transport, grace time.Du
 		return err
 	case <-timer.C:
 		if stderr != nil {
-			fmt.Fprintf(stderr, "rta: mcp: calls still running %s after the stop was asked for, "+
-				"ending without them\n", grace)
+			shutdown.LastWords(func() {
+				fmt.Fprintf(stderr, "rta: mcp: calls still running %s after the stop was asked for, "+
+					"ending without them\n", grace)
+			})
 		}
 		settle()
 		return nil

@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/editor"
@@ -238,6 +239,40 @@ func TestASecondSignalExitsAtOnce(t *testing.T) {
 		t.Error("the terminal was not put back")
 	}
 }
+
+// What hangs may be whoever was to read it, with a full pipe between them.
+func TestAnExitDoesNotWaitForGoodForWhoeverReadsWhatItSays(t *testing.T) {
+	for _, tc := range []struct {
+		signals []os.Signal
+		want    int
+	}{
+		{[]os.Signal{syscall.SIGTERM}, 143},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			w := newWatch(t, time.Second, never, never, nil)
+			full := make(chan struct{})
+			defer close(full)
+			w.Interrupts.stderr = writerFunc(func(p []byte) (int, error) {
+				<-full
+				return len(p), nil
+			})
+			began := time.Now()
+			for _, sig := range tc.signals {
+				w.signals <- sig
+				time.Sleep(1500 * time.Millisecond)
+			}
+			code, ok := w.exited(time.Minute)
+			if took := time.Since(began); !ok || code != tc.want || took > 10*time.Second || w.restored.Load() != 1 {
+				t.Errorf("%v: exited %v with %d after %s, taken back %d times; want %d within seconds, and once",
+					tc.signals, ok, code, took, w.restored.Load(), tc.want)
+			}
+		})
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 // mcp serve and the TUI stop on their own terms: no grace applies, so their
 // shutdown is what it was, and only a second signal exits without them.

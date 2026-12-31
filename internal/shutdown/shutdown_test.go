@@ -187,3 +187,20 @@ func TestAStopIsMarkedUntilItIsTakenBack(t *testing.T) {
 		t.Error("still asked to stop after both were taken back")
 	}
 }
+
+func TestLastWordsAreWaitedForButNotForGood(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		began, said := time.Now(), false
+		LastWords(func() { time.Sleep(time.Second); said = true })
+		if took := time.Since(began); !said || took != time.Second {
+			t.Errorf("said %v after %s, want it waited for", said, took)
+		}
+		stuck := make(chan struct{})
+		defer close(stuck)
+		began = time.Now()
+		LastWords(func() { <-stuck })
+		if took := time.Since(began); took < 2*time.Second || took > 5*time.Second {
+			t.Errorf("waited %s for words that nobody reads", took)
+		}
+	})
+}

@@ -316,7 +316,7 @@ func (i *Interrupts) run() {
 			exited = make(chan struct{})
 			go func() {
 				defer close(exited)
-				i.report(line, first)
+				shutdown.LastWords(func() { i.report(line, first) })
 				if closeAll != nil {
 					closeAll()
 				}
