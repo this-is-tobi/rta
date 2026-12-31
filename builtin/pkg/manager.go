@@ -38,7 +38,7 @@ type outdated struct {
 type manager struct {
 	name string
 	// bin is the executable whose presence on $PATH means the manager is
-	// installed. Detection is the only place this package looks up $PATH.
+	// installed. What else $PATH holds is pkg.path's to say.
 	bin string
 	// root says the upgrade must run as root. rta never escalates; it
 	// prints the command and refuses when it is not root itself.

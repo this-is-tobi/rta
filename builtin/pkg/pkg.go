@@ -12,6 +12,10 @@
 // the exact upgrade command on every row, the OS's own pending updates and
 // reboot state beside it, and a way to run one upgrade at a time.
 //
+// The same accumulation is on $PATH, where each puts a folder and the first one
+// that holds a name wins: pkg.path says which copy of a command runs and which
+// are hidden, so that the one upgraded is the one used.
+//
 // # Built in, and why
 //
 // No credential, nothing beyond the standard library, and a persona of
@@ -236,10 +240,11 @@ func host(c plugin.Capability) plugin.Capability {
 func Plugin() plugin.Plugin {
 	return plugin.Plugin{
 		Name:    "pkg",
-		Summary: "What is outdated on this machine — every package manager, your own binaries, the OS — and one upgrade at a time",
+		Summary: "What is outdated on this machine, from every package manager and the OS, one upgrade at a time, and what $PATH runs",
 		Capabilities: []plugin.Capability{
 			overviewCapability(),
 			managersCapability(),
+			pathCapability(),
 			outdatedCapability(),
 			toolsCapability(),
 			osCapability(),

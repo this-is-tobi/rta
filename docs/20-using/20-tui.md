@@ -15,7 +15,7 @@ A line that says [what needs attention](#what-needs-attention), a search line, a
 ```
  rta  dashboard  ↓ more
  nothing needs attention · 8 tiles
- ⌕ 22 plugins · 149 capabilities — press / to search
+ ⌕ 22 plugins · 150 capabilities — press / to search
 ╭─ ● System  sys.overview ────────────╮ ╭─ ● Agents  agent.overview ───────────╮
 │ disk  ok — 41% of 926.4 GiB         │ │ waiting on you  0                    │
 │ mem   ok — 25.7/36.0 GiB            │ │ needs grant     0                    │

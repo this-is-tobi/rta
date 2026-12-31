@@ -1262,7 +1262,7 @@
             },
             "^pkg(@[0-9a-f]+)?$": {
               "additionalProperties": false,
-              "description": "What is outdated on this machine \u2014 every package manager, your own binaries, the OS \u2014 and one upgrade at a time",
+              "description": "What is outdated on this machine, from every package manager and the OS, one upgrade at a time, and what $PATH runs",
               "properties": {
                 "tools": {
                   "description": "bin=github:owner/repo, repeatable \u2014 usually from `plugins: pkg: tools:` (read by pkg.overview, pkg.tools, pkg.upgrade)",
