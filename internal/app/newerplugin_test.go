@@ -185,7 +185,7 @@ func TestWhatIsRefusedIsListedWhereverThePluginIs(t *testing.T) {
 	t.Cleanup(func() { SetLoadedPlugins(prev) })
 	SetLoadedPlugins([]*pluginhost.Client{c})
 	var rows []string
-	doctorLoadedPlugins(func(check, status, detail string) { rows = append(rows, check+" "+status+" "+detail) })
+	doctorLoadedPlugins(t.Context(), func(check, status, detail string) { rows = append(rows, check+" "+status+" "+detail) })
 	if len(rows) != 1 || !strings.HasPrefix(rows[0], "plugin demo warn ") || !strings.Contains(rows[0], wipeRefused) ||
 		!strings.Contains(rows[0], "demo.burn is refused") || !strings.Contains(rows[0], "upgrade rta") {
 		t.Errorf("doctor says %q", rows)
@@ -215,7 +215,7 @@ func TestAPageNamesAFewOfWhatAPluginHasRefusedAndCountsTheRest(t *testing.T) {
 	t.Cleanup(func() { SetLoadedPlugins(prev) })
 	SetLoadedPlugins([]*pluginhost.Client{c})
 	var row string
-	doctorLoadedPlugins(func(_, _, detail string) { row += detail })
+	doctorLoadedPlugins(t.Context(), func(_, _, detail string) { row += detail })
 
 	list, _, err := run(t, reg, "plugin", "list", "-o", "json")
 	if err != nil {
@@ -747,7 +747,7 @@ func TestDoctorSaysOnceThatAPluginDeclaresMoreThanItReads(t *testing.T) {
 		SetLoadedPlugins([]*pluginhost.Client{c})
 		declaresUnread = func(*pluginhost.Client) bool { return unread }
 		var rows []string
-		doctorLoadedPlugins(func(check, status, detail string) { rows = append(rows, check+" "+status+" "+detail) })
+		doctorLoadedPlugins(t.Context(), func(check, status, detail string) { rows = append(rows, check+" "+status+" "+detail) })
 		if len(rows) != 1 {
 			t.Fatalf("doctor has %d rows for one plugin: %q", len(rows), rows)
 		}

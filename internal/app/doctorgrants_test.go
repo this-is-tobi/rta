@@ -15,7 +15,7 @@ import (
 // keys its rows by check, and this check can write several.
 func grantRows(t *testing.T) []string {
 	t.Helper()
-	tbl, ok := doctorReport(testRegistry(t)).(view.Table)
+	tbl, ok := doctorReport(t.Context(), testRegistry(t)).(view.Table)
 	if !ok {
 		t.Fatal("doctor did not return a table")
 	}

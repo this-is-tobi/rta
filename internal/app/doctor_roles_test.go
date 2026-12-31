@@ -77,7 +77,7 @@ func TestDoctorSaysAPolicyThatDoesNotReadOnce(t *testing.T) {
 		t.Fatalf("the policy is refused with %+v, want a hint", refused)
 	}
 	var said []string
-	for _, r := range doctorTable(testRegistry(t), false).Rows {
+	for _, r := range doctorTable(t.Context(), testRegistry(t), false).Rows {
 		if r[1] == "error" {
 			said = append(said, r[0]+": "+r[2])
 		}

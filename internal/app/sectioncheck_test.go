@@ -101,7 +101,7 @@ func TestDoctorSaysWhatASectionStatesThatDoesNothing(t *testing.T) {
 	twoProfiles(t, run)
 	dropIn(t, "10-ops.yaml", sectionsDropIn())
 	var rows []string
-	for _, r := range doctorTable(setRegistry(t), false).Rows {
+	for _, r := range doctorTable(t.Context(), setRegistry(t), false).Rows {
 		if r[0] == "dashboard" {
 			rows = append(rows, r[2])
 		}

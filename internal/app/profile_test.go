@@ -522,7 +522,7 @@ func TestAProfileThatReadsAStoreThisMachineLacksIsNotListedOk(t *testing.T) {
 		t.Errorf("profile show does not say it (%v):\n%s", err, page)
 	}
 	doctorSays := false
-	for _, row := range doctorReport(setRegistry(t)).(view.Table).Rows {
+	for _, row := range doctorReport(t.Context(), setRegistry(t)).(view.Table).Rows {
 		doctorSays = doctorSays || (row[0] == "profile" && row[1] == "warn" && strings.Contains(row[2], sentence))
 	}
 	if !doctorSays {
@@ -591,7 +591,7 @@ func TestDoctorAsksALabeledInstanceForAMappingNotAVariable(t *testing.T) {
 		t.Fatal(err)
 	}
 	var row, status string
-	for _, r := range doctorReport(connRegistry(t)).(view.Table).Rows {
+	for _, r := range doctorReport(t.Context(), connRegistry(t)).(view.Table).Rows {
 		// Not the row about the store: the config maps a credential onto an
 		// entry of one, and the isolated data directory has none.
 		if r[0] == "profile" && !strings.Contains(r[2], "no store on this machine yet") {

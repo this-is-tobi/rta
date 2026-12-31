@@ -89,7 +89,7 @@ rta plugin untrust pg        # withdraw approval
 rta plugin untrust --all     # withdraw every approval you have recorded
 ```
 
-`untrust` answers with `approvals withdrawn` and `approvals left`, or `approvals to withdraw` and `approvals left after` under `--dry-run`. An approved plugin that cannot start has a `failed to start` row in `rta plugin list` and in `rta doctor`, and the message it failed with ends with the way out, `rta plugin untrust <name>`. `rta plugin rm` is `rta plugin rm`.
+`untrust` answers with `approvals withdrawn` and `approvals left`, or `approvals to withdraw` and `approvals left after` under `--dry-run`. An approved plugin that cannot start has a `failed to start` row in `rta plugin list` and in `rta doctor`, and the message it failed with ends with the way out, `rta plugin untrust <name>`. rta remembers what a plugin declared when it last ran and starts it for the first call that needs it, so one that has stopped working since is found out by that call, or by `rta doctor`, which starts each of them to see. `rta plugin rm` is `rta plugin rm`.
 
 There is deliberately no `rta plugin trust --all`. Approving is the decision the whole boundary exists to make somebody take one artifact at a time, and a flag that approved everything discovered on a `$PATH` would approve whatever appeared there this morning. The withdrawing direction has no such problem, which is why `--all` exists on that side alone — the same reason `rta plugin access add` has no bulk form either.
 
@@ -240,7 +240,7 @@ ERROR plugin.older hello.greet: a plugin built on an rta SDK older than 0.98.0 d
 HINT `rta plugin index update` and then `rta plugin upgrade --all` install the newer builds your indexes have; one you build yourself needs rta v0.98.0 or later in its go.mod
 ```
 
-rta remembers what an installed plugin declared, so the commands, tools and tiles of such a plugin stay where they are until it is replaced, and each says this when it is called. One rta has not run before says it when it is loaded, and `rta plugin list` and `rta doctor` list it as a plugin that did not start.
+rta remembers what an installed plugin declared, so the commands, tools and tiles of such a plugin stay where they are until it is replaced, and each says this when it is called. `rta doctor` starts every plugin and names each one that is too old. One rta has not run before says it when it is loaded, and `rta plugin list` lists it too as a plugin that did not start.
 
 Two kinds of plugin are not replaced by an upgrade. An upgrade tells you what the new build declares that the old one did not, so where what the old one declared is not remembered any more it stops with `plugin.upgrade.old`, and `rta plugin rm <name>` and a fresh install replace it. And one that came with the image or the package your rta is from is replaced by a newer one of that.
 

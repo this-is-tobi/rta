@@ -9,6 +9,7 @@
 package all
 
 import (
+	"context"
 	"slices"
 
 	rtaagent "github.com/this-is-tobi/rta/builtin/agent"
@@ -57,12 +58,12 @@ func Registry(conf func(plugin.Capability) map[string]any) (*registry.Registry, 
 // command tree sets up at startup and so cannot be built here; passing it in
 // is what makes `rta doctor` a capability rather than a command apart.
 func RegistryWith(conf func(plugin.Capability) map[string]any,
-	report func(*registry.Registry) view.View,
+	report func(context.Context, *registry.Registry) view.View,
 ) (*registry.Registry, error) {
 	reg := registry.New()
-	var doctor func() view.View
+	var doctor func(context.Context) view.View
 	if report != nil {
-		doctor = func() view.View { return report(reg) }
+		doctor = func(ctx context.Context) view.View { return report(ctx, reg) }
 	}
 	for _, p := range plugins(reg, doctor) {
 		if err := reg.RegisterHeld(p); err != nil {
@@ -74,7 +75,7 @@ func RegistryWith(conf func(plugin.Capability) map[string]any,
 
 // plugins is the catalogue, which this package's tests hold to every rule a
 // declaration has (registry.Register) so that no run has to.
-func plugins(reg *registry.Registry, doctor func() view.View) []plugin.Plugin {
+func plugins(reg *registry.Registry, doctor func(context.Context) view.View) []plugin.Plugin {
 	return append(apart(), handed(reg, doctor)...)
 }
 
@@ -87,7 +88,7 @@ var readTheOthers = []string{"agent", "audit", "grant"}
 func ReadsTheOthers(namespace string) bool { return slices.Contains(readTheOthers, namespace) }
 
 // handed is the built-ins that are about the others, each given the catalogue.
-func handed(reg *registry.Registry, doctor func() view.View) []plugin.Plugin {
+func handed(reg *registry.Registry, doctor func(context.Context) view.View) []plugin.Plugin {
 	return []plugin.Plugin{
 		audit.Plugin(reg.Capabilities, doctor),
 		// agent is the operator's window onto what AI agents did and what

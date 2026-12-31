@@ -339,7 +339,7 @@ func Describe(ctx context.Context, path string) (plugin.Plugin, *view.Error) {
 
 // describe is Describe for a caller that keeps the two halves apart.
 func describe(ctx context.Context, path string) (declaration, *view.Error) {
-	host := pluginhost.New()
+	host := pluginhost.NewAsking()
 	defer host.CloseAll()
 	client, err := host.Open(ctx, path)
 	if verr := launchRefusal(err); verr != nil {

@@ -410,7 +410,7 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found, 
 			}
 		}
 		c.mu.Lock()
-		c.recorded = true
+		c.recorded, c.found = true, f
 		c.mu.Unlock()
 		if s.registered[c] {
 			// Same artifact under a second name. Not a collision between two

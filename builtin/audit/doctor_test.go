@@ -10,7 +10,7 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-func doctorCap(t *testing.T, report func() view.View) plugin.Capability {
+func doctorCap(t *testing.T, report func(context.Context) view.View) plugin.Capability {
 	t.Helper()
 	for _, c := range Plugin(testCatalog, report).Capabilities {
 		if c.ID == "audit.doctor" {
@@ -25,7 +25,7 @@ func doctorCap(t *testing.T, report func() view.View) plugin.Capability {
 // what the TUI shows, from one function, so the two cannot drift.
 func TestDoctorIsTheInjectedReport(t *testing.T) {
 	want := view.Text{Body: "the environment, as the doctor sees it"}
-	c := doctorCap(t, func() view.View { return want })
+	c := doctorCap(t, func(context.Context) view.View { return want })
 	if !c.HumanOnly || !c.NoPreview {
 		t.Fatalf("audit.doctor is HumanOnly=%v NoPreview=%v; it names where credentials live and is not a tile", c.HumanOnly, c.NoPreview)
 	}

@@ -124,7 +124,7 @@ func report(t *testing.T) map[string][2]string { return reportFor(t, false) }
 // without it.
 func reportFor(t *testing.T, detail bool) map[string][2]string {
 	t.Helper()
-	tbl := doctorTable(testRegistry(t), detail)
+	tbl := doctorTable(t.Context(), testRegistry(t), detail)
 	rows := map[string][2]string{}
 	for _, r := range tbl.Rows {
 		if len(r) != 3 {
@@ -353,7 +353,7 @@ func TestDoctorSaysWhenAProfileReadsTheStoreAndThereIsNone(t *testing.T) {
 	}
 	rows := func() []string {
 		var found []string
-		for _, r := range doctorReport(connRegistry(t)).(view.Table).Rows {
+		for _, r := range doctorReport(t.Context(), connRegistry(t)).(view.Table).Rows {
 			if r[0] == "profile" && strings.Contains(r[2], "no store on this machine yet") {
 				found = append(found, r[1]+" "+r[2])
 			}
@@ -404,7 +404,7 @@ func TestDoctorSaysARepeatedProfileProblemOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tbl := doctorReport(testRegistry(t)).(view.Table)
+	tbl := doctorReport(t.Context(), testRegistry(t)).(view.Table)
 	var profileRows []string
 	for _, r := range tbl.Rows {
 		if r[0] == "profile" {
@@ -477,7 +477,7 @@ func TestDoctorSaysAProfilePluginIsInstalledButUnapproved(t *testing.T) {
 	listed := profileTable(cfgLoaded, reg).Rows[0][4]
 
 	var profileRows []string
-	for _, r := range doctorReport(reg).(view.Table).Rows {
+	for _, r := range doctorReport(t.Context(), reg).(view.Table).Rows {
 		if r[0] == "profile" {
 			profileRows = append(profileRows, r[2])
 		}
@@ -552,7 +552,7 @@ func TestDoctorNamesEachKeyTheConfigHasThatRtaDoesNotRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	var warns []string
-	for _, r := range doctorTable(testRegistry(t), false).Rows {
+	for _, r := range doctorTable(t.Context(), testRegistry(t), false).Rows {
 		if r[0] == "config" && r[1] == "warn" {
 			warns = append(warns, r[2])
 		}
@@ -571,7 +571,7 @@ func TestDoctorNamesADashboardTileWhoseCapabilityIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	var warns []string
-	for _, r := range doctorTable(testRegistry(t), false).Rows {
+	for _, r := range doctorTable(t.Context(), testRegistry(t), false).Rows {
 		if r[0] == "dashboard" && r[1] == "warn" {
 			warns = append(warns, r[2])
 		}
@@ -822,7 +822,7 @@ func TestAProfileThatReadsAStoreIsGradedAgainstWhatThisShellCanOpen(t *testing.T
 	rows := func(status string) []string {
 		t.Helper()
 		var out []string
-		for _, row := range doctorReport(setRegistry(t)).(view.Table).Rows {
+		for _, row := range doctorReport(t.Context(), setRegistry(t)).(view.Table).Rows {
 			if row[0] == "profile" && row[1] == status {
 				out = append(out, row[2])
 			}
