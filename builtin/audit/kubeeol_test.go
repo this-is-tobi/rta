@@ -130,23 +130,24 @@ func TestKubeEOLGradesTheControlPlaneTheKubeletsAndEveryDistinctImage(t *testing
 	rendered := renderText(t, out)
 	for _, want := range []string{
 		"control plane: v1.30.2+k3s1 | " + findings.OK + " | kubernetes 1.30 supported until 2099-06-28",
-		"kubelets at v1.28.0 (2 nodes) | " + findings.Fail + " | kubernetes 1.28 EOL 2024-10-28, ",
-		"nodes: old-1, old-2",
-		"kubelets at v1.30.2+k3s1 (1 node) | " + findings.OK,
+		"kubelets at v1.28.0 | " + findings.Fail + " | kubernetes 1.28 EOL 2024-10-28, ",
+		" days ago | old-1, old-2 | ",
+		"kubelets at v1.30.2+k3s1 | " + findings.OK,
 		// Three pods across two namespaces pull the same image under two
 		// spellings of its registry: one row, counted once per pod.
-		"image postgres:15.4 (3 pods in 2 namespaces) | " + findings.OK + " | postgresql 15 supported until 2099-11-11",
+		"image postgres:15.4 | " + findings.OK + " | postgresql 15 supported until 2099-11-11" +
+			" | app (Pod/api-0, Pod/api-1), db (Pod/pg-0) | ",
 		// An init container's image is graded like a main one's, and the
 		// variant suffix is not part of the release. It is x/redis, not redis:
 		// the organisation says it is not the official image.
-		"image x/redis:6.2.1-alpine (1 pod in 1 namespace) | " + findings.Fail + " | redis 6.2 EOL 2025-01-01, ",
-		"image redis:7.2.4 (1 pod in 1 namespace) | " + findings.Warn + " | redis 7.2 EOL ",
-		"image debian:bookworm-slim (1 pod in 1 namespace) | " + findings.OK + " | debian 12 supported until 2099-06-30",
+		"image x/redis:6.2.1-alpine | " + findings.Fail + " | redis 6.2 EOL 2025-01-01, ",
+		"image redis:7.2.4 | " + findings.Warn + " | redis 7.2 EOL ",
+		"image debian:bookworm-slim | " + findings.OK + " | debian 12 supported until 2099-06-30",
 		// What was not graded is one row that counts them, by distinct image:
 		// nine run here and four are graded. A floating tag, a bare digest, a
 		// tag that names no cycle of a product the catalogue lists, and an
 		// image the catalogue does not list at all.
-		"images not graded (5 of 9) | " + findings.Unchecked + " | 1 not on endoflife.date, 3 floating or digest-only, 1 naming no release cycle",
+		"images not graded | " + findings.Unchecked + " | 5 of 9: 1 not on endoflife.date, 3 floating or digest-only, 1 naming no release cycle",
 		// And the overall line counts them: it read "no issues in what was
 		// checked" over an audit that graded four images in nine.
 		"2 failing, 1 warning, 5 checks could not run",
@@ -158,7 +159,7 @@ func TestKubeEOLGradesTheControlPlaneTheKubeletsAndEveryDistinctImage(t *testing
 	}
 	// The ones that were not graded are on the detail page with a reason, and
 	// are not rows of their own in the compact table.
-	for _, notWant := range []string{"image nginx", "image redis (", "image ghost", "internal-app"} {
+	for _, notWant := range []string{"image nginx", "image redis |", "image foo/redis", "image ghost", "internal-app"} {
 		if strings.Contains(rendered, notWant) {
 			t.Errorf("an image that was not graded has its own row (%q):\n%s", notWant, rendered)
 		}
@@ -186,8 +187,8 @@ func TestKubeEOLNarrowedToANamespaceLeavesTheNodesAloneAndSaysSo(t *testing.T) {
 	if strings.Contains(rendered, "kubelets at") {
 		t.Errorf("a narrowed run graded kubelets:\n%s", rendered)
 	}
-	// The namespace count is noise when there is one by construction.
-	if !strings.Contains(rendered, "image postgres:15.4 (1 pod) | "+findings.OK) {
+	// The namespace is noise when there is one by construction.
+	if !strings.Contains(rendered, "image postgres:15.4 | "+findings.OK+" | postgresql 15 supported until 2099-11-11 | Pod/pg-0 | ") {
 		t.Errorf("the image row in a narrowed run:\n%s", rendered)
 	}
 	got := calls(t, logPath)
@@ -213,7 +214,7 @@ func TestKubeEOLSaysWhenTheAPIHasNoKubernetesPage(t *testing.T) {
 	rendered := renderText(t, out)
 	for _, want := range []string{
 		"control plane: v1.30.2+k3s1 | " + findings.Unchecked + " | endoflife.date has no release data for kubernetes",
-		"kubelets at v1.28.0 (2 nodes) | " + findings.Unchecked + " | endoflife.date has no release data for kubernetes",
+		"kubelets at v1.28.0 | " + findings.Unchecked + " | endoflife.date has no release data for kubernetes",
 		// Nothing was graded, and the overall is the line read first: it
 		// read "no issues found" about a support window nobody looked up.
 		"overall | " + findings.OK + " | no issues in what was checked, but 3 checks could not run",
@@ -367,7 +368,7 @@ func TestCollectImagesCountsAPodOncePerImageHoweverManyContainersUseIt(t *testin
 		t.Fatal(err)
 	}
 	images := collectImages(pods.Items)
-	if len(images) != 1 || images[0].pods != 1 || len(images[0].namespaces) != 1 {
+	if len(images) != 1 || len(images[0].places) != 1 || images[0].places[0].pods != 1 {
 		t.Errorf("images = %+v", images)
 	}
 }

@@ -106,7 +106,7 @@ func TestKubeEOLListsEveryUngradedImageWithItsReasonUnclipped(t *testing.T) {
 				t.Errorf("%s: a cell was clipped: %q", image, cell)
 			}
 		}
-		if row[1] != "1 pod in 1 namespace" || row[2] != "no-product" {
+		if row[1] != fmt.Sprintf("ns (Pod/p%d)", i) || row[2] != "no-product" {
 			t.Errorf("%s: row = %q", image, row)
 		}
 	}
@@ -171,12 +171,14 @@ func TestKubeEOLNotGradedSaysWhereAnImageRuns(t *testing.T) {
 		{"metadata": obj{"namespace": "b", "name": "p3"}, "spec": obj{"containers": []obj{{"image": "mystery:1"}}}},
 	}})
 	rows := notGradedByImage(t, runEOL(t, pods, map[string]any{"detail": true}))
-	if got := rows["mystery:1"][1]; got != "3 pods in 2 namespaces" {
+	if got := rows["mystery:1"][1]; got != "a (Pod/p1, Pod/p2), b (Pod/p3)" {
 		t.Errorf("where = %q", got)
 	}
-	// Narrowed, the namespace is by construction one and the count is noise.
-	rows = notGradedByImage(t, runEOL(t, pods, map[string]any{"detail": true, "namespace": "a"}))
-	if got := rows["mystery:1"][1]; got != "3 pods" {
+	// Narrowed, the namespace is by construction one and the name is noise.
+	rows = notGradedByImage(t, runEOL(t, jsonBody(t, obj{"items": []obj{
+		{"metadata": obj{"namespace": "a", "name": "p1"}, "spec": obj{"containers": []obj{{"image": "mystery:1"}}}},
+	}}), map[string]any{"detail": true, "namespace": "a"}))
+	if got := rows["mystery:1"][1]; got != "Pod/p1" {
 		t.Errorf("where, narrowed = %q", got)
 	}
 }

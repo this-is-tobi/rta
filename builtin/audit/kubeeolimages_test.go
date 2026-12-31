@@ -110,8 +110,8 @@ func TestKubeEOLGradesAComponentAsItsProductFromTheTable(t *testing.T) {
 		"mirror.corp/jetstack/cert-manager-webhook:v1.19.1"), nil)
 	rendered := renderText(t, out)
 	for _, want := range []string{
-		"image jetstack/cert-manager-controller:v1.19.1 (1 pod in 1 namespace) | ok | cert-manager 1.19 supported until 2099-06-10",
-		"image jetstack/cert-manager-webhook:v1.19.1 (1 pod in 1 namespace) | ok | cert-manager 1.19 supported",
+		"image jetstack/cert-manager-controller:v1.19.1 | ok | cert-manager 1.19 supported until 2099-06-10",
+		"image jetstack/cert-manager-webhook:v1.19.1 | ok | cert-manager 1.19 supported",
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("missing %q in:\n%s", want, rendered)
@@ -237,12 +237,11 @@ func TestCollectImagesKeepsTwoProjectsWithTheSameBasenameApart(t *testing.T) {
 	for _, u := range images {
 		byRepo[u.repo] = u
 	}
-	// The official image under two spellings is one image on two pods.
-	if u := byRepo["redis"]; u == nil || u.pods != 2 || len(u.namespaces) != 2 {
-		t.Errorf("redis = %+v, want 2 pods in 2 namespaces", u)
-	}
-	if u := byRepo["bitnami/redis"]; u == nil || u.pods != 1 {
-		t.Errorf("bitnami/redis = %+v", u)
+	// The official image under two spellings is one image, in the two places it runs.
+	for repo, want := range map[string]string{"redis": "a (Pod/p2), b (Pod/p3)", "bitnami/redis": "a (Pod/p1)"} {
+		if u := byRepo[repo]; u == nil || u.where(true) != want {
+			t.Errorf("%s = %+v, want it in %s", repo, u, want)
+		}
 	}
 }
 
@@ -255,10 +254,10 @@ func TestOperatorMappingCanExcludeAnImage(t *testing.T) {
 
 	rendered := renderText(t, out)
 	for _, want := range []string{
-		"images excluded (1) | info |",
+		"images excluded | info | 1 left out by the images setting",
 		// 3 run, 1 is left out, 1 is graded, and one could not be: 1 of the 2
 		// that were in question.
-		"images not graded (1 of 2) | unchecked | 1 not on endoflife.date",
+		"images not graded | unchecked | 1 of 2: 1 not on endoflife.date",
 		"1 check could not run",
 	} {
 		if !strings.Contains(rendered, want) {
@@ -282,7 +281,7 @@ func TestOperatorMappingGradesAnImageAsTheProductNamed(t *testing.T) {
 	out := runEOL(t, podsRunning(t, "registry.corp/platform/cache-engine:6.2.1"),
 		map[string]any{"images": []string{"platform/cache-engine=redis"}})
 	if rendered := renderText(t, out); !strings.Contains(rendered,
-		"image platform/cache-engine:6.2.1 (1 pod in 1 namespace) | fail | redis 6.2 EOL ") {
+		"image platform/cache-engine:6.2.1 | fail | redis 6.2 EOL ") {
 		t.Errorf("the mapped image was not graded as redis:\n%s", rendered)
 	}
 }

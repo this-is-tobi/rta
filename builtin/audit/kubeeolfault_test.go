@@ -33,8 +33,8 @@ func TestKubeEOLOneProductFailingKeepsTheRestOfTheReport(t *testing.T) {
 	rendered := renderText(t, incomplete(t, err, "audit.kube.eol.incomplete"))
 	for _, want := range []string{
 		"control plane: v1.30.2+k3s1 | ok",
-		"image postgres:15.4 (1 pod in 1 namespace) | ok",
-		"images not graded (2 of 3) | unchecked | 2 unanswered by endoflife.date",
+		"image postgres:15.4 | ok",
+		"images not graded | unchecked | 2 of 3: 2 unanswered by endoflife.date",
 		// The two redis images are checks that could not run, and the overall
 		// line says so.
 		"1 failing, 2 checks could not run",
@@ -76,7 +76,7 @@ func TestKubeEOLARateLimitedProductIsAskedForAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rendered := renderText(t, out); !strings.Contains(rendered, "image redis:6.2.1-alpine (1 pod in 1 namespace) | fail") {
+	if rendered := renderText(t, out); !strings.Contains(rendered, "image redis:6.2.1-alpine | fail") {
 		t.Errorf("the rate-limited product was not graded on the retry:\n%s", rendered)
 	}
 }
