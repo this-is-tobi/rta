@@ -666,6 +666,11 @@ message SuggestResponse {
 // Four calls and no lifecycle methods: the host owns process lifetime, and a
 // plugin that needed to know how long it would live would be a plugin holding
 // state the host cannot see.
+//
+// What each call means is here, and how it travels is not: rta hands the plugin a
+// connected socket as it starts it, and the messages cross it in frames
+// (docs/40-plugins/26-the-plugin-protocol.md). Nothing generates code from this
+// service.
 service PluginService {
   // What this plugin is and what it can do. Called once per process.
   rpc Describe(DescribeRequest) returns (DescribeResponse);
