@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/internal/render/viewtest"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -132,7 +134,8 @@ func TestATileKeepsTheseColumnsAtTheseWidths(t *testing.T) {
 		{60, []string{"Service", "Team", "Replicas", "Age", "Health"}},
 		{70, []string{"Service", "Team", "Region", "Replicas", "Age", "Health"}},
 		{80, []string{"Service", "Team", "Region", "Runbook", "Replicas", "Age", "Health"}},
-		{100, []string{"Service", "Build", "Team", "Region", "Runbook", "Replicas", "Age", "Health", "Pager"}},
+		{100, []string{"Service", "Build", "Team", "Region", "Runbook", "Replicas", "Age", "Health"}},
+		{110, []string{"Service", "Build", "Team", "Region", "Runbook", "Replicas", "Age", "Health", "Pager"}},
 	} {
 		got := namesOf(tbl, Fit(tbl, tileOpts(tc.width)))
 		if !slices.Equal(got, tc.shown) {
@@ -252,6 +255,55 @@ func TestAColumnATileCanDoWithoutTakesNothingFromTheTitle(t *testing.T) {
 	}
 	if shown := namesOf(build(0), Fit(build(0), tileOpts(whole))); !slices.Contains(shown, "ID") {
 		t.Errorf("a column nobody ranked is kept off the tile: %v", shown)
+	}
+}
+
+// The same is true of every column its table cannot do without, whatever a table holds:
+// one that declares a priority is on a tile once all the others are whole beside it. Let
+// in beside each of them at its least, it had a share of what the line had to spare: two
+// columns nobody glances at left nine cells to the one that said where an image out of
+// support runs.
+//
+// But for one that rows are told apart by, which has the cells that tell two of them
+// apart before any column has more than its least (allocate).
+func TestAColumnATileCanDoWithoutIsShownOnlyBesideTheOthersWhole(t *testing.T) {
+	seed := rand.Uint64()
+	r, seen := viewtest.Rand(seed), 0
+	for n := range 150 {
+		tbl := viewtest.Table(r, 4)
+		natural, title := Fit(tbl, tileOpts(10_000)), tbl.TitleColumn()
+		can := func(c PlacedColumn) bool { return c.Index != title && tbl.Columns[c.Index].Priority > 0 }
+		tells := func(c PlacedColumn) bool { return can(c) && tellsRows(tbl.Columns, c.Index, title) }
+		for width := 20; width <= 220; width += 20 {
+			p := Fit(tbl, tileOpts(width))
+			if !slices.ContainsFunc(p.Cols, can) || slices.ContainsFunc(p.Cols, tells) {
+				continue
+			}
+			seen++
+			for _, c := range p.Cols {
+				// A usage is drawn whole or not at all, and is wider yet where it has a bar.
+				if can(c) || tbl.Columns[c.Index].Kind == view.KindUsage {
+					continue
+				}
+				name := tbl.Columns[c.Index].Name
+				if whole := widthOf(tbl, natural, name); c.Width < whole {
+					t.Errorf("seed %d, table %d on %d cells: %s has %d of its %d beside a column the table can do without: %v",
+						seed, n, width, name, c.Width, whole, namesOf(tbl, p))
+				}
+			}
+		}
+	}
+	if seen < 40 {
+		t.Fatalf("seed %d: such a column was on a tile %d times, too few to say anything", seed, seen)
+	}
+
+	// What the others leave is its own.
+	const image, cites = "image redis:6.2.1", "A03:2025 Software Supply Chain Failures"
+	tbl := view.Table{Columns: []view.Column{{Name: "Check"}, {Name: "Reference", Priority: 1}}}
+	tbl.Add(view.Plain(image), view.Plain(cites))
+	tbl.Add(view.Plain("kubelets"), view.Plain("CWE-1104"))
+	if got := widthOf(tbl, Fit(tbl, tileOpts(len(image)+columnGap+len(cites))), "Reference"); got != len(cites) {
+		t.Errorf("it has %d cells of the %d there are for it", got, len(cites))
 	}
 }
 

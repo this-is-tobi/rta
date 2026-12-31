@@ -490,6 +490,36 @@ func TestAShortFigureCutsNoPathShorter(t *testing.T) {
 	}
 }
 
+// Nor does a status its table can do without have its reason before the columns no row can
+// be read without are whole, which is what lets it in. Text it had to wait for was then cut
+// for it, being drawn wider only after what a status says.
+func TestAStatusATableCanDoWithoutTakesNothingFromTheOthers(t *testing.T) {
+	tbl := view.Table{Columns: []view.Column{
+		{Name: "App", Role: view.RoleTitle}, {Name: "Waits For"}, {Name: "Operation", Kind: view.KindStatus, Priority: 1},
+	}}
+	const waits = "the database, and the schema the job before it writes"
+	tbl.Add(view.Plain("billing"), view.Plain(waits), view.Plain("failed: the hook did not finish in the ten minutes it was given"))
+	tbl.Add(view.Plain("search"), view.Plain("nothing"), view.Plain("ok"))
+	for _, o := range []Options{{Format: Pretty, Screen: true}, {Format: Pretty, Screen: true, Cursor: true, KeepGrid: true}} {
+		shown, whole := 0, 0
+		for o.Width = 40; o.Width <= 160; o.Width++ {
+			p := Fit(tbl, o)
+			if p.Layout == LayoutRecords || widthOf(tbl, p, "Operation") < 0 {
+				continue
+			}
+			if shown++; widthOf(tbl, p, "Waits For") < len(waits) {
+				t.Errorf("%d cells: %d of %d for the text beside a status the table can do without", o.Width, widthOf(tbl, p, "Waits For"), len(waits))
+			}
+			if widthOf(tbl, p, "Operation") >= len("failed: the hook did not finish in the ten minutes it was given") {
+				whole++
+			}
+		}
+		if shown == 0 || whole == 0 || whole == shown {
+			t.Errorf("the status was shown at %d widths and whole at %d of them, so nothing was asked of it", shown, whole)
+		}
+	}
+}
+
 func headingsOf(t view.Table) []string {
 	out := make([]string, len(t.Columns))
 	for i, c := range t.Columns {
