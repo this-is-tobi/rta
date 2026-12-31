@@ -508,16 +508,22 @@ func (h *Host) cached(key string) *Client {
 	return nil
 }
 
-// CloseAll kills every process this host started. One still starting is in
+// CloseAll ends every process this host started. One still starting is in
 // none of its maps yet; a forced exit, the close that can come while one
 // starts, waits for it first (openIdentified).
+//
+// All at the same time: each has up to grace for what its calls have to undo, and a
+// dashboard has as many plugins at work as it has tiles. One after the other, whoever
+// left it waited for the sum.
 func (h *Host) CloseAll() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for key, c := range h.running {
-		c.Close()
-		delete(h.running, key)
+	var closing sync.WaitGroup
+	for _, c := range h.running {
+		closing.Go(c.Close)
 	}
+	closing.Wait()
+	clear(h.running)
 	// Off the exit's list only now, with nothing left on it to close.
 	if h.unregister != nil {
 		h.unregister()

@@ -67,10 +67,17 @@ func Keep() {
 }
 
 // settle is how long Serve waits, once rta has gone, for the calls that were running
-// to come back. Their contexts are over by then. It is for what they clean up on the
-// way out, a temporary file most of all, and rta is not waiting for more than the end
-// of the process.
-const settle = 250 * time.Millisecond
+// to come back. Their contexts are over by then. It is for what they undo on the way
+// out: a temporary file, and most of all what goes on somewhere else without them. A
+// database runs a statement to its end after its client has hung up, and what stops it
+// is said over a connection of its own, some seven round trips away where the server
+// speaks TLS. A quarter of a second was over before that for a server 60 ms away.
+//
+// It is Grace less what the process then needs to end, so that no call loses to rta what
+// it was in the middle of undoing. Whoever stopped rta waits as long as a call takes and
+// no longer, which for one that listens to its context and has nothing to undo is no
+// time at all.
+const settle = Grace - 500*time.Millisecond
 
 // Serve answers what rta asks on conn until rta closes it, which is how a plugin is
 // told to end and is no error. A request over most bytes is refused, and the ones
