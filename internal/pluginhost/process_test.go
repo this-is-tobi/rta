@@ -249,6 +249,24 @@ func TestATMPDIRThatCannotHoldADirectoryIsRefusedByName(t *testing.T) {
 	}
 }
 
+// The directory a plugin keeps its files in lies in one that every account may list, and
+// what a plugin writes there is what its calls are about.
+func TestATemporaryDirectoryIsItsOwnersAlone(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	dir, err := tempDir("rta-plugin-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { removeTemp(dir) })
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o700 {
+		t.Errorf("made with mode %#o, want 0700", mode)
+	}
+}
+
 // A directory its owner may not write to is what an unpacked archive often holds. It
 // went on standing in TMPDIR for good, once for every process of that plugin.
 func TestATemporaryDirectoryGoesWhateverIsInIt(t *testing.T) {
