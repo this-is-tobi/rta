@@ -64,72 +64,93 @@ An answer over its limit fails that call and says how large it was. An answer to
 
 rta holds the declaration to the rules it holds a Go plugin to, and refuses to load one that breaks them, with a sentence that says which.
 
-## A plugin in Python
+## A plugin in TypeScript, Rust or Python
 
-This one declares `hello.greet` and answers it. It is a whole plugin, and it is run against rta by rta's own tests.
+The [example in Go](../../examples/plugin-hello/main.go) is there in three more languages. rta's own tests run each of them and hold it to the one in Go: the same declaration, and the same answer to every call.
 
-```python
-import os
-import socket
-import struct
-import sys
+| | What reads the messages | The one file it builds |
+|---|---|---|
+| [TypeScript](../../examples/plugin-hello-typescript/src/main.ts) | `@bufbuild/protobuf`, with code that `buf` generates | A script for Bun 1.5 or later, and one for Node 22 or later, 0.15 MB each |
+| [Rust](../../examples/plugin-hello-rust/src/main.rs) | `prost`, with code that its `build.rs` generates | A binary, 0.4 MB |
+| [Python](../../examples/plugin-hello-python/__main__.py) | `protobuf`, with code that `protoc` generates | A zip archive for Python 3.10 or later, 0.5 MB |
 
-from rta.v1 import plugin_pb2 as rta
-from rta.v1 import view_pb2 as view
+Each is the plugin in one file and the connection in another, which is the same for every plugin: copy it, and write only the first. The top of the first says how to build it, and `make examples` builds all three. In TypeScript this is most of [the connection](../../examples/plugin-hello-typescript/src/connection.ts):
 
-DESCRIBE, CALL, ANSWER, FAULT = 1, 2, 0x80, 0xFF
+```ts
+/** Answers rta until it closes the connection. */
+export async function serve(handlers: Handlers): Promise<void> {
+  if (process.env.RTA_PLUGIN !== "fd:3") {
+    console.error("rta starts this program, and it needs one that sets RTA_PLUGIN to fd:3");
+    process.exit(1);
+  }
+  if (process.versions.bun && Bun.semver.order(Bun.version, "1.5.0") < 0) {
+    // An earlier one takes over no connection that is open already, and says nothing of it.
+    console.error(`this plugin needs Bun 1.5 or later, and this is ${Bun.version}`);
+    process.exit(1);
+  }
+  delete process.env.RTA_PLUGIN;
+  // Bun keeps the descriptors it was started with from the programs it starts, as Node does.
+  const rta = new Socket({ fd: 3, readable: true, writable: true });
+  const running = new Map<number, AbortController>();
 
-if os.environ.pop("RTA_PLUGIN", "") != "fd:3":
-    sys.exit("rta starts this program, and it needs one that sets RTA_PLUGIN to fd:3")
-host = socket.socket(fileno=3)
-host.set_inheritable(False)
+  for await (const { kind, call, message } of frames(rta)) {
+    if (kind === CANCEL) {
+      running.get(call)?.abort();
+      continue;
+    }
+    const stop = new AbortController();
+    running.set(call, stop);
+    // Not waited for: rta asks for several things at once.
+    void answer(handlers, kind, message, stop.signal)
+      .then((body) => rta.write(frame(kind | ANSWER, call, body)))
+      .catch((failed) => rta.write(frame(FAULT, call, Buffer.from(reason(failed)))))
+      .finally(() => running.delete(call));
+  }
+  for (const stop of running.values()) stop.abort();
+}
 
-HELLO = rta.Plugin(name="hello", summary="Says hello", version="0.1.0", capabilities=[
-    rta.Capability(
-        id="hello.greet", summary="Say hello to somebody", safety=rta.SAFETY_READ,
-        inputs=[rta.Field(name="name", type=rta.FIELD_TYPE_STRING, help="who to greet",
-                          required=True, positional=True)],
-        requires=["inputs.required"]),
-])
+// ...
 
+// A frame is the size of its message, its kind, the number of its call, and the message.
+const HEAD = 9;
 
-def greet(request):
-    name = request.values["name"].string_value
-    return rta.CallResponse(view=view.View(text=view.Text(body=f"Hello, {name}")))
+function frame(kind: number, call: number, message: Uint8Array): Buffer {
+  const head = Buffer.alloc(HEAD);
+  head.writeUInt32BE(message.length, 0);
+  head.writeUInt8(kind, 4);
+  head.writeUInt32BE(call, 5);
+  return Buffer.concat([head, message]);
+}
 
-
-def answer(kind, message):
-    if kind == DESCRIBE:
-        return kind | ANSWER, rta.DescribeResponse(plugin=HELLO, protocol=1).SerializeToString()
-    if kind == CALL:
-        return kind | ANSWER, greet(rta.CallRequest.FromString(message)).SerializeToString()
-    return FAULT, f"this plugin does not know a request of kind {kind}".encode()
-
-
-stream = host.makefile("rb")
-while header := stream.read(9):
-    size, kind, number = struct.unpack(">IBI", header)
-    message = stream.read(size)
-    if kind == 5:  # calls are taken one at a time, so the one to stop is over
-        continue
-    kind, body = answer(kind, message)
-    host.sendall(struct.pack(">IBI", len(body), kind, number) + body)
+async function* frames(rta: Socket) {
+  let chunks: Buffer[] = [];
+  let held = 0;
+  let wanted = HEAD;
+  for await (const chunk of rta) {
+    chunks.push(chunk);
+    held += chunk.length;
+    if (held < wanted) continue;
+    let bytes = Buffer.concat(chunks);
+    while (bytes.length >= HEAD) {
+      wanted = HEAD + bytes.readUInt32BE(0);
+      if (bytes.length < wanted) break;
+      yield { kind: bytes.readUInt8(4), call: bytes.readUInt32BE(5), message: bytes.subarray(HEAD, wanted) };
+      bytes = bytes.subarray(wanted);
+      wanted = HEAD;
+    }
+    chunks = [bytes];
+    held = bytes.length;
+  }
+}
 ```
 
-The two modules it imports come out of the `.proto` files, which are in rta's repository:
+What a plugin declares and answers is the messages themselves, so a field of `plugin.proto` is there under its own name: `needs_grant` is `needsGrant` in TypeScript, and the same in Rust and Python as in the file.
 
-```bash
-protoc -I rta/proto --python_out=app rta/v1/plugin.proto rta/v1/view.proto
-```
+## Ship one file
 
-**Ship one file.** What an operator approves is the digest of one file, and rta runs a copy of it in a directory of its own, so a module that lay beside it is not there. In Python the one file is a zip archive with the plugin, the two modules and the protobuf library in it, the plugin's own file named `__main__.py`:
+What an operator approves is the digest of one file, and rta runs a copy of it in a directory of its own, so a module that lay beside it is not there. A language that compiles to a binary has that file already. For the others, put the libraries in it: `bun build` makes one script of a program in TypeScript, for Bun or for Node, and `zipapp` one archive of a program in Python.
 
-```bash
-pip install --target app protobuf
-python3 -m zipapp app -p "/usr/bin/env python3" -o rta-plugin-hello
-```
-
-The interpreter stays outside, and the digest says nothing of it or of the libraries installed with it: the operator trusts the ones on their machine. A language that compiles to one binary leaves nothing outside.
+The interpreter stays outside, and the digest says nothing of it: the operator trusts the one on their machine. It is found on their `PATH`, by a first line such as `#!/usr/bin/env bun`. On Linux with [`confine: strict`](./10-plugins.md#confinement) a plugin starts no program of the home directory, so an interpreter that `mise`, `nvm` or Bun's own installer put there does not run it, and one of the system does. Bun runs no script there at all, since it lists the folder the script is in, which strict refuses: ship the build for Node to such a machine. Or let `bun build --compile` put Bun itself in the file. That is about 135 MB, needs nothing on the machine, runs under strict, and the digest covers all of it.
 
 Put the file on your `$PATH` and approve it, again after each build:
 
