@@ -595,11 +595,11 @@ var ScryptWorkFactor = 0
 // spent anyway. A store locked to keys derives nothing and never waits.
 var scryptTurn = turn.New()
 
-// ended is the refusal for a call that ended while it waited its turn: the store
-// was not opened (or written), and no passphrase was tried. Not wrongKey, which
-// ends the store's session over a passphrase that was never wrong.
+// ended is the refusal for a call that ended before the store was opened, or
+// written: while it waited its turn, or in the half second that a passphrase takes.
+// Not wrongKey, which ends the store's session over a passphrase that was never wrong.
 func ended(what string) *view.Error {
-	return view.Errorf("kv.cancelled", "the store was not %s: the call ended while it waited its turn", what)
+	return view.Errorf("kv.cancelled", "the store was not %s: the call was ended before that", what)
 }
 
 // decrypt is age.Decrypt, in scryptTurn when one of the identities is a

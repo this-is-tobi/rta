@@ -12,6 +12,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
+	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -260,7 +261,8 @@ func TestACancelledCommandLeavesNoRenewalBehindTheExit(t *testing.T) {
 	mark := t.TempDir()
 	stubLogins(t, ": > '"+mark+"/renewing'; /bin/sleep 0.3; : > '"+mark+"/renewed'; printf '"+invented("gho_")+"\\n'")
 	writeConfig(t, agreedConfig)
-	ctx, watch := WatchSignals(t.Context())
+	// Not WatchSignals, which marks the whole process as asked to stop.
+	watch := unattachedWatch(t, signalGrace, never, never, shutdown.Settle)
 	root := NewRoot(reg, "test")
 	root.SetOut(io.Discard)
 	root.SetErr(io.Discard)
@@ -274,7 +276,7 @@ func TestACancelledCommandLeavesNoRenewalBehindTheExit(t *testing.T) {
 			}
 		}
 	}()
-	if err := root.ExecuteContext(ctx); err == nil {
+	if err := root.ExecuteContext(watch.ctx); err == nil {
 		t.Error("the call answered: nothing was left behind it")
 	}
 	watch.Stop()

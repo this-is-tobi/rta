@@ -209,3 +209,12 @@ func TestAnEditorLeavesNothingOfTheTextToAProcessThatStops(t *testing.T) {
 	}
 	(<-settled)()
 }
+
+func TestNoEditorIsOpenedOnATextOnceRtaWasAskedToStop(t *testing.T) {
+	where := atTheEditor(t, func(string) (string, error) { return "changed", nil })
+	defer shutdown.Ask()()
+	m := edited(t, textForm(t, "as it was"), "body")
+	if got := *m.form.bindings["body"]; got != "as it was" || *where != "" {
+		t.Errorf("the box holds %q, and the editor was given %q", got, *where)
+	}
+}

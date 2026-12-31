@@ -422,3 +422,60 @@ func TestAKeysNameAndDescriptionAreNoVerdict(t *testing.T) {
 		t.Errorf("%d of the key and its description are on the page: %+v", quoted, kv.Pairs)
 	}
 }
+
+// The passphrase takes half a second, which is when somebody closes the window or thinks better
+// of it. The editor opened all the same, for nobody, with the value on the disk under it.
+func TestNoEditorIsOpenedOnAStoreThatOpenedForNobody(t *testing.T) {
+	setup(t)
+	text(t, runSet, map[string]any{"key": "token", "value": "old-token"}, false)
+	editor := stubEditor(t, replaceWith("new-token"))
+	asked := func(ctx context.Context) error {
+		_, err := runEdit(ctx, cliReq(map[string]any{"key": "token", "passphrase": "correct horse battery staple"}))
+		return err
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if verr := view.AsError(asked(ctx), "x"); verr.Code != "kv.cancelled" || editor.calls != 0 {
+		t.Errorf("a call that was ended answered %v and opened %d editors", verr, editor.calls)
+	}
+	// Asked in the instant between the store and the editor, which the context alone would miss.
+	takeBack := shutdown.Ask()
+	if verr := view.AsError(asked(context.Background()), "x"); verr.Code != "kv.cancelled" || editor.calls != 0 {
+		t.Errorf("an rta that was asked to stop answered %v and opened %d editors", verr, editor.calls)
+	}
+	takeBack()
+	if got := text(t, runGet, map[string]any{"key": "token"}, false); got != "old-token" {
+		t.Errorf("it holds %q", got)
+	}
+}
+
+// An editor that is open is waited for, by an rta that was asked to stop as well. The person at it
+// typed something and saved it, which is to be there afterwards.
+func TestWhatIsSavedAfterAStopIsStored(t *testing.T) {
+	for _, locked := range []string{"passphrase", "key"} {
+		setup(t)
+		with := map[string]any{"key": "token", "passphrase": "correct horse battery staple"}
+		text(t, runSet, map[string]any{"key": "token", "value": "old-token"}, false)
+		if locked == "key" {
+			private, public := writeSSHKeypair(t, t.TempDir(), "id_ed25519")
+			text(t, runRekey, map[string]any{"only": true, "recipient": []string{public}, "identity": private}, false)
+			with = map[string]any{"key": "token", "identity": private}
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		takeBack := func() {}
+		stubEditor(t, func(string, []byte) []byte {
+			takeBack = shutdown.Ask()
+			cancel()
+			return []byte("typed for an hour")
+		})
+		_, err := runEdit(ctx, cliReq(with))
+		takeBack()
+		if err != nil {
+			t.Errorf("a store locked to a %s: it was thrown away: %v", locked, view.AsError(err, "x"))
+		}
+		if got := text(t, runGet, with, false); got != "typed for an hour" {
+			t.Errorf("a store locked to a %s holds %q", locked, got)
+		}
+	}
+}

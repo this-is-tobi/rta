@@ -2,6 +2,9 @@ package kv
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
@@ -151,5 +154,24 @@ func TestOnlyALargeDerivationHandsItsMemoryBack(t *testing.T) {
 	release()
 	if n := handedBack() - before; n != 1 {
 		t.Errorf("a derivation that took %d MiB asked for %d collections, want one", len(derived)>>20, n)
+	}
+}
+
+// What a store holds is given to nobody once the call is over, though it did open: the value was
+// printed, or written to the file it was asked for in, after the ^C.
+func TestAStoreThatOpenedForNobodyAnswersNothing(t *testing.T) {
+	setup(t)
+	private, public := writeSSHKeypair(t, t.TempDir(), "id_ed25519")
+	text(t, runSet, map[string]any{"key": "first", "value": "x"}, false)
+	text(t, runRekey, map[string]any{"only": true, "recipient": []string{public}, "identity": private}, false)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	out := filepath.Join(t.TempDir(), "first")
+	v, err := runGet(ctx, req(map[string]any{"key": "first", "identity": private, "out": out}, false))
+	if verr := view.AsError(err, "x"); verr == nil || verr.Code != "kv.cancelled" || v != nil {
+		t.Errorf("answered %v and %v, want kv.cancelled", v, err)
+	}
+	if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the value was written out: %v", err)
 	}
 }

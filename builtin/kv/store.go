@@ -614,10 +614,13 @@ func open(ctx context.Context, req plugin.Request, endSessionOnWrongKey bool) (s
 		return store{}, verr
 	}
 	r, err := decrypt(ctx, data, identities...)
+	// Of one that opened as well. It took up to half a second, which is when a person who
+	// changed their mind says so, and what follows prints the value, writes it to a file or
+	// opens an editor on it.
+	if ctx.Err() != nil {
+		return store{}, ended("opened")
+	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return store{}, ended("opened")
-		}
 		return store{}, wrongKey(req, endSessionOnWrongKey)
 	}
 	plaintext, err := io.ReadAll(r)

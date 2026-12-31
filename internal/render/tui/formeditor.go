@@ -36,11 +36,11 @@ func (e *textEdit) Run() error {
 	// Held until the directory is gone, so a process asked to stop lets the edit end before it
 	// exits and leaves nothing of the text behind (internal/shutdown).
 	defer shutdown.Hold()()
-	dir, err := editor.PrivateDir("rta-text-")
+	dir, remove, err := editor.PrivateDir("rta-text-")
 	if err != nil {
 		return fmt.Errorf("making a private directory to edit in: %w", err)
 	}
-	defer os.RemoveAll(dir)
+	defer remove()
 	path, text := filepath.Join(dir, "text.md"), e.box.typed.whole()
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		return fmt.Errorf("writing the text to edit: %w", err)

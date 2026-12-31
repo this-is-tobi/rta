@@ -8,6 +8,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/editor"
+	"github.com/this-is-tobi/rta/internal/shutdown"
 )
 
 // editing stands in for a person at a terminal with an editor: each time the
@@ -277,5 +278,23 @@ func TestConfigEditWorksOnAPrivateCopyThatIsRemoved(t *testing.T) {
 	_, _, _, _ = configRun(t, configRegistry(t), "output: json\n", "config", "edit", "-o", "pretty")
 	if _, err := os.Stat(filepath.Dir(where)); !os.IsNotExist(err) {
 		t.Errorf("the copy was left behind at %s", where)
+	}
+}
+
+// What a refused file opens again is an editor for somebody who is there. The one that wrote it
+// may have ended because its window was closed.
+func TestConfigEditDoesNotOpenAgainOnceRtaWasAskedToStop(t *testing.T) {
+	takeBack := func() {}
+	defer func() { takeBack() }()
+	opened := editing(t, func(shown string) string {
+		takeBack = shutdown.Ask()
+		return shown + "dashboard: [unclosed\n"
+	})
+	_, errOut, file, err := configRun(t, configRegistry(t), "output: json\n", "config", "edit", "-o", "pretty")
+	if err == nil || codeOf(t, errOut) != "core.config.edit.cancelled" {
+		t.Errorf("it answered %v: %s", err, errOut)
+	}
+	if len(*opened) != 1 || file != "output: json\n" {
+		t.Errorf("the editor was opened %d times, and the file holds %q", len(*opened), file)
 	}
 }
