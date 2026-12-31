@@ -14,6 +14,7 @@ Worked examples. Each one is a real shape rather than a demonstration of a flag.
 | [Audit every repository a team owns](#audit-every-repository-a-team-owns) | team | the `gh` CLI and `jq` | 10 |
 | [What in the cluster is out of support](#what-in-the-cluster-is-out-of-support) | everyday | `kubectl` with a context | 3 |
 | [Pin an image by its digest](#pin-an-image-by-its-digest) | everyday | nothing | 2 |
+| [What is using the network](#what-is-using-the-network) | everyday | nothing | 1 |
 | [Whether a record is wrong or your resolver is stale](#whether-a-record-is-wrong-or-your-resolver-is-stale) | everyday | nothing | 2 |
 | [Why a file cannot be read](#why-a-file-cannot-be-read) | everyday | nothing | 1 |
 | [When a domain ends, and who it is registered with](#when-a-domain-ends-and-who-it-is-registered-with) | everyday | nothing | 1 |
@@ -244,6 +245,20 @@ A tag is a label somebody can move, and `digest` is the image it means at this m
 Nothing is pulled and no container engine has to run: the registry is asked for three short documents. It reads what `docker pull` reads with nobody signed in, on Docker Hub, GitHub, Quay or any other registry, and a Helm chart kept in one as well. A private image is refused, because rta sends no credential to a registry, and so is one served over plain http. A registry of your own on a private address is reached with `--local-network`.
 
 An agent needs a grant for both, since the registry is of its choosing and the answer is a stranger's text. `rta grant allow image.show ghcr.io/your-org/` lets it read what is published there, and nothing else.
+
+## What is using the network
+
+```bash
+rta net traffic                    # who is talking, over two seconds
+rta net traffic firefox            # one program and all of its connections, by a part of its name or its pid
+rta net traffic --seconds 10 --names
+```
+
+The programs of this machine come first, by what went in and out while it was measured and then by all they have carried, and under them each connection with its peer, its port, and who opened it. In the TUI `enter` on a program lists its connections, `enter` on a connection asks whose address that is, and `N` shows the names of all of them: your resolver is asked for those, so it learns whom you talk to.
+
+The system keeps these counters whether or not anybody reads them, and rta reads them twice. No packet is looked at, so it takes no root and says nothing of what was sent: for that there is `tcpdump`. What goes from this machine to itself is left out.
+
+macOS counts every program of every account, over [UDP](../95-reference/10-glossary.md#acronyms) and [QUIC](../95-reference/10-glossary.md#acronyms) as well, and a program that asks, hangs up and asks again is listed with no connection. Linux counts TCP, so a UDP peer is listed as `not counted`, and a connection that ended while it was measured is not seen. It says whose each connection is, and names the program for your own account's: with `sudo` all of them have a name. In a container it is that container's network, and no other.
 
 ## Whether a record is wrong or your resolver is stale
 

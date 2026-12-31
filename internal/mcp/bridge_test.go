@@ -399,7 +399,7 @@ func TestHostSpecificCoversExactlyTheKnownHostDescribingCapabilities(t *testing.
 		// describe the server rather than anything the caller asked about, and
 		// hand them reconnaissance for the box in the bargain. Hidden for the
 		// same reason sys.ps is, only more so.
-		"net.listen": true,
+		"net.listen": true, "net.traffic": true,
 		// Not sys/fs/git/net, but the same shape: a caller-supplied path
 		// defaulting to "." (audit.deps, audit.why — exactly fs.tree's
 		// pattern) or a report of the server's own local store, never the

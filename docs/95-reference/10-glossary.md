@@ -52,6 +52,7 @@ The words this documentation uses in one particular way, and the acronyms it ass
 - **OSV** — the open vulnerability database `rta audit deps` asks.
 - **OWASP** — the Open Worldwide Application Security Project, whose Top 10 categories (`A01:2025`) an `rta audit` finding cites.
 - **PDF** — Portable Document Format; the `pdf` plugin reads a PDF's text, shows a page as it looks and rearranges its pages, with the parser run in a WebAssembly sandbox. [Using plugins](../40-plugins/10-plugins.md)
+- **QUIC** — the transport beneath HTTP/3, encrypted and carried over UDP; most of what a browser says to a large site goes over it.
 - **RBAC** — role-based access control; in Kubernetes, what decides who may read which resource, and what rta's `kube` plugin leaves to the cluster. [Kubernetes](../30-boundary/80-kubernetes.md)
 - **RDAP** — Registration Data Access Protocol, how the registry of a domain is asked about it, and what took the place of whois; `rta net domain` asks over it.
 - **RESP** — the REdis Serialization Protocol; the `redis` plugin speaks it itself rather than linking a client library.
@@ -68,5 +69,6 @@ The words this documentation uses in one particular way, and the acronyms it ass
 - **TTL** — time to live; `--ttl 30m` is how long a grant, a profile or a lock stands before it lapses on its own. A DNS record's is how long a resolver may go on giving the copy it has.
 - **TTY** — a terminal. A form "at a TTY" is one a person fills in, as opposed to a script or a pipe, which has none.
 - **TUI** — terminal user interface: `rta` with no arguments. [The TUI](../20-using/20-tui.md)
+- **UDP** — User Datagram Protocol, which sends packets with no connection between the two ends: DNS, QUIC and most VPNs go over it.
 - **UTC** — Coordinated Universal Time, the zone `rta time at` shows an instant in beside the local one.
 - **XML** — Extensible Markup Language, a document of named elements inside one another; a feed, a Maven project and an SVG picture are written in it.
