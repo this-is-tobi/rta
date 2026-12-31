@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/spf13/pflag"
 
@@ -214,13 +215,37 @@ func TestAProgramThatWouldNotStartIsSaidLikeAnyOtherFailure(t *testing.T) {
 		root := NewRoot(reg, "test")
 		var errOut bytes.Buffer
 		root.SetErr(&errOut)
-		verr := refusedWith(t, BecomeProgram(root, &program{path: "/bin/x"}), "kv.exec.failed")
-		if !strings.Contains(verr.Hint, hint) || !strings.Contains(errOut.String(), "kv.exec.failed") {
-			t.Errorf("%v: hint %q, written %q", cause, verr.Hint, errOut.String())
+		w := newWatch(t, time.Hour, never, never, nil)
+		w.Stop()
+		status := BecomeProgram(root, &program{path: "/bin/x"}, w.Interrupts)
+		if status != 1 || !strings.Contains(errOut.String(), hint) || !strings.Contains(errOut.String(), "kv.exec.failed") {
+			t.Errorf("%v: status %d, written %q", cause, status, errOut.String())
 		}
 	}
-	if err := errors.New("another"); BecomeProgram(nil, err) != err || BecomeProgram(nil, nil) != nil {
-		t.Error("an error that names no program is not passed on as it is")
+	for err, want := range map[error]int{nil: 0, view.Errorf("x.y", "refused"): 1, view.Errorf(CodeUsage, "wrong"): 2} {
+		if status := BecomeProgram(nil, err, nil); status != want {
+			t.Errorf("%v, which names no program, ends with %d, want %d", err, status, want)
+		}
+	}
+}
+
+// What stops rta while it reads the store was meant for the program too, and a signal that a
+// command took no notice of changes nothing of how any other ends.
+func TestAProgramIsNotStartedOnceRtaWasAskedToStop(t *testing.T) {
+	orig := execve
+	t.Cleanup(func() { execve = orig })
+	execve = func(string, []string, []string) error { t.Error("it was started"); return syscall.EACCES }
+	for sig, want := range map[os.Signal]int{os.Interrupt: 130, syscall.SIGTERM: 143} {
+		w := newWatch(t, time.Hour, never, never, nil)
+		w.signals <- sig
+		<-w.ctx.Done()
+		w.Stop()
+		if status := BecomeProgram(nil, nil, w.Interrupts); status != 0 {
+			t.Errorf("%v: a command that was done ends with %d", sig, status)
+		}
+		if status := BecomeProgram(nil, &program{path: "/bin/x"}, w.Interrupts); status != want {
+			t.Errorf("%v: rta ends with %d, want %d", sig, status, want)
+		}
 	}
 }
 
