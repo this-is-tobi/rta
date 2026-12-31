@@ -48,8 +48,8 @@ func newPluginCommand(reg *registry.Registry, version string, opts *globalOpts) 
 	root := &cobra.Command{
 		Use:   "plugin",
 		Short: "Find, install, upgrade and write plugins",
-		Long: "A plugin is a program that returns a declaration and serves it over\n" +
-			"gRPC; rta launches it and renders what it declares on every surface.\n" +
+		Long: "A plugin is a program that says what it can do and does it when asked;\n" +
+			"rta launches it and renders what it declares on every surface.\n" +
 			"rta finds anything named " + pluginhost.Prefix + "* on your $PATH and runs it once\n" +
 			"you have approved that artifact — `rta plugin trust`.\n\n" +
 			"`rta plugin list` is the inventory, built-in plugins and installed ones alike, and\n" +
@@ -1293,9 +1293,9 @@ func renderNested(w io.Writer, root *cobra.Command, args []string, err error) er
 // plugin.dev.load, with a hint saying where such a failure usually comes
 // from.
 //
-// A coded refusal names its own cause and its own fix — a TMPDIR too long
-// for the plugin's socket, or one that cannot hold the socket's directory
-// (pluginhost's socketDir) — and wrapping it replaced both: the code read as
+// A coded refusal names its own cause and its own fix — a TMPDIR that cannot
+// hold the plugin's own directory (pluginhost's tempDir), or that is too long for
+// the socket of one built before — and wrapping it replaced both: the code read as
 // this plugin failing to load, and the hint sent the author looking for a
 // panic in Plugin() or a declaration rta refuses, which is to say in their
 // own code, for a problem in their environment.

@@ -13,13 +13,11 @@ import (
 )
 
 // A launch that failed is not held for as long as a descendant of the plugin
-// lives. The plugin's own process group is taken whole (reap), and go-plugin
-// collects what it started only once the plugin's output has been read to its
-// end, so a descendant that left the group and kept the plugin's stderr open
-// held the collection, and the failed launch with it, for as long as it ran:
-// a plugin that printed something other than its handshake and handed a
-// background process its stderr hung every rta that found it for the
-// background process's whole life.
+// lives. The plugin's own process group is taken whole (reap), and a descendant
+// that left the group keeps what the plugin handed it: its output, whose end the
+// collection of the plugin waits for, and its end of the connection, which looks
+// open for as long as somebody has it. A plugin that handed a background process
+// its stderr hung every rta that found it for the background process's whole life.
 //
 // The launch is the same under the sandbox on macOS and unwrapped, so one
 // script serves both; setsid is how a descendant leaves the group, and is not
@@ -32,7 +30,7 @@ func TestADescendantHoldingThePipesDoesNotHoldAFailedLaunch(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "rta-plugin-escapee")
 	pidFile := filepath.Join(dir, "pid")
-	script := "#!/bin/sh\necho not a handshake\n" + setsid + " sleep 60 &\necho $! > " + pidFile + "\nexit 1\n"
+	script := "#!/bin/sh\necho not a plugin\n" + setsid + " sleep 60 &\necho $! > " + pidFile + "\nexit 1\n"
 	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +56,7 @@ func TestADescendantHoldingThePipesDoesNotHoldAFailedLaunch(t *testing.T) {
 	if limit := 3 * killTimeout; opened > limit {
 		t.Errorf("the failed launch took %s with a descendant holding its pipes, want under %s", opened, limit)
 	}
-	if !strings.Contains(err.Error(), "not a handshake") {
+	if !strings.Contains(err.Error(), "exited before it answered: exit status 1\nthe plugin wrote: not a plugin") {
 		t.Errorf("the launch did not say what the plugin printed: %v", err)
 	}
 }

@@ -13,15 +13,21 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// brokenPlugin is an approved artifact that exits before its handshake, put
+// brokenPlugin is an approved artifact that exits before it answers, put
 // in dir under the name boom.
 func brokenPlugin(t *testing.T, dir string) Identity {
+	t.Helper()
+	return approvedScript(t, dir, "echo 'boom stand-in' >&2\nexit 1")
+}
+
+// approvedScript is brokenPlugin with what it does.
+func approvedScript(t *testing.T, dir, script string) Identity {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, BinaryName("boom"))
-	if err := os.WriteFile(path, []byte("#!/bin/sh\necho 'boom stand-in' >&2\nexit 1\n"), 0o755); err != nil {
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	id, err := Identify(path)
@@ -62,7 +68,7 @@ func TestAPluginThatCannotStartSaysHowToStopLaunchingIt(t *testing.T) {
 	if !errors.As(problems[0], &verr) || verr.Code != "plugin.start" {
 		t.Fatalf("problem = %v, want a coded plugin.start", problems[0])
 	}
-	if !strings.Contains(verr.Message, "exited before its handshake") || !strings.Contains(verr.Message, "boom stand-in") {
+	if !strings.Contains(verr.Message, "exited before it answered") || !strings.Contains(verr.Message, "boom stand-in") {
 		t.Errorf("the account of the launch was lost: %q", verr.Message)
 	}
 	if !strings.Contains(verr.Hint, "`rta plugin untrust boom`") {
@@ -77,7 +83,7 @@ func TestAPluginThatCannotStartSaysHowToStopLaunchingIt(t *testing.T) {
 	if f.Name != "boom" || f.Path != id.Path || f.Digest != id.Digest || f.Remedy != verr.Hint {
 		t.Errorf("failed = %+v", f)
 	}
-	if strings.HasPrefix(f.Reason, id.Path) || !strings.HasPrefix(f.Reason, "exited before its handshake: exit status 1") ||
+	if strings.HasPrefix(f.Reason, id.Path) || !strings.HasPrefix(f.Reason, "exited before it answered: exit status 1") ||
 		!strings.Contains(f.Reason, "the plugin wrote: boom stand-in") || strings.Contains(f.Reason, "\n") {
 		t.Errorf("reason = %q, want one line led by how it ended, without the path", f.Reason)
 	}
@@ -138,7 +144,8 @@ func TestAMachineWideRefusalIsRecordedWithItsOwnWayOut(t *testing.T) {
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	brokenPlugin(t, dir)
+	// One built before rta gave a plugin its connection, which needs a socket's path.
+	approvedScript(t, dir, "echo 'This binary is a plugin. These are not meant to be executed directly.' >&2\nexit 1")
 	long := filepath.Join(t.TempDir(), strings.Repeat("d", maxSocketPath))
 	if err := os.MkdirAll(long, 0o755); err != nil {
 		t.Fatal(err)

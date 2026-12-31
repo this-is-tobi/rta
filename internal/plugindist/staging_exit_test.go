@@ -87,7 +87,7 @@ capabilities:
 // A write open on a named pipe blocks until something opens the other end, so
 // a plain os.OpenFile here waits for as long as the install never will: an
 // install that failed before it reached the pipe, a verification launch that
-// outlasted its handshake bound on a machine too busy to start the plugin in
+// outlasted its start bound on a machine too busy to start the plugin in
 // time, left the test blocked until the package's timeout killed the whole
 // run, ten minutes on with a stack that names the open and not the install
 // that failed. Opened without blocking, the open fails with ENXIO while

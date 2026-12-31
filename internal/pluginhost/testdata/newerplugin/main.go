@@ -8,14 +8,13 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 
-	goplugin "github.com/hashicorp/go-plugin"
-	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/this-is-tobi/rta/internal/frames"
 	"github.com/this-is-tobi/rta/pkg/plugin"
-	"github.com/this-is-tobi/rta/pkg/sdk"
 	"github.com/this-is-tobi/rta/pkg/sdk/wire"
 	"github.com/this-is-tobi/rta/pkg/view"
 	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
@@ -70,9 +69,7 @@ func saying[M proto.Message](m M, what string) M {
 	return m
 }
 
-type server struct {
-	rtav1.UnimplementedPluginServiceServer
-}
+type server struct{}
 
 func (server) Describe(context.Context, *rtav1.DescribeRequest) (*rtav1.DescribeResponse, error) {
 	p := wire.PluginToProto(declared())
@@ -110,23 +107,21 @@ func (server) Call(_ context.Context, req *rtav1.CallRequest) (*rtav1.CallRespon
 	return nil, fmt.Errorf("no capability %q", req.GetCapabilityId())
 }
 
-type served struct {
-	goplugin.NetRPCUnsupportedPlugin
+func (server) Prefill(context.Context, *rtav1.PrefillRequest) (*rtav1.PrefillResponse, error) {
+	return &rtav1.PrefillResponse{}, nil
 }
 
-func (served) GRPCServer(_ *goplugin.GRPCBroker, s *grpc.Server) error {
-	rtav1.RegisterPluginServiceServer(s, server{})
-	return nil
-}
-
-func (served) GRPCClient(context.Context, *goplugin.GRPCBroker, *grpc.ClientConn) (any, error) {
-	return nil, fmt.Errorf("the host dials the service itself")
+func (server) Suggest(context.Context, *rtav1.SuggestRequest) (*rtav1.SuggestResponse, error) {
+	return &rtav1.SuggestResponse{}, nil
 }
 
 func main() {
-	goplugin.Serve(&goplugin.ServeConfig{
-		HandshakeConfig: sdk.Handshake,
-		Plugins:         goplugin.PluginSet{sdk.PluginSetName: served{}},
-		GRPCServer:      goplugin.DefaultGRPCServer,
-	})
+	conn, err := frames.Inherited()
+	if err == nil {
+		err = frames.Serve(conn, 4<<20, server{})
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 }

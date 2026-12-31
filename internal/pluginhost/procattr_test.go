@@ -25,8 +25,7 @@ func scriptRunning(t *testing.T, program string) string {
 	return path
 }
 
-// go-plugin kills the process it started and nothing else. A plugin that
-// shells out — which is most of the interesting ones, and the entire exec
+// Killing the process rta started kills nothing else. A plugin that shells out — which is most of the interesting ones, and the entire exec
 // tier — leaves its children running when it dies: still holding sockets,
 // still holding the terminal, invisible to anything rta reports.
 //
@@ -134,8 +133,8 @@ func TestALaunchUnderWayHoldsOffAForcedExit(t *testing.T) {
 	resume := shutdown.Settle()
 	h.CloseAll()
 	shutdown.Exiting()
-	// A killed process stays a zombie until the wait go-plugin runs on it
-	// collects it, and signal 0 reaches a zombie, so give that a moment.
+	// A killed process stays a zombie until the wait on it collects it, and
+	// signal 0 reaches a zombie, so give that a moment.
 	for deadline := time.Now().Add(2 * time.Second); alive(pid); {
 		if time.Now().After(deadline) {
 			t.Errorf("pid %d, still starting when the exit began, was running once it had closed the host", pid)
@@ -178,9 +177,9 @@ func TestNoLaunchStartsOnceAForcedExitHasBegun(t *testing.T) {
 }
 
 // A command cancelled while a plugin it started has yet to answer ends that plugin, and
-// what the plugin had started, there and then. go-plugin's wait for a handshake reads no
-// context, so ^C at a command whose plugin hung on its way up was kept waiting for the
-// rest of the start limit and answered with a timeout nobody had waited out.
+// what the plugin had started, there and then: ^C at a command whose plugin hung on its
+// way up was kept waiting for the rest of the start limit once, and answered with a
+// timeout nobody had waited out.
 func TestACancelledCommandEndsAPluginThatIsStillStarting(t *testing.T) {
 	was := startTimeout
 	startTimeout = time.Hour
@@ -269,7 +268,7 @@ func TestAPluginThatAnsweredOutlivesTheCallThatStartedIt(t *testing.T) {
 	cancel()
 	for deadline := time.Now().Add(100 * time.Millisecond); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		c.mu.Lock()
-		exited := c.client.Exited()
+		exited := !c.proc.alive()
 		c.mu.Unlock()
 		if exited {
 			t.Fatal("the plugin ended with the call that had started it")

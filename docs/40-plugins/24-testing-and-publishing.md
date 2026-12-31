@@ -212,12 +212,10 @@ Two things to know before you publish:
 - **Stamp the version at build time, don't type it.** A version is a fact about a release, and a literal in your source is a fact about nothing — it stays at `0.1.0` through every release you cut, because bumping it is a step nobody's build performs. `rta plugin new` scaffolds the pattern instead: a `var version = "dev"` the declaration reads, set by the linker.
 
   ```bash
-  go build -tags grpcnotrace -ldflags "-X main.version=$(git describe --tags)" .
+  go build -ldflags "-X main.version=$(git describe --tags)" .
   ```
 
   That is GoReleaser's own default ldflag, so a release stamps it for free, and an unstamped build says `dev` rather than claiming a version that was never cut. `--version` still overrides, for the case where the tag and the artifact genuinely disagree.
-
-  `-tags grpcnotrace` has nothing to do with the version and belongs on the same line: it leaves out the pages grpc can serve about its own requests, which no plugin serves and which are close to half a megabyte of its binary.
 
   rta reads a version by its first three numbers, `1.2.0` or `v1.2.0`, to notice an index that moves a plugin back, which `rta plugin upgrade` asks about before taking. Anything after them — a pre-release, `git describe`'s `-3-gabc1234` — is shown and never ordered.
 

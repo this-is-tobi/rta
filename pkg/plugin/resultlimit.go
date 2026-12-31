@@ -16,7 +16,7 @@ import (
 // plugin is the largest there is, and a few thousand rows of it is a few
 // megabytes. Past that an answer is no longer one a model can read, and what it
 // costs the host is not proportional to its size: a plugin that returned 100
-// MB took the server to 1.68 GB, the answer held in the gRPC buffer, in the
+// MB took the server to 1.68 GB, the answer held as it arrived, in the
 // decoded view, in the cleaned copy and in the JSON twice over. So the
 // refusal comes while the answer is still being received, at a size an
 // operator can raise (rta mcp serve --max-result) and a caller cannot.

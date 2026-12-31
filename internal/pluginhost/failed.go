@@ -62,10 +62,10 @@ func (h *Host) Failed() []Failed {
 // provides.
 //
 // A refusal that is already coded is left as it is. Those are the machine's —
-// a TMPDIR too long for a socket, one that cannot hold it — and they stop
-// every plugin in the same words, which ReportLoadProblems says once for all
-// of them; a hint naming this plugin would make each cause its own and bring
-// back the dozen copies of one sentence. The plugin is recorded all the same,
+// a TMPDIR that cannot hold what is made in it, or that is too long for a socket —
+// and they stop every plugin in the same words, which ReportLoadProblems says once
+// for all of them; a hint naming this plugin would make each cause its own and
+// bring back the dozen copies of one sentence. The plugin is recorded all the same,
 // so the inventory still shows it did not start — beside that refusal's own
 // hint and not the command that withdraws this plugin, which would have the
 // operator untrust twelve working plugins for a TMPDIR.

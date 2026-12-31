@@ -3,6 +3,7 @@ package plugindist
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,7 +13,8 @@ import (
 
 // longTMPDIR points TMPDIR at a directory too long for any socket's path,
 // made first, so that what makes its own directory in TMPDIR gets as far as
-// the launch, which the host refuses as plugin.tmpdir.toolong.
+// the launch, which the host refuses as plugin.tmpdir.toolong for a plugin built
+// before rta handed each one its connection.
 func longTMPDIR(t *testing.T) {
 	t.Helper()
 	long := filepath.Join(t.TempDir(), strings.Repeat("d", 110))
@@ -32,7 +34,8 @@ func longTMPDIR(t *testing.T) {
 func TestALaunchRefusalIsPassedOnAsItself(t *testing.T) {
 	testData(t)
 	script := filepath.Join(t.TempDir(), "rta-plugin-any")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"+
+		"echo 'This binary is a plugin. These are not meant to be executed directly.' >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	longTMPDIR(t)
@@ -43,7 +46,11 @@ func TestALaunchRefusalIsPassedOnAsItself(t *testing.T) {
 }
 
 func TestAnUpgradePassesALaunchRefusalOnAsItself(t *testing.T) {
-	installHello(t)
+	older := filepath.Join(t.TempDir(), "older")
+	if out, err := exec.Command("go", "build", "-o", older, "../pluginhost/testdata/olderplugin").CombinedOutput(); err != nil {
+		t.Fatalf("building the older plugin: %v\n%s", err, out)
+	}
+	installBuilt(t, older)
 	// The install's launch left the declaration in the host's cache, which
 	// the upgrade would read without launching anything.
 	if err := os.RemoveAll(filepath.Join(paths.Data(), "plugin-cache")); err != nil {

@@ -20,12 +20,12 @@ import (
 // Not t.TempDir: its name carries the test's, and under macOS's TMPDIR that
 // alone takes a socket's path past its limit.
 //
-// The plugin is built first, because hello builds into TMPDIR once for the
+// The plugin is built first, because it builds into TMPDIR once for the
 // whole package and a fixture built into this test's directory would be
 // removed with it.
 func socketTMPDIR(t *testing.T) (bin, tmp string) {
 	t.Helper()
-	bin = hello(t)
+	bin = olderHello(t)
 	tmp, err := os.MkdirTemp("", "rs")
 	if err != nil {
 		t.Fatal(err)
@@ -92,12 +92,9 @@ func TestAPluginLeavesNoSocketBehind(t *testing.T) {
 	// A crash, and the restart the next call makes: the dead process's
 	// directory goes with it, and only the new one's is left.
 	c.mu.Lock()
-	_ = c.cmd.Process.Kill()
+	_ = commandOf(c).Process.Kill()
 	c.mu.Unlock()
-	deadline := time.Now().Add(5 * time.Second)
-	for !c.client.Exited() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	c.proc.gone(5 * time.Second)
 	if _, err := greetWith(t, c, "again"); err != nil {
 		t.Fatalf("the call after the crash: %v", err)
 	}

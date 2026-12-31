@@ -2,7 +2,6 @@ package pluginhost
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -82,7 +81,7 @@ func stagedCmd(t *testing.T, id Identity, deny DenySet, args []string) *exec.Cmd
 	if err != nil {
 		t.Fatal(err)
 	}
-	return buildCmd(context.Background(), id, deny, args)
+	return buildCmd(id, deny, args)
 }
 
 // What a plugin found on $PATH runs from is rta's own copy, with the bytes the
@@ -104,7 +103,7 @@ func TestAPluginOnThePathRunsFromAPrivateCopy(t *testing.T) {
 	if info, err := os.Stat(exe); err != nil || info.Mode().Perm()&0o077 != 0 {
 		t.Errorf("the copy is reachable by others: %v %v", info, err)
 	}
-	cmd := buildCmd(context.Background(), id, DenySet{}, nil)
+	cmd := buildCmd(id, DenySet{}, nil)
 	if !strings.Contains(strings.Join(cmd.Args, "\x00"), exe) {
 		t.Errorf("the command %v does not run the copy %s", cmd.Args, exe)
 	}

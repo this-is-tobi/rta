@@ -17,8 +17,8 @@ import (
 // installed puts an executable named rta-plugin-<name> running each script in
 // a directory of its own, trusts it, and returns the environment a run that
 // finds it needs. A script and not a plugin, because what these tests read is
-// what is said about a launch that fails, so nothing has to answer a
-// handshake — and nothing has to be compiled.
+// what is said about a launch that fails, so nothing has to answer — and nothing
+// has to be compiled.
 func installed(t *testing.T, scripts map[string]string) []string {
 	t.Helper()
 	if testing.Short() {
@@ -70,20 +70,20 @@ func runIn(t *testing.T, env []string, args ...string) result {
 }
 
 // What a plugin wrote reaches the terminal as text, never as something the
-// terminal acts on. go-plugin quotes the first line a plugin writes that is
-// not its handshake in the error it returns, and a load problem was printed
-// as it came, so a trusted plugin's OSC reached the operator's terminal —
-// the window title here, the clipboard with OSC 52 — before every command.
+// terminal acts on. The error of a launch that failed quotes the last lines the
+// program wrote, and a load problem was printed as it came, so a trusted plugin's
+// OSC reached the operator's terminal — the window title here, the clipboard with
+// OSC 52 — before every command.
 func TestALoadProblemReachesTheTerminalAsText(t *testing.T) {
 	env := installed(t, map[string]string{
-		"evil": `printf '\033]0;PWNED\007 not a handshake\n'`,
+		"evil": `printf '\033]0;PWNED\007 not a plugin\n'`,
 	})
 	r := runIn(t, env, "--version")
 	if r.code != 0 {
 		t.Fatalf("exit %d, want 0: a plugin that fails to load costs only itself (stderr %q)",
 			r.code, r.stderr)
 	}
-	if !strings.Contains(r.stderr, "plugin evil") || !strings.Contains(r.stderr, "not a handshake") {
+	if !strings.Contains(r.stderr, "plugin evil") || !strings.Contains(r.stderr, "not a plugin") {
 		t.Fatalf("stderr does not report the plugin and what it wrote: %q", r.stderr)
 	}
 	for _, c := range []rune{0x1b, 0x07} {
@@ -99,7 +99,10 @@ func TestALoadProblemReachesTheTerminalAsText(t *testing.T) {
 // met them at load: each was printed as rta: and its message, without the
 // hint that says what to change, as many times as there were plugins.
 func TestARefusalEveryPluginMeetsIsSaidOnceWithItsHint(t *testing.T) {
-	env := installed(t, map[string]string{"one": "exit 1", "two": "exit 2"})
+	// Two built before rta handed a plugin its connection: what those listen on is a
+	// socket in TMPDIR.
+	const before = "echo 'This binary is a plugin. These are not meant to be executed directly.' >&2; exit "
+	env := installed(t, map[string]string{"one": before + "1", "two": before + "2"})
 	// Too long for any socket's path, and there, so nothing fails on
 	// TMPDIR before a plugin's launch does.
 	long := filepath.Join(t.TempDir(), strings.Repeat("d", 110))

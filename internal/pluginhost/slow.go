@@ -8,7 +8,7 @@ import "time"
 // the slowhost tag, a plugin takes longer to start than any real one ever
 // will.
 //
-// The bounds in host.go describe a real machine: fork, exec and one write,
+// The bound in host.go describes a real machine: fork, exec and one answer,
 // with headroom for a Gatekeeper scan or a cold network filesystem. A
 // race-instrumented test binary spawning a race-instrumented *plugin* binary
 // is not that machine, and it is slower in a way production never is, because
@@ -37,7 +37,7 @@ import "time"
 // and a copy of that with a new modification time each took 120 to 320 ms the
 // first time and 5 to 10 ms the second, and the call that starts the process
 // returned within a few milliseconds either way, so the wait is spent after
-// the exec, inside the handshake window. That is the operating system looking
+// the exec, inside the window a start has. That is the operating system looking
 // at a file it has not seen run. Every new file pays it, a copy no less than a
 // build, and it is not instrumentation: it is there in a build with no -race
 // at all. A suite that writes or builds dozens of programs and starts each one
@@ -58,9 +58,9 @@ import "time"
 // load that is not the suite's. This is the narrowest change that is also
 // true, and it moves nothing a user ever runs.
 //
-// Kept well under the minute go-plugin would spend on its own default, which
-// is the bound TestABinaryThatIsNotAPluginFailsQuickly exists to defend —
-// that test derives its own limit from startTimeout so the two cannot drift.
+// Kept well under a minute, which is the bound
+// TestABinaryThatIsNotAPluginFailsQuickly exists to defend — that test derives its
+// own limit from startTimeout so the two cannot drift.
 func init() {
 	startTimeout = 20 * time.Second
 	describeTimeout = 20 * time.Second

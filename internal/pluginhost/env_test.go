@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// go-plugin's SkipHostEnv defaults to false, so the out-of-the-box behaviour
+// A program inherits its parent's environment, so the out-of-the-box behaviour
 // is that a plugin inherits the host's entire environment — every RTA_*
 // variable, every cloud credential the user exported into that shell, every
 // token their direnv set. A plugin that never touches the filesystem could

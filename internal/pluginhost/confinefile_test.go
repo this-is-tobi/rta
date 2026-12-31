@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"google.golang.org/grpc"
-
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/spelling"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -18,11 +16,11 @@ import (
 
 // countingStub is a plugin process that only counts the calls it is sent.
 type countingStub struct {
-	rtav1.PluginServiceClient
+	stubbed
 	calls int
 }
 
-func (s *countingStub) Call(context.Context, *rtav1.CallRequest, ...grpc.CallOption) (*rtav1.CallResponse, error) {
+func (s *countingStub) Call(context.Context, *rtav1.CallRequest, int) (*rtav1.CallResponse, error) {
 	s.calls++
 	return &rtav1.CallResponse{}, nil
 }
@@ -71,7 +69,7 @@ func TestStrictRefusesAFileACallNamesBeforeThePluginIsSentIt(t *testing.T) {
 		{"a file outside it, with strict off", false, map[string]any{"file": elsewhere}, ""},
 	} {
 		stub := &countingStub{}
-		c := &Client{stub: stub, deny: DenySet{Strict: tc.strict, Readable: withTarget(granted)}}
+		c := &Client{proc: stub, deny: DenySet{Strict: tc.strict, Readable: withTarget(granted)}}
 		dst := plugin.Capability{ID: "db.restore", Inputs: inputs}
 		c.attach(&dst, &rtav1.Capability{})
 		_, err := dst.Run(context.Background(), plugin.NewRequest(tc.values, false, false).WithSurface(plugin.SurfaceCLI))

@@ -375,9 +375,9 @@ func describe(ctx context.Context, path string) (declaration, *view.Error) {
 // launchRefusal is the refusal a failed launch already carries, coded by the
 // host (pluginhost), or nil when err carries none and the caller names it.
 //
-// A coded refusal names its own cause and its own fix — a TMPDIR too long for
-// the plugin's socket, or one that cannot hold the socket's directory
-// (pluginhost's socketDir) — and each caller here re-coded every failure as
+// A coded refusal names its own cause and its own fix — a TMPDIR that cannot hold
+// the plugin's own directory (pluginhost's tempDir), or that is too long for the
+// socket of one built before — and each caller here re-coded every failure as
 // its own, plugin.declaration.unreadable or plugin.upgrade.old, with a hint
 // of its own: an install was told the binary cannot answer, an upgrade to
 // remove and reinstall a plugin that was fine, and neither heard of TMPDIR.

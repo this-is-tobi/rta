@@ -30,8 +30,8 @@ breaking:
   # a process boundary. `proto-check` exists because that once went unnoticed.
   #
   # On the day a real wire break is the right call, this gate firing is the
-  # cue to bump ProtocolVersion in pkg/sdk/handshake.go in the same change —
-  # that is what turns "the old plugin launches and misreads fields" into "the
-  # old plugin is refused before the user sees a timeout."
+  # cue to change frames.Value in internal/frames in the same change — that is
+  # what turns "the old plugin launches and misreads fields" into "the old plugin
+  # says at once that it cannot speak to this rta."
   use:
     - WIRE

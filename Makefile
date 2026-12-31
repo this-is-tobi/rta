@@ -503,7 +503,7 @@ ci: fmt-check vet lint coverage proto-lint proto-check cross size-check ## Every
 # Generated files are committed. A plugin author must be able to build against
 # the contract with `go get`, and `go install ./cmd/rta` must work on a machine
 # that has never heard of protobuf.
-proto: ## Regenerate the gRPC contract from proto/
+proto: ## Regenerate the contract's Go code from proto/
 	cd proto && $(BUF) generate
 
 proto-lint: ## Lint the .proto files

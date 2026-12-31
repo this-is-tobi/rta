@@ -2,8 +2,7 @@ package pluginhost
 
 import (
 	"context"
-	"math"
-	"net"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,10 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/test/bufconn"
-
+	"github.com/this-is-tobi/rta/internal/frames"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
@@ -67,10 +63,9 @@ func dump(t *testing.T, bytes, limit int) (view.View, error) {
 }
 
 // A plugin that answered with 100 MB took the server to 1.68 GB, because the
-// host held the answer whole in the transport's buffer and again at every step
-// that followed, and go-plugin lifts gRPC's own limit to the largest there is.
-// The limit a call is given is handed to gRPC, which refuses from the length
-// the message declares: the answer is not allocated, and what the caller is
+// host held the answer whole as it arrived and again at every step that followed.
+// The limit a call is given goes to the connection with it, which refuses from the
+// length the frame declares: the answer is not allocated, and what the caller is
 // told is its size and how to ask for less.
 func TestAnAnswerOverTheLimitIsRefusedBeforeItIsHeld(t *testing.T) {
 	const answer = 64 << 20
@@ -115,12 +110,15 @@ func TestACallGivenNoLimitIsNotBounded(t *testing.T) {
 
 // talker is a plugin process that answers whatever is asked of it but a call with 64 MiB.
 type talker struct {
-	rtav1.UnimplementedPluginServiceServer
 	said string
 }
 
 func (s talker) Describe(context.Context, *rtav1.DescribeRequest) (*rtav1.DescribeResponse, error) {
 	return &rtav1.DescribeResponse{Plugin: &rtav1.Plugin{Name: "big", Summary: s.said}}, nil
+}
+
+func (talker) Call(context.Context, *rtav1.CallRequest) (*rtav1.CallResponse, error) {
+	return nil, errors.New("not a call")
 }
 
 func (s talker) Prefill(context.Context, *rtav1.PrefillRequest) (*rtav1.PrefillResponse, error) {
@@ -135,24 +133,27 @@ func (s talker) Suggest(context.Context, *rtav1.SuggestRequest) (*rtav1.SuggestR
 // nobody has looked at yet, and a form and a completion ask while somebody types, so each
 // could take the host's memory with no call made at all.
 func TestWhatNoCallAskedForIsBoundedToo(t *testing.T) {
-	srv := grpc.NewServer(grpc.MaxSendMsgSize(math.MaxInt32))
-	rtav1.RegisterPluginServiceServer(srv, talker{said: strings.Repeat("x", 64<<20)})
-	lis := bufconn.Listen(1 << 20)
-	go func() { _ = srv.Serve(lis) }()
-	t.Cleanup(srv.Stop)
-	// As go-plugin dials, with gRPC's own limit lifted.
-	conn, err := grpc.NewClient("passthrough:///big", grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(math.MaxInt32)),
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }))
-	if err != nil {
-		t.Fatal(err)
+	served := func(size int) (*Client, *spawned) {
+		ours, theirs, err := frames.Pair()
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { _ = frames.Serve(theirs, mostUnasked, talker{said: strings.Repeat("x", size)}) }()
+		p := &spawned{Client: frames.NewClient(ours), over: make(chan struct{})}
+		t.Cleanup(p.Close)
+		return &Client{proc: p, Identity: Identity{Path: "/plugins/big"}}, p
 	}
-	t.Cleanup(func() { _ = conn.Close() })
-	c := &Client{stub: rtav1.NewPluginServiceClient(conn), Identity: Identity{Path: "/plugins/big"}}
 
-	if err := c.describe(context.Background()); err == nil || !strings.Contains(err.Error(), "declares 64.0 MiB, over the 16.0 MiB") {
-		t.Errorf("a declaration of 64 MiB: %v", err)
+	// Less of it than of the others: nobody has decided anything about who declares it.
+	c, p := served(1 << 20)
+	_, err := c.declaration(context.Background(), startTimeout)
+	if err == nil {
+		t.Fatal("a declaration of 1 MiB was read")
 	}
+	if err = p.unanswered(c.Identity, err); !strings.Contains(err.Error(), "declares 1.0 MiB, over the 512.0 KiB") {
+		t.Errorf("a declaration of 1 MiB: %v", err)
+	}
+	c, _ = served(64 << 20)
 	req := plugin.NewRequest(nil, false, false)
 	if values, err := c.prefill(context.Background(), "big.dump", req); err == nil {
 		t.Errorf("a form was handed %d bytes", len(values["text"].(string)))

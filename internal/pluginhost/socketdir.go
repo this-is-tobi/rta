@@ -61,12 +61,8 @@ var maxSocketPath = len(syscall.RawSockaddrUnix{}.Path) - 1
 // works or does not, rather than failing on the runs whose random digits
 // happened to come out long.
 //
-// A TMPDIR that cannot hold the directory at all — one that does not exist,
-// or that this user cannot write to — is refused by name for the same
-// reason. It used to fail in the plugin, with the same guesses; left as
-// os.MkdirTemp's own error it reached the operator as "stat …: no such file
-// or directory" folded into a plugin that had gone, which named neither
-// TMPDIR nor the fix.
+// Every plugin had one until rta gave each its connection as it started it
+// (internal/frames): this is for those built before.
 func socketDir() (string, error) {
 	base := os.TempDir()
 	trimmed := strings.TrimRight(base, "/")
@@ -79,11 +75,5 @@ func socketDir() (string, error) {
 			WithHint("point TMPDIR at a shorter directory that only you can write to; rta " +
 				"makes a private directory inside it for each plugin's socket")
 	}
-	dir, err := os.MkdirTemp(base, socketDirPattern)
-	if err != nil {
-		return "", view.Errorf("plugin.tmpdir.unusable",
-			"TMPDIR (%s) cannot hold the directory a plugin's socket is made in: %v", base, err).
-			WithHint("point TMPDIR at a directory that exists and that only you can write to")
-	}
-	return dir, nil
+	return tempDir(socketDirPattern)
 }

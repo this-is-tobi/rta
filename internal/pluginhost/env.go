@@ -7,11 +7,10 @@ import (
 
 // allowedEnv is what a plugin process inherits. Everything else is dropped.
 //
-// go-plugin's SkipHostEnv exists and defaults to false, so the default is that
-// a plugin gets the host's entire environment: every RTA_* variable, every
-// cloud credential the user exported into that shell, every token their
-// direnv put there. A plugin that never reads a file could exfiltrate an
-// AWS session by starting up.
+// A program is started with its parent's environment unless told otherwise: every
+// RTA_* variable, every cloud credential the user exported into that shell, every
+// token their direnv put there. A plugin that never reads a file could exfiltrate
+// an AWS session by starting up.
 //
 // This is an allowlist of *names*, and each one is here for a stated reason
 // rather than because it looked harmless:
@@ -42,8 +41,8 @@ import (
 //     whatever it connects to, and the proxy is the operator's own
 //     environment — the trade SSL_CERT_* makes, for the same networks.
 //
-// go-plugin's own handshake variables are added by go-plugin itself after this
-// list is applied, so they are deliberately absent here.
+// The variable that says where a plugin's connection is (frames.Variable) is added
+// after this list is applied, so it is deliberately absent here.
 var allowedEnv = []string{
 	"PATH",
 	"HOME",

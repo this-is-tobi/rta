@@ -224,7 +224,7 @@ func TestAProcessIsHeldToWhatIsThereWhenItStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.client != nil {
+	if c.proc != nil {
 		t.Fatal("the declaration was not cached, so this process was started with its set")
 	}
 	for _, when := range []string{"on its first call", "after it died"} {
@@ -237,10 +237,8 @@ func TestAProcessIsHeldToWhatIsThereWhenItStarts(t *testing.T) {
 		if d := c.policy(); !slices.Contains(d.NoAccess, file) || slices.Contains(d.NoRead, ssh) {
 			t.Errorf("started %s it is denied %v and %v, want %s among the first and not %s", when, d.NoAccess, d.NoRead, file, ssh)
 		}
-		reap(c.cmd)
-		for end := time.Now().Add(10 * time.Second); !c.client.Exited() && time.Now().Before(end); {
-			time.Sleep(10 * time.Millisecond)
-		}
+		reap(commandOf(c))
+		c.proc.gone(10 * time.Second)
 	}
 }
 
@@ -278,7 +276,7 @@ func TestAProcessIsGivenWhatTheRecordSaysWhenItStarts(t *testing.T) {
 		t.Fatal(problems)
 	}
 	c := h.Loaded()[0]
-	if c.client != nil {
+	if c.proc != nil {
 		t.Fatal("the declaration was not cached, so this process was started as it was loaded")
 	}
 	c.Declared.Needs = []plugin.Need{plugin.NeedSSH}

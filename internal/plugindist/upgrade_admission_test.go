@@ -14,8 +14,14 @@ import (
 // returns what was recorded.
 func installHello(t *testing.T) Report {
 	t.Helper()
+	return installBuilt(t, hello(t))
+}
+
+// installBuilt is installHello with another build of the plugin hello.
+func installBuilt(t *testing.T, bin string) Report {
+	t.Helper()
 	testData(t)
-	repo := gitFixture(t, map[string]string{"hello": helloManifest(t, hello(t), "")})
+	repo := gitFixture(t, map[string]string{"hello": helloManifest(t, bin, "")})
 	if verr := AddIndex(context.Background(), "lab", repo); verr != nil {
 		t.Fatal(verr)
 	}
@@ -37,7 +43,7 @@ func TestUpgradeRefusesStoreBytesThatAreNotTheLockedDigest(t *testing.T) {
 	first := installHello(t)
 
 	stored := filepath.Join(StoreDir(), "hello", first.Digest, pluginhost.BinaryName("hello"))
-	// Not a plugin at all: if this runs, the handshake fails and the test
+	// Not a plugin at all: if this runs, it answers nothing and the test
 	// would report plugin.upgrade.old — the point is that it is never asked.
 	//
 	// Replaced rather than truncated, because installHello just *ran* these

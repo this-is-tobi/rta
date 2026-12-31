@@ -246,6 +246,9 @@ func strictReady(*DenySet, bool) error { return nil }
 // (Strict).
 func (DenySet) strictAllows(string, string) bool { return true }
 
+// needsTemp is false for the reason confineLaunch does nothing.
+func needsTemp(*exec.Cmd, DenySet) bool { return false }
+
 // confineLaunch is a strict launch's own temporary directory, which macOS,
 // confining with a deny list, has no rule to add for.
 func confineLaunch(*exec.Cmd, DenySet, string) {}
