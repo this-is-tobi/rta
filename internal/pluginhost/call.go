@@ -25,7 +25,7 @@ import (
 func (c *Client) call(ctx context.Context, id string, req plugin.Request) (view.View, error) {
 	p, err := c.live(ctx)
 	if err != nil {
-		return nil, liveError(id, err)
+		return nil, c.liveError(id, req.Surface(), err)
 	}
 	// **The bound is on what the host receives, not on what it is shown.** A
 	// plugin that answered with 100 MB took the server to 1.68 GB before anything
@@ -79,13 +79,11 @@ const mostUnasked = 16 << 20
 // failure is the plugin's own failure of a call to capability id, as the
 // caller reads it.
 //
-// An Error with neither a code nor a message is how a plugin built on an
-// older SDK answers a call that worked, when its handler returned a nil
-// *view.Error as its error: the SDK read that as a failure and sent an Error
-// with nothing in it, and the view with it was dropped. Decoded as it stood,
-// it reached the caller as ERROR and not one word more, so it is named here
-// for what it is. The view is not on the wire and cannot be recovered; a
-// build on a current SDK reads such an error as none (plugin.Failure).
+// An Error with neither a code nor a message is none the SDK sends, which codes
+// and words every failure of a handler (plugin.HandlerFailure): it is from a
+// plugin that speaks the protocol itself, in another language, and left both
+// out. Decoded as it stood, it reached the caller as ERROR and not one word
+// more, so it is named here for what it is.
 //
 // The hint names the upgrade for the reader on sf: an agent is handed the
 // command as the operator's to run, since it has no terminal to run it in,
@@ -99,8 +97,7 @@ func failure(id string, sf plugin.Surface, e *rtav1.Error) *view.Error {
 			next = plugin.AskOperator(upgrade) + ", which moves it to the build its index now claims"
 		}
 		return view.Errorf("plugin.error.empty", "the plugin serving %s reported a failure and said nothing about it", id).
-			WithHint("a plugin built on an older rta SDK answers a call that worked this way, when its handler " +
-				"returns a nil *view.Error as its error — " + next + ", and its author can rebuild it on a current SDK")
+			WithHint("a failure has a code and a message, which the plugin's author has to give it — " + next)
 	}
 	return wire.ErrorFromProto(e)
 }
@@ -152,7 +149,7 @@ func callRequest(id string, req plugin.Request) *rtav1.CallRequest {
 func (c *Client) prefill(ctx context.Context, id string, req plugin.Request) (map[string]any, error) {
 	p, err := c.live(ctx)
 	if err != nil {
-		return nil, liveError(id, err)
+		return nil, c.liveError(id, req.Surface(), err)
 	}
 	resp, err := p.Prefill(ctx, &rtav1.PrefillRequest{
 		CapabilityId: id,
@@ -217,12 +214,16 @@ func (c *Client) suggest(ctx context.Context, id, field string, req plugin.Reque
 // A coded refusal from the launch is passed on as itself, its hint with it:
 // a TMPDIR that cannot hold a plugin's directory (tempDir) was folded into
 // plugin.gone, which reads as a plugin that died, and the one line that said
-// what to change lost the hint that said how.
-func liveError(id string, err error) *view.Error {
+// what to change lost the hint that said how. The hint of one names commands, which
+// are the operator's to run where it is an agent that reads it.
+func (c *Client) liveError(id string, sf plugin.Surface, err error) *view.Error {
 	var verr *view.Error
 	if errors.As(err, &verr) {
 		passed := *verr
 		passed.Message = id + ": " + verr.Message
+		if passed.Code == CodeOlder {
+			passed.Hint = newerBuild(c.Identity.Path, sf)
+		}
 		return &passed
 	}
 	return view.Errorf("plugin.gone", "%s: %v", id, err)

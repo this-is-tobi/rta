@@ -94,10 +94,10 @@ func TestALineKeptCutSaysSo(t *testing.T) {
 }
 
 // What a plugin writes to its stderr is read by nothing that panics on it.
-// go-plugin, which rta reads those built before internal/frames through, parses every
-// line as a JSON log entry and asserts that its "@message", "@level" and "@timestamp"
-// are strings: a plugin that wrote {"@message":1} took the goroutine reading it down,
-// and rta with it — every plugin it ran, an MCP server's included.
+// go-plugin, which rta read it through once, parsed every line as a JSON log entry and
+// asserted that its "@message", "@level" and "@timestamp" are strings: a plugin that
+// wrote {"@message":1} took the goroutine reading it down, and rta with it — every
+// plugin it ran, an MCP server's included.
 func TestAPluginsStderrIsReadByNothingThatPanicsOnIt(t *testing.T) {
 	lines := []string{
 		`{"@message":1,"@level":"error"}`,

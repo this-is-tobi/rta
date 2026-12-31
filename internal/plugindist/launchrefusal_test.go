@@ -3,63 +3,88 @@ package plugindist
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/pluginhost"
 )
 
-// longTMPDIR points TMPDIR at a directory too long for any socket's path,
-// made first, so that what makes its own directory in TMPDIR gets as far as
-// the launch, which the host refuses as plugin.tmpdir.toolong for a plugin built
-// before rta handed each one its connection.
-func longTMPDIR(t *testing.T) {
-	t.Helper()
-	long := filepath.Join(t.TempDir(), strings.Repeat("d", 110))
-	if err := os.Mkdir(long, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("TMPDIR", long)
-}
+// olderSays is what a plugin on an SDK too old for this rta does when it is started, which
+// is how the host knows one (pluginhost's older).
+const olderSays = "#!/bin/sh\necho 'This binary is a plugin. These are not meant to be executed directly.' >&2\nexit 1\n"
 
 // A refusal the launch already coded reaches the operator as itself, from an
-// install's verification, a manifest's generation and an upgrade's reading of
-// the installed declaration alike. Describe re-coded every failed launch as
-// plugin.declaration.unreadable, and the upgrade's as plugin.upgrade.old, each
-// with a hint of its own, so a TMPDIR too long for the plugin's socket was
-// reported as a binary that cannot answer, and the operator was told to
-// remove and reinstall a plugin that was fine, the TMPDIR fix unsaid.
+// install's verification and a manifest's generation alike. Describe re-coded
+// every failed launch as plugin.declaration.unreadable, with a hint of its own,
+// so a build that is too old for this rta was reported as a binary that cannot
+// answer, and what replaces it was left unsaid.
 func TestALaunchRefusalIsPassedOnAsItself(t *testing.T) {
 	testData(t)
 	script := filepath.Join(t.TempDir(), "rta-plugin-any")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\n"+
-		"echo 'This binary is a plugin. These are not meant to be executed directly.' >&2\nexit 1\n"), 0o755); err != nil {
+	if err := os.WriteFile(script, []byte(olderSays), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	longTMPDIR(t)
 	_, verr := Describe(context.Background(), script)
-	if verr == nil || verr.Code != "plugin.tmpdir.toolong" || !strings.Contains(verr.Hint, "TMPDIR") {
-		t.Fatalf("Describe = %v, want the launch's own plugin.tmpdir.toolong and its hint", verr)
+	if verr == nil || verr.Code != pluginhost.CodeOlder || !strings.Contains(verr.Hint, "`rta plugin index update`") {
+		t.Fatalf("Describe = %v, want the launch's own %s and what brings a newer build", verr, pluginhost.CodeOlder)
+	}
+	// This one is not installed, and an upgrade looks at what is.
+	if strings.Contains(verr.Hint, "rta plugin upgrade") {
+		t.Errorf("the hint is %q, for a build that is not installed", verr.Hint)
 	}
 }
 
-func TestAnUpgradePassesALaunchRefusalOnAsItself(t *testing.T) {
+// An installed build that is too old to run is replaced as any other: what it declared is
+// remembered from when it ran, so the new build is compared with that and the old one is
+// not started. Where it is not remembered, the refusal's own hint would name the upgrade
+// that has just been refused, so what is said is how to replace a build that nothing can
+// be read of.
+func TestABuildTooOldToRunIsReplacedByAnUpgrade(t *testing.T) {
+	testData(t)
+	// It answers for as long as this file is there, as one does until rta is upgraded.
+	before := filepath.Join(t.TempDir(), "before")
 	older := filepath.Join(t.TempDir(), "older")
-	if out, err := exec.Command("go", "build", "-o", older, "../pluginhost/testdata/olderplugin").CombinedOutput(); err != nil {
-		t.Fatalf("building the older plugin: %v\n%s", err, out)
+	says := strings.Replace(olderSays, "\n", "\n[ -e '"+before+"' ] && exec '"+hello(t)+"'\n", 1)
+	for path, content := range map[string]string{before: "", older: says} {
+		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	installBuilt(t, older)
-	// The install's launch left the declaration in the host's cache, which
-	// the upgrade would read without launching anything.
-	if err := os.RemoveAll(filepath.Join(paths.Data(), "plugin-cache")); err != nil {
+	repo := gitFixture(t, map[string]string{"hello": claiming(t, older, "0.1.0")})
+	if verr := AddIndex(context.Background(), "lab", repo); verr != nil {
+		t.Fatal(verr)
+	}
+	if _, verr := Install(context.Background(), "hello"); verr != nil {
+		t.Fatal(verr)
+	}
+	if err := os.Remove(before); err != nil {
 		t.Fatal(err)
 	}
-	longTMPDIR(t)
+	claims(t, repo, claiming(t, hello(t), "0.2.0"))
+
+	remembered := filepath.Join(paths.Data(), "plugin-cache")
+	if err := os.Rename(remembered, remembered+".aside"); err != nil {
+		t.Fatal(err)
+	}
 	_, verr := Upgrade(context.Background(), "hello")
-	if verr == nil || verr.Code != "plugin.tmpdir.toolong" || !strings.Contains(verr.Hint, "TMPDIR") {
-		t.Fatalf("Upgrade = %v, want the launch's own plugin.tmpdir.toolong and its hint", verr)
+	if verr == nil || verr.Code != "plugin.upgrade.old" || !strings.Contains(verr.Message, "0.98.0") {
+		t.Fatalf("got %v, want plugin.upgrade.old saying what it is too old for", verr)
+	}
+	if !strings.Contains(verr.Hint, "`rta plugin rm hello`") || strings.Contains(verr.Hint, "upgrade") {
+		t.Errorf("the hint is not the way out of here: %q", verr.Hint)
+	}
+
+	if err := os.RemoveAll(remembered); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(remembered+".aside", remembered); err != nil {
+		t.Fatal(err)
+	}
+	up, verr := Upgrade(context.Background(), "hello")
+	if verr != nil || up.Digest != sha256Of(t, hello(t)) || up.UpToDate {
+		t.Fatalf("the upgrade came to %+v, %v", up, verr)
 	}
 }
 

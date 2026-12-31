@@ -132,9 +132,8 @@ func TestAnErrorWrappingANilViewErrorIsItsWrappersFailure(t *testing.T) {
 }
 
 // A handler's failure with no code or no message in it leaves the process
-// coded and worded: with neither, it crossed as the Error an SDK older than
-// plugin.Failure sent for a call that worked, and the host blamed an old
-// build that was not there. What the handler did give is kept.
+// coded and worded: with neither, all the host can say is that the plugin said
+// nothing about it. What the handler did give is kept.
 func TestAFailureWithNothingInItCrossesCodedAndWorded(t *testing.T) {
 	for _, tc := range []struct {
 		returned            *view.Error

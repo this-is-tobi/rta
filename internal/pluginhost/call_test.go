@@ -78,12 +78,11 @@ func TestACallCarriesWhatWasTrustedAndNeverTheCoordinate(t *testing.T) {
 	}
 }
 
-// A plugin built on an older SDK answers a call whose handler returned a nil
-// *view.Error with an Error that holds nothing, and the caller was shown
-// ERROR and not one word more. It is named for what it is, and says what
-// to do, in the words of its reader: the plugin's own upgrade at a terminal,
-// and to an agent the operator's to run. Any other failure crosses as the
-// plugin wrote it.
+// A plugin that speaks the protocol itself can answer a call with an Error that
+// holds nothing, and the caller was shown ERROR and not one word more. It is
+// named for what it is, and says what to do, in the words of its reader: the
+// plugin's own upgrade at a terminal, and to an agent the operator's to run. Any
+// other failure crosses as the plugin wrote it.
 func TestAnEmptyFailureFromAPluginIsNamedForWhatItIs(t *testing.T) {
 	for sf, want := range map[plugin.Surface]string{
 		plugin.SurfaceCLI: "— `rta plugin upgrade qdrant` moves it",

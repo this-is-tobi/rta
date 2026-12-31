@@ -39,7 +39,8 @@ import (
 
 // How a plugin finds its connection: rta sets Variable to Value, which names the
 // descriptor. A build from before this package looks for another value there and ends
-// at once when it is not the one it knows, which is how rta tells it (Older).
+// at once when it is not the one it knows, which is how rta tells one (pluginhost's
+// older).
 const (
 	Descriptor = 3
 	Variable   = "RTA_PLUGIN"

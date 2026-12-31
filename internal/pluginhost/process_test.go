@@ -13,6 +13,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/frames"
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
 )
 
@@ -24,14 +25,23 @@ func (stubbed) alive() bool             { return true }
 func (stubbed) gone(time.Duration) bool { return false }
 
 // commandOf is the command c's process was started with.
-func commandOf(c *Client) *exec.Cmd {
-	switch p := c.proc.(type) {
-	case *spawned:
-		return p.cmd
-	case *older:
-		return p.cmd
+func commandOf(c *Client) *exec.Cmd { return c.proc.(*spawned).cmd }
+
+// leftovers is what a plugin has in tmp, the TMPDIR it was started with: everything but
+// the data directory a test may keep there.
+func leftovers(t *testing.T, tmp string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(tmp)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return nil
+	var left []string
+	for _, e := range entries {
+		if e.Name() != "data" {
+			left = append(left, e.Name())
+		}
+	}
+	return left
 }
 
 // shell starts script as rta starts a plugin, unwrapped, and does not ask it anything.
@@ -58,12 +68,8 @@ func TestAPluginIsStartedWithItsConnectionAndNothingElse(t *testing.T) {
 	t.Setenv("RTA_DATA_DIR", filepath.Join(t.TempDir(), "data"))
 	h := New()
 	t.Cleanup(h.CloseAll)
-	c, err := h.Open(context.Background(), bin)
-	if err != nil {
+	if _, err := h.Open(context.Background(), bin); err != nil {
 		t.Fatal(err)
-	}
-	if _, now := c.proc.(*spawned); !now {
-		t.Fatalf("a plugin on this SDK was started as %T", c.proc)
 	}
 	if left := leftovers(t, tmp); len(left) != 0 {
 		t.Errorf("a running plugin has %v in TMPDIR", left)
@@ -222,6 +228,22 @@ func TestWhatAPluginStartedEndsWithIt(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("what it had started was still running")
 		}
+	}
+}
+
+// A TMPDIR that cannot hold a plugin's directory is refused by name: left as
+// os.MkdirTemp's error it read "stat …: no such file or directory", as a plugin that had
+// gone.
+func TestATMPDIRThatCannotHoldADirectoryIsRefusedByName(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	t.Setenv("TMPDIR", missing)
+	dir, err := tempDir("rta-plugin-")
+	var verr *view.Error
+	if !errors.As(err, &verr) || verr.Code != "plugin.tmpdir.unusable" {
+		t.Fatalf("got %q and %v, want the plugin.tmpdir.unusable refusal", dir, err)
+	}
+	if !strings.Contains(verr.Message, missing) || !strings.Contains(verr.Hint, "exists") {
+		t.Errorf("the refusal does not name TMPDIR and the fix: %s (%s)", verr.Message, verr.Hint)
 	}
 }
 

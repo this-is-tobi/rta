@@ -343,6 +343,12 @@ func describe(ctx context.Context, path string) (declaration, *view.Error) {
 	defer host.CloseAll()
 	client, err := host.Open(ctx, path)
 	if verr := launchRefusal(err); verr != nil {
+		if verr.Code == pluginhost.CodeOlder {
+			// That refusal's hint is for a plugin that is installed. This is the build an
+			// index has, or one that somebody made.
+			return declaration{}, verr.WithHint("`rta plugin index update` reads the newer build its index " +
+				"may have by now; one you build yourself needs rta v0.98.0 or later in its go.mod")
+		}
 		return declaration{}, verr
 	}
 	if err != nil {
@@ -376,8 +382,8 @@ func describe(ctx context.Context, path string) (declaration, *view.Error) {
 // host (pluginhost), or nil when err carries none and the caller names it.
 //
 // A coded refusal names its own cause and its own fix — a TMPDIR that cannot hold
-// the plugin's own directory (pluginhost's tempDir), or that is too long for the
-// socket of one built before — and each caller here re-coded every failure as
+// the plugin's own directory (pluginhost's tempDir), a build from before what rta
+// speaks now (pluginhost.CodeOlder) — and each caller here re-coded every failure as
 // its own, plugin.declaration.unreadable or plugin.upgrade.old, with a hint
 // of its own: an install was told the binary cannot answer, an upgrade to
 // remove and reinstall a plugin that was fine, and neither heard of TMPDIR.
@@ -454,7 +460,10 @@ func describeStored(ctx context.Context, name, want string) (declaration, *view.
 	host := pluginhost.New()
 	defer host.CloseAll()
 	client, err := host.OpenIdentified(ctx, id)
-	if verr := launchRefusal(err); verr != nil {
+	// One too old to run is what an upgrade is for, and its own hint says to run one. It
+	// comes here only where what it declared is not remembered any more: rta reads that
+	// from its cache, whichever build it was.
+	if verr := launchRefusal(err); verr != nil && verr.Code != pluginhost.CodeOlder {
 		return declaration{}, verr
 	}
 	if err != nil {

@@ -17,8 +17,8 @@ import (
 // defend in writing rather than a line that slips through review.
 var exempt = map[string]string{}
 
-// os.Stdin is not a stream, it is a variable that go-plugin reads at spawn
-// time (client.go:659, `cmd.Stdin = os.Stdin`, unconditional, no opt-out). So
+// os.Stdin is not a stream, it is a variable that a library may read as it starts
+// a program (go-plugin did, `cmd.Stdin = os.Stdin`, unconditional, no opt-out). So
 // this package repoints it at /dev/null and keeps the real one — which means
 // any other code naming os.Stdin gets /dev/null and silently reads nothing,
 // or, if it runs before Claim, reopens the very hole Claim closed.

@@ -126,12 +126,11 @@ func main() {
 		os.Exit(hook.Receive(os.Args[2:], stdio.Real(), os.Stdout))
 	}
 
-	// First, before anything at all: LoadPlugins below spawns every installed
-	// plugin to read its declarations, and go-plugin, which still starts those
-	// built before internal/frames, gives each child os.Stdin unconditionally
-	// (client.go:659, no opt-out). Whatever is on fd 0 — an agent's JSON-RPC
-	// stream, a passphrase being typed — belongs to rta, and a plugin that
-	// receives it is reading the user's input.
+	// First, before anything at all: LoadPlugins below may spawn every installed
+	// plugin to read its declarations, and what starts a program can hand it
+	// os.Stdin without being asked (internal/stdio). Whatever is on fd 0 — an
+	// agent's JSON-RPC stream, a passphrase being typed — belongs to rta, and a
+	// program that receives it is reading the user's input.
 	// Surfaces that need it ask stdio.Real().
 	if err := stdio.Claim(); err != nil {
 		fmt.Fprintln(os.Stderr, "rta: cannot take standard input:", err)

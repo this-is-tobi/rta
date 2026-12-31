@@ -136,29 +136,23 @@ func TestTheWayOutDependsOnWhereThePluginLives(t *testing.T) {
 	}
 }
 
-// A refusal the machine makes stops every plugin in the same words, and the
-// inventory rows say so with that refusal's hint: the row of a plugin that was
-// fine said "`rta plugin untrust boom` stops rta launching it" after a TMPDIR
-// that was too long, which is the one thing that would not have helped.
-func TestAMachineWideRefusalIsRecordedWithItsOwnWayOut(t *testing.T) {
+// A refusal with a code of its own stops every plugin it stops in the same words, and
+// the inventory rows say so with that refusal's hint: the row of a plugin that was fine
+// said "`rta plugin untrust boom` stops rta launching it" after a TMPDIR nothing could be
+// made in, which is the one thing that would not have helped.
+func TestARefusalWithACodeIsRecordedWithItsOwnWayOut(t *testing.T) {
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	// One built before rta gave a plugin its connection, which needs a socket's path.
-	approvedScript(t, dir, "echo 'This binary is a plugin. These are not meant to be executed directly.' >&2\nexit 1")
-	long := filepath.Join(t.TempDir(), strings.Repeat("d", maxSocketPath))
-	if err := os.MkdirAll(long, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("TMPDIR", long)
+	approvedScript(t, dir, olderSays)
 
 	h, problems := loadBroken(t)
 	var verr *view.Error
-	if len(problems) != 1 || !errors.As(problems[0], &verr) || verr.Code != "plugin.tmpdir.toolong" {
-		t.Fatalf("problems = %v, want the TMPDIR refusal", problems)
+	if len(problems) != 1 || !errors.As(problems[0], &verr) || verr.Code != CodeOlder {
+		t.Fatalf("problems = %v, want the %s refusal", problems, CodeOlder)
 	}
 	f := h.Failed()
-	if len(f) != 1 || f[0].Remedy != verr.Hint || !strings.Contains(f[0].Remedy, "shorter directory") ||
+	if len(f) != 1 || f[0].Remedy != verr.Hint || !strings.Contains(f[0].Remedy, "rta plugin upgrade --all") ||
 		strings.Contains(f[0].Remedy, "untrust") {
 		t.Errorf("Failed() = %+v, want the plugin recorded with the refusal's own hint", f)
 	}

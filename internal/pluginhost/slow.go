@@ -63,5 +63,4 @@ import "time"
 // own limit from startTimeout so the two cannot drift.
 func init() {
 	startTimeout = 20 * time.Second
-	describeTimeout = 20 * time.Second
 }

@@ -21,8 +21,8 @@ func restore(t *testing.T) {
 }
 
 // The property the whole package exists for: after Claim, the caller holds
-// the stream and os.Stdin — which is what go-plugin copies into every child
-// — reads nothing.
+// the stream and os.Stdin — which is what a library that starts a program can
+// copy into it — reads nothing.
 func TestClaimHandsBackTheStreamAndLeavesChildrenNothing(t *testing.T) {
 	restore(t)
 
@@ -67,14 +67,14 @@ func TestClaimHandsBackTheStreamAndLeavesChildrenNothing(t *testing.T) {
 	}
 }
 
-// The end-to-end shape: a child launched the way go-plugin launches one —
+// The end-to-end shape: a child launched the way go-plugin launched one —
 // cmd.Stdin = os.Stdin, set after the parent has already configured the
 // command — must read nothing.
 //
 // This is the test that would have caught the original defect. A confined
 // plugin took all eight tools/call lines whole and the parent read zero,
 // because the plugin's fd 0 was the agent's request stream.
-func TestAChildLaunchedTheWayGoPluginLaunchesOneReadsNothing(t *testing.T) {
+func TestAChildHandedOsStdinReadsNothing(t *testing.T) {
 	restore(t)
 
 	r, w, err := os.Pipe()
@@ -93,8 +93,8 @@ func TestAChildLaunchedTheWayGoPluginLaunchesOneReadsNothing(t *testing.T) {
 	}
 
 	cmd := exec.Command("/bin/cat")
-	// Exactly what go-plugin does, and the reason there is no call-site fix:
-	// it assigns this itself, after whatever the host set.
+	// Exactly what go-plugin did, and the reason there was no call-site fix:
+	// it assigned this itself, after whatever the host set.
 	cmd.Stdin = os.Stdin
 	out, err := cmd.Output()
 	if err != nil {

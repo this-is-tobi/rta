@@ -14,8 +14,8 @@ import (
 //
 // Go reads them, and one it cannot read it drops with nothing said, where others it
 // reads as something they are not. rta makes no call through either (proxyenv.Unread),
-// so every one that was to go through the proxy fails, and a plugin built before that
-// was so still goes out without it.
+// so every one that was to go through the proxy fails. A plugin that is not built on
+// the SDK does as its own language's library does.
 //
 // **No row holds the value.** It is where the proxy's password is, and in one that
 // does not read, that can be any part of it: only the host of one that does is

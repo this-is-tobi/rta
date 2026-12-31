@@ -4,101 +4,149 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/sdk/wire"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-var (
-	olderOnce sync.Once
-	olderPath string
-	olderErr  error
-)
+// olderSays is what a plugin that serves through go-plugin does when it does not find the
+// word it looks for, to the letter: the program itself is not here, since nothing in rta
+// could build it any more.
+const olderSays = `echo 'This binary is a plugin. These are not meant to be executed directly.
+Please execute the program that consumes these plugins, which will
+load any plugins automatically' >&2
+exit 1`
 
-// olderHello builds the plugin from before internal/frames. It declares hello.greet,
-// as the example does.
-func olderHello(t *testing.T) string {
-	t.Helper()
-	olderOnce.Do(func() {
-		dir, err := os.MkdirTemp(builtDir, "older-*")
-		if err != nil {
-			olderErr = err
-			return
-		}
-		olderPath = filepath.Join(dir, BinaryName("hello"))
-		if out, err := exec.Command("go", "build", "-o", olderPath, "./testdata/olderplugin").CombinedOutput(); err != nil {
-			olderErr = err
-			t.Logf("building the older plugin: %s", out)
-		}
-	})
-	if olderErr != nil {
-		t.Fatalf("building the older plugin: %v", olderErr)
+// A plugin built before the connection rta makes now is refused for that and with what
+// replaces it, not as a program that stopped, and is started once to find out.
+func TestAPluginTooOldForThisRtaIsRefusedForThat(t *testing.T) {
+	dir := t.TempDir()
+	marks, p := filepath.Join(dir, "marks"), filepath.Join(dir, BinaryName("older"))
+	if err := os.WriteFile(p, []byte("#!/bin/sh\necho x >> "+marks+"\n"+olderSays+"\n"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	return olderPath
-}
-
-// A plugin somebody built before the connection rta makes now goes on working, all
-// four calls of it, with its failures told as any other's.
-func TestAPluginBuiltBeforeStillRuns(t *testing.T) {
 	h := New()
 	t.Cleanup(h.CloseAll)
-	c, err := h.Open(context.Background(), olderHello(t))
+	_, err := h.Open(context.Background(), p)
+	var verr *view.Error
+	if !errors.As(err, &verr) || verr.Code != CodeOlder {
+		t.Fatalf("got %v, want the %s refusal", err, CodeOlder)
+	}
+	if !strings.Contains(verr.Message, "0.98.0") || strings.Contains(verr.Message, dir) {
+		t.Errorf("the refusal names no version, or the one plugin where a load says it for all: %s", verr.Message)
+	}
+	for _, want := range []string{"`rta plugin index update`", "`rta plugin upgrade --all`", "go.mod"} {
+		if !strings.Contains(verr.Hint, want) {
+			t.Errorf("the hint does not say %q: %s", want, verr.Hint)
+		}
+	}
+	if raw, err := os.ReadFile(marks); err != nil || string(raw) != "x\n" {
+		t.Errorf("one launch ran it %d times (%v)", strings.Count(string(raw), "x"), err)
+	}
+}
+
+// A plugin of today may have a program of the older kind under it, and what it says of one
+// that would not start has the same sentence in it.
+func TestWhatAPluginSaysOfAnotherIsNotTakenForItself(t *testing.T) {
+	const sentence = "This binary is a plugin. These are not meant to be executed directly."
+	for _, line := range []string{
+		"panic: starting the provider: " + sentence, sentence + " (terraform-provider-x)",
+		`{"@level":"error","@message":"cannot start helper: ` + sentence + `"}`,
+	} {
+		w := &lastWords{}
+		if _, err := w.Write([]byte(line + "\n")); err != nil {
+			t.Fatal(err)
+		}
+		if verr := older("/bin/rta-plugin-x", w); verr != nil {
+			t.Errorf("a plugin that wrote %q is taken for one that is too old", line)
+		}
+	}
+}
+
+// One in the system root came with the image or the package that rta is from. No upgrade
+// looks there and the operator may not write there, so no command is offered for it.
+func TestAnOlderPluginOfTheSystemRootIsNoCommandsToReplace(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("RTA_SYSTEM_DIR", root)
+	w := &lastWords{}
+	if _, err := w.Write([]byte("This binary is a plugin. These are not meant to be executed directly.\n")); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		filepath.Join(SystemStore(), "pg", strings.Repeat("a", 64), BinaryName("pg")), filepath.Join(SystemBin(), BinaryName("pg")),
+	} {
+		c := &Client{Identity: Identity{Path: path}}
+		refused := older(path, w)
+		if refused == nil {
+			t.Fatal("not known for what it is")
+		}
+		for who, hint := range map[string]string{
+			"a load": refused.Hint, "a call": c.liveError("pg.status", plugin.SurfaceCLI, refused).Hint,
+			"an agent's call": c.liveError("pg.status", plugin.SurfaceMCP, refused).Hint,
+		} {
+			if !strings.Contains(hint, "image or the package") || strings.Contains(hint, "`") {
+				t.Errorf("%s of %s says %q, want who brings a newer build and no command", who, path, hint)
+			}
+		}
+	}
+}
+
+// What such a plugin declared is remembered from when it ran, so it is offered as any
+// other until it is called. The call says which one it is about, and what replaces it to
+// whoever made the call: an agent has no terminal to run a command in.
+func TestACallToAPluginTooOldSaysWhatReplacesIt(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	p := filepath.Join(t.TempDir(), BinaryName("hello"))
+	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+olderSays+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	id, err := Identify(p)
 	if err != nil {
 		t.Fatal(err)
 	}
+	nothing := func(context.Context, plugin.Request) (map[string]any, error) { return nil, nil }
+	writeCache(id.Digest, wire.PluginToProto(plugin.Plugin{
+		Name: "hello", Summary: "from before", Version: "0.1.0",
+		Capabilities: []plugin.Capability{{
+			ID: "hello.greet", Summary: "greet somebody", Safety: plugin.Read, Idempotent: true, Prefill: nothing,
+		}},
+	}))
+	h := New()
+	t.Cleanup(h.CloseAll)
+	c, err := h.Open(context.Background(), p)
+	if err != nil {
+		t.Fatalf("what it declared is known, so nothing had to be started: %v", err)
+	}
 	greet := c.Declared.Capabilities[0]
-	run := func(name string, bytes, limit int) (view.View, *view.Error) {
+	refused := func(t *testing.T, err error, hint string) {
 		t.Helper()
-		v, err := greet.Run(context.Background(),
-			plugin.NewRequest(map[string]any{"name": name, "bytes": bytes}, false, false).WithResultLimit(limit))
 		var verr *view.Error
-		if err != nil && !errors.As(err, &verr) {
-			t.Fatalf("%q ended in %v, which is no coded error", name, err)
+		if !errors.As(err, &verr) || verr.Code != CodeOlder || !strings.HasPrefix(verr.Message, "hello.greet: ") {
+			t.Fatalf("got %v, want the %s refusal of hello.greet", err, CodeOlder)
 		}
-		return v, verr
+		if !strings.HasPrefix(verr.Hint, hint) || !strings.Contains(verr.Hint, "rta plugin upgrade --all") {
+			t.Errorf("the hint is %q, want one that starts %q", verr.Hint, hint)
+		}
 	}
-
-	if v, verr := run("world", 0, 0); verr != nil || v.(view.Text).Body != "Hello, world!" {
-		t.Errorf("a call answered %v, %v", v, verr)
-	}
-	if _, old := c.proc.(*older); !old {
-		t.Fatalf("it was started as %T, so this test proves nothing", c.proc)
-	}
-	if _, verr := run("nobody", 0, 0); verr == nil || verr.Code != "hello.nobody" || verr.Hint != "name somebody" {
-		t.Errorf("its own refusal came back as %+v", verr)
-	}
-	// gRPC takes 4 MiB of an answer unless it is told otherwise.
-	if v, verr := run("world", 6<<20, 0); verr != nil || len(v.(view.Text).Body) < 6<<20 {
-		t.Errorf("a long answer to a call with no limit: %v", verr)
-	}
-	if _, verr := run("world", 6<<20, 1<<20); verr == nil || verr.Code != "core.result.toolarge" || !strings.Contains(verr.Message, "6.0 MiB") {
-		t.Errorf("a long answer to a call with one: %+v", verr)
-	}
-	values, err := greet.Prefill(context.Background(), plugin.NewRequest(nil, false, false))
-	if err != nil || values["name"] != "somebody" {
-		t.Errorf("a form was filled with %v, %v", values, err)
-	}
-	if got := greet.Inputs[1].Suggest(context.Background(), plugin.NewRequest(nil, false, false)); len(got) != 1 {
-		t.Errorf("a completion offered %q", got)
-	}
-
-	_, verr := run("the end", 0, 0)
-	if verr == nil || verr.Code != "plugin.gone" ||
-		!strings.Contains(verr.Message, "\nthe plugin exited: exit status 3\nthe plugin wrote: [ERROR] dying words") {
-		t.Errorf("a call it ended under came back as %+v", verr)
-	}
-	if v, verr := run("again", 0, 0); verr != nil || v.(view.Text).Body != "Hello, again!" {
-		t.Errorf("the call after it: %v, %v", v, verr)
+	for sf, hint := range map[plugin.Surface]string{
+		plugin.SurfaceCLI: "`rta plugin index update`",
+		plugin.SurfaceTUI: "`rta plugin index update`",
+		plugin.SurfaceMCP: "ask the operator to run `rta plugin index update`",
+	} {
+		req := plugin.NewRequest(nil, false, false).WithSurface(sf)
+		_, err := greet.Run(context.Background(), req)
+		refused(t, err, hint)
+		_, err = greet.Prefill(context.Background(), req)
+		refused(t, err, hint)
 	}
 }
 
-// Only go-plugin's own words start a program a second time. Any other that ends at
-// once is started once, and what it does is done once.
+// Only go-plugin's own words are taken for it. Any other program that ends at once is
+// told as one that did, in its own.
 func TestAProgramThatIsNoPluginIsStartedOnce(t *testing.T) {
 	marks := filepath.Join(t.TempDir(), "marks")
 	launchedBothWays(t, "echo x >> "+marks+"\necho 'this is a plugin of something else' >&2\nexit 1",

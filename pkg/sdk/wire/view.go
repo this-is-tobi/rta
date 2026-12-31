@@ -356,12 +356,12 @@ func AnswerFromProto(r *rtav1.CallResponse) view.View {
 //
 // declared says the plugin sent something under a tag this host does not have,
 // which is the newer kind. Without it the plugin sent a View with nothing in it,
-// which no plugin built on this SDK does (ViewToProto) and one built on an older
-// SDK does for a handler with nothing to show, so the hint says that too.
+// which no plugin built on the SDK does (ViewToProto) and one that speaks the
+// protocol itself may, for a call with nothing to show, so the hint says that too.
 func unknownForm(declared bool) *view.Error {
 	hint := "a newer rta reads it, and upgrading rta is the operator's to do"
 	if !declared {
-		hint += "; a plugin built on an older SDK also answers this way when it has nothing to show, and building it again on a current one settles it"
+		hint += "; a plugin that is not built on the SDK also answers this way when it has nothing to show and sends an empty view, where its author has to send none"
 	}
 	return view.Errorf("plugin.view.unknown", "the plugin answered in a form this rta does not know").WithHint(hint)
 }

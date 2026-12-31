@@ -3,6 +3,7 @@ package pluginhost
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 
@@ -23,11 +24,11 @@ import (
 // plugin's words as they do out of everything else a plugin says.
 //
 // Each line is a stranger's, and is read as an entry of a JSON log where it is one,
-// declining what it does not expect. go-plugin, which still starts the plugins
-// built before internal/frames, reads the same lines when its logger logs anything, and
-// asserts that an entry's "@message", "@level" and "@timestamp" are strings: a plugin
-// that wrote {"@message":1} took rta down with every plugin it ran. How the process
-// exited is the process's own state and no line of it, which a plugin could write.
+// declining what it does not expect. go-plugin, which read the same lines when it was
+// what started a plugin, asserted that an entry's "@message", "@level" and "@timestamp"
+// are strings: a plugin that wrote {"@message":1} took rta down with every plugin it
+// ran. How the process exited is the process's own state and no line of it, which a
+// plugin could write.
 
 // wordsKept is how many of a plugin's lines are kept, and wordLength how
 // long one may be: enough for the reason a plugin gives and a panic's first
@@ -160,6 +161,16 @@ func (w *lastWords) told(exited string) string {
 	}
 	b.WriteString(w.wrote(false))
 	return b.String()
+}
+
+// wroteLine is whether line is one of the last that the plugin wrote, and all of that one.
+func (w *lastWords) wroteLine(line string) bool {
+	if w == nil {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Contains(w.tail, line)
 }
 
 // wrote is what the plugin said, placed as told places it: at error, or
