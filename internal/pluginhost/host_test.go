@@ -570,7 +570,7 @@ func TestShutdownDuringRestartIsSafe(t *testing.T) {
 		wg.Add(3)
 		go func() { defer wg.Done(); <-start; _, _ = c.live(context.Background()) }()
 		go func() { defer wg.Done(); <-start; c.Close() }()
-		go func() { defer wg.Done(); <-start; _ = c.usable() }()
+		go func() { defer wg.Done(); <-start; _ = c.policy() }()
 	}
 	close(start)
 
