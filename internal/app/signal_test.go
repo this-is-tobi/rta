@@ -323,6 +323,46 @@ func TestAHangupIsPassedOnToWhatHasTheTerminal(t *testing.T) {
 	}
 }
 
+// ^\ says where everything was and exits, whatever the command does and however far it is, and
+// gives back what rta has outside of its process. What it says is of before that, which ends
+// the calls that hang.
+func TestASIGQUITSaysWhereEverythingWasAndExits(t *testing.T) {
+	const many = 1000
+	waiting := make(chan struct{})
+	defer close(waiting)
+	for range many {
+		go func() { <-waiting }()
+	}
+	for _, returned := range []bool{false, true} {
+		// In no bubble of synctest: what asks the system for a signal is the whole process's.
+		w := newWatch(t, time.Hour, never, never, nil)
+		var first atomic.Bool
+		w.restore = func() {
+			first.Store(strings.Contains(w.stderr.String(), "SIGQUIT: quit\n\ngoroutine ") && w.ctx.Err() != nil)
+			w.restored.Add(1)
+			if over := make(chan struct{}); !returned {
+				go func() { w.Stop(); close(over) }()
+				select {
+				case <-over:
+					t.Error("a command that returns as it is told ends rta, with a status of its own")
+				case <-time.After(50 * time.Millisecond):
+				}
+			}
+		}
+		if returned {
+			w.Stop()
+		}
+		w.signals <- syscall.SIGQUIT
+		code, ok := w.exited(owed)
+		if !ok || code != 131 || w.restored.Load() != 1 || !first.Load() {
+			t.Errorf("exited %v with %d, taken back %d times, told and marked first: %v", ok, code, w.restored.Load(), first.Load())
+		}
+		if said := w.stderr.String(); strings.Count(said, "\ngoroutine ") < many || !strings.Contains(said, "app.(*Interrupts).run") {
+			t.Errorf("it does not say where every goroutine was:\n%.2000s", said)
+		}
+	}
+}
+
 // What holds an exit back is the last that a command does, as a rule: an editor that was open for
 // longer than the grace, and the store that is written after it. The command returns then with what
 // came of it, and was reported as one that had not. What else it writes until then is let through,
@@ -361,14 +401,18 @@ func TestACommandThatEndsWithWhatWasHeldAnswersForItself(t *testing.T) {
 }
 
 // What hangs may be whoever was to read it, with a full pipe between them. A terminal that is gone
-// sends nothing that would hurry rta then.
+// sends nothing that would hurry rta then, and a SIGQUIT is there for what hangs.
 func TestAnExitDoesNotWaitForGoodForWhoeverReadsWhatItSays(t *testing.T) {
+	outliveReaders() // The first one asks for signals from the goroutine that it is called in, for good.
 	for _, tc := range []struct {
 		signals []os.Signal
 		want    int
 	}{
 		{[]os.Signal{syscall.SIGHUP, syscall.SIGHUP}, 129},
 		{[]os.Signal{syscall.SIGTERM}, 143},
+		{[]os.Signal{syscall.SIGQUIT}, 131},
+		{[]os.Signal{syscall.SIGQUIT, syscall.SIGHUP}, 131},
+		{[]os.Signal{syscall.SIGTERM, syscall.SIGQUIT}, 131},
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			w := newWatch(t, time.Second, never, never, nil)
@@ -503,11 +547,13 @@ func TestACommandThatOwnsItsShutdownGetsNoDeadline(t *testing.T) {
 }
 
 // While an editor has the terminal, SIGINT is the editor's: emacs's C-g sends
-// one to the whole foreground group. SIGTERM is still rta's.
+// one to the whole foreground group. So is SIGQUIT, from the key beside it. SIGTERM
+// is still rta's.
 func TestASIGINTWhileTheTerminalIsLentIsTheChilds(t *testing.T) {
 	w := newWatch(t, time.Hour, never, func() bool { return true }, nil)
 	w.signals <- os.Interrupt
 	w.signals <- os.Interrupt
+	w.signals <- syscall.SIGQUIT
 	select {
 	case <-w.ctx.Done():
 		t.Fatal("a SIGINT to the editor cancelled rta's command")
@@ -852,6 +898,11 @@ func TestAnExitThatASignalTakesLeavesNothingBehind(t *testing.T) {
 			i.Stop()
 			sends(syscall.SIGINT)
 		},
+		"the quit key": func(context.Context, *Interrupts) { sends(syscall.SIGQUIT) },
+		"the quit key, with nobody to read what it says": func(context.Context, *Interrupts) {
+			unheard(t)
+			sends(syscall.SIGQUIT)
+		},
 		// The person is asked for something, so the exit is at once.
 		"with nobody to read why": func(_ context.Context, i *Interrupts) {
 			unheard(t)
@@ -888,8 +939,8 @@ func TestAnExitThatASignalTakesLeavesNothingBehind(t *testing.T) {
 		time.Sleep(owed)
 		t.Fatal("it was not ended")
 	}
-	for mode, want := range map[string]int{"a second one": 130, "one once the command has returned": 130,
-		"with nobody to read why": 129, "a terminal closed as rta ends": 0} {
+	for mode, want := range map[string]int{"a second one": 130, "one once the command has returned": 130, "the quit key": 131,
+		"the quit key, with nobody to read what it says": 131, "with nobody to read why": 129, "a terminal closed as rta ends": 0} {
 		self, said := alone(t, mode, nil)
 		if err := self.Wait(); self.ProcessState.ExitCode() != want {
 			t.Errorf("%s: it ended with %v, want %d\n%s", mode, err, want, said)
