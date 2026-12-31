@@ -721,7 +721,7 @@
             },
             "^fs(@[0-9a-f]+)?$": {
               "additionalProperties": false,
-              "description": "Filesystem answers: what is using space, what is here, what is this file",
+              "description": "Filesystem answers: what is using space, what is here, what is this file, who can read it",
               "properties": {
                 "algo": {
                   "default": "sha256",
