@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.100.0](https://github.com/this-is-tobi/rta/compare/v0.99.0...v0.100.0) (2026-12-31)
+
+
+### Features
+
+* **audit:** kube eol lists what is out of support first ([11d5d5c](https://github.com/this-is-tobi/rta/commit/11d5d5cde8303a81cd112d8fc6072443557353cb))
+* **audit:** kube eol names the namespaces and workloads that run an image ([202fe13](https://github.com/this-is-tobi/rta/commit/202fe13f7d3ed9932261490400c1ef705a8feea6))
+* **findings:** a finding says where what it is about is found ([31ac2d6](https://github.com/this-is-tobi/rta/commit/31ac2d65979c9483bb4906368d7f624015fa8723))
+* **fs:** say whether an account can read a file, and what on the way stops it ([24b1c6d](https://github.com/this-is-tobi/rta/commit/24b1c6d52c206b9731a22e87f6ac9a2fca00b3a6))
+* **net:** say which programs are talking, to whom, and how much ([f2f448e](https://github.com/this-is-tobi/rta/commit/f2f448edf7ba1e4474dd50f16f1e1a9d06877f69))
+* **pkg:** a key on the PATH page lists the ordinary doubles too ([e8bcaf4](https://github.com/this-is-tobi/rta/commit/e8bcaf4cffc686afe2af65326ee66b640785633e))
+* **pkg:** say which program runs for a name, and what is wrong with $PATH ([1b98805](https://github.com/this-is-tobi/rta/commit/1b98805ae60e039a6e3180b1a4e0112aed0a9064))
+
+
+### Bug Fixes
+
+* **audit:** kube eol says when support ended before a list cuts it ([02f91de](https://github.com/this-is-tobi/rta/commit/02f91de8f1d442b3d7c737af0672941552ac42ff))
+* **explain:** a plugin with no automatic tile is not said to have one ([b946ee0](https://github.com/this-is-tobi/rta/commit/b946ee036ca948701ae52bb464c6be72f516ef5c))
+* **gen:** a tile of generated values is drawn when the TUI opens, and whole ([07fa2ea](https://github.com/this-is-tobi/rta/commit/07fa2eab16a5c7217b6dd1e54bb22edb72822824))
+* **render:** a column its table can do without squeezes no other ([eb820bf](https://github.com/this-is-tobi/rta/commit/eb820bf333784b33a74565ba56510c86670f62dc))
+
 ## [0.99.0](https://github.com/this-is-tobi/rta/compare/v0.98.0...v0.99.0) (2026-12-31)
 
 
