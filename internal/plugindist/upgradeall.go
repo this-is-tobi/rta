@@ -26,12 +26,13 @@ func (o UpgradeOutcome) Skipped() bool { return len(o.Widenings) > 0 || o.Older 
 // from index when index is not empty, and reports one outcome per plugin in
 // name order.
 //
-// **The candidate set is the lock, never Outdated().** Outdated compares
-// recorded versions against manifest claims and says of itself that a respin
-// under an unchanged version number is invisible to it, for the same reason it
-// is invisible to a signature. Picking candidates that way would make a sweep
-// skip precisely the event upgrade exists to catch — the same publisher, the
-// same version string, different bytes and a wider declaration.
+// **The candidate set is the lock, never Outdated().** Outdated compares what was
+// recorded against manifest claims, and knows another build under an unchanged
+// version number only where the record says what was downloaded, which an older rta
+// did not write. Picking candidates that way would make a sweep skip precisely the
+// event upgrade exists to catch — the same publisher, the same version string,
+// different bytes and a wider declaration. So each is gone through, and what an index
+// has nothing newer of is held to its claims without a download (unchanged).
 //
 // Every upgrade is guarded: one that would hand a plugin more than the
 // operator last agreed to is refused before its bytes land, and reported. A

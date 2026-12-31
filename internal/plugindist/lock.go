@@ -19,7 +19,8 @@ import (
 // manifest claimed. Every field is either observed by rta (the digest it
 // hashed, the time) or chosen by the operator (which index, which URL was
 // fetched). The version is the one
-// labelled exception: it is the index's claim, recorded *as* the claim so
+// labelled exception, with the member of the download that is the plugin beside it (Bin): it
+// is the index's claim, recorded *as* the claim so
 // upgrade can print "0.1.0 → 0.2.0" and notice a claim that went down
 // (compareClaims) — a reason to ask before moving a plugin back, never a
 // reason to trust anything — and nothing resolves through it.
@@ -30,7 +31,10 @@ import (
 // also swap store binaries — and gains nothing by either, because trust and
 // authorization bind to digests recomputed from the bytes on every Open. What
 // a forged lockfile can lie about is provenance rows in reports, and a lie
-// there is caught by the digest mismatch doctor already checks.
+// there is caught by the digest mismatch doctor already checks. That an index
+// has nothing newer is one of them, for `rta plugin outdated`: an upgrade asks the
+// build as well, which says its own version. What a build cannot say is that another
+// was made under the number it has: for that the record is all there is.
 
 // LockEntry is one installed plugin's record.
 type LockEntry struct {
@@ -45,6 +49,12 @@ type LockEntry struct {
 	// Index and URL are where the operator chose to fetch from.
 	Index string `json:"index"`
 	URL   string `json:"url"`
+	// Artifact is what rta hashed from the download the binary came in, and Bin which
+	// member of it that was, "" for a download that is the binary. An index that claims
+	// what is recorded here has nothing newer, which is known without fetching it
+	// (unchanged). Not there in what an older rta recorded.
+	Artifact string `json:"artifact,omitempty"`
+	Bin      string `json:"bin,omitempty"`
 	// InstalledAt is when rta placed the bytes.
 	InstalledAt time.Time `json:"installedAt"`
 }

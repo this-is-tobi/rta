@@ -621,6 +621,162 @@ func TestPreviewRemoveWithdrawsNothing(t *testing.T) {
 	}
 }
 
+// An upgrade of what an index has nothing newer of downloads nothing to find that out,
+// wherever the index says that it is to be had by now. Whatever else is not as it was when the
+// plugin was installed is a reason to fetch: here the download is gone, so that a fetch is what
+// the upgrade fails on.
+func TestAnUpgradeFetchesOnlyWhatHasChanged(t *testing.T) {
+	// It says the version that helloManifest claims, as a release does.
+	released := filepath.Join(t.TempDir(), "hello")
+	cmd := exec.Command("go", "build", "-ldflags=-X main.version=0.1.0", "-o", released, "../../examples/plugin-hello")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("building the example plugin: %v: %s", err, out)
+	}
+	gone := func(t *testing.T, build string) (manifest string, index string) {
+		t.Helper()
+		testData(t)
+		dir := t.TempDir()
+		small, artifact := filepath.Join(dir, "hello"), filepath.Join(dir, "hello.tar.gz")
+		if err := os.WriteFile(small, []byte("#!/bin/sh\nexec '"+build+"'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		tarGz(t, small, "bin/hello", artifact)
+		manifest = helloManifest(t, artifact, "bin/hello")
+		repo := gitFixture(t, map[string]string{"hello": manifest})
+		if verr := AddIndex(context.Background(), "lab", repo); verr != nil {
+			t.Fatal(verr)
+		}
+		if _, verr := Install(context.Background(), "hello"); verr != nil {
+			t.Fatal(verr)
+		}
+		if err := os.Remove(artifact); err != nil {
+			t.Fatal(err)
+		}
+		return manifest, repo
+	}
+
+	unchanged := func(t *testing.T) {
+		t.Helper()
+		before := ReadLock()[0]
+		for name, upgrade := range map[string]func() (Upgraded, *view.Error){
+			"an upgrade": func() (Upgraded, *view.Error) { return Upgrade(context.Background(), "hello") },
+			"a preview":  func() (Upgraded, *view.Error) { return PreviewUpgrade(context.Background(), "hello") },
+			"a sweep": func() (Upgraded, *view.Error) {
+				o := UpgradeAll(context.Background(), "", nil)[0]
+				return o.Upgraded, o.Problem
+			},
+		} {
+			up, verr := upgrade()
+			if verr != nil || !up.UpToDate {
+				t.Errorf("%s of a plugin with nothing newer: %+v, %v", name, up, verr)
+			}
+			if up.Digest != before.Digest || up.FromDigest != before.Digest || up.Version != "0.1.0" ||
+				up.FromVersion != "0.1.0" || up.Index != "lab" || up.URL != before.URL ||
+				up.Path != storedPath("hello", before.Digest) || len(up.Declared.Capabilities) != 2 {
+				t.Errorf("%s says %+v", name, up)
+			}
+		}
+		if after := ReadLock()[0]; after != before {
+			t.Errorf("the record of an install that did not happen: %+v, was %+v", after, before)
+		}
+		if rows := Outdated(); len(rows) != 0 {
+			t.Errorf("outdated lists %+v", rows)
+		}
+	}
+	t.Run("nothing", func(t *testing.T) {
+		gone(t, released)
+		unchanged(t)
+	})
+	t.Run("nothing, of a build that says no version", func(t *testing.T) {
+		gone(t, hello(t))
+		if up, verr := Upgrade(context.Background(), "hello"); verr == nil || verr.Code != "plugin.install.fetch" {
+			t.Errorf("got %+v, %v; want it fetched, as nothing but the record says what it is", up, verr)
+		}
+	})
+
+	claim := func(from, to string) func(t *testing.T, manifest, repo string) {
+		return func(t *testing.T, manifest, repo string) {
+			t.Helper()
+			if !strings.Contains(manifest, from) {
+				t.Fatalf("the manifest has no %q", from)
+			}
+			claims(t, repo, strings.Replace(manifest, from, to, 1))
+		}
+	}
+	t.Run("its address alone", func(t *testing.T) {
+		manifest, repo := gone(t, released)
+		claim("hello.tar.gz", "moved.tar.gz")(t, manifest, repo)
+		unchanged(t)
+	})
+	record := func(change func(*LockEntry)) func(t *testing.T, manifest, repo string) {
+		return func(t *testing.T, _, _ string) {
+			t.Helper()
+			e := ReadLock()[0]
+			change(&e)
+			if verr := recordInstall(e, func() *view.Error { return nil }); verr != nil {
+				t.Fatal(verr)
+			}
+		}
+	}
+	for name, tc := range map[string]struct {
+		change func(t *testing.T, manifest, repo string)
+		code   string
+	}{
+		"another version":   {claim("version: 0.1.0", "version: 0.1.1"), "plugin.install.fetch"},
+		"another download":  {claim("sha256: ", "sha256: '"+strings.Repeat("0", 64)+"' # "), "plugin.install.fetch"},
+		"another member":    {claim("bin: bin/hello", "bin: bin/other"), "plugin.install.fetch"},
+		"no record of it":   {record(func(e *LockEntry) { e.Artifact, e.Bin = "", "" }), "plugin.install.fetch"},
+		"what it can do":    {claim("safety: read", "safety: write"), "plugin.install.claims"},
+		"the build is gone": {func(t *testing.T, _, _ string) { t.Helper(); unlink(t, "hello") }, "plugin.install.fetch"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			manifest, repo := gone(t, released)
+			tc.change(t, manifest, repo)
+			if up, verr := Upgrade(context.Background(), "hello"); verr == nil || verr.Code != tc.code {
+				t.Errorf("got %+v, %v; want %s", up, verr, tc.code)
+			}
+		})
+	}
+}
+
+// A record changed to say what the index claims now does not keep an old build in place: the
+// build says which version it is, and one that says another is fetched as any newer one is.
+func TestARecordAloneDoesNotMakeABuildTheNewest(t *testing.T) {
+	testData(t)
+	stamped := widened(t)
+	repo := gitFixture(t, map[string]string{"hello": widenedManifest(t, stamped)})
+	if verr := AddIndex(context.Background(), "lab", repo); verr != nil {
+		t.Fatal(verr)
+	}
+	if _, verr := Install(context.Background(), "hello"); verr != nil {
+		t.Fatal(verr)
+	}
+	newer := strings.Repeat("a", 64)
+	const fetched = "plugin.install.fetch"
+	for version, code := range map[string]string{"v0.2.0": "", "0.3.0": fetched,
+		"0.2.0-rc.1": fetched, "0.2.0+fix.1": fetched, "nightly-2026-12-30": fetched} {
+		claims(t, repo, strings.NewReplacer("version: 0.2.0", "version: "+version, sha256Of(t, stamped), newer,
+			fileURL(stamped), fileURL(filepath.Join(t.TempDir(), "gone"))).Replace(widenedManifest(t, stamped)))
+		e := ReadLock()[0]
+		e.Version, e.Artifact = version, newer
+		if verr := recordInstall(e, nil); verr != nil {
+			t.Fatal(verr)
+		}
+		up, verr := Upgrade(context.Background(), "hello")
+		if code == "" && (verr != nil || !up.UpToDate) || code != "" && (verr == nil || verr.Code != code) {
+			t.Errorf("a build that says 0.2.0, recorded as the %s an index claims: %+v, %v", version, up, verr)
+		}
+	}
+}
+
+// unlink takes away what makes the installed build of a plugin the current one.
+func unlink(t *testing.T, name string) {
+	t.Helper()
+	if err := os.Remove(filepath.Join(BinDir(), pluginhost.BinaryName(name))); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Upgrade moves the pin, keeps the old digest's store directory for
 // rollback, and reports the move; the same index state twice is up to date.
 func TestUpgradeMovesKeepsRollbackAndReportsUpToDate(t *testing.T) {

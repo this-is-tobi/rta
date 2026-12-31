@@ -13,9 +13,9 @@ import (
 
 // What `--all` upgrades is every plugin rta has a record of, and the reason it
 // is the lock rather than Outdated() is the case Outdated documents about
-// itself: a respin under an unchanged version number is invisible to a
-// manifest comparison, exactly as it is invisible to a signature. Picking
-// candidates from Outdated would skip the one event upgrade exists to catch.
+// itself: another build under an unchanged version number is not seen where an
+// older rta kept no record of the download. Picking candidates from Outdated
+// would skip the one event upgrade exists to catch.
 func TestUpgradeAllVisitsEveryLockedPluginNotOnlyTheOutdatedOnes(t *testing.T) {
 	installHello(t)
 

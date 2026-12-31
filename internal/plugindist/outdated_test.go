@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -69,6 +71,45 @@ func TestOutdatedMarksAClaimOlderThanWhatIsInstalled(t *testing.T) {
 	}
 	if want := map[string]bool{"pg": true, "redis": false, "etcd": false}; fmt.Sprint(older) != fmt.Sprint(want) {
 		t.Errorf("older = %v, want %v", older, want)
+	}
+}
+
+// Another build under the version installed is told by the download it is claimed for, or by
+// which member of that it is. It was invisible once, to the command that says what an upgrade
+// would bring. Where the record names none, as an older rta left it, there is nothing to tell
+// it by.
+func TestOutdatedSeesAnotherBuildOfTheSameVersion(t *testing.T) {
+	testData(t)
+	here := "os: " + runtime.GOOS + "\n    arch: " + runtime.GOARCH + "\n"
+	manifest := `name: pg
+version: 0.1.0
+summary: d
+platforms:
+  - ` + here + `    url: https://example.invalid/pg.tar.gz
+    sha256: ` + strings.Repeat("a", 64) + `
+    bin: rta-plugin-pg
+capabilities:
+  - id: pg.status
+    safety: read
+`
+	repo := gitFixture(t, map[string]string{"pg": manifest, "redis": named(manifest, "redis"), "etcd": named(manifest, "etcd"),
+		"vault": strings.Replace(named(manifest, "vault"), "bin: rta-plugin-vault", "bin: bin/rta-plugin-vault", 1)})
+	if verr := AddIndex(context.Background(), "lab", repo); verr != nil {
+		t.Fatal(verr)
+	}
+	for name, artifact := range map[string]string{"pg": strings.Repeat("a", 64), "redis": strings.Repeat("b", 64), "etcd": "",
+		"vault": strings.Repeat("a", 64)} {
+		if verr := recordInstall(LockEntry{Name: name, Digest: "d", Version: "0.1.0", Artifact: artifact,
+			Bin: "rta-plugin-" + name, Index: "lab", InstalledAt: time.Now()}, nil); verr != nil {
+			t.Fatal(verr)
+		}
+	}
+	var want []OutdatedRow
+	for _, name := range []string{"redis", "vault"} {
+		want = append(want, OutdatedRow{Name: name, Index: "lab", InstalledVersion: "0.1.0", AvailableVersion: "0.1.0", Rebuilt: true})
+	}
+	if rows := Outdated(); !slices.Equal(rows, want) {
+		t.Errorf("rows = %+v, want %+v", rows, want)
 	}
 }
 

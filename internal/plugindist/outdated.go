@@ -2,6 +2,7 @@ package plugindist
 
 import (
 	"cmp"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -15,6 +16,8 @@ type OutdatedRow struct {
 	// AvailableVersion is what the index currently claims, set only when
 	// Problem is not — a version comparison needs a version to compare against.
 	AvailableVersion string
+	// Rebuilt says the index claims another download under the installed version.
+	Rebuilt bool
 	// Older says the claim is below the installed version by its first three
 	// numbers (compareClaims): an upgrade would move the plugin back.
 	Older bool
@@ -26,15 +29,13 @@ type OutdatedRow struct {
 	Problem string
 }
 
-// Outdated compares every installed plugin's recorded version against what
-// its index currently claims. Cheap like Search — nothing is fetched or
-// executed, so an empty Problem and a version match are only ever a hint that
-// nothing has changed, never proof: the version string is the index's claim,
-// and `rta plugin upgrade <name>` is what actually re-verifies against the
-// bytes. A publisher respinning the same version number under different bytes
-// is invisible here for exactly the reason Upgrade's own doc comment names —
-// "the same publisher signing a worse plugin verifies perfectly" — a cheap
-// check one layer up from a signature has the same blind spot.
+// Outdated compares what is recorded of every installed plugin, its version and
+// the download it came in, against what its index currently claims. Cheap like
+// Search — nothing is fetched or executed, so a match is only ever a hint that
+// nothing has changed, never proof: both are the index's claims, and `rta plugin
+// upgrade <name>` is what holds what is installed to them. An older rta did not
+// record the download, and another build under the version it did record is not
+// seen here until an upgrade has recorded one.
 func Outdated() []OutdatedRow {
 	var rows []OutdatedRow
 	for _, e := range ReadLock() {
@@ -44,11 +45,14 @@ func Outdated() []OutdatedRow {
 				InstalledVersion: e.Version, Problem: verr.Message})
 			continue
 		}
-		if listed.Manifest.Version != e.Version {
+		plat, offered := listed.Manifest.PlatformFor(runtime.GOOS, runtime.GOARCH)
+		moved := listed.Manifest.Version != e.Version
+		rebuilt := !moved && offered && e.Artifact != "" && !cameIn(plat, e)
+		if moved || rebuilt {
 			order, ordered := compareClaims(listed.Manifest.Version, e.Version)
 			rows = append(rows, OutdatedRow{Name: e.Name, Index: e.Index,
 				InstalledVersion: e.Version, AvailableVersion: listed.Manifest.Version,
-				Older: ordered && order < 0})
+				Rebuilt: rebuilt, Older: ordered && order < 0})
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })

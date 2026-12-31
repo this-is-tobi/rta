@@ -1204,7 +1204,8 @@ func newPluginSearchCommand(opts *globalOpts) *cobra.Command {
 
 // outdatedRow is one row of `rta plugin outdated`. An index that now claims an
 // older version than the one installed is said to, in the cell that names the
-// claim: upgrading would move the plugin back, which it asks about first.
+// claim: upgrading would move the plugin back, which it asks about first. So is one
+// that claims another build of the same version, which reads as no difference at all.
 func outdatedRow(r plugindist.OutdatedRow) []string {
 	available := r.AvailableVersion
 	switch {
@@ -1212,6 +1213,8 @@ func outdatedRow(r plugindist.OutdatedRow) []string {
 		available = r.Problem
 	case r.Older:
 		available += " (older)"
+	case r.Rebuilt:
+		available += " (rebuilt)"
 	}
 	return []string{r.Name, r.InstalledVersion, available, r.Index}
 }
@@ -1225,12 +1228,11 @@ func newPluginOutdatedCommand(opts *globalOpts) *cobra.Command {
 		Use:         "outdated",
 		Annotations: readOnly(),
 		Short:       "List installed plugins whose index no longer agrees with what is installed",
-		Long: "Compares each installed plugin's recorded version against what its index\n" +
-			"currently claims. Like search, nothing is fetched or executed — this is a\n" +
-			"hint worth a look, not a verdict: `rta plugin upgrade <name>` is what\n" +
-			"actually re-verifies against the bytes and reports whether anything a\n" +
-			"grant hangs off changed. A respin under an unchanged version number is\n" +
-			"invisible here for the same reason it is invisible to a signature.\n\n" +
+		Long: "Compares each installed plugin's version, and the download it came in, against\n" +
+			"what its index currently claims. Like search, nothing is fetched or executed —\n" +
+			"this is a hint worth a look, not a verdict: `rta plugin upgrade <name>` is what\n" +
+			"actually verifies the bytes and reports whether anything a grant hangs off\n" +
+			"changed. Another build under the version installed is listed as rebuilt.\n\n" +
 			"What it \"currently\" claims is the index as `rta plugin index update` last\n" +
 			"left it.\n\n" +
 			"`--index` asks the same question of one supply chain, the same name\n" +
