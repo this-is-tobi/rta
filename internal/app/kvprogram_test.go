@@ -247,6 +247,13 @@ func TestAProgramIsNotStartedOnceRtaWasAskedToStop(t *testing.T) {
 			t.Errorf("%v: rta ends with %d, want %d", sig, status, want)
 		}
 	}
+	// It may come as late as this.
+	w := newWatch(t, time.Hour, never, never, nil)
+	w.Stop()
+	w.signals <- syscall.SIGHUP
+	if status := BecomeProgram(nil, &program{path: "/bin/x"}, w.Interrupts); status != 129 {
+		t.Errorf("a window closed once the store was read: rta ends with %d, want 129", status)
+	}
 }
 
 func TestHeadersArePrintedForAProgramToRead(t *testing.T) {

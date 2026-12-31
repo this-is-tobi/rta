@@ -50,6 +50,9 @@ func Run(argv []string, path string) error {
 	// editor still runs inside the lend it is held to: kv kept its own launcher
 	// for exactly that, lending at its call site, and the two copies drifted.
 	defer shutdown.LendTerminal()()
+	// Once the terminal is lent, and not before. A stop is marked first, and what has the
+	// terminal is told of it after that (internal/app's signal handling), so of one that comes
+	// now either the mark is seen here or the editor is there to be told.
 	if shutdown.Asked() {
 		return ErrStopped
 	}
@@ -148,7 +151,8 @@ var Start = func(argv []string, path string) error {
 		return err
 	}
 	if shutdown.Asked() {
-		// Asked while it was being started. Nothing can have been typed yet.
+		// Asked while it was being started: a hang-up that was passed on by then found no
+		// editor to end. Nothing can have been typed yet.
 		_ = cmd.Process.Signal(syscall.SIGTERM)
 		_ = cmd.Wait()
 		return ErrStopped

@@ -156,16 +156,16 @@ func run(t *testing.T, args ...string) result {
 // dataDir gives each test one directory for the whole of its life.
 func dataDir(t *testing.T) string {
 	t.Helper()
-	if d, ok := dirs[t.Name()]; ok {
-		return d
+	if d, ok := dirs.Load(t.Name()); ok {
+		return d.(string)
 	}
 	d := t.TempDir()
-	dirs[t.Name()] = d
-	t.Cleanup(func() { delete(dirs, t.Name()) })
+	dirs.Store(t.Name(), d)
+	t.Cleanup(func() { dirs.Delete(t.Name()) })
 	return d
 }
 
-var dirs = map[string]string{}
+var dirs sync.Map
 
 // envelope parses `-o json` output, which is the contract a script depends on.
 func envelope(t *testing.T, r result) map[string]any {

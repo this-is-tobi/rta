@@ -89,31 +89,34 @@ func exit(t *testing.T, cmd *exec.Cmd, since time.Time) (int, time.Duration) {
 }
 
 // The command is given its grace to return on its own, and then rta exits
-// without it: 143 for SIGTERM and 130 for SIGINT, as a shell reports a process
-// the signal stopped, with the reason as a coded error in the format asked for.
+// without it: 143 for SIGTERM, 130 for SIGINT and 129 for SIGHUP, as a shell
+// reports a process the signal stopped, with the reason as a coded error in the
+// format asked for.
 func TestASignalStopsACommandThatNeverReadsItsContext(t *testing.T) {
-	for sig, want := range map[syscall.Signal]int{syscall.SIGTERM: 143, syscall.SIGINT: 130} {
-		cmd, stderr := blocked(t)
-		sent := time.Now()
-		if err := cmd.Process.Signal(sig); err != nil {
-			t.Fatal(err)
-		}
-		code, took := exit(t, cmd, sent)
-		if code != want {
-			t.Errorf("%v: exit %d, want %d (stderr %q)", sig, code, want, stderr.String())
-		}
-		// The grace is three seconds: not exited at once, and not long after.
-		if took < 2*time.Second || took > 20*time.Second {
-			t.Errorf("%v: exited %s after the signal, want about three seconds", sig, took)
-		}
-		var env map[string]any
-		if err := json.Unmarshal([]byte(stderr.String()), &env); err != nil {
-			t.Errorf("%v: stderr is not the json asked for (%v): %q", sig, err, stderr.String())
-			continue
-		}
-		if env["code"] != "core.signal" || !strings.Contains(env["message"].(string), "`rta kv set`") {
-			t.Errorf("%v: stderr = %v, want core.signal naming the command", sig, env)
-		}
+	for sig, want := range map[syscall.Signal]int{syscall.SIGTERM: 143, syscall.SIGINT: 130, syscall.SIGHUP: 129} {
+		t.Run(sig.String(), func(t *testing.T) {
+			t.Parallel()
+			cmd, stderr := blocked(t)
+			sent := time.Now()
+			if err := cmd.Process.Signal(sig); err != nil {
+				t.Fatal(err)
+			}
+			code, took := exit(t, cmd, sent)
+			if code != want {
+				t.Errorf("exit %d, want %d (stderr %q)", code, want, stderr.String())
+			}
+			// The grace is three seconds: not exited at once, and not long after.
+			if took < 2*time.Second || took > 20*time.Second {
+				t.Errorf("exited %s after the signal, want about three seconds", took)
+			}
+			var env map[string]any
+			if err := json.Unmarshal([]byte(stderr.String()), &env); err != nil {
+				t.Fatalf("stderr is not the json asked for (%v): %q", err, stderr.String())
+			}
+			if env["code"] != "core.signal" || !strings.Contains(env["message"].(string), "`rta kv set`") {
+				t.Errorf("stderr = %v, want core.signal naming the command", env)
+			}
+		})
 	}
 }
 

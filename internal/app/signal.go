@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 
 	"github.com/this-is-tobi/rta/internal/editor"
@@ -36,6 +37,14 @@ import (
 // format asked for. A second signal exits at once, but for the half second that a
 // call through a forward may take to be done with it (tunnel.HangUp).
 //
+// SIGHUP, a terminal that is gone, stops a command as SIGTERM does. Its default action
+// ended rta there and then. The value that somebody was editing stayed on the disk in
+// plaintext, and the kubectl of a call in flight, which is in a group of its own, away
+// from ^C, went on listening where the system does not end it with its parent. It is
+// neither the second signal nor the first of two, though it does come twice, once from the
+// system and once from the shell that was in that terminal, and a SIGTERM may follow it:
+// nobody is there who has lost patience.
+//
 // Three things are not cut by that exit. A command that stops on its own
 // terms — `mcp serve`, which drains its connections, and the TUI, which hands
 // the terminal back — owns its shutdown (ownShutdown) and gets no deadline, so
@@ -55,7 +64,7 @@ import (
 const signalGrace = 3 * time.Second
 
 // CodeSignal is the error a command stopped by a signal ends with, when rta
-// had to exit without it: exit status 130 or 143 rather than 1, since the
+// had to exit without it: exit status 129, 130 or 143 rather than 1, since the
 // command did not fail, it was stopped.
 const CodeSignal = "core.signal"
 
@@ -68,6 +77,17 @@ var shutdownOwned atomic.Bool
 // `mcp serve`, whose drain is bounded by its own grace and whose clean stop
 // exits 0, and the TUI, which restores the terminal on the way out.
 func ownShutdown() { shutdownOwned.Store(true) }
+
+// outliveReaders has a write to a pipe that nobody reads any more fail, as one to any other
+// file does. The runtime ends a process there and then that writes so to its standard output
+// or standard error. That is right for `rta fs tree | head`, and not for one that has
+// something to take back first.
+//
+// Caught and dropped rather than ignored, which every program that rta starts would inherit.
+func outliveReaders() { signal.Notify(unread, syscall.SIGPIPE) }
+
+// unread is where the signal for such a write goes, and nobody takes it from there.
+var unread = make(chan os.Signal, 1)
 
 // commandLine is a command tree and the arguments it was given.
 type commandLine struct {
@@ -93,7 +113,7 @@ func runningNested(root *cobra.Command, args []string) (done func()) {
 	return func() { nestedLine.Store(nil) }
 }
 
-// Interrupts watches for SIGINT and SIGTERM on behalf of main.
+// Interrupts watches for the signals that ask rta to stop, on behalf of main.
 type Interrupts struct {
 	signals chan os.Signal
 	cancel  context.CancelFunc
@@ -111,8 +131,12 @@ type Interrupts struct {
 	busy    func() bool
 	atExit  func()
 	restore func()
-	exit    func(code int)
-	stderr  io.Writer
+	// passOn tells an editor of a terminal that is gone (passHangup), once: rta gets the
+	// signal that it sends as well.
+	passOn func()
+	passed sync.Once
+	exit   func(code int)
+	stderr io.Writer
 	// onTTY is whether stderr is a terminal, and prompting whether a prompt
 	// is waiting for its answer: either way the report starts on a line of
 	// its own (report).
@@ -137,19 +161,23 @@ type Interrupts struct {
 	stop     sync.Once
 	attached chan struct{}
 	attach   sync.Once
+	// over is closed as the watch ends (handOver).
+	over chan struct{}
 }
 
-// WatchSignals returns parent's context cancelled by the first SIGINT or
-// SIGTERM, and the watch that exits the process when the command does not
+// WatchSignals returns parent's context cancelled by the first SIGINT, SIGTERM
+// or SIGHUP, and the watch that exits the process when the command does not
 // return within signalGrace of it. main calls Attach once the command tree and
 // its plugins exist, and Stop once the command has returned.
 func WatchSignals(parent context.Context) (context.Context, *Interrupts) {
 	ctx, cancel := context.WithCancel(parent)
 	saved := savedTerminal()
 	i := &Interrupts{
-		signals: make(chan os.Signal, 2),
-		// Marked before the context ends: who looks for the one may not have the other.
-		cancel:   func() { shutdown.Ask(); cancel() },
+		signals: make(chan os.Signal, 4),
+		// Marked before the context ends, and both before an editor is told (run). From here
+		// on, too, what rta says goes to whoever is still there to read it: the `tee` it is
+		// piped into has had the same ^C, or the same hang-up.
+		cancel:   func() { shutdown.Ask(); outliveReaders(); cancel() },
 		grace:    signalGrace,
 		after:    time.After,
 		patience: time.Second,
@@ -162,6 +190,7 @@ func WatchSignals(parent context.Context) (context.Context, *Interrupts) {
 		// call that is still out, which stays for a moment after the call was stopped and has
 		// nobody left to close it, and the plugin that calls through it.
 		restore:    func() { editor.Scrub(); tunnel.HangUp(); stdio.GiveBack(); saved.restore() },
+		passOn:     passHangup,
 		exit:       os.Exit,
 		stderr:     os.Stderr,
 		onTTY:      stderrIsTerminal(),
@@ -170,8 +199,15 @@ func WatchSignals(parent context.Context) (context.Context, *Interrupts) {
 		nested:     nestedLine.Load,
 		done:       make(chan struct{}),
 		attached:   make(chan struct{}),
+		over:       make(chan struct{}),
 	}
-	signal.Notify(i.signals, os.Interrupt, syscall.SIGTERM)
+	asks := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	// It is ignored in what nohup starts, which is to outlive its terminal, and to ask for
+	// it would undo that.
+	if !signal.Ignored(syscall.SIGHUP) {
+		asks = append(asks, syscall.SIGHUP)
+	}
+	signal.Notify(i.signals, asks...)
 	go i.run()
 	return ctx, i
 }
@@ -195,10 +231,9 @@ func (i *Interrupts) Attach(root *cobra.Command, closeAll func()) {
 }
 
 // AskedToStop is whether a signal has arrived, and the status it ends rta with:
-// for main, before it begins the command, which nobody is waiting for any more,
-// and before rta becomes another program (BecomeProgram). A command begun after
-// its signal had a cancelled context and no other word of it, and most have
-// written what they write before they read one.
+// for main, before it begins the command, which nobody is waiting for any more.
+// A command begun after its signal had a cancelled context and no other word of
+// it, and most have written what they write before they read one.
 func (i *Interrupts) AskedToStop() (code int, asked bool) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -208,21 +243,20 @@ func (i *Interrupts) AskedToStop() (code int, asked bool) {
 	return exitStatus(i.asked), true
 }
 
-// Stop ends the watch once the command has returned: its grace no longer
-// applies, and a signal after this has its default action back. A forced
+// Stop tells the watch that the command has returned: its grace no longer
+// applies, and a ^C or a SIGTERM after this ends rta at once (leaving). A forced
 // exit already under way is let finish, so Stop does not return then.
 //
 // Nor while anything is held (internal/shutdown). **A command that returned may have
 // left work behind it**: one that is cancelled does not wait for gh to renew its login,
 // and the exit that followed at once left gh to it, with the lock that keeps a second
 // renewal away still on disk and nobody to say it was held. The wait is as long as that
-// work, so a person is told of it, and the signal's default action is their way out.
+// work, so a person is told of it, and ^C is their way out.
 func (i *Interrupts) Stop() {
 	i.stop.Do(func() {
 		i.mu.Lock()
 		i.stopped = true
 		i.mu.Unlock()
-		signal.Stop(i.signals)
 		close(i.done)
 		said := time.AfterFunc(i.patience, func() {
 			if i.onTTY {
@@ -232,6 +266,20 @@ func (i *Interrupts) Stop() {
 		i.settle()()
 		said.Stop()
 	})
+}
+
+// handOver ends the watch, for an rta that is about to become another program, and answers
+// as AskedToStop does, of every signal that came before.
+//
+// One that comes later has the action it had when rta was started, for rta and for the
+// program: an exec keeps a signal ignored, as ^C is for a job in the background of a script,
+// and does so only where nobody has asked for it meanwhile. One that rta went on catching
+// would be lost, too, with nobody left to read it.
+func (i *Interrupts) handOver() (status int, asked bool) {
+	signal.Stop(i.signals)
+	close(i.signals)
+	<-i.over
+	return i.AskedToStop()
 }
 
 func (i *Interrupts) run() {
@@ -265,33 +313,53 @@ func (i *Interrupts) run() {
 		}
 		expired = i.after(i.grace)
 	}
+	returned := func(late os.Signal) {
+		// Settling when the command returned: let later writes through,
+		// since the process is not exiting on this path after all.
+		if settled != nil {
+			go func(c chan func()) { (<-c)() }(settled)
+		}
+		i.leaving(late)
+	}
 	for {
 		select {
 		case <-attached:
 			attached = nil
 			graceFrom()
 		case <-i.done:
-			// Settling when the command returned: let later writes through,
-			// since the process is not exiting on this path after all.
-			if settled != nil {
-				go func(c chan func()) { (<-c)() }(settled)
-			}
+			returned(nil)
 			return
 		case sig := <-i.signals:
+			// Where both are there to be seen either is, and this one came later.
+			select {
+			case <-i.done:
+				returned(sig)
+				return
+			default:
+			}
 			if sig == os.Interrupt && i.lent() {
 				continue
 			}
-			if first != nil {
+			switch {
+			case first == nil, first == syscall.SIGHUP && sig != syscall.SIGHUP:
+				hungUp := first != nil
+				first = sig
+				i.mu.Lock()
+				i.asked = sig
+				i.mu.Unlock()
+				i.cancel()
+				// The time that the command has runs since the hang-up, if one came before.
+				if !hungUp {
+					graceFrom()
+				}
+			case sig != syscall.SIGHUP:
 				i.restore()
 				i.exit(exitStatus(sig))
 				return
 			}
-			first = sig
-			i.mu.Lock()
-			i.asked = sig
-			i.mu.Unlock()
-			i.cancel()
-			graceFrom()
+			if sig == syscall.SIGHUP && i.lent() {
+				i.passed.Do(i.passOn)
+			}
 		case <-expired:
 			expired = nil
 			// A command can come to own its shutdown after the signal: one
@@ -307,6 +375,7 @@ func (i *Interrupts) run() {
 			if i.stopped {
 				i.mu.Unlock()
 				resume()
+				i.leaving(nil)
 				return
 			}
 			// Held from here to the exit, so a command returning now waits in
@@ -350,6 +419,45 @@ func (i *Interrupts) letFinish() (resume func()) {
 	case <-time.After(i.patience):
 	}
 	return i.settle()
+}
+
+// leaving is the watch once the command has returned, until the process is over, which takes
+// as long as the plugins take to end. The forward of a call that nobody waited for is there
+// until then, as when the TUI was left in the middle of one, and the default action of a
+// signal ends rta without it. late is a signal that has come already, if one has.
+//
+// A closed terminal hurries nobody, and rta is ending as it is: the plugins have their time.
+func (i *Interrupts) leaving(late os.Signal) {
+	defer close(i.over)
+	for sig, more := late, true; more; sig, more = <-i.signals {
+		if sig == nil {
+			continue
+		}
+		i.mu.Lock()
+		i.asked = sig
+		i.mu.Unlock()
+		if sig == syscall.SIGHUP {
+			continue
+		}
+		i.restore()
+		i.exit(exitStatus(sig))
+		return
+	}
+}
+
+// passHangup sends the hang-up that rta got to its process group, for the editor that has the
+// terminal, when rta leads its session: it was started by the terminal itself, as in a window
+// of tmux or with `ssh -t`, and not by a shell in it.
+//
+// The system tells the leader of a session alone that the terminal is gone, and the others
+// once the leader is. One that stays to wait for them has to tell them, which is what a
+// shell does. An editor that nobody told may wait for good for a key, and rta for the
+// editor, with the plaintext still on the disk. Only while one is open: a server that leads a
+// session may share its group with what whoever started it has running there.
+func passHangup() {
+	if leader, err := unix.Getsid(0); err == nil && leader == os.Getpid() {
+		_ = syscall.Kill(0, syscall.SIGHUP)
+	}
 }
 
 // report writes the error a forced exit ends with, naming the command line's
@@ -400,6 +508,8 @@ func signalName(sig os.Signal) string {
 		return "SIGINT"
 	case syscall.SIGTERM:
 		return "SIGTERM"
+	case syscall.SIGHUP:
+		return "SIGHUP"
 	}
 	return sig.String()
 }

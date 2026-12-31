@@ -1,11 +1,13 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"testing"
 
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/guard"
+	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/internal/testenv"
 )
 
@@ -53,5 +55,10 @@ func TestMain(m *testing.M) {
 	guard.ScryptWorkFactor = 10
 	code := m.Run()
 	os.RemoveAll(dir)
+	if code == 0 && shutdown.Asked() {
+		fmt.Fprintln(os.Stderr, "a test left this process asked to stop, and one that comes after it, "+
+			"which is any of them where they are shuffled, opens no editor")
+		code = 1
+	}
 	os.Exit(code)
 }
