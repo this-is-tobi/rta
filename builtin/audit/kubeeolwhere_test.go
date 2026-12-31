@@ -179,6 +179,21 @@ func TestAnImageThatRunsEverywhereNamesItsNamespacesAndCountsItsWorkloads(t *tes
 	}
 }
 
+// Seventy images that are well are no reason to look for the one that is not.
+func TestTheImagesOutOfSupportComeFirst(t *testing.T) {
+	out := runEOL(t, podsRunning(t, "debian:bookworm", "postgres:15.4", "redis:6.2.1", "redis:7.2.4", "x/redis:6.2.1"), nil)
+	var images []string
+	for _, row := range out.(view.Table).Rows {
+		if image, ok := strings.CutPrefix(row[0], "image "); ok {
+			images = append(images, row[1]+" "+image)
+		}
+	}
+	want := []string{"fail redis:6.2.1", "fail x/redis:6.2.1", "warn redis:7.2.4", "ok debian:bookworm", "ok postgres:15.4"}
+	if !slices.Equal(images, want) {
+		t.Errorf("images = %q, want %q", images, want)
+	}
+}
+
 // A check is what a finding goes by from one run to the next: a code host keeps an alert
 // under it, and the one somebody dismissed came back as another when a Deployment had one
 // pod more, or the cluster one node.

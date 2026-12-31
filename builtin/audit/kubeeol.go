@@ -435,12 +435,21 @@ func collectImages(pods []podImageItem) []*imageUse {
 // the ones it cannot, each with the reason: the caller counts them in one row
 // and lists them on the detail page (reportNotGraded).
 //
+// What is out of support comes first, and then what is about to be. In the order
+// of their names, the one image of a cluster that had to be moved was the twelfth
+// of thirty-five that were well.
+//
 // **The check is the image, and nothing of how many pods run it.** A check is
 // what a finding goes by from one run to the next: a code host keeps an alert
 // under it (render/sarif), and a script picks a row by it. It read
 // `image redis:6.2.1 (3 pods in 2 namespaces)`, so a Deployment scaled up by
 // one was a new alert, and the one somebody had dismissed came back as another.
 func (g *grader) gradeImages(r *findings.Report, images []*imageUse, clusterWide bool) ([]notGraded, *view.Error) {
+	type verdict struct {
+		use          *imageUse
+		detail, link string
+	}
+	var verdicts []verdict
 	var ungraded []notGraded
 	skip := func(u *imageUse, reason ungradedReason, next string) {
 		u.status = findings.Unchecked
@@ -500,10 +509,14 @@ func (g *grader) gradeImages(r *findings.Report, images []*imageUse, clusterWide
 			}
 			status, detail := g.grade(p, version)
 			u.status = status
-			r.AddLinked(grpKubeEOLImages, "image "+plugin.ListedName(imageAs(u.repo, u.tag, false)), status, detail,
-				refUnmaintained, productPage(p))
-			r.FoundIn(u.where(clusterWide))
+			verdicts = append(verdicts, verdict{u, detail, productPage(p)})
 		}
+	}
+	inorder.By(verdicts, func(a, b verdict) int { return byStatus(a.use.status, b.use.status) })
+	for _, v := range verdicts {
+		r.AddLinked(grpKubeEOLImages, "image "+plugin.ListedName(imageAs(v.use.repo, v.use.tag, false)), v.use.status, v.detail,
+			refUnmaintained, v.link)
+		r.FoundIn(v.use.where(clusterWide))
 	}
 	return ungraded, nil
 }
