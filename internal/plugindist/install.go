@@ -276,7 +276,10 @@ func installFrom(ctx context.Context, listed Listed, dryRun bool,
 	//
 	// The first two run inside recordInstall, under rta.lock's own lock and
 	// after it has been read, so that a record which cannot be read refuses
-	// the install before anything lands rather than after (mutateLock).
+	// the install before anything lands rather than after (mutateLock). The
+	// approval goes before the artifact for the same reason: placing it is what
+	// makes it the current build, and one that is current with an approval that
+	// was refused is a plugin that is switched off.
 	defer shutdown.Hold()()
 	entry := LockEntry{
 		Name: m.Name, Digest: digest, Version: m.Version,
@@ -285,15 +288,19 @@ func installFrom(ctx context.Context, listed Listed, dryRun bool,
 	}
 	var dest string
 	verr = recordInstall(entry, func() *view.Error {
-		var verr *view.Error
-		if dest, verr = place(m.Name, digest, staged); verr != nil {
-			return verr
-		}
 		// Install is the trust decision: the operator typed it, against a
 		// digest rta just computed and a declaration rta just verified.
 		// Recording it here is what makes the plugin loadable without a
 		// second command.
-		return plugintrust.Add(digest, m.Name, dest)
+		approved := plugintrust.Load().Trusts(digest)
+		if verr := plugintrust.Add(digest, m.Name, storedPath(m.Name, digest)); verr != nil {
+			return verr
+		}
+		var verr *view.Error
+		if dest, verr = place(m.Name, digest, staged); verr != nil && !approved {
+			_ = withdrawStored(digest)
+		}
+		return verr
 	})
 	if verr != nil {
 		return Report{}, verr

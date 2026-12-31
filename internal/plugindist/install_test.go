@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -659,6 +660,17 @@ func TestUpgradeMovesKeepsRollbackAndReportsUpToDate(t *testing.T) {
 		t.Fatal(verr)
 	}
 
+	// One whose approval is refused changes nothing: placed first, the new build
+	// was the current one with nothing approving it, a plugin switched off.
+	empty := fullRecord(t)
+	if _, verr := Upgrade(context.Background(), "hello"); verr == nil || verr.Code != "plugin.trust.full" {
+		t.Fatalf("upgrade with no room for the approval = %v, want plugin.trust.full", verr)
+	}
+	if got, _ := CurrentDigest("hello"); got != first.Digest || !plugintrust.Load().Trusts(got) {
+		t.Errorf("current = %s, want %s still, and approved", got, first.Digest)
+	}
+	empty()
+
 	up, verr = Upgrade(context.Background(), "hello")
 	if verr != nil {
 		t.Fatalf("upgrade: %v", verr)
@@ -887,5 +899,35 @@ func TestAnIndexCannotMisstateWhatAPluginAsksToRead(t *testing.T) {
 	})
 	if verr == nil || !strings.Contains(verr.Message, "does not ask for aws") {
 		t.Fatalf("an invented need was accepted: %v", verr)
+	}
+}
+
+// fullRecord fills the record of approvals until one more is refused, and answers
+// what puts back the record there was.
+func fullRecord(t *testing.T) (empty func()) {
+	t.Helper()
+	was, err := os.ReadFile(plugintrust.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Trusted []plugintrust.Entry `json:"trusted"`
+	}
+	if err := json.Unmarshal(was, &doc); err != nil {
+		t.Fatal(err)
+	}
+	// One name of the size that is left does it without thousands of entries.
+	doc.Trusted = append(doc.Trusted, plugintrust.Entry{Digest: strings.Repeat("9", 64), Names: []string{strings.Repeat("n", 1<<20-900)}})
+	raw, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(plugintrust.Path(), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := os.WriteFile(plugintrust.Path(), was, 0o600); err != nil {
+			t.Error(err)
+		}
 	}
 }

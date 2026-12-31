@@ -278,9 +278,10 @@ func lock() (func(), *view.Error) {
 // operator a plugin rather than the check. An oversized store now takes that
 // same fail-closed path instead of taking the process with it.
 //
-// An entry is a digest, a path and a few fields; 256 KiB is hundreds of
-// trusted artifacts, matched to the cap its sibling state files use.
-const maxTrustFile = 256 << 10
+// An entry is a digest, a path and a few fields, some 320 bytes, so 1 MiB is
+// three thousand of them. It was 256 KiB, and a store that kept every build of
+// eighteen plugins came to 253 of them within the year (write).
+const maxTrustFile = 1 << 20
 
 func Load() Set {
 	s := Set{entries: map[string]Entry{}}
@@ -697,10 +698,24 @@ func read() (file, *view.Error) {
 	return f, nil
 }
 
+// write replaces the record, and refuses one that could not be read back.
+//
+// **A record over maxTrustFile trusts nothing.** Load answers the empty set for
+// it, which is right for a file rta did not write, and nothing kept rta from
+// writing one: the approval that went over the cap was reported as given, every
+// plugin stopped loading at the next command, and untrust and prune, which read
+// the record before they change it, could not make it smaller. A file that is
+// written is a file that reads, as with the grants (grant.Save).
 func write(f file) *view.Error {
 	data, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return view.Errorf("plugin.trust.encode", "encoding %s: %v", Path(), err)
+	}
+	if len(data) > maxTrustFile {
+		return view.Errorf("plugin.trust.full",
+			"%d approvals stand, and %s would be %d KiB with them, more than the %d KiB rta reads back",
+			len(f.Trusted), Path(), (len(data)+1023)>>10, maxTrustFile>>10).
+			WithHint("`rta plugin prune` withdraws the ones of old builds nothing runs; the record is unchanged")
 	}
 	if dir, err := paths.EnsureData(); err != nil {
 		return view.Errorf("plugin.trust.mkdir", "creating %s: %v", dir, err)
