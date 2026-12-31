@@ -109,7 +109,7 @@ jobs:
       PROSE_PATTERNS: >-
         ["docs/*", "*.md", "LICENSE", "NOTICE", ".release-please-manifest.json",
         "charts/*", ".github/ct.yaml", "Dockerfile.full"]
-      # Three groups, each read by its own gates through `groups`.
+      # Four groups, each read by its own gates through `groups`.
       #
       # chart names the files the chart's gates read, prose to every gate
       # behind `code` and very much not to helm-docs, which fails on the
@@ -125,9 +125,15 @@ jobs:
       # workflows: everything zizmor reads here, for scan-workflows. The
       # repository holds no composite action and no dependabot config, the
       # other two things it would.
+      #
+      # examples: the example plugin in other languages, for test-examples, and
+      # what it is held to: the messages, both ends of the connection and the
+      # one in Go.
       GROUPS: >-
         {"chart": ["charts/*", ".github/ct.yaml"], "full-image": ["Dockerfile.full"],
-        "workflows": [".github/workflows/*", ".github/zizmor.yml"]}
+        "workflows": [".github/workflows/*", ".github/zizmor.yml"],
+        "examples": ["examples/*", "proto/*", "internal/frames/*", "internal/pluginhost/*",
+        "pkg/sdk/*"]}
 
   lint:
     name: Lint
@@ -542,6 +548,42 @@ jobs:
     - name: Check the binary size
       run: make size-check
 
+  # The example plugin in TypeScript, Rust and Python, built as its reader
+  # builds it and held to the one in Go. They are the only plugins here that owe
+  # nothing to the Go SDK, so this is also what notices a change to the protocol
+  # that both of rta's own ends agree on and nobody else could know of.
+  #
+  # Node, Rust and Python are the ones the image comes with: what the examples
+  # download is pinned by their lock files, and any recent compiler or
+  # interpreter does. The image has no Bun, so it is the one package.json names.
+  test-examples:
+    name: Test the examples
+    needs: changes
+    if: ${{ fromJSON(needs.changes.outputs.groups).examples }}
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+    - name: Checks-out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Setup Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        # As in `size` above: the cache the shared workflows read.
+        cache-dependency-path: go.sum
+
+    - name: Setup Bun
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version-file: examples/plugin-hello-typescript/package.json
+
+    - name: Test the examples
+      run: make examples-test
+
   # The chart deploys the boundary, so a chart that renders wrong is a boundary
   # that is wrong — and until now nothing checked it anywhere except a Makefile
   # target somebody had to remember to run. `ct lint` renders and lints it
@@ -706,6 +748,7 @@ jobs:
     - build-docker-full
     - test-docker-full
     - size
+    - test-examples
     - lint-chart
     - lint-chart-schema
     - chart-schema-drift
