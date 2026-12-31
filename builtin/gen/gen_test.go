@@ -207,25 +207,20 @@ func TestUUIDv7IsTimeOrdered(t *testing.T) {
 	}
 }
 
-// A tile somebody added re-rolled every five seconds, which is a value that
-// cannot be read, let alone copied, before it is replaced. The overview is paced
-// at a floor of a day, which a configuration can lengthen and never shorten: a
-// roll when a person presses `r`, then once a day.
-func TestAnAddedOverviewTileIsNotRerolledMoreOftenThanOnceADay(t *testing.T) {
-	var c plugin.Capability
-	for _, cc := range Plugin().Capabilities {
-		if cc.ID == "gen.overview" {
-			c = cc
+// What a tile somebody added draws has to be there when the TUI opens, and stand still for
+// long enough to be used: a value that is rolled again every few seconds cannot be read, let
+// alone copied, before it is gone.
+func TestATileOfGeneratedValuesIsDrawnAtOnceAndHoldsThem(t *testing.T) {
+	for _, c := range Plugin().Capabilities {
+		if c.Pace() >= plugin.SlowPace {
+			t.Errorf("%s is paced at %s, and a tile of %s or more is left unrun when the TUI opens", c.ID, c.Pace(), plugin.SlowPace)
 		}
-	}
-	if c.Pace() != 24*time.Hour {
-		t.Errorf("gen.overview is paced at %s, want 24h", c.Pace())
-	}
-	if got, cut := plugin.ClampPace(c, 5*time.Second); got != 24*time.Hour || !cut {
-		t.Errorf("a configured 5s pace = %s (cut: %v), want the floor", got, cut)
-	}
-	if got, cut := plugin.ClampPace(c, 48*time.Hour); got != 48*time.Hour || cut {
-		t.Errorf("a configured 48h pace = %s (cut: %v), want it kept", got, cut)
+		if got, cut := plugin.ClampPace(c, 5*time.Second); got < 30*time.Minute || !cut {
+			t.Errorf("%s: a configured 5s pace = %s (cut: %v), want one that holds a value still", c.ID, got, cut)
+		}
+		if got, cut := plugin.ClampPace(c, 24*time.Hour); got != 24*time.Hour || cut {
+			t.Errorf("%s: a configured 24h pace = %s (cut: %v), want it kept", c.ID, got, cut)
+		}
 	}
 }
 
