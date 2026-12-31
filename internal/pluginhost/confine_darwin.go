@@ -101,6 +101,12 @@ func profile(d DenySet) string {
 		}
 		b.WriteString(")\n")
 	}
+	// An app that is opened is started by launchd and is no child of whoever asked, so not
+	// one of these rules holds for it, and one that runs already does what an Apple event
+	// asks with the access it has itself. A job is handed to launchd by no plugin either:
+	// macOS keeps that from a confined program that no rule allows it to, the first line
+	// here included (TestNoPluginHasAnotherProgramStarted).
+	b.WriteString("(deny lsopen appleevent-send)\n")
 	// A disk image is a directory with what is in it, put over another without a
 	// change to either, and there is no name to deny that by.
 	b.WriteString("(deny file-mount)\n")
