@@ -76,6 +76,8 @@ type Host struct {
 	running map[string]*Client
 	// launches is what is on its way into running, or into a client that is there.
 	launches launches
+	// asks is a host that goes by no remembered declaration (NewAsking).
+	asks bool
 	// unregister takes CloseAll off the forced exit's list (New), once
 	// CloseAll has done what the exit would. Guarded by mu.
 	unregister func()
@@ -143,6 +145,19 @@ func New() *Host {
 	return h
 }
 
+// NewAsking is New for a host that has every plugin say what it declares, and goes by
+// nothing rta remembers of one.
+//
+// A build that ran on this machine once was verified for an install by the answer it had
+// given then. It is what rta remembers so as not to start a plugin for every command, and
+// says nothing of whether it still runs: a build too old for this rta was installed as
+// checked, and refused by the first call to it.
+func NewAsking() *Host {
+	h := New()
+	h.asks = true
+	return h
+}
+
 // Client is one running plugin process.
 type Client struct {
 	Identity Identity
@@ -180,6 +195,8 @@ type Client struct {
 	// recorded is that what it is given is what the trust record says of it, and
 	// not what its caller did (OpenAllowing, a declaration read under the full set).
 	recorded bool
+	// found is where a load found it.
+	found Found
 }
 
 // Crowded is what this plugin is not kept from under strict (DenySet.Crowded): a path that was
@@ -258,24 +275,9 @@ func (c *Client) live(ctx context.Context) (process, error) {
 		return c.proc, nil
 	}
 
-	// Re-identify from the recorded path. A binary that changed on disk is a
-	// different artifact, and the declaration rta already published to every
-	// surface came from the old one — so silently serving the new one would
-	// mean the catalogue and the process disagree about what exists, which is
-	// the one thing this package validates against at startup.
-	id, err := Identify(c.Identity.Path)
+	id, deny, err := c.toStart()
 	if err != nil {
-		return nil, fmt.Errorf("restarting plugin %s: %w", c.Identity.Path, err)
-	}
-	if id.Digest != c.Identity.Digest {
-		return nil, fmt.Errorf(
-			"the plugin at %s changed on disk (%s → %s); restart rta so its capabilities are re-read",
-			c.Identity.Path, c.Identity.Short(), id.Short())
-	}
-
-	deny, err := c.again(id)
-	if err != nil {
-		return nil, fmt.Errorf("restarting plugin %s: %w", c.Identity.Path, err)
+		return nil, err
 	}
 	launching, done, err := c.host.launches.begin(ctx)
 	if err != nil {
@@ -295,6 +297,30 @@ func (c *Client) live(ctx context.Context) (process, error) {
 	old = c.proc
 	c.proc, c.deny = fresh.proc, deny
 	return c.proc, nil
+}
+
+// toStart is what to start for c now, and under what, c.mu held.
+//
+// Re-identified from the recorded path. A binary that changed on disk is a
+// different artifact, and the declaration rta already published to every
+// surface came from the old one — so silently serving the new one would
+// mean the catalogue and the process disagree about what exists, which is
+// the one thing this package validates against at startup.
+func (c *Client) toStart() (Identity, DenySet, error) {
+	id, err := Identify(c.Identity.Path)
+	if err != nil {
+		return Identity{}, DenySet{}, fmt.Errorf("restarting plugin %s: %w", c.Identity.Path, err)
+	}
+	if id.Digest != c.Identity.Digest {
+		return Identity{}, DenySet{}, fmt.Errorf(
+			"the plugin at %s changed on disk (%s → %s); restart rta so its capabilities are re-read",
+			c.Identity.Path, c.Identity.Short(), id.Short())
+	}
+	deny, err := c.again(id)
+	if err != nil {
+		return Identity{}, DenySet{}, fmt.Errorf("restarting plugin %s: %w", c.Identity.Path, err)
+	}
+	return id, deny, nil
 }
 
 // Close kills the process and everything it started.
@@ -446,7 +472,7 @@ func (h *Host) openIdentified(ctx context.Context, id Identity, deny DenySet, ar
 // starting again on the next call: the common shape of a miss is the first
 // run after installing a plugin, and that run is usually about to use it.
 func (h *Host) describeOnly(ctx context.Context, id Identity, deny DenySet, args []string) (*Client, error) {
-	if raw, ok := readCache(id.Digest); ok {
+	if raw, ok := readCache(id.Digest); ok && !h.asks {
 		c := &Client{Identity: id, host: h, deny: deny, args: args}
 		if err := c.adopt(raw); err == nil {
 			return c, nil

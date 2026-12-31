@@ -43,7 +43,7 @@ import (
 // command it was on the CLI alone, and "why can't I run doctor from the
 // TUI" had no answer better than "nobody had". nil is the surface that did
 // not wire it, and the capability says so rather than reporting nothing.
-func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.Plugin {
+func Plugin(catalog func() []plugin.Capability, report func(context.Context) view.View) plugin.Plugin {
 	return plugin.Plugin{
 		Name:    "audit",
 		Summary: "Security hardening checks, each graded against a named OWASP/CWE control",
@@ -256,14 +256,15 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 					"accounts, which profile is switched on and what it still needs, the team " +
 					"policy in force, the roles defined and the grants standing, locks, the guard, " +
 					"how the store unlocks, what confinement actually applies on this machine, and " +
-					"every plugin with its path, its digest and its trust. It reads and never writes.",
-				Run: func(context.Context, plugin.Request) (view.View, error) {
+					"every plugin with its path, its digest and its trust, once it has been started to see " +
+					"that it still runs. It reads and never writes.",
+				Run: func(ctx context.Context, _ plugin.Request) (view.View, error) {
 					if report == nil {
 						return nil, view.Errorf("audit.doctor.unwired",
 							"this surface did not wire the environment check").
 							WithHint("`rta doctor` at a terminal reports the same thing")
 					}
-					return report(), nil
+					return report(ctx), nil
 				},
 			},
 			{

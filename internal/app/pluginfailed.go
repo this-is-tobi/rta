@@ -38,6 +38,10 @@ func failedPluginDetail(f pluginhost.Failed) string {
 // the way out beside the reason.
 func doctorFailedPlugins(add func(check, status, detail string)) {
 	for _, f := range failedPluginsFound {
-		add("plugin "+f.Name, "warn", f.Path+" ("+f.Short()+") "+failedToStartStatus+": "+failedPluginDetail(f))
+		addFailedPlugin(add, f)
 	}
+}
+
+func addFailedPlugin(add func(check, status, detail string), f pluginhost.Failed) {
+	add("plugin "+f.Name, "warn", f.Path+" ("+f.Short()+") "+failedToStartStatus+": "+failedPluginDetail(f))
 }

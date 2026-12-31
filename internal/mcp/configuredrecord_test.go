@@ -95,7 +95,7 @@ func TestARefusalSaysNothingOfTheRecordsTheConfigurationNames(t *testing.T) {
 func TestARefusalSaysNothingOfTheNamespaceTheConfigurationNames(t *testing.T) {
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
 	reg := registry.New()
-	if err := reg.Register(audit.Plugin(func() []plugin.Capability { return nil }, func() view.View { return nil })); err != nil {
+	if err := reg.Register(audit.Plugin(func() []plugin.Capability { return nil }, func(context.Context) view.View { return nil })); err != nil {
 		t.Fatal(err)
 	}
 	s := connectWith(t, reg, Options{Config: func(string) map[string]any { return map[string]any{"namespace": "payroll"} }})

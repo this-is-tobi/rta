@@ -342,7 +342,7 @@ func TestAHostileSessionRecordDoesNotBreakTheReport(t *testing.T) {
 	opened(t, agentsession.Record{Agent: odd, PID: 7, Version: odd + strings.Repeat("v", 1<<12), Plugins: plugins,
 		Guard: odd + strings.Repeat("g", 1<<12)})
 	warned := 0
-	for _, row := range doctorTable(testRegistry(t), true).Rows {
+	for _, row := range doctorTable(t.Context(), testRegistry(t), true).Rows {
 		if row[0] != "agents connected" || row[1] != "warn" {
 			continue
 		}

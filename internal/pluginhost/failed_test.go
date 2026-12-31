@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -178,5 +179,96 @@ func TestOnlyAPluginThatCouldNotStartIsFailed(t *testing.T) {
 	}
 	if u := h.Untrusted(); len(u) != 1 || u[0].Name != "unapproved" {
 		t.Errorf("Untrusted() = %+v", u)
+	}
+}
+
+// A plugin that is remembered is loaded without being started, so whether it still runs is
+// known by trying it: for one that does not, what a load says of a plugin that did not
+// start, with the way out for where that one is.
+func TestAPluginIsTriedByStartingItOnceMore(t *testing.T) {
+	runs := hello(t)
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	starts, broken := filepath.Join(dir, "starts"), filepath.Join(dir, "broken")
+	at := filepath.Join(dir, BinaryName("hello"))
+	if err := os.Rename(script(t, dir, "echo $$ >> "+starts+"\n[ -e "+broken+" ] || exec '"+runs+"'\n"+
+		"echo 'no such library' >&2\nexit 3"), at); err != nil {
+		t.Fatal(err)
+	}
+	id, err := Identify(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verr := plugintrust.Add(id.Digest, "hello", id.Path); verr != nil {
+		t.Fatal(verr)
+	}
+	h := New()
+	t.Cleanup(h.CloseAll)
+	reg := registry.New()
+	if problems := h.LoadInto(t.Context(), reg); len(problems) != 0 {
+		t.Fatal(problems)
+	}
+	c := h.Loaded()[0]
+	started := func() int {
+		raw, _ := os.ReadFile(starts)
+		return strings.Count(string(raw), "\n")
+	}
+
+	if f := c.Try(t.Context()); f != nil || started() != 1 {
+		t.Errorf("one that runs was started again (%d times in all) or is said not to: %+v", started(), f)
+	}
+	c.Close()
+	if f := c.Try(t.Context()); f != nil || started() != 2 {
+		t.Errorf("one that starts was started %d times in all, want 2, and is said not to: %+v", started(), f)
+	}
+	raw, err := os.ReadFile(starts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Fields(string(raw)) {
+		if pid, err := strconv.Atoi(line); err != nil || alive(pid) {
+			t.Errorf("a process it was tried with is still there: %s (%v)", line, err)
+		}
+	}
+	touch(t, broken, 0o600)
+	f := c.Try(t.Context())
+	if f == nil || f.Name != "hello" || f.Path != c.Identity.Path || f.Digest != c.Identity.Digest ||
+		!strings.Contains(f.Reason, "exit status 3") || !strings.Contains(f.Reason, "no such library") ||
+		f.Remedy != "`rta plugin untrust hello` stops rta launching it" {
+		t.Errorf("one that does not start any more: %+v", f)
+	}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if f := c.Try(gone); f != nil {
+		t.Errorf("it is called broken for a command that was cancelled: %+v", f)
+	}
+	h.CloseAll()
+	if f := c.Try(t.Context()); f == nil || !strings.Contains(f.Reason, "rta is closing") {
+		t.Errorf("one was tried by a host that has closed: %+v", f)
+	}
+}
+
+// A host made to ask goes by nothing that is remembered: an install is to know that the
+// build in front of it runs on this rta, which one that ran on another may not.
+func TestAHostThatAsksIsAnsweredByThePlugin(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	dir := t.TempDir()
+	broken := filepath.Join(dir, "broken")
+	p := script(t, dir, "[ -e "+broken+" ] || exec '"+hello(t)+"'\nexit 3")
+	first := New()
+	if _, err := first.Open(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	first.CloseAll()
+	touch(t, broken, 0o600)
+	remembers, asks := New(), NewAsking()
+	t.Cleanup(remembers.CloseAll)
+	t.Cleanup(asks.CloseAll)
+	if _, err := remembers.Open(t.Context(), p); err != nil {
+		t.Errorf("what it declares is remembered, and it was started: %v", err)
+	}
+	if _, err := asks.Open(t.Context(), p); err == nil || !strings.Contains(err.Error(), "exit status 3") {
+		t.Errorf("got %v, want how the plugin ended", err)
 	}
 }

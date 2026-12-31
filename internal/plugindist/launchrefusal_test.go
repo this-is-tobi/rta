@@ -36,6 +36,47 @@ func TestALaunchRefusalIsPassedOnAsItself(t *testing.T) {
 	}
 }
 
+// What a build declared when it ran here once does not say that it runs now. An install
+// took it for the launch that is to verify the build, and one that is too old for this rta
+// was installed, and refused by the first call to it.
+func TestAnInstallStartsWhatItIsAboutToInstall(t *testing.T) {
+	testData(t)
+	before, older := ranOnceAndIsTooOldNow(t)
+	repo := gitFixture(t, map[string]string{"hello": claiming(t, older, "0.1.0")})
+	if verr := AddIndex(context.Background(), "lab", repo); verr != nil {
+		t.Fatal(verr)
+	}
+	if _, verr := Install(context.Background(), "hello"); verr != nil {
+		t.Fatal(verr)
+	}
+	if err := os.Remove(before); err != nil {
+		t.Fatal(err)
+	}
+	if _, verr := Remove("hello"); verr != nil {
+		t.Fatal(verr)
+	}
+	if r, verr := Install(context.Background(), "hello"); verr == nil || verr.Code != pluginhost.CodeOlder {
+		t.Errorf("got %v, want the %s refusal of a build that does not run (%s)", verr, pluginhost.CodeOlder, r.Digest)
+	}
+	if left := ReadLock(); len(left) != 0 {
+		t.Errorf("recorded as installed: %+v", left)
+	}
+}
+
+// ranOnceAndIsTooOldNow is a build that answers for as long as the file at before is there,
+// as one does until rta is upgraded.
+func ranOnceAndIsTooOldNow(t *testing.T) (before, build string) {
+	t.Helper()
+	before, build = filepath.Join(t.TempDir(), "before"), filepath.Join(t.TempDir(), "older")
+	says := strings.Replace(olderSays, "\n", "\n[ -e '"+before+"' ] && exec '"+hello(t)+"'\n", 1)
+	for path, content := range map[string]string{before: "", build: says} {
+		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return before, build
+}
+
 // An installed build that is too old to run is replaced as any other: what it declared is
 // remembered from when it ran, so the new build is compared with that and the old one is
 // not started. Where it is not remembered, the refusal's own hint would name the upgrade
@@ -43,15 +84,7 @@ func TestALaunchRefusalIsPassedOnAsItself(t *testing.T) {
 // be read of.
 func TestABuildTooOldToRunIsReplacedByAnUpgrade(t *testing.T) {
 	testData(t)
-	// It answers for as long as this file is there, as one does until rta is upgraded.
-	before := filepath.Join(t.TempDir(), "before")
-	older := filepath.Join(t.TempDir(), "older")
-	says := strings.Replace(olderSays, "\n", "\n[ -e '"+before+"' ] && exec '"+hello(t)+"'\n", 1)
-	for path, content := range map[string]string{before: "", older: says} {
-		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
+	before, older := ranOnceAndIsTooOldNow(t)
 	repo := gitFixture(t, map[string]string{"hello": claiming(t, older, "0.1.0")})
 	if verr := AddIndex(context.Background(), "lab", repo); verr != nil {
 		t.Fatal(verr)

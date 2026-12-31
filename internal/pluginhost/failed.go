@@ -1,11 +1,13 @@
 package pluginhost
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 
+	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -70,27 +72,80 @@ func (h *Host) Failed() []Failed {
 // refusal's own hint and not the command that withdraws this plugin, which would have
 // the operator untrust twelve plugins for a TMPDIR, or for want of an upgrade.
 func (h *Host) failedToStart(f Found, id Identity, err error) error {
-	var coded *view.Error
-	named := errors.As(err, &coded)
-	remedy := remedyFor(f)
-	if named {
-		remedy = coded.Hint
-	}
+	failed, coded := unstarted(f, id, err)
 	h.mu.Lock()
-	h.failed = append(h.failed, Failed{
-		Name: f.Name, Path: id.Path, Digest: id.Digest,
-		Reason: reasonOf(id.Path, err), Remedy: remedy,
-	})
+	h.failed = append(h.failed, failed)
 	h.mu.Unlock()
 
-	if named {
+	if coded {
 		return fmt.Errorf("plugin %s: %w", f.Name, err)
 	}
 	cause := view.Errorf("plugin.start", "%s", err.Error())
-	if remedy != "" {
-		cause = cause.WithHint(remedy)
+	if failed.Remedy != "" {
+		cause = cause.WithHint(failed.Remedy)
 	}
 	return fmt.Errorf("plugin %s: %w", f.Name, cause)
+}
+
+// unstarted is what is kept of a launch that ended with err, and whether that is a refusal
+// with a code of its own.
+func unstarted(f Found, id Identity, err error) (failed Failed, coded bool) {
+	failed = Failed{
+		Name: f.Name, Path: id.Path, Digest: id.Digest,
+		Reason: reasonOf(id.Path, err), Remedy: remedyFor(f),
+	}
+	var refusal *view.Error
+	if coded = errors.As(err, &refusal); coded {
+		failed.Remedy = refusal.Hint
+	}
+	return failed, coded
+}
+
+// Try starts the plugin of c once more, beside the process its calls go to, has it say
+// what it declares, and ends it again. It returns what a load says of a plugin that did
+// not start, and nil for one that did or that runs already.
+//
+// **A load starts none that rta remembers** (describeOnly), so a plugin that does not run
+// any more is registered as every other, and the call that needs it is where that comes
+// out: one built on an SDK too old for this rta, or one whose library the system has
+// dropped. This is for whoever is asked before that whether the plugins work.
+//
+// Beside it and not for it, since nobody is about to call it: a plugin left running here
+// would be one more process for each of them, for as long as rta runs. What ctx cancelled
+// is no failure of the plugin's, and is not returned as one.
+func (c *Client) Try(ctx context.Context) *Failed {
+	c.mu.Lock()
+	if c.host == nil || c.proc != nil && c.proc.alive() {
+		c.mu.Unlock()
+		return nil
+	}
+	found := c.found
+	id, deny, err := c.toStart()
+	c.mu.Unlock()
+	if err == nil {
+		err = c.host.try(ctx, id, deny, c.args)
+	}
+	if err == nil || ctx.Err() != nil {
+		return nil
+	}
+	failed, _ := unstarted(found, c.Identity, err)
+	return &failed
+}
+
+func (h *Host) try(ctx context.Context, id Identity, deny DenySet, args []string) error {
+	// Never past a forced exit that has begun, as live says.
+	shutdown.Hold()()
+	launching, over, err := h.launches.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer over()
+	c, err := h.launch(launching, id, deny, args)
+	if err != nil {
+		return err
+	}
+	c.Close()
+	return nil
 }
 
 // remedyFor is the sentence that says how to stop rta launching a plugin,

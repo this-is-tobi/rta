@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -58,7 +59,8 @@ func newDoctorCommand(reg *registry.Registry, opts *globalOpts) *cobra.Command {
 		Use:         "doctor",
 		Annotations: readOnly(outputExempt()),
 		Short:       "Check rta's environment and report actionable findings",
-		Long: "Checks what rta can see on this machine and what an agent could reach through it.\n\n" +
+		Long: "Checks what rta can see on this machine and what an agent could reach through it. " +
+			"Every plugin you approved is started once, to see that it still runs.\n\n" +
 			"Rows are ordered by what needs you: error, then warn, then info, then ok. An info row is a " +
 			"note, a fact worth reading and not a failure, and the line under the table counts them. " +
 			"The checks that passed are one line that names them; --detail lists each, and gives the " +
@@ -78,7 +80,7 @@ func newDoctorCommand(reg *registry.Registry, opts *globalOpts) *cobra.Command {
 			}
 			faultOf(cmd).told() // by the config row
 			renderOpts := renderOptions(cmd, format, opts.noColor)
-			report := doctorTable(reg, detail)
+			report := doctorTable(cmd.Context(), reg, detail)
 			verdict := judge(report)
 			// The fold and the verdict are pretty's alone: they are the reading a
 			// person gets, and the other formats are a program's, which has every
@@ -346,12 +348,14 @@ func refusalDetail(err error) string {
 
 // doctorReport is the report the registry hands to whatever shows it beside the
 // capabilities, which asks for the summary form.
-func doctorReport(reg *registry.Registry) view.View { return doctorTable(reg, false) }
+func doctorReport(ctx context.Context, reg *registry.Registry) view.View {
+	return doctorTable(ctx, reg, false)
+}
 
 // doctorTable is the report: every group's rows, put in the order a person
 // reads them. detail asks the rows that keep part of what they say for --detail
 // to say all of it.
-func doctorTable(reg *registry.Registry, detail bool) view.Table {
+func doctorTable(ctx context.Context, reg *registry.Registry, detail bool) view.Table {
 	t := view.Table{Columns: []view.Column{
 		{Name: "Check"},
 		{Name: "Status", Kind: view.KindStatus},
@@ -391,7 +395,7 @@ func doctorTable(reg *registry.Registry, detail bool) view.Table {
 	doctorGuard(add, detail)
 	doctorStore(add, detail)
 	doctorConfinement(add, detail)
-	doctorLoadedPlugins(add)
+	doctorLoadedPlugins(ctx, add)
 	doctorFailedPlugins(add)
 	doctorUntrustedPlugins(add)
 	doctorRecord(add)
@@ -1730,10 +1734,19 @@ var declaresUnread = (*pluginhost.Client).Unread
 
 // SDK plugins actually loaded, and anything about them worth knowing but
 // not worth printing before every command.
-func doctorLoadedPlugins(add func(check, status, detail string)) {
+//
+// Each is started first (pluginhost.Client.Try). A load goes by what it remembers of a
+// plugin, so one that does not run any more was a row that says ok, in the one report
+// somebody reads to find out why its commands fail.
+func doctorLoadedPlugins(ctx context.Context, add func(check, status, detail string)) {
 	if plugins := loadedPlugins; len(plugins) > 0 {
 		trust := plugintrust.Load()
-		for _, p := range plugins {
+		failed := tryAll(ctx, plugins)
+		for i, p := range plugins {
+			if f := failed[i]; f != nil {
+				addFailedPlugin(add, *f)
+				continue
+			}
 			detail := fmt.Sprintf("%s (%s, %s)",
 				p.Identity.Path, format.Count(len(p.Declared.Capabilities), "capability", "capabilities"),
 				p.Identity.Short())
@@ -1808,6 +1821,28 @@ func doctorLoadedPlugins(add func(check, status, detail string)) {
 			add("plugin "+p.Declared.Name, status, detail)
 		}
 	}
+}
+
+// tryPlugin is a variable so a test can have a plugin that does not start any more without
+// building one.
+var tryPlugin = (*pluginhost.Client).Try
+
+// tryAll is what each of plugins comes to when it is started, nil for one that runs. All
+// at the same time, or as many as this machine has processors for: most of a start is
+// waiting, and one after the other a dozen of them took the report half a second.
+func tryAll(ctx context.Context, plugins []*pluginhost.Client) []*pluginhost.Failed {
+	failed := make([]*pluginhost.Failed, len(plugins))
+	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
+	var trying sync.WaitGroup
+	for i, p := range plugins {
+		slots <- struct{}{}
+		trying.Go(func() {
+			defer func() { <-slots }()
+			failed[i] = tryPlugin(p, ctx)
+		})
+	}
+	trying.Wait()
+	return failed
 }
 
 // Found on $PATH and not run, because nothing said this artifact may.

@@ -29,7 +29,7 @@ func TestDoctorSaysTheWholeOfARowThatNeedsReading(t *testing.T) {
 	}
 	said := unwrapped(out)
 	read := 0
-	for _, r := range doctorTable(reg, false).Rows {
+	for _, r := range doctorTable(t.Context(), reg, false).Rows {
 		if r[1] == "ok" {
 			continue
 		}
@@ -52,7 +52,7 @@ func TestDoctorFoldsTheChecksThatPassed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	report := doctorTable(reg, false)
+	report := doctorTable(t.Context(), reg, false)
 	_, passed := toRead(report)
 	if len(passed) == 0 {
 		t.Fatal("nothing passed on this machine, so nothing was checked")

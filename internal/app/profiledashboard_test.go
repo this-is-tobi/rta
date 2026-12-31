@@ -477,7 +477,7 @@ func TestDoctorReportsAScreenInDoubtOnceAndADanglingNameStill(t *testing.T) {
 		}
 	}
 	var inDoubt, dangling []string
-	for _, r := range doctorTable(configRegistry(t), false).Rows {
+	for _, r := range doctorTable(t.Context(), configRegistry(t), false).Rows {
 		switch {
 		case strings.Contains(r[2], "neither is drawn"):
 			inDoubt = append(inDoubt, r[0]+": "+r[2])

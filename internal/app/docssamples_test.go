@@ -49,7 +49,7 @@ func realDoctorRows(t *testing.T) map[string][2]string {
 	if err != nil {
 		t.Fatalf("building the built-in registry: %v", err)
 	}
-	tbl, ok := doctorReport(reg).(view.Table)
+	tbl, ok := doctorReport(t.Context(), reg).(view.Table)
 	if !ok {
 		t.Fatal("doctor no longer returns a table")
 	}
