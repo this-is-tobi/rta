@@ -77,9 +77,11 @@ archives:
     files:
       - README.md
       - LICENSE*
+      - NOTICE
       # The whole user guide. docs/ holds nothing but user-facing material,
-      # so shipping the directory ships a guide rather than a mixture.
-      - docs/*.md
+      # so shipping the directory ships a guide rather than a mixture. The
+      # directory, not docs/*.md: its pages are in folders of their own.
+      - docs
 
 # A .deb and a .rpm beside the tarballs, and deliberately no hosted apt
 # repository behind them.
@@ -118,6 +120,8 @@ nfpms:
     contents:
       - src: ./LICENSE
         dst: /usr/share/doc/rta/LICENSE
+      - src: ./NOTICE
+        dst: /usr/share/doc/rta/NOTICE
       - src: ./README.md
         dst: /usr/share/doc/rta/README.md
       - src: ./docs
