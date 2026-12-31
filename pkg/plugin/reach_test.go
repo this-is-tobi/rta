@@ -29,6 +29,10 @@ func TestACallIsNamedAgainAsItsReaderReachesIt(t *testing.T) {
 			[]Arg{{Name: "profile", Value: "prod"}}},
 		{"a profile through an ssh: forward", "lab", TunnelSSH, "profile lab (through its ssh: forward)",
 			[]Arg{{Name: "profile", Value: "lab"}}},
+		{"a connection typed for one call", AdHocProfile, TunnelKube, "the ad hoc connection (through its kube: forward)",
+			[]Arg{{Name: "profile", Value: AdHocProfile}}},
+		{"one with no forward", AdHocProfile, TunnelNone, "https://vault.lab:8200 (the ad hoc connection)",
+			[]Arg{{Name: "profile", Value: AdHocProfile}, address}},
 	} {
 		req := NewRequest(nil, false, false).WithProfile(c.profile, c.tunnel)
 		if got := req.Reached("https://vault.lab:8200"); got != c.reached {

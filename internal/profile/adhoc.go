@@ -19,7 +19,7 @@ import (
 // without a word. A space is refused as a reference (config.ValidRef), so the
 // paste of a call that cannot be reproduced from its name fails where it is
 // pasted, naming what is wrong, instead of reaching somewhere else.
-const AdHocName = "ad hoc"
+const AdHocName = plugin.AdHocProfile
 
 // AdHocWords says in a few words where a connection typed for one call sends
 // it: what the line above a CLI result names, and what the TUI's environment
