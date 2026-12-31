@@ -116,19 +116,25 @@ func TestEveryDetailIsHandedOverWhole(t *testing.T) {
 	}
 }
 
-// Where the width is short the file goes, then the reference, and what was found stays: no
-// other column of a finding may go before those two.
+// Where the width is short the file goes and then the reference, and what was found stays,
+// with where that is: the link goes for the places, and for nothing else.
 func TestTheFileAndThenTheReferenceAreTheFirstColumnsToGo(t *testing.T) {
-	r := &Report{}
-	r.AddLinked(grpVulnerable, "lodash", Fail, "vulnerable", refVulnerableDep, "https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm")
-	r.InFile("web/package-lock.json")
-	tbl := r.Table(true)
-	var order []string
-	for _, i := range tbl.DropOrder() {
-		order = append(order, tbl.Columns[i].Name)
-	}
-	if got := strings.Join(order, ", "); got != "File, Reference" {
-		t.Errorf("the columns go in the order %q", got)
+	for where, want := range map[string]string{
+		"":           "File, Reference",
+		"web, admin": "File, Reference, Link",
+	} {
+		r := &Report{}
+		r.AddLinked(grpVulnerable, "lodash", Fail, "vulnerable", refVulnerableDep, "https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm")
+		r.InFile("web/package-lock.json")
+		r.FoundIn(where)
+		tbl := r.Table(true)
+		var order []string
+		for _, i := range tbl.DropOrder() {
+			order = append(order, tbl.Columns[i].Name)
+		}
+		if got := strings.Join(order, ", "); got != want {
+			t.Errorf("found in %q, the columns go in the order %q, want %q", where, got, want)
+		}
 	}
 }
 
@@ -161,6 +167,32 @@ func TestAFindingSaysWhichFileItIsAbout(t *testing.T) {
 	}
 	// Of nothing yet, it is about nothing.
 	(&Report{}).InFile("go.mod")
+}
+
+// Where a thing is found is a column beside what is wrong with it, and not the end of a
+// sentence, which is what a list cuts. A report of what is in one place has no such column.
+func TestAFindingSaysWhereItIsFound(t *testing.T) {
+	r := &Report{}
+	r.Add(grpInventory, "dependencies", Info, "5 declared", refVulnerableDep)
+	r.Add(grpVulnerable, "redis:6.2", Fail, "out of support", refVulnerableDep)
+	r.FoundIn("cache (StatefulSet/redis),\n\tshop (Deployment/web)")
+	tbl := r.Table(true)
+	at := columnIndex(t, tbl, "Where")
+	if at != columnIndex(t, tbl, "Detail")+1 {
+		t.Errorf("the places are column %d, want them beside the detail", at)
+	}
+	var said []string
+	for _, row := range tbl.Rows {
+		said = append(said, row[at])
+	}
+	if want := []string{"", "", "cache (StatefulSet/redis), shop (Deployment/web)"}; !slices.Equal(said, want) {
+		t.Errorf("the rows say they are in %q, want %q", said, want)
+	}
+	if got := r.only(grpInventory).Table(false); len(got.Columns) != 4 {
+		t.Errorf("a section with no place in it has %d columns", len(got.Columns))
+	}
+	// Of nothing yet, it is about nothing.
+	(&Report{}).FoundIn("shop")
 }
 
 // Nothing bounds a detail after the check that wrote it, so a text somebody else chose is
@@ -210,6 +242,12 @@ func TestEveryRowMatchesTheColumns(t *testing.T) {
 		}, true},
 		{"in a file", func(r *Report) {
 			r.Add(grpVulnerable, "lodash", Fail, "d", refVulnerableDep)
+			r.InFile("go.mod")
+			r.Add(grpInventory, "dependencies", Info, "5 declared", refVulnerableDep)
+		}, true},
+		{"in several places", func(r *Report) {
+			r.AddLinked(grpVulnerable, "redis", Fail, "d", refVulnerableDep, "https://osv.dev/x")
+			r.FoundIn("shop, cache")
 			r.InFile("go.mod")
 			r.Add(grpInventory, "dependencies", Info, "5 declared", refVulnerableDep)
 		}, true},

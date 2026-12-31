@@ -103,9 +103,10 @@ func readTable(t view.Table) (*Report, bool) {
 	for i, c := range t.Columns {
 		at[c.Name] = i
 	}
+	where, placed := at["Where"]
 	link, linked := at["Link"]
 	file, filed := at["File"]
-	if !slices.EqualFunc(t.Columns, columns(linked, filed), func(a, b view.Column) bool {
+	if !slices.EqualFunc(t.Columns, columns(placed, linked, filed), func(a, b view.Column) bool {
 		return a.Name == b.Name && a.Kind == b.Kind
 	}) {
 		return nil, false
@@ -115,9 +116,12 @@ func readTable(t view.Table) (*Report, bool) {
 		if len(row) != len(t.Columns) || !slices.Contains([]string{OK, Warn, Fail, Info, Unchecked}, row[1]) {
 			return nil, false
 		}
-		f := Finding{Check: row[0], Status: row[1], Detail: row[2], Ref: cite(row[3])}
+		f := Finding{Check: row[0], Status: row[1], Detail: row[2], Ref: cite(row[at["Reference"]])}
 		if f.Status == Unchecked {
 			f.Status, f.Unchecked = Info, true
+		}
+		if placed {
+			f.Where = row[where]
 		}
 		if linked {
 			f.Link = row[link]

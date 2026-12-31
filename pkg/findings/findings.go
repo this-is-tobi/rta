@@ -68,6 +68,12 @@ type Finding struct {
 	Status string
 	Detail string
 	Ref    Reference
+	// Where is where the thing the finding is about is found, when that is in more places
+	// than its check can name: the workloads that run an image, the nodes at a version. A
+	// field rather than the tail of Detail, which is the part of it that a list cuts, and
+	// the first thing whoever has to put it right looks for. "" for a finding whose check
+	// names the one place there is. Set by FoundIn.
+	Where string
 	// Link is the one URL that answers this finding, and it is a field rather
 	// than the tail of Detail because a detail is cut to the width it is drawn
 	// at, and a cut URL is not a URL. Every vulnerable-dependency row read
@@ -171,6 +177,14 @@ func (r *Report) InFile(file string) {
 	}
 }
 
+// FoundIn says where what the finding added last is about is found (Finding.Where), the
+// largest unit first: the namespace, and then its workload.
+func (r *Report) FoundIn(where string) {
+	if len(r.Findings) > 0 {
+		r.Findings[len(r.Findings)-1].Where = where
+	}
+}
+
 // Answer is v, the report as it was drawn, the way a capability returns it: by
 // itself, or beside a failure with the given code when a check was tried and
 // could not be made (plugin.AnsweredError).
@@ -245,24 +259,37 @@ func (r *Report) filed() bool {
 	return slices.ContainsFunc(r.Findings, func(f Finding) bool { return f.File != "" })
 }
 
+// placed is linked for the column of the places.
+func (r *Report) placed() bool {
+	return slices.ContainsFunc(r.Findings, func(f Finding) bool { return f.Where != "" })
+}
+
 // columns are the columns of a table of findings, by which Read knows one: with those of
-// the links and of the files where the report has any.
-func columns(links, files bool) []view.Column {
+// the places, of the links and of the files where the report has any.
+//
+// Their priorities say which go first where the width is short. The file does, since what
+// is written of a finding names it already where a person has to know it, and then the
+// reference: what a finding says is why its row is read, and what it cites is under the
+// page's references whole. What was found stays, and where: that is who has to put it
+// right, which nothing else in the row says. The link goes for the places and for nothing
+// else, being whole in the record of the row and of no use cut.
+func columns(places, links, files bool) []view.Column {
 	cols := []view.Column{
 		{Name: "Check"},
 		{Name: "Status", Kind: view.KindStatus},
 		{Name: "Detail"},
-		// First to go where the width is short: what a finding says is why its row
-		// is read, and what it cites is under the page's references whole.
-		{Name: "Reference", Priority: 1},
 	}
+	link := view.Column{Name: "Link"}
+	if places {
+		cols = append(cols, view.Column{Name: "Where"})
+		link.Priority = 1
+	}
+	cols = append(cols, view.Column{Name: "Reference", Priority: 2})
 	if links {
-		cols = append(cols, view.Column{Name: "Link"})
+		cols = append(cols, link)
 	}
 	if files {
-		// Before the reference to go: what is written of a finding names the file
-		// already where a person has to know it.
-		cols = append(cols, view.Column{Name: "File", Kind: view.KindName, Priority: 2})
+		cols = append(cols, view.Column{Name: "File", Kind: view.KindName, Priority: 3})
 	}
 	return cols
 }
@@ -277,15 +304,19 @@ func columns(links, files bool) []view.Column {
 // `--wide` and `--no-trunc` show every character of ended in an ellipsis, and a
 // plugin, which is not told what its answer is written to, cut `-o json` as well.
 func (r *Report) Table(summary bool) view.Table {
-	links, files := r.linked(), r.filed()
-	t := view.Table{Columns: columns(links, files)}
+	places, links, files := r.placed(), r.linked(), r.filed()
+	t := view.Table{Columns: columns(places, links, files)}
 	// Exactly as many cells as there are columns, always: a renderer that
 	// masks by column name cannot mask a cell that has no column.
 	add := func(f Finding) {
-		cells := view.PlainRow(f.Check, f.Status, oneLine(f.Detail), f.Ref.String())
+		cells := view.PlainRow(f.Check, f.Status, oneLine(f.Detail))
 		if f.Unchecked {
 			cells[1] = view.Status(Unchecked, view.GradeInfo)
 		}
+		if places {
+			cells = append(cells, view.Plain(oneLine(f.Where)))
+		}
+		cells = append(cells, view.Plain(f.Ref.String()))
 		if links {
 			cells = append(cells, view.Plain(f.Link))
 		}

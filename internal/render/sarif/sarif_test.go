@@ -210,6 +210,25 @@ func TestAnAlertIsKeptByWhatItIsAbout(t *testing.T) {
 	}
 }
 
+// The places a finding is in are told with what was found, and are no part of what the
+// alert is about: one more workload on an old image is the alert that was there.
+func TestAnAlertNamesWhereItIsFoundAndStaysWhenThatChanges(t *testing.T) {
+	found := func(where string) (text, mark string) {
+		r := &findings.Report{}
+		r.AddLinked(group, "redis:6.2", findings.Fail, "out of support", ref, "https://endoflife.date/redis")
+		r.FoundIn(where)
+		got := runOf(t, deps(r)).Results[0]
+		return got.Message.Text, got.PartialFingerprints["primaryLocationLineHash"]
+	}
+	text, was := found("shop (Deployment/web)")
+	if want := "redis:6.2: out of support — shop (Deployment/web) (https://endoflife.date/redis)"; text != want {
+		t.Errorf("the alert says %q, want %q", text, want)
+	}
+	if _, now := found("cache (StatefulSet/redis), shop (Deployment/web)"); now == "" || now != was {
+		t.Errorf("found in one place more, the alert is another: %q, was %q", now, was)
+	}
+}
+
 // Two findings that nothing tells apart are still two alerts, by the order they come in.
 func TestTwoAlikeAreTwoAlerts(t *testing.T) {
 	r := &findings.Report{}

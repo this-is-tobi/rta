@@ -16,6 +16,7 @@ func graded() *Report {
 	r.AddLinked(grpVulnerable, "lodash", Fail, "4.17.4 — 9 advisories", refVulnerableDep, "https://osv.dev/vulnerability/GHSA-jf85-cpcp-j695")
 	r.InFile("web app/package-lock.json")
 	r.Add(grpVulnerable, "crypto", Warn, "0.1.0 — 1 advisory", refVulnerableDep)
+	r.FoundIn("web, admin (Deployment/admin)")
 	r.Add(grpInventory, "pod security", OK, "restricted", Reference{Source: "Pod Security Standards", Control: "Restricted: runAsNonRoot",
 		Title: "Containers must be required to run as non-root users", Link: "https://kubernetes.io/docs/concepts/security/pod-security-standards/"})
 	r.Add(grpInventory, "dependencies", Info, "2 components", Reference{})
