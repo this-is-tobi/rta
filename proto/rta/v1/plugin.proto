@@ -544,10 +544,17 @@ message Program {
   string setting = 2;
 }
 
-message DescribeRequest {}
+message DescribeRequest {
+  // The version of the connection the host speaks (internal/frames), so that
+  // what is added to it later is used only with somebody who knows it. 0 from a
+  // host that says nothing of it.
+  uint32 protocol = 1;
+}
 
 message DescribeResponse {
   Plugin plugin = 1;
+  // The same, of the plugin.
+  uint32 protocol = 2;
 }
 
 // CallRequest is one capability invocation.
@@ -594,9 +601,9 @@ message CallRequest {
 
 message CallResponse {
   // One of these, or neither for a call that had nothing to show. An error is a
-  // value here rather than a gRPC status because it carries a stable code and an
-  // actionable hint that a status cannot: "the transport worked and the
-  // operation failed" is an ordinary outcome, not a wire fault.
+  // value here rather than a fault of the connection because it carries a stable
+  // code and an actionable hint: "the transport worked and the operation failed"
+  // is an ordinary outcome, not a wire fault.
   oneof result {
     View view = 1;
     Error error = 2;
