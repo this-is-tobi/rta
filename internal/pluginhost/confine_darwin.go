@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/aicli"
@@ -110,6 +111,11 @@ func profile(d DenySet) string {
 	// A disk image is a directory with what is in it, put over another without a
 	// change to either, and there is no name to deny that by.
 	b.WriteString("(deny file-mount)\n")
+	// The system remembers what changed in every directory, and tells whoever may see that
+	// the directory is there: the names of the files made in rta's own and removed since,
+	// from before the plugin started too. It asks no rule about any of them, so nobody is
+	// let ask it.
+	b.WriteString("(deny mach-lookup (global-name \"com.apple.FSEvents\"))\n")
 	var unread strings.Builder
 	for _, p := range d.NoRead {
 		unread.WriteString("  (subpath " + spelled(p) + ")\n")
@@ -157,7 +163,35 @@ func profile(d DenySet) string {
 		}
 		b.WriteString(")\n")
 	}
+	if way := d.wayToOwn(); len(way) > 0 {
+		b.WriteString("(allow file-read-metadata\n")
+		for _, p := range way {
+			b.WriteString("  (literal " + spelled(p) + ")\n")
+		}
+		b.WriteString(")\n")
+	}
 	return b.String()
+}
+
+// wayToOwn is the denied directories that Own lies in, each of which a plugin may see to
+// be there, and neither list nor open.
+//
+// A program that is a script has an interpreter, and Node's looks at every directory on the
+// way to the script, for links, before it reads it: told that it may not, it ends there. So
+// no plugin in TypeScript started, installed or found on $PATH, since rta runs a copy of its
+// own of the one as of the other.
+func (d DenySet) wayToOwn() []string {
+	var way []string
+	for _, own := range d.Own {
+		for p := filepath.Dir(own); slices.ContainsFunc(d.NoAccess, func(denied string) bool { return inside(p, denied) }); p = filepath.Dir(p) {
+			way = append(way, p)
+			// Where a configuration directory is the root itself, there is no way out of it.
+			if p == filepath.Dir(p) {
+				break
+			}
+		}
+	}
+	return dedupe(way)
 }
 
 // readForms is rules as the profile has them, a form for each run of them that say the same.
