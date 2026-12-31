@@ -185,10 +185,11 @@ func (p *spawned) told() string {
 	return p.words.told(status)
 }
 
-// grace is how long a plugin has to end once it is told to, and killTimeout how
-// long rta waits for one it has killed. removeTimeout is for its temporary directory.
+// grace is how long a plugin has to end once it is told to, which is the protocol's to
+// say, and killTimeout how long rta waits for one it has killed. removeTimeout is for its
+// temporary directory.
 const (
-	grace         = 2 * time.Second
+	grace         = frames.Grace
 	killTimeout   = 3 * time.Second
 	removeTimeout = 10 * time.Second
 )

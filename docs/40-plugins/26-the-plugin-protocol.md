@@ -10,7 +10,7 @@ What it does without is what the Go SDK adds on the plugin's side of the connect
 
 - `RTA_PLUGIN` is `fd:3` in the environment: descriptor 3 is the connection, a stream socket that is already connected. Any other value, or none, is somebody who ran the program by hand or an rta too old for it. Say so on stderr and exit with a status other than 0; rta shows its reader what you wrote.
 - Keep descriptor 3 from the programs you start, the first one included. One that inherits it holds your connection open and can answer in your name.
-- The connection closing is how you are told to end. Finish within two seconds: after that rta kills you, and everything you started that is still in your process group.
+- The connection closing is how you are told to end. Stop the calls that run, let them undo what they began, and finish within two seconds: after that rta kills you, and everything you started that is still in your process group.
 - stdin is `/dev/null`. What you write to stdout or stderr reaches no terminal, and [the last of it is shown when you fail](./23-safety-and-credentials.md#what-rta-does-to-your-process). The rest of that list holds in every language: the filtered environment, the sandbox, one process for every call.
 
 ## A frame

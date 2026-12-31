@@ -33,6 +33,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 )
@@ -51,6 +52,10 @@ const (
 // (DescribeRequest, DescribeResponse). There is one. It is said so that an addition
 // can be known to both sides before either uses it.
 const Protocol = 1
+
+// Grace is how long a plugin has to end once rta has closed the connection, which is how
+// it is told to. rta kills one that is still there after it, and what that one started.
+const Grace = 2 * time.Second
 
 // Kind is what the message of a frame is.
 type Kind uint8

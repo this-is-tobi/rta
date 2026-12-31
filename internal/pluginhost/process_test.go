@@ -7,8 +7,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/frames"
@@ -358,6 +360,34 @@ func TestAPluginIsToldToEndBeforeItIsKilled(t *testing.T) {
 	if took := time.Since(began); !deaf.ended(0) || took < grace || took > grace+killTimeout {
 		t.Errorf("one that took no notice was ended after %s: %v", took, deaf.ended(0))
 	}
+}
+
+// together is a process that ends once every other one has been told to.
+type together struct {
+	stubbed
+	toEnd *sync.WaitGroup
+}
+
+func (p together) end() {
+	p.toEnd.Done()
+	p.toEnd.Wait()
+}
+
+// Every plugin of a host is told to end at the same time, and nobody waits for one after
+// the other: each may take the whole of its grace.
+func TestThePluginsOfAHostAreToldToEndTogether(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := New()
+		var toEnd sync.WaitGroup
+		for _, name := range []string{"a", "b", "c"} {
+			toEnd.Add(1)
+			h.running[name] = &Client{proc: together{toEnd: &toEnd}}
+		}
+		h.CloseAll()
+		if len(h.running) != 0 {
+			t.Errorf("a closed host still has %d plugins", len(h.running))
+		}
+	})
 }
 
 // A plugin that is stopped while rta sends it a call larger than a socket holds does

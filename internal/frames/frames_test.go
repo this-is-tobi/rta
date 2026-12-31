@@ -17,6 +17,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -28,6 +29,8 @@ import (
 type service struct {
 	// began and ended note the calls that wait for their context.
 	began, ended chan string
+	// undoes is how long one of them takes after that.
+	undoes time.Duration
 }
 
 func (service) Describe(_ context.Context, q *rtav1.DescribeRequest) (*rtav1.DescribeResponse, error) {
@@ -39,17 +42,9 @@ func (s service) Call(ctx context.Context, q *rtav1.CallRequest) (*rtav1.CallRes
 	case "wait":
 		s.began <- q.GetProfile()
 		<-ctx.Done()
+		time.Sleep(s.undoes)
 		s.ended <- q.GetProfile()
 		return nil, ctx.Err()
-	case "tidy":
-		s.began <- q.GetProfile()
-		<-ctx.Done()
-		time.Sleep(settle / 5)
-		s.ended <- q.GetProfile()
-		return nil, ctx.Err()
-	case "deaf":
-		s.began <- q.GetProfile()
-		select {}
 	case "fault":
 		return nil, errors.New("no capability of that name")
 	case "long fault":
@@ -211,35 +206,61 @@ func waiting(c *Client, want int) int {
 	}
 }
 
-// rta closing the connection ends the calls under way in the plugin, and one that
-// takes no notice does not keep the plugin.
+// rta closing the connection ends the calls under way in the plugin, and the plugin
+// with them.
 func TestAPluginEndsWithItsConnection(t *testing.T) {
-	s := service{began: make(chan string, 2), ended: make(chan string, 2)}
+	s := service{began: make(chan string, 1), ended: make(chan string, 1)}
 	c, served := connected(t, s, 1<<20)
-	for _, id := range []string{"wait", "deaf"} {
-		go func() { _, _ = c.Call(context.Background(), calling(id), 0) }()
-		await(t, s.began, id)
-	}
+	go func() { _, _ = c.Call(context.Background(), calling("wait"), 0) }()
+	await(t, s.began, "the call")
 	c.Close()
-	await(t, s.ended, "the call that listens")
+	await(t, s.ended, "the call to end")
 	if err := await(t, served, "the plugin to end"); err != nil {
 		t.Errorf("it ended with %v", err)
 	}
 }
 
-// A call that was under way has a moment to clean up after itself, and the plugin does
-// not end before it is over.
-func TestACallMayTidyUpBeforeThePluginEnds(t *testing.T) {
-	s := service{began: make(chan string, 1), ended: make(chan string, 1)}
-	c, served := connected(t, s, 1<<20)
-	go func() { _, _ = c.Call(context.Background(), calling("tidy"), 0) }()
-	await(t, s.began, "the call")
-	c.Close()
-	await(t, served, "the plugin to end")
-	select {
-	case <-s.ended:
-	default:
-		t.Error("the plugin ended with a call still tidying up")
+// What a call began can go on without it, a statement in a database most of all, and to
+// stop that takes a conversation of its own. So a call has most of the time the plugin
+// has to end in. One that takes no notice does not get the rest: rta kills a plugin that
+// is late, and what another call of it was undoing is cut short with it.
+func TestAStoppedCallMayUndoWhatItBeganBeforeThePluginEnds(t *testing.T) {
+	for name, tc := range map[string]struct {
+		takes  time.Duration
+		undone bool
+	}{
+		"seven round trips of 200 ms": {1400 * time.Millisecond, true},
+		"no notice taken":             {time.Hour, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ours, theirs := net.Pipe()
+				s := service{began: make(chan string, 1), ended: make(chan string, 1), undoes: tc.takes}
+				served := make(chan error, 1)
+				go func() { served <- Serve(theirs, 1<<20, s) }()
+				call, err := encode(Call, 1, calling("wait"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := ours.Write(call); err != nil {
+					t.Fatal(err)
+				}
+				<-s.began
+				told := time.Now()
+				_ = ours.Close()
+				if err := <-served; err != nil {
+					t.Errorf("the plugin ended with %v", err)
+				}
+				took := time.Since(told)
+				if undone := len(s.ended) == 1; undone != tc.undone {
+					t.Errorf("after %s the plugin ended with the call's work undone: %v", took, undone)
+				}
+				if tc.undone && took != tc.takes || took >= Grace {
+					t.Errorf("the plugin ended after %s, and has %s", took, Grace)
+				}
+				<-s.ended
+			})
+		})
 	}
 }
 
@@ -944,7 +965,7 @@ func FuzzServe(f *testing.F) {
 	f.Add(framed(math.MaxUint32, Call, 1, []byte("x")))
 	f.Add(frame(Describe, 1, []byte{0xff}))
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		if bytes.Contains(raw, []byte("wait")) || bytes.Contains(raw, []byte("deaf")) {
+		if bytes.Contains(raw, []byte("wait")) {
 			return
 		}
 		var out bytes.Buffer
