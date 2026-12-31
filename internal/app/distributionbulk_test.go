@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -332,6 +333,26 @@ func TestTheSweepReportSeparatesMovedHeldBackAndFailed(t *testing.T) {
 	}
 	if !strings.Contains(joined, "no index called gone") {
 		t.Errorf("warnings = %q, want the failure's own message", joined)
+	}
+}
+
+// What stops several plugins of a sweep is said once, and of whom. With an index that was not
+// updated since rta was, one sentence came as many times as there were plugins too old for it,
+// and named none of them.
+func TestASweepSaysOnceWhatStoppedSeveral(t *testing.T) {
+	failed := func(name string, problem *view.Error) plugindist.UpgradeOutcome {
+		return plugindist.UpgradeOutcome{Upgraded: plugindist.Upgraded{Report: plugindist.Report{Name: name}}, Problem: problem}
+	}
+	tooOld := func() *view.Error { return view.Errorf("plugin.older", "too old").WithHint("update the index") }
+	v, _ := upgradeAllView([]plugindist.UpgradeOutcome{
+		failed("archive", tooOld()), failed("ghost", view.Errorf("plugin.install.index", "no such index")), failed("pg", tooOld()),
+	}, nil, false)
+	want := []view.Error{
+		{Code: "plugin.older", Message: "plugins archive, pg: too old", Hint: "update the index"},
+		{Code: "plugin.install.index", Message: "plugin ghost: no such index"},
+	}
+	if got := v.(view.Sections).Warnings; !reflect.DeepEqual(got, want) {
+		t.Errorf("warnings = %+v, want %+v", got, want)
 	}
 }
 
