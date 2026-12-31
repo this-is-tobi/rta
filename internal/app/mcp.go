@@ -714,7 +714,7 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 			// Presence is recorded at the handshake, not at start, and
 			// removed on every exit path below: a server nobody ever spoke
 			// to is not an agent, and a file left behind by a crash is
-			// dropped by session.List the first time somebody looks.
+			// one session.List does not show.
 			defer func() { _ = agentsession.End(sessionID) }()
 			// The heartbeat that makes this server count as open. Started
 			// with the server and stopped with it, so a crash stops the
