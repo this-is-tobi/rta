@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.97.0](https://github.com/this-is-tobi/rta/compare/v0.96.0...v0.97.0) (2026-12-31)
+
+
+### Features
+
+* **plugin:** an upgrade clears the builds from before the one it replaces ([64eb959](https://github.com/this-is-tobi/rta/commit/64eb959b700db8bc1904511b86acb738ffec539d))
+
+
+### Bug Fixes
+
+* **mcp:** an open server is on the list again after the machine slept ([3b37729](https://github.com/this-is-tobi/rta/commit/3b37729738083836559d2f2ed854c4b795434f61))
+* **plugin:** a plugin that locks its own files cannot hang rta ([275e736](https://github.com/this-is-tobi/rta/commit/275e736f34307754ed3ca05c421da93c1ac8411e))
+* **plugin:** one build that cannot be removed does not keep the others ([ac33563](https://github.com/this-is-tobi/rta/commit/ac3356387442e8fd36bd805717dcbe9557c7d8a3))
+* **plugin:** the record of approvals is never written larger than rta reads ([243c7e3](https://github.com/this-is-tobi/rta/commit/243c7e3be1504930103215bd0bb84f70c3635cbc))
+
 ## [0.96.0](https://github.com/this-is-tobi/rta/compare/v0.95.0...v0.96.0) (2026-12-30)
 
 
