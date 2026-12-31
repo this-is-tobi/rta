@@ -75,9 +75,6 @@ func Serve(p plugin.Plugin) {
 // ServeErr is Serve, returning instead of exiting. Tests and embedders use
 // it; a plugin's main does not need it.
 func ServeErr(p plugin.Plugin) error {
-	// For a client the plugin made itself, or a library of its did: one from
-	// plugin.Service reads the variable this way already.
-	proxyenv.Default()
 	if err := p.Validate(); err != nil {
 		return err
 	}
@@ -95,8 +92,14 @@ func ServeErr(p plugin.Plugin) error {
 	return frames.Serve(conn, maxCall, newServer(p))
 }
 
-// Before anything of the plugin's own runs, which Serve is too late for (frames.Keep).
-func init() { frames.Keep() }
+// Before anything of the plugin's own runs, which Serve is too late for. What a client of the
+// plugin's or of a library's reads of a proxy, and a program it starts, is settled here as well:
+// one from plugin.Service refuses a proxy that does not read by itself, and says so in full.
+func init() {
+	if frames.Keep() {
+		proxyenv.Refuse()
+	}
+}
 
 // maxCall is the most a call may weigh: 4 MiB for the values a caller types, and
 // beside them what a pipe may hold (plugin.MaxPiped), which would otherwise be read

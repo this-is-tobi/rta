@@ -1,6 +1,7 @@
 package pluginhost
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -49,6 +50,21 @@ func hello(t *testing.T) string {
 		t.Fatalf("building the example plugin: %v", helloErr)
 	}
 	return helloPath
+}
+
+// What serves a plugin names no HTTP client. One that is named is linked with TLS and all that
+// reads a certificate, which was a fifth of a plugin that calls nobody.
+func TestAPluginThatCallsNobodyHasNoTLSInIt(t *testing.T) {
+	raw, err := os.ReadFile(hello(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte("internal/frames.Serve")) {
+		t.Fatal("the names of its functions are not in the file")
+	}
+	if bytes.Contains(raw, []byte("crypto/tls.(*Conn)")) {
+		t.Error("the example plugin has a TLS connection linked into it")
+	}
 }
 
 func open(t *testing.T) (*Host, *Client) {

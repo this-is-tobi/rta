@@ -56,14 +56,16 @@ func Inherited() (io.ReadWriteCloser, error) {
 	return os.NewFile(Descriptor, "rta"), nil
 }
 
-// Keep sees to it that the connection, when this process was started with one, is not
-// in what the plugin starts before it comes to Inherited: what it declares is made
+// Keep reports whether rta started this process, and sees to it then that the connection
+// is not in what the plugin starts before it comes to Inherited: what it declares is made
 // first, and may run a program to find out. That one would be born with the
 // connection, and could read a call or answer it.
-func Keep() {
-	if os.Getenv(Variable) == Value {
-		syscall.CloseOnExec(Descriptor)
+func Keep() (started bool) {
+	if os.Getenv(Variable) != Value {
+		return false
 	}
+	syscall.CloseOnExec(Descriptor)
+	return true
 }
 
 // settle is how long Serve waits, once rta has gone, for the calls that were running

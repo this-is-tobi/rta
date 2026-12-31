@@ -72,28 +72,52 @@ func Default() {
 	}
 }
 
+// Refuse has a call fail that was to go through a proxy that is not written as one, whoever
+// makes it: any client in this process, and any program it starts.
+//
+// It is for the process of a plugin. A library in it has a client of its own, which reads the
+// variable with Go's reader and so calls a host nobody wrote, or the right one with no proxy.
+// From here on it reads an address in the variable's place that says in an error what is wrong,
+// that nobody answers at, and that Checked refuses as it does the value. The value is gone from
+// the process, with whatever of a password was in it. A client that had read it by then goes by
+// what it read, which net/http does for all that ask it.
+//
+// **In the environment, and not in the client that a program's libraries share** (Default).
+// Naming that one links it, with TLS and all that reads a certificate, and a plugin that calls
+// nobody was a fifth larger for it.
+func Refuse() {
+	// Both names of each: which one is read first is another matter in every reader (exceptions).
+	for _, variable := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
+		if unread(variable) {
+			_ = os.Setenv(variable, "http://"+strings.ReplaceAll(strings.ToLower(variable), "_", "-")+refused)
+		}
+	}
+}
+
+// refused is the end of the address that Refuse leaves. No name under .invalid is anybody's, and
+// nothing listens on port 0, should a resolver have an address for every name it is asked. The @
+// is what NamesAHost knows the address by.
+const refused = "-does-not-read.invalid:0/@"
+
 // Checked is what Proxy answers for a call to target, of the proxy and the error the
 // environment was read as.
+//
+// No proxy for a call that goes through one (Ahead) is a variable that was dropped. Refuse may
+// have put an address there since, so what the variable holds is not looked at for that alone:
+// net/http reads the environment once, which a library can have had it do before.
 func Checked(target, proxy *url.URL, err error) (*url.URL, error) {
 	if err != nil {
 		return proxy, err
 	}
-	if proxy == nil && dropped(target) || proxy != nil && !NamesAHost(proxy) {
+	if proxy == nil && Ahead(target) != nil || proxy != nil && !NamesAHost(proxy) {
 		return nil, &Unread{Variable: Variable(target)}
 	}
 	return proxy, nil
 }
 
-// dropped reports whether a call to target has no proxy only because the variable that
-// names it does not parse. Asked with an address that does, so that a host the exceptions
-// name, and this machine, are still called directly.
-func dropped(target *url.URL) bool {
-	value := os.Getenv(Variable(target))
-	return value != "" && Read(value) == nil && proxied(target)
-}
-
 // proxied reports whether a call to target goes through the proxy of its scheme, once one
-// is named.
+// is named. Asked with an address that reads, so that a host the exceptions name, and this
+// machine, are still called directly where the variable holds one that does not.
 func proxied(target *url.URL) bool {
 	named := httpproxy.Config{HTTPProxy: standIn, HTTPSProxy: standIn, NoProxy: exceptions()}
 	proxy, err := named.ProxyFunc()(target)
@@ -145,11 +169,24 @@ func exceptions() string {
 // .invalid is anybody's, and nothing calls it.
 const standIn = "proxy.invalid"
 
-// Read is the proxy Go takes value for, nil for one it drops. Asked of the package
-// net/http has a copy of, which reads a value as that one does, and not of net/http, which
-// reads the environment once for the whole process.
+// Read is the proxy Go takes value for, nil for one it drops.
+//
+// As the package reads it that net/http has a copy of, which a test asks for the same values:
+// that one keeps its reader to itself, and what it does show brings the tables of international
+// host names into every plugin (Refuse).
 func Read(value string) *url.URL {
-	proxy, _ := (&httpproxy.Config{HTTPSProxy: value}).ProxyFunc()(&url.URL{Scheme: "https", Host: "proxied.invalid"})
+	if value == "" {
+		return nil
+	}
+	proxy, err := url.Parse(value)
+	if err != nil || proxy.Scheme == "" || proxy.Host == "" {
+		if again, err := url.Parse("http://" + value); err == nil {
+			return again
+		}
+	}
+	if err != nil {
+		return nil
+	}
 	return proxy
 }
 
