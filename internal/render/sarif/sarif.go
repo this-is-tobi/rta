@@ -200,6 +200,9 @@ func (b *builder) add(f findings.Finding, about string) {
 	// (findings.Read), and which would make the rule another with the arrangement.
 	id := b.call.ID + "/" + f.Check
 	said := f.Check + ": " + f.Detail
+	if f.Where != "" {
+		said += " — " + f.Where
+	}
 	if f.Link != "" {
 		said += " (" + f.Link + ")"
 	}
