@@ -122,15 +122,13 @@ var removeAll = os.RemoveAll
 // the same data dir for exactly that — and the symlink swap goes through a
 // temporary name so no reader ever sees a missing or half-written link.
 func place(name, digest, staged string) (string, *view.Error) {
-	dir := filepath.Join(StoreDir(), name, digest)
+	binary, dest := pluginhost.BinaryName(name), storedPath(name, digest)
 	if _, err := paths.EnsureData(); err != nil {
 		return "", view.Errorf("plugin.install.place", "%v", err)
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
 		return "", view.Errorf("plugin.install.place", "%v", err)
 	}
-	binary := pluginhost.BinaryName(name)
-	dest := filepath.Join(dir, binary)
 	if err := os.Rename(staged, dest); err != nil {
 		return "", view.Errorf("plugin.install.place", "%v", err)
 	}
@@ -153,6 +151,11 @@ func place(name, digest, staged string) (string, *view.Error) {
 		return "", view.Errorf("plugin.install.place", "%v", err)
 	}
 	return dest, nil
+}
+
+// storedPath is where the store keeps one build of a plugin.
+func storedPath(name, digest string) string {
+	return filepath.Join(StoreDir(), name, digest, pluginhost.BinaryName(name))
 }
 
 // CurrentDigest reads which digest the bin/ symlink points at — the store's

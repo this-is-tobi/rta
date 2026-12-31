@@ -2,13 +2,17 @@ package plugintrust
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 const (
@@ -648,5 +652,47 @@ func TestSystemTrustedNamesWhatAWithdrawalLeavesLoading(t *testing.T) {
 		if got := SystemTrusted(which); len(got) != 0 {
 			t.Errorf("SystemTrusted(%q) = %v, want nothing: the image does not trust it", which, got)
 		}
+	}
+}
+
+// A record that is written is one that reads. The approval that no longer fits is
+// refused, where the operator is standing, and every other one goes on.
+func TestARecordIsNeverWrittenTooLargeToReadBack(t *testing.T) {
+	isolated(t)
+	// One long name stands for the three thousand approvals that fill a record.
+	full := file{Trusted: []Entry{{Digest: digestA, Names: []string{"pg", strings.Repeat("n", maxTrustFile-1000)}}}}
+	if verr := write(full); verr != nil {
+		t.Fatal(verr)
+	}
+	var verr *view.Error
+	added := 0
+	for ; verr == nil && added < 10; added++ {
+		verr = Add(fmt.Sprintf("f%063x", added), "redis", "/data/plugins/store/redis/x/rta-plugin-redis")
+	}
+	if verr == nil || verr.Code != "plugin.trust.full" || added < 2 {
+		t.Fatalf("after %d more approvals: %v, want plugin.trust.full once it is full", added, verr)
+	}
+	if got := Load().Len(); got != added {
+		t.Errorf("%d approvals read back, want the %d that were given", got, added)
+	}
+	if n, verr := Remove(digestA); verr != nil || n != 1 {
+		t.Errorf("an approval cannot be taken back out of a full record: %d, %v", n, verr)
+	}
+}
+
+// The machine this was found on held 820 approvals.
+func TestAThousandApprovalsAreRead(t *testing.T) {
+	isolated(t)
+	var f file
+	for n := range 1000 {
+		digest := fmt.Sprintf("%064x", n)
+		f.Trusted = append(f.Trusted, Entry{Digest: digest, Names: []string{"pg"},
+			Path: "/home/somebody/.local/share/rta/plugins/store/pg/" + digest + "/rta-plugin-pg", At: time.Unix(0, 0).UTC()})
+	}
+	if verr := write(f); verr != nil {
+		t.Fatal(verr)
+	}
+	if got := Load().Len(); got != 1000 {
+		t.Errorf("%d approvals read, want a thousand", got)
 	}
 }
