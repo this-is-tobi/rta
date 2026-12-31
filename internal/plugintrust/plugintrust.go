@@ -752,6 +752,13 @@ func write(f file) *view.Error {
 	if err != nil {
 		return view.Errorf("plugin.trust.encode", "encoding %s: %v", Path(), err)
 	}
+	// Without the indenting before it is refused: a record that somebody else
+	// wrote compact has to stay one that an approval can be taken out of.
+	if len(data) > maxTrustFile {
+		if data, err = json.Marshal(f); err != nil {
+			return view.Errorf("plugin.trust.encode", "encoding %s: %v", Path(), err)
+		}
+	}
 	if len(data) > maxTrustFile {
 		return view.Errorf("plugin.trust.full",
 			"%d approvals stand, and %s would be %d KiB with them, more than the %d KiB rta reads back",

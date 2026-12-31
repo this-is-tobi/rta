@@ -35,6 +35,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/operator"
 	"github.com/this-is-tobi/rta/internal/pathguard"
 	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/registry"
 	agentsession "github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/internal/shellquote"
@@ -743,7 +744,7 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 						ID: sessionID, Agent: agentName, Client: client, Since: time.Now(),
 						PID: os.Getpid(), Dir: wd, Ledger: agentlog.Path(),
 						Version: version, Consent: consentOn, Roots: guard.Roots(),
-						Plugins: plugins, Guard: startedUnder, Holds: true,
+						Plugins: plugins, Guard: startedUnder, Holds: pluginhost.Holds(),
 					}); err != nil {
 						fmt.Fprintln(cmd.ErrOrStderr(), "rta: could not record this session:", err)
 					}

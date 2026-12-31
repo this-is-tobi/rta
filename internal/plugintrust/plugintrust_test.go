@@ -715,3 +715,29 @@ func TestWithdrawTakesWholeDigestsAndLeavesTheSystemRoot(t *testing.T) {
 		t.Errorf("left %+v, want all but %s", s.Entries(), digestB[:8])
 	}
 }
+
+// A record that somebody wrote without indenting is larger when rta writes it, and
+// taking an approval out of it is never refused for that.
+func TestAnApprovalCanBeTakenOutOfACompactRecord(t *testing.T) {
+	isolated(t)
+	var f file
+	for n := range 7000 {
+		f.Trusted = append(f.Trusted, Entry{Digest: fmt.Sprintf("%064x", n), Names: []string{"pg"}})
+	}
+	data, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if indented, _ := json.MarshalIndent(f, "", "  "); len(data) > maxTrustFile || len(indented) <= maxTrustFile {
+		t.Fatalf("%d bytes compact and %d indented, want the limit of %d between them", len(data), len(indented), maxTrustFile)
+	}
+	if err := os.WriteFile(Path(), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n, verr := Remove(f.Trusted[0].Digest); verr != nil || n != 1 {
+		t.Fatalf("Remove = %d, %v", n, verr)
+	}
+	if got := Load().Len(); got != 6999 {
+		t.Errorf("%d approvals are left, want 6999", got)
+	}
+}

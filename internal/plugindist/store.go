@@ -179,15 +179,10 @@ func CurrentDigest(name string) (string, bool) {
 // current one, the one before it, and any an open rta was still running when an
 // upgrade went by.
 //
-// Only a directory of its own, and only what is named as rta names a build: what
-// is listed here is taken out with the approval that has its name, and a link in
-// the place of the plugin's directory led that to somebody else's files.
+// Only what is named as rta names a build: each is taken out with the approval of
+// that name, and another name can be a plugin's.
 func StoredDigests(name string) []string {
-	dir := filepath.Join(StoreDir(), name)
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return nil
-	}
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(filepath.Join(StoreDir(), name))
 	if err != nil {
 		return nil
 	}

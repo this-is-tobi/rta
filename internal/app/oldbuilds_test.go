@@ -96,6 +96,26 @@ func TestASweepAddsUpTheOldBuilds(t *testing.T) {
 	}
 }
 
+// A build that cannot go is a warning beside what went, and an exit that is not 0.
+func TestAPruneThatCouldNotFinishSaysWhatWentAndWhatDidNot(t *testing.T) {
+	pruned := []plugindist.Pruned{
+		{Name: "kube", Kept: []string{digestOf("f")}, Removed: []string{digestOf("a")}, Bytes: 14 << 20},
+		{Name: "pg", Kept: []string{digestOf("e")}, Problem: view.Errorf("plugin.prune.store", "not today")},
+	}
+	v, some := pruneView(pruned, 0, 0, false)
+	s, ok := v.(view.Sections)
+	if !ok || !some || len(s.Items[0].View.(view.Table).Rows) != 3 || len(s.Warnings) != 1 ||
+		!strings.Contains(s.Warnings[0].Message, "pg were not all removed: not today") {
+		t.Fatalf("page = %#v, want both plugins and a warning about pg", v)
+	}
+	if verr := pruneIncomplete(pruned); verr == nil || !strings.Contains(verr.Message, "old build of pg") {
+		t.Errorf("ends with %v, want a refusal that names pg", verr)
+	}
+	if verr := pruneIncomplete(pruned[:1]); verr != nil {
+		t.Errorf("a prune that finished ends with %v", verr)
+	}
+}
+
 // A prune names the build an open rta still runs, and asks nothing when there is
 // nothing it would remove.
 func TestAPruneSaysWhatStaysUntilAnRtaIsClosed(t *testing.T) {

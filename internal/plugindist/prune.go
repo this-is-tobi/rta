@@ -29,6 +29,9 @@ type Pruned struct {
 	// no bin/ link and no lock record. It is left exactly as it is, and said
 	// so: nothing here may guess which copy somebody runs.
 	Unclear bool
+	// Problem is what kept the rest of Removed from going. The other plugins are
+	// pruned all the same.
+	Problem *view.Error
 }
 
 // Cleared is what an upgrade took out of the store behind it.
@@ -56,7 +59,7 @@ type Cleared struct {
 // points at, the one rta.lock records, and those of an open rta. A move back
 // fetches its bytes again in any case. Trust is withdrawn from each pruned
 // digest the way remove withdraws it: the approval was for those bytes, and the
-// bytes are going.
+// bytes are going. What went before an error is answered with it.
 func Prune() ([]Pruned, *view.Error) { return prune(false) }
 
 // PreviewPrune answers what Prune would do without touching the store or
@@ -70,6 +73,10 @@ func prune(dryRun bool) (out []Pruned, verr *view.Error) {
 			return nil, nil
 		}
 		return nil, view.Errorf("plugin.prune.store", "%v", err)
+	}
+	open, verr := openServers()
+	if verr != nil {
+		return nil, verr
 	}
 	for _, e := range entries {
 		if !e.IsDir() {
@@ -89,14 +96,14 @@ func prune(dryRun bool) (out []Pruned, verr *view.Error) {
 					p.Kept = append(p.Kept, d)
 				}
 			}
-			c := takeOut(p.Name, keep, dryRun)
-			p.Removed, p.InUse, p.Bytes = c.Removed, c.InUse, c.Bytes
-			return c.Problem
+			c := takeOut(p.Name, keep, open, dryRun)
+			p.Removed, p.InUse, p.Bytes, p.Problem = c.Removed, c.InUse, c.Bytes, c.Problem
+			return nil
 		})
 		if verr != nil {
-			return nil, verr
+			return out, verr
 		}
-		if p.Unclear || len(p.Removed)+len(p.InUse) > 0 {
+		if p.Unclear || len(p.Removed)+len(p.InUse) > 0 || p.Problem != nil {
 			out = append(out, p)
 		}
 	}
@@ -120,12 +127,16 @@ func prune(dryRun bool) (out []Pruned, verr *view.Error) {
 // What goes wrong here is told beside the upgrade and does not undo it: the new
 // build is placed, trusted and recorded by now, and old copies are only space.
 func clearOlder(name string, dryRun bool, stay ...string) (c Cleared) {
-	verr := whileNothingLands(dryRun, func(locked []LockEntry) *view.Error {
+	open, verr := openServers()
+	if verr != nil {
+		return Cleared{Problem: verr}
+	}
+	verr = whileNothingLands(dryRun, func(locked []LockEntry) *view.Error {
 		keep := runs(name, locked)
 		for _, d := range stay {
 			keep[d] = true
 		}
-		c = takeOut(name, keep, dryRun)
+		c = takeOut(name, keep, open, dryRun)
 		return c.Problem
 	})
 	c.Problem = verr
@@ -165,15 +176,56 @@ func runs(name string, locked []LockEntry) map[string]bool {
 	return keep
 }
 
+// openServers is the servers whose record has to speak for the builds they run.
+//
+// An open rta says it itself, by its hold (pluginhost.ClaimStored). A server from
+// before there was a hold, or on a disk where none can be seen, says it in its
+// record, and there a silent one counts as well: a machine that just woke has not
+// heard from any of them yet. A list of them that cannot be read refuses: taken
+// for none, it let the build of one that is open go. A record can only keep a
+// build, since it is a file that anything that runs as the operator can write.
+func openServers() ([]session.Record, *view.Error) {
+	open, silent, err := session.Records()
+	if err != nil {
+		return nil, view.Errorf("plugin.prune.open", "which servers are open could not be read: %v", err)
+	}
+	for _, r := range silent {
+		if !r.Holds {
+			open = append(open, r)
+		}
+	}
+	return open, nil
+}
+
+// atOnce is how many builds takeOut claims at a time. Each claim is an open file,
+// and a store can hold more builds of one plugin than a process may have open.
+const atOnce = 32
+
 // takeOut removes the stored builds of name that are not in keep, and leaves the
 // ones an open rta runs. What went before a problem is still answered.
 //
-// An open rta says so itself, by its hold (pluginhost.ClaimStored). A server from
-// before there was a hold says it in its record, and there a silent one counts as
-// well: a machine that just woke has not heard from any of them yet. A list of
-// them that cannot be read refuses: taken for none, it let the build of one that
-// is open go. A record can only keep a build, since it is a file that anything
-// that runs as the operator can write.
+// Not through a link: with one in the place of the plugin's directory, what is
+// there is wherever it leads, and may be anybody's.
+func takeOut(name string, keep map[string]bool, open []session.Record, dryRun bool) (c Cleared) {
+	if info, err := os.Lstat(filepath.Join(StoreDir(), name)); err != nil || !info.IsDir() {
+		return c
+	}
+	old := slices.DeleteFunc(StoredDigests(name), func(d string) bool { return keep[d] })
+	inUse := func(digest string) bool {
+		return slices.ContainsFunc(open, func(r session.Record) bool { return r.Plugins[name] == digest })
+	}
+	trust := plugintrust.Load()
+	for batch := range slices.Chunk(old, atOnce) {
+		if verr := c.takeOut(name, batch, inUse, trust, dryRun); verr != nil {
+			c.Problem = verr
+			break
+		}
+	}
+	return c
+}
+
+// takeOut adds what becomes of some builds of name to c, and answers why the ones
+// after them are not to be tried.
 //
 // The approvals and the copies are held off a forced exit together, as an
 // install's and a remove's writes are. An exit between them left copies in the
@@ -181,26 +233,12 @@ func runs(name string, locked []LockEntry) map[string]bool {
 // and holding their space until a prune ran again. That is also how one that
 // cannot be removed is left, with the rest gone all the same: the next prune
 // takes it.
-func takeOut(name string, keep map[string]bool, dryRun bool) (c Cleared) {
-	open, silent, err := session.Records()
-	if err != nil {
-		c.Problem = view.Errorf("plugin.prune.open", "which servers are open could not be read: %v", err)
-		return c
-	}
-	for _, r := range silent {
-		if !r.Holds {
-			open = append(open, r)
-		}
-	}
-	trust := plugintrust.Load()
+func (c *Cleared) takeOut(name string, builds []string, inUse func(string) bool, trust plugintrust.Set, dryRun bool) *view.Error {
 	var going, withdrawn []string
-	for _, d := range StoredDigests(name) {
-		if keep[d] {
-			continue
-		}
+	for _, d := range builds {
 		release, free := pluginhost.ClaimStored(filepath.Join(StoreDir(), name, d))
 		defer release()
-		if !free || slices.ContainsFunc(open, func(r session.Record) bool { return r.Plugins[name] == d }) {
+		if !free || inUse(d) {
 			c.InUse = append(c.InUse, d)
 			continue
 		}
@@ -213,8 +251,8 @@ func takeOut(name string, keep map[string]bool, dryRun bool) (c Cleared) {
 		defer shutdown.Hold()()
 		// By digest, as remove does: untrusting by name would also revoke a
 		// same-named binary the operator trusted on $PATH.
-		if c.Problem = plugintrust.Withdraw(withdrawn...); c.Problem != nil {
-			return c
+		if verr := plugintrust.Withdraw(withdrawn...); verr != nil {
+			return verr
 		}
 	}
 	for _, d := range going {
@@ -231,7 +269,7 @@ func takeOut(name string, keep map[string]bool, dryRun bool) (c Cleared) {
 			c.Approved = append(c.Approved, d)
 		}
 	}
-	return c
+	return nil
 }
 
 // approvedOutside reports whether the approval of a stored build is for more than
@@ -251,7 +289,8 @@ func ownFile(trust plugintrust.Set, digest string) (path string, ok bool) {
 		return "", false
 	}
 	id, err := pluginhost.Identify(e.Path)
-	return e.Path, err == nil && id.Digest == digest
+	// Nor a link that leads into the store: that is the store's copy again.
+	return e.Path, err == nil && id.Digest == digest && !InStore(id.Path)
 }
 
 // approvedPath is the path an install records with its approval: stored, where it

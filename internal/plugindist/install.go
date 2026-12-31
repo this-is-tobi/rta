@@ -292,12 +292,14 @@ func installFrom(ctx context.Context, listed Listed, dryRun bool,
 		// digest rta just computed and a declaration rta just verified.
 		// Recording it here is what makes the plugin loadable without a
 		// second command.
-		approved := plugintrust.Load().Trusts(digest)
+		before, approved := plugintrust.Load().Entry(digest)
 		if verr := plugintrust.Add(digest, m.Name, approvedPath(digest, storedPath(m.Name, digest))); verr != nil {
 			return verr
 		}
 		var verr *view.Error
-		if dest, verr = place(m.Name, digest, staged); verr != nil && !approved {
+		if dest, verr = place(m.Name, digest, staged); verr != nil && (!approved || before.System) {
+			// What is answered is why the build was not placed. An approval that
+			// cannot be taken back either is of bytes that were just verified.
 			_ = plugintrust.Withdraw(digest)
 		}
 		return verr

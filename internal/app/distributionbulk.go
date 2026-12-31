@@ -124,8 +124,7 @@ func upgradeAllView(outcomes []plugindist.UpgradeOutcome, left []view.Pair, dryR
 			// yesterday may be one of them, and the row reads as done.
 			warnings = append(warnings, fewRefusedWarnings(o.Name, o.Refused)...)
 			if p := o.Cleared.Problem; p != nil {
-				warnings = append(warnings, *view.Errorf(p.Code, "the old builds of %s were not all removed: %s", o.Name, p.Message).
-					WithHint("`rta plugin prune` removes the rest"))
+				warnings = append(warnings, *notAllRemoved(o.Name, p).WithHint("`rta plugin prune` removes the rest"))
 			}
 		}
 	}
