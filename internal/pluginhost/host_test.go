@@ -341,18 +341,19 @@ func TestABinaryThatIsNotAPluginFailsQuickly(t *testing.T) {
 	}
 }
 
-// giveUpAfter shortens how long a plugin that never answers is waited for, for
+// giveUpAfter sets how long a plugin that never answers is waited for, for
 // a test whose plugin never will. Under -race the bound is twenty seconds
 // (slow.go), because a real plugin built with -race can be that slow to
 // start on a loaded machine; a script that sleeps is not one, and each such
 // test paid the whole bound, a minute of the suite between three of them.
 // Nothing here is about how long a start may take: the tests that are
 // keep the bound the build chose. A test whose script has something to do
-// before it is given up on leaves it the time for a first run (slow.go).
+// before it is given up on leaves it the time for a first run (slow.go), or calls
+// this again with more.
 func giveUpAfter(t *testing.T, bound time.Duration) {
 	t.Helper()
 	startWas, describeWas := startTimeout, describeTimeout
-	startTimeout, describeTimeout = min(startTimeout, bound), min(describeTimeout, bound)
+	startTimeout, describeTimeout = bound, bound
 	t.Cleanup(func() { startTimeout, describeTimeout = startWas, describeWas })
 }
 
