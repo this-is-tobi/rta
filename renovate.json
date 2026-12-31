@@ -81,6 +81,13 @@
       "description": "Reusable workflows are called at the moving v0 major tag on purpose until github-workflows reaches v1 - don't pin or bump them.",
       "matchDepNames": ["this-is-tobi/github-workflows"],
       "enabled": false
+    },
+    {
+      "description": "The example plugin in TypeScript, Rust and Python, which nothing that ships is built from. Its libraries are bumped together and once a month: they are there to be copied, and what copies them has bumps of its own.",
+      "matchFileNames": ["examples/**"],
+      "groupName": "The examples' libraries",
+      "semanticCommitType": "chore",
+      "schedule": ["before 6am on the first day of the month"]
     }
   ]
 }

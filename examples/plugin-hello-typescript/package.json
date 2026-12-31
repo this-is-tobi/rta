@@ -1,0 +1,28 @@
+{
+  "name": "rta-plugin-hello",
+  "version": "0.1.0",
+  "description": "A worked example of an rta plugin, in TypeScript",
+  "license": "Apache-2.0",
+  "private": true,
+  "packageManager": "bun@1.5.0",
+  "engines": {
+    "bun": ">=1.5.0",
+    "node": ">=22"
+  },
+  "scripts": {
+    "generate": "buf generate ../../proto",
+    "check": "tsc",
+    "bundle:bun": "bun build src/main.ts --target=bun --banner='#!/usr/bin/env bun' --outfile=dist/bun/rta-plugin-hello",
+    "bundle:node": "bun build src/main.ts --target=node --format=cjs --banner='#!/usr/bin/env node' --outfile=dist/node/rta-plugin-hello",
+    "build": "bun run generate && bun run check && bun run bundle:bun && bun run bundle:node"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "2.17.0"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "1.76.0",
+    "@bufbuild/protoc-gen-es": "2.17.0",
+    "@types/bun": "1.5.0",
+    "typescript": "7.1.2"
+  }
+}

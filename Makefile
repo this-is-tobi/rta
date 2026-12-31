@@ -357,6 +357,18 @@ plain-unraced: ## `test-plain` over the tests that `hard` leaves out (files tagg
 	test -n "$$names" || { echo "the files tagged !race hold no test"; exit 1; }; \
 	go test $(PLAIN_FLAGS) -run "^($$names)$$" $$(for f in $$files; do dirname "$$f"; done | sort -u)
 
+# The example plugin in the languages that are not Go, each built by the tools of its own: Node with
+# npm, Rust with cargo, Python with pip. Nothing else here needs any of them, so `test` leaves this
+# out and says so. Everything they download is pinned by a lock file with its digest, and none of it
+# runs a script of its own as it is installed.
+examples: ## Build the example plugin in TypeScript, Rust and Python
+	cd examples/plugin-hello-typescript && bun install --frozen-lockfile --ignore-scripts && bun run build
+	cd examples/plugin-hello-rust && cargo build --release --locked
+	examples/plugin-hello-python/build.sh
+
+examples-test: examples ## Hold each of them to the one in Go, through rta
+	RTA_EXAMPLES=1 go test $(PLAIN_FLAGS) -run '^TestTheExampleIsTheSamePluginInEveryLanguage$$' ./internal/pluginhost
+
 # What CI's Go jobs compile, compiled and nothing run, for cache.yml to save on
 # main: a pull request restores what main saved, and nothing another pull
 # request did. One target for each set of flags, because go keeps a build for
@@ -634,15 +646,17 @@ chart-docs: $(HELM_DOCS) ## Regenerate the chart's README from values.yaml
 clean: ## Remove build output and coverage artifacts
 	rm -f rta coverage.out coverage.html
 	rm -rf $(BUILDDIR) dist
+	rm -rf $(addprefix examples/plugin-hello-,typescript/node_modules typescript/gen typescript/dist \
+	  rust/target python/app python/dist python/tools)
 
-# `proto` has to be here: a directory of that name exists, so without this
-# make would find it up to date and report success for a target that ran
-# nothing. `$(CONFIG_SCHEMA)` is here for the same reason: it names a file, the
+# `proto` and `examples` have to be here: directories of those names exist, so
+# without this make would find them up to date and report success for a target
+# that ran nothing. `$(CONFIG_SCHEMA)` is here for the same reason: it names a file, the
 # last run left one behind, and without this make would find it up to date and
 # answer with the last run's schema.
 .PHONY: help setup download tidy fmt build install \
 	cross snapshot size size-check bump-index test hard hard-tui hard-app hard-rest \
-	test-plain plain-tui plain-app plain-rest plain-unraced cache-race cache-plain cache-builds vet lint check \
+	test-plain plain-tui plain-app plain-rest plain-unraced examples examples-test cache-race cache-plain cache-builds vet lint check \
 	fmt-check coverage coverage-html ci proto proto-lint proto-check \
 	chart-schema chart-schema-check chart-lint chart-docs \
 	$(CONFIG_SCHEMA) \
