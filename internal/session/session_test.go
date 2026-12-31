@@ -33,19 +33,30 @@ func TestAnOpenServerIsListedAndADeadOneIsForgotten(t *testing.T) {
 	if len(got) != 1 || got[0].ID != live.ID || got[0].Client != "Claude Code 2.1" {
 		t.Fatalf("List = %+v, want only the live server", got)
 	}
+	old = time.Now().Add(-forgotten - time.Hour)
+	if err := os.Chtimes(path(dead.ID), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := List(); len(got) != 1 {
+		t.Errorf("List = %+v, want only the live server", got)
+	}
 	if _, err := os.Stat(path(dead.ID)); !os.IsNotExist(err) {
 		t.Error("the dead server's file was not removed")
 	}
-	// A beat keeps a record that would otherwise have gone stale.
-	stale := time.Now().Add(-2 * stale)
-	if err := os.Chtimes(path(live.ID), stale, stale); err != nil {
+	// The machine slept for a night, and a screen lists the servers before they
+	// beat again: they are silent then, and back at the next beat.
+	night := time.Now().Add(-10 * time.Hour)
+	if err := os.Chtimes(path(live.ID), night, night); err != nil {
 		t.Fatal(err)
+	}
+	if got, _ := List(); len(got) != 0 {
+		t.Errorf("a server that has said nothing for ten hours is listed: %+v", got)
 	}
 	if err := Touch(live.ID); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := List(); len(got) != 1 {
-		t.Errorf("a touched record was dropped: %+v", got)
+		t.Errorf("a server that woke with the machine is not listed: %+v", got)
 	}
 	if err := Touch("never-started"); err != nil {
 		t.Errorf("touching a record that is gone must be quiet: %v", err)
@@ -166,13 +177,13 @@ func TestAHostileRecordIsNamedOnOneShortLine(t *testing.T) {
 	}
 }
 
-// The folder can be a link to another place, and what is stale there is not all a record.
-func TestAFileThatIsNoRecordIsNotRemovedForBeingOld(t *testing.T) {
+// The folder can be a link to another place, and what is there is not all a record.
+func TestAFileThatIsNoRecordIsNotRemoved(t *testing.T) {
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
 	if err := os.MkdirAll(Dir(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	old := time.Now().Add(-2 * stale)
+	old := time.Now().Add(-2 * forgotten)
 	for _, name := range []string{"package.json", "0011aabb.json"} {
 		if err := os.WriteFile(filepath.Join(Dir(), name), []byte("{}"), 0o600); err != nil {
 			t.Fatal(err)
@@ -181,13 +192,18 @@ func TestAFileThatIsNoRecordIsNotRemovedForBeingOld(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(Dir(), "tsconfig.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := List(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(Dir(), "package.json")); err != nil {
-		t.Errorf("a file that is no record went: %v", err)
+	for _, name := range []string{"package.json", "tsconfig.json"} {
+		if _, err := os.Stat(filepath.Join(Dir(), name)); err != nil {
+			t.Errorf("a file that is no record went: %v", err)
+		}
 	}
 	if _, err := os.Stat(path("0011aabb")); !os.IsNotExist(err) {
-		t.Errorf("a stale record is still there: %v", err)
+		t.Errorf("a forgotten record is still there: %v", err)
 	}
 }

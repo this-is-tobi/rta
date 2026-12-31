@@ -214,8 +214,8 @@ func OtherBuilds(version string) []Record {
 
 func path(id string) string { return filepath.Join(Dir(), id+".json") }
 
-// recordName is what path makes of an ID of NewID's. List removes what is stale, and only
-// what has such a name is a record of rta's.
+// recordName is what path makes of an ID of NewID's. List removes what is forgotten, and
+// only what has such a name is a record of rta's.
 var recordName = regexp.MustCompile(`^[0-9a-f]{8}\.json$`)
 
 // NewID is eight hex characters from the system's randomness: short enough
@@ -231,9 +231,17 @@ func NewID() string {
 // Beat is how often an open server refreshes its record, and stale is how
 // long List keeps believing one that has not. Three beats of slack, so an
 // ordinary scheduling hiccup on a loaded machine never evicts a live server.
+//
+// forgotten is how old a record is before List removes its file. **Not stale: a
+// machine that slept wakes with every record as old as the sleep was long, and
+// each server beats again within thirty seconds.** A list that came first, and a
+// screen that is open lists every few seconds, removed the records of servers
+// that were still there, and since a beat does not make a record again (Touch)
+// they were on no page until their clients started them anew.
 const (
-	Beat  = 30 * time.Second
-	stale = 3 * Beat
+	Beat      = 30 * time.Second
+	stale     = 3 * Beat
+	forgotten = 7 * 24 * time.Hour
 )
 
 // Touch refreshes this server's record so List keeps counting it. A record
@@ -283,8 +291,8 @@ func End(id string) error {
 const maxRecord = 256 << 10
 
 // List is every server open right now, oldest first. A record nobody has
-// touched within stale is removed on the way, so a crash never leaves a
-// ghost agent on the dashboard.
+// touched within stale is not one, so a crash never leaves a ghost agent on the
+// dashboard, and its file goes once it is forgotten.
 func List() ([]Record, error) {
 	entries, err := os.ReadDir(Dir())
 	if err != nil {
@@ -304,8 +312,11 @@ func List() ([]Record, error) {
 		// every half minute — and a reader that cannot stat it is a reader
 		// that cannot read it either.
 		info, err := e.Info()
-		if err != nil || time.Since(info.ModTime()) > stale {
-			if recordName.MatchString(e.Name()) {
+		if err != nil {
+			continue
+		}
+		if silent := time.Since(info.ModTime()); silent > stale {
+			if silent > forgotten && recordName.MatchString(e.Name()) {
 				_ = os.Remove(p)
 			}
 			continue
@@ -316,7 +327,9 @@ func List() ([]Record, error) {
 		}
 		var r Record
 		if json.Unmarshal(body, &r) != nil || r.ID == "" {
-			_ = os.Remove(p)
+			if recordName.MatchString(e.Name()) {
+				_ = os.Remove(p)
+			}
 			continue
 		}
 		out = append(out, r)
