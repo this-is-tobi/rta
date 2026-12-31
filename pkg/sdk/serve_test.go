@@ -37,7 +37,9 @@ func TestNoCallOfAPluginGoesPastAProxyThatDoesNotRead(t *testing.T) {
 	} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestNoCallOfAPluginGoesPastAProxyThatDoesNotRead$")
 		cmd.Env = []string{"SDK_TEST_PROXY=1", "HTTPS_PROXY=" + value, tc.variable}
-		if out, err := cmd.CombinedOutput(); err != nil || string(out) != tc.want {
+		// Only what it was asked for: a test binary built for coverage has a warning of its
+		// own on the other stream.
+		if out, err := cmd.Output(); err != nil || string(out) != tc.want {
 			t.Errorf("started %s, it said %q (%v), want %q", how, out, err, tc.want)
 		}
 	}
