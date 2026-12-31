@@ -197,6 +197,12 @@ func (s Set) Trusts(digest string) bool {
 	return ok
 }
 
+// Entry is what is recorded of one artifact, and whether anything is.
+func (s Set) Entry(digest string) (Entry, bool) {
+	e, ok := s.entries[digest]
+	return e, ok
+}
+
 // Entries lists what is trusted, most recently trusted first.
 func (s Set) Entries() []Entry {
 	out := make([]Entry, 0, len(s.entries))
@@ -545,6 +551,41 @@ func Remove(which string) (int, *view.Error) {
 		return 0, verr
 	}
 	return removed, nil
+}
+
+// Withdraw takes the operator's approval of artifacts whose copies are leaving
+// the store, each named by its whole digest, in one write. One that is not in
+// their record is passed over.
+//
+// **What the system root trusts is left to it, and is no reason to keep the
+// file.** Remove refuses a digest only the system root's record holds, which is
+// right for `rta plugin untrust`: it was asked to stop an artifact loading, and
+// rta cannot take the image's trust away. Here the operator asked for the
+// store's copy to go, which rta can do whatever the image trusts. Passed on, the
+// refusal left remove and prune unable to delete that copy once the operator's
+// own approval of it was gone — which is what `plugin untrust` leaves behind for
+// an artifact the image ships too.
+//
+// One write, because a store can hold hundreds of old builds and the record is
+// written whole: one at a time, a prune of seven hundred took four seconds, all
+// of them under the lock that an install waits two seconds for.
+func Withdraw(digests ...string) *view.Error {
+	mu.Lock()
+	defer mu.Unlock()
+	release, verr := lock()
+	if verr != nil {
+		return verr
+	}
+	defer release()
+	f, verr := read()
+	if verr != nil {
+		return verr
+	}
+	kept := slices.DeleteFunc(slices.Clone(f.Trusted), func(e Entry) bool { return slices.Contains(digests, e.Digest) })
+	if len(kept) == len(f.Trusted) {
+		return nil
+	}
+	return write(file{Trusted: kept})
 }
 
 // systemOnly is the refusal for a withdrawal that would only ever match the

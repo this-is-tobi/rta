@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -14,8 +15,9 @@ import (
 var flock = syscall.Flock
 
 // held is the directory of every private copy this rta has started a plugin
-// from, open and under a shared flock(2): what tells a sweep, this rta's or
-// another's, that the copy is in use.
+// from, and of every stored build it has opened (holdStored), open and under a
+// shared flock(2): what tells a sweep, this rta's or another's, that it is in
+// use.
 //
 // **A plugin needs the name it was started by, and not only the file.**
 // Unlinking a running program leaves it its inode, and on Linux that is all it
@@ -122,6 +124,65 @@ func share(f *os.File) bool {
 			return false
 		}
 	}
+}
+
+// holdStored holds the directory of the stored build a plugin is opened from
+// against ClaimStored, until this rta ends.
+//
+// An upgrade takes out the builds before the one it replaces, and an MCP server
+// or a screen that has been open for a few upgrades still runs one of them. It
+// needs the file for the reason a private copy does (held), and to start the
+// plugin again after it stopped. Held from the moment the build is opened and
+// not from its first launch: a declaration read from the cache starts nothing,
+// and a server can offer a plugin for days before anybody calls it.
+//
+// For the same reason a build that went since it was looked up is refused here.
+// Its declaration could still come from the cache, and the plugin would be on
+// offer until the first call to it failed.
+func holdStored(id Identity) error {
+	if !Beneath(id.Path, ManagedStore()) {
+		return nil
+	}
+	dir := filepath.Dir(id.Path)
+	if holding(dir) {
+		return nil
+	}
+	for {
+		f, err := os.Open(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("the plugin at %s was removed while rta was starting it; run it again", id.Path)
+		}
+		if err != nil {
+			// What keeps the directory from being read keeps the launch from
+			// its file, and says so there.
+			return nil //nolint:nilerr // not a reason of its own to refuse
+		}
+		if !share(f) {
+			_ = f.Close()
+			return fmt.Errorf("another process has kept %s locked", dir)
+		}
+		if stillNames(dir, f) {
+			hold(dir, f)
+			return nil
+		}
+		_ = f.Close()
+	}
+}
+
+// ClaimStored takes dir, the directory of a stored build, for the caller to
+// remove, and reports whether it may: not one that a running rta holds, and not
+// one that cannot be looked at, since nothing then says that none does. No rta
+// can open the build until release. A directory that is not there is free.
+func ClaimStored(dir string) (release func(), ok bool) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return func() {}, errors.Is(err, os.ErrNotExist)
+	}
+	if errors.Is(lock(f, syscall.LOCK_EX|syscall.LOCK_NB), syscall.EWOULDBLOCK) {
+		_ = f.Close()
+		return func() {}, false
+	}
+	return func() { _ = f.Close() }, true
 }
 
 // claim takes dir, a directory judged stale, for the caller to remove, and

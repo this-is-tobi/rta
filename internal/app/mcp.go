@@ -743,7 +743,7 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 						ID: sessionID, Agent: agentName, Client: client, Since: time.Now(),
 						PID: os.Getpid(), Dir: wd, Ledger: agentlog.Path(),
 						Version: version, Consent: consentOn, Roots: guard.Roots(),
-						Plugins: plugins, Guard: startedUnder,
+						Plugins: plugins, Guard: startedUnder, Holds: true,
 					}); err != nil {
 						fmt.Fprintln(cmd.ErrOrStderr(), "rta: could not record this session:", err)
 					}

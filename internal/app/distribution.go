@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -386,12 +387,12 @@ func newPluginPruneCommand(opts *globalOpts) *cobra.Command {
 	return &cobra.Command{
 		Use:   "prune",
 		Short: "Drop the stored versions no plugin runs",
-		Long: "Every upgrade keeps the previous artifact in the store, with your approval\n" +
-			"of it, so an index that moves back to it lands on bytes already approved —\n" +
-			"and nothing took the older ones out: a plugin followed through ten releases\n" +
-			"held ten copies. This removes every\n" +
-			"stored version that is neither the one bin/ points at nor the one rta.lock\n" +
-			"records, withdrawing trust from each the way remove does. A plugin whose\n" +
+		Long: "An upgrade keeps the artifact it replaces in the store, with your approval\n" +
+			"of it, so an index that moves back to it lands on bytes already approved,\n" +
+			"and removes the ones from before that. This removes the one it kept too:\n" +
+			"every stored version that is neither the one bin/ points at nor the one\n" +
+			"rta.lock records, withdrawing trust from each the way remove does. One\n" +
+			"that an open rta still runs stays until that rta is closed. A plugin whose\n" +
 			"store names no current version is left alone, and the row says so.\n\n" +
 			"A plugin found on $PATH runs from a private copy. The copies nobody has\n" +
 			"started in a day go too, and your approval of the plugin stays.",
@@ -421,31 +422,88 @@ func newPluginPruneCommand(opts *globalOpts) *cobra.Command {
 				return verr
 			}
 			copies, copied := plugindist.PruneCopies(opts.dryRun)
-			if len(pruned) == 0 && copies == 0 {
-				opts.nothingToDo = true
-				return renderView(cmd, opts, view.Text{Body: "nothing to prune — every stored version is the one its plugin runs"})
-			}
-			freed := "Freed"
-			if opts.dryRun {
-				freed = "Would free"
-			}
-			t := view.Table{Columns: []view.Column{{Name: "Plugin"}, {Name: "Kept"}, {Name: "Removed"}, {Name: freed}}}
-			var total int64
-			for _, p := range pruned {
-				if p.Unclear {
-					t.Rows = append(t.Rows, []string{p.Name, shortAll(p.Kept), "none: nothing says which version is current", ""})
-					continue
-				}
-				total += p.Bytes
-				t.Rows = append(t.Rows, []string{p.Name, shortAll(p.Kept), shortAll(p.Removed), format.Bytes(p.Bytes)})
-			}
-			if copies > 0 {
-				total += copied
-				t.Rows = append(t.Rows, []string{"found on $PATH", "", format.Count(copies, "private copy", "private copies"), format.Bytes(copied)})
-			}
-			t.Rows = append(t.Rows, []string{"total", "", "", format.Bytes(total)})
-			return renderView(cmd, opts, t)
+			v, some := pruneView(pruned, copies, copied, opts.dryRun)
+			opts.nothingToDo = !some
+			return renderView(cmd, opts, v)
 		},
+	}
+}
+
+// pruneView is the page of a prune, and whether it removes anything: a page that
+// only says what stays has no question to ask.
+func pruneView(pruned []plugindist.Pruned, copies int, copied int64, dryRun bool) (v view.View, some bool) {
+	if len(pruned) == 0 && copies == 0 {
+		return view.Text{Body: "nothing to prune — every stored version is the one its plugin runs"}, false
+	}
+	freed := "Freed"
+	if dryRun {
+		freed = "Would free"
+	}
+	t := view.Table{Columns: []view.Column{{Name: "Plugin"}, {Name: "Kept"}, {Name: "Removed"}, {Name: freed}}}
+	var total int64
+	for _, p := range pruned {
+		if p.Unclear {
+			t.Rows = append(t.Rows, []string{p.Name, shortAll(p.Kept), "none: nothing says which version is current", ""})
+			continue
+		}
+		kept, removed := shortAll(p.Kept), shortAll(p.Removed)
+		if len(p.InUse) > 0 {
+			kept += ", and until the rta that runs " + format.Plural(len(p.InUse), "it", "them") + " is closed " + shortAll(p.InUse)
+		}
+		if removed == "" {
+			removed = "none"
+		}
+		some = some || len(p.Removed) > 0
+		total += p.Bytes
+		t.Rows = append(t.Rows, []string{p.Name, kept, removed, format.Bytes(p.Bytes)})
+	}
+	if copies > 0 {
+		some = true
+		total += copied
+		t.Rows = append(t.Rows, []string{"found on $PATH", "", format.Count(copies, "private copy", "private copies"), format.Bytes(copied)})
+	}
+	t.Rows = append(t.Rows, []string{"total", "", "", format.Bytes(total)})
+	return t, some
+}
+
+// clearedPairs says which older builds an upgrade took out of the store, and
+// which it could not: the approvals went with them, and that is never done
+// without a word.
+func clearedPairs(up plugindist.Upgraded, dryRun bool) []view.Pair {
+	const key = "old builds"
+	c := up.Cleared
+	var pairs []view.Pair
+	if n := len(c.Removed); n > 0 {
+		verb := "removed"
+		if dryRun {
+			verb = "would remove"
+		}
+		pairs = append(pairs, view.Pair{Key: key, Value: fmt.Sprintf("%s the %s from before %s%s, %s",
+			verb, format.Plural(n, "one", strconv.Itoa(n)), registry.ShortDigest(up.FromDigest),
+			approvalsGone(n, len(c.Approved)), format.Bytes(c.Bytes))})
+	}
+	if n := len(c.InUse); n > 0 {
+		pairs = append(pairs, view.Pair{Key: key, Value: shortAll(c.InUse) + " " + format.Plural(n, "stays", "stay") +
+			" while an open rta runs " + format.Plural(n, "it", "them") + "; `rta plugin prune` removes " +
+			format.Plural(n, "it", "them") + " once that is closed"})
+	}
+	if c.Problem != nil {
+		pairs = append(pairs, view.Pair{Key: key, Value: "not all removed: " + c.Problem.Message +
+			" — `rta plugin prune` removes the rest"})
+	}
+	return pairs
+}
+
+// approvalsGone is what a receipt that removed builds says of their approvals,
+// where approved of them stay, being for the same bytes outside the store too.
+func approvalsGone(removed, approved int) string {
+	switch gone := removed - approved; {
+	case gone == 0:
+		return ""
+	case approved == 0:
+		return " and your approval of " + format.Plural(removed, "it", "each")
+	default:
+		return fmt.Sprintf(" and your approval of %d of them", gone)
 	}
 }
 
@@ -946,6 +1004,7 @@ func upgradeAnswer(up plugindist.Upgraded, dryRun bool) view.KeyValue {
 	pairs = append(pairs, refusedPairs(up.Name, up.Refused)...)
 	pairs = append(pairs, leftBehind(up, dryRun)...)
 	pairs = append(pairs, regainedPairs(up, dryRun)...)
+	pairs = append(pairs, clearedPairs(up, dryRun)...)
 	if up.Older && dryRun {
 		pairs = append(pairs, view.Pair{Key: "to move it back",
 			Value: "run it without --dry-run and answer yes, or pass --yes — an older version is never taken unasked"})
@@ -965,9 +1024,10 @@ func newPluginUpgradeCommand(opts *globalOpts) *cobra.Command {
 			"a capability changing safety class, or a destructive one appearing, is\n" +
 			"the supply-chain event that matters, and precisely what a signature\n" +
 			"does not tell you: the same publisher signing a worse plugin verifies\n" +
-			"perfectly. The previous artifact stays in the store with your approval\n" +
+			"perfectly. The artifact it replaces stays in the store with your approval\n" +
 			"of it, so an index that moves back to it lands on bytes already\n" +
-			"approved, fetched again.\n\n" +
+			"approved, fetched again. The ones from before that are removed with your\n" +
+			"approval of each, except one that an open rta still runs.\n\n" +
 			"What \"now\" claims is the index as `rta plugin index update` last left it:\n" +
 			"an upgrade never fetches the index itself.\n\n" +
 			"An index that now claims an older version than the one installed is not\n" +

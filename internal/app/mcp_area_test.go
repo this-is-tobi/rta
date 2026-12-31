@@ -412,6 +412,9 @@ func TestServeRecordsThePluginsAndTheGuardItStartedWith(t *testing.T) {
 	if want := map[string]string{"weather": digest}; !maps.Equal(open[0].Plugins, want) {
 		t.Errorf("plugins = %v, want %v", open[0].Plugins, want)
 	}
+	if !open[0].Holds {
+		t.Error("the server does not say that it holds the builds it opened")
+	}
 	if open[0].Guard != under {
 		t.Errorf("guard = %q, want the one it started under, %q", open[0].Guard, under)
 	}

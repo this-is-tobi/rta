@@ -188,6 +188,29 @@ func LockedFor(name string) (LockEntry, bool) {
 // this read, held until the write, is the one no other process can change
 // between the check and the rewrite.
 func mutateLock(land func() *view.Error, fn func([]LockEntry) []LockEntry) *view.Error {
+	return underLock(func(current []LockEntry) *view.Error {
+		if land != nil {
+			if verr := land(); verr != nil {
+				return verr
+			}
+		}
+		entries := fn(current)
+		sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
+		raw, err := json.MarshalIndent(lockDoc{Plugins: entries}, "", "  ")
+		if err != nil {
+			return view.Errorf("plugin.lock.write", "%v", err)
+		}
+		if err := atomicfile.Write(LockPath(), append(raw, '\n'), 0o644); err != nil {
+			return view.Errorf("plugin.lock.write", "%v", err)
+		}
+		return nil
+	})
+}
+
+// underLock runs do with what rta.lock records, under the lock every install
+// and removal takes, so that no build is placed or taken out while it runs. A
+// record that cannot be read refuses it (ReadLockForChange).
+func underLock(do func(current []LockEntry) *view.Error) *view.Error {
 	dir := filepath.Dir(LockPath())
 	if _, err := paths.EnsureData(); err != nil {
 		if verr := filelock.Unwritable(err); verr != nil {
@@ -209,21 +232,7 @@ func mutateLock(land func() *view.Error, fn func([]LockEntry) []LockEntry) *view
 	if verr != nil {
 		return verr
 	}
-	if land != nil {
-		if verr := land(); verr != nil {
-			return verr
-		}
-	}
-	entries := fn(current)
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
-	raw, err := json.MarshalIndent(lockDoc{Plugins: entries}, "", "  ")
-	if err != nil {
-		return view.Errorf("plugin.lock.write", "%v", err)
-	}
-	if err := atomicfile.Write(LockPath(), append(raw, '\n'), 0o644); err != nil {
-		return view.Errorf("plugin.lock.write", "%v", err)
-	}
-	return nil
+	return do(current)
 }
 
 // recordInstall runs land and upserts one plugin's entry (see mutateLock).

@@ -12,8 +12,9 @@
 //
 // One file per server process, written when a client completes the MCP
 // handshake, kept fresh while the server runs, and removed when it exits. It
-// is presence, not audit — nothing decides anything on it, so it is a plain
-// JSON file and not a link in the hash chain.
+// is presence, not audit, so it is a plain JSON file and not a link in the hash
+// chain. One thing is decided on it, and only towards keeping: a stored plugin
+// build a record names is not taken out of the store (plugindist, builds).
 //
 // # Liveness is a heartbeat, not a pid
 //
@@ -104,12 +105,18 @@ type Record struct {
 	// grant. The guard is the fingerprint its status shows and not the digest a
 	// Pin compares: that one is wide so that nobody finds a second key for it,
 	// and nothing is decided here. Anything that runs as the operator can write
-	// this file, so it chooses words on a screen and no more.
+	// this file, so it chooses words on a screen, and which old builds keep their
+	// place on the disk, and no more.
 	//
 	// Guard is empty on a record from before the field existed. What that server
 	// started with is not known, and nothing is said of it but its build.
 	Plugins map[string]string `json:"plugins,omitempty"`
 	Guard   string            `json:"guard,omitempty"`
+	// Holds says that this server holds the plugin builds it opened, and lets go
+	// of them when it ends however it ends (pluginhost, holdStored). A server
+	// from before there was a hold does not say it, and then its record is all
+	// that speaks for its builds.
+	Holds bool `json:"holds,omitempty"`
 	// Ledger is the record this server writes to, so a mismatch with the
 	// one the TUI reads is visible from the TUI's side.
 	Ledger string `json:"ledger,omitempty"`
@@ -294,14 +301,21 @@ const maxRecord = 256 << 10
 // touched within stale is not one, so a crash never leaves a ghost agent on the
 // dashboard, and its file goes once it is forgotten.
 func List() ([]Record, error) {
+	open, _, err := Records()
+	return open, err
+}
+
+// Records is List and, apart from it, the records that are silent and not yet
+// forgotten: of servers that were killed, and for the first seconds after the
+// machine woke of every server that is open.
+func Records() (open, silent []Record, err error) {
 	entries, err := os.ReadDir(Dir())
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return nil, err
+		return nil, nil, err
 	}
-	var out []Record
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
@@ -315,8 +329,9 @@ func List() ([]Record, error) {
 		if err != nil {
 			continue
 		}
-		if silent := time.Since(info.ModTime()); silent > stale {
-			if silent > forgotten && recordName.MatchString(e.Name()) {
+		age := time.Since(info.ModTime())
+		if age > forgotten {
+			if recordName.MatchString(e.Name()) {
 				_ = os.Remove(p)
 			}
 			continue
@@ -332,8 +347,12 @@ func List() ([]Record, error) {
 			}
 			continue
 		}
-		out = append(out, r)
+		if age > stale {
+			silent = append(silent, r)
+			continue
+		}
+		open = append(open, r)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Since.Before(out[j].Since) })
-	return out, nil
+	sort.Slice(open, func(i, j int) bool { return open[i].Since.Before(open[j].Since) })
+	return open, silent, nil
 }

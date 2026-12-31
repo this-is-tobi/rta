@@ -696,3 +696,22 @@ func TestAThousandApprovalsAreRead(t *testing.T) {
 		t.Errorf("%d approvals read, want a thousand", got)
 	}
 }
+
+// Withdraw takes whole digests and nothing else: a name, or the start of a digest,
+// is another artifact's as well. What only the system root trusts is no refusal.
+func TestWithdrawTakesWholeDigestsAndLeavesTheSystemRoot(t *testing.T) {
+	isolated(t)
+	systemRecord(t, Entry{Digest: digestD, Names: []string{"pg"}})
+	for _, d := range []string{digestA, digestB, digestC} {
+		if verr := Add(d, "pg", "/bin/rta-plugin-pg"); verr != nil {
+			t.Fatal(verr)
+		}
+	}
+	if verr := Withdraw("pg", digestA[:20], digestB, digestD); verr != nil {
+		t.Fatal(verr)
+	}
+	s := Load()
+	if !s.Trusts(digestA) || s.Trusts(digestB) || !s.Trusts(digestC) || !s.Trusts(digestD) {
+		t.Errorf("left %+v, want all but %s", s.Entries(), digestB[:8])
+	}
+}

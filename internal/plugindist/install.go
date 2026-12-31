@@ -293,12 +293,12 @@ func installFrom(ctx context.Context, listed Listed, dryRun bool,
 		// Recording it here is what makes the plugin loadable without a
 		// second command.
 		approved := plugintrust.Load().Trusts(digest)
-		if verr := plugintrust.Add(digest, m.Name, storedPath(m.Name, digest)); verr != nil {
+		if verr := plugintrust.Add(digest, m.Name, approvedPath(digest, storedPath(m.Name, digest))); verr != nil {
 			return verr
 		}
 		var verr *view.Error
 		if dest, verr = place(m.Name, digest, staged); verr != nil && !approved {
-			_ = withdrawStored(digest)
+			_ = plugintrust.Withdraw(digest)
 		}
 		return verr
 	})
@@ -626,10 +626,8 @@ func remove(name string, dryRun bool) (Removed, *view.Error) {
 	verr = recordRemoval(name, func() *view.Error {
 		// By digest, never by name: untrusting by name would also revoke an
 		// unmanaged same-named binary the operator trusted deliberately.
-		for _, d := range digests {
-			if verr := withdrawStored(d); verr != nil {
-				return verr
-			}
+		if verr := plugintrust.Withdraw(digests...); verr != nil {
+			return verr
 		}
 		return removeStored(name)
 	})
@@ -637,24 +635,6 @@ func remove(name string, dryRun bool) (Removed, *view.Error) {
 		return Removed{}, verr
 	}
 	return Removed{Name: name, Digests: digests, Orphans: orphanedConfig(name)}, nil
-}
-
-// withdrawStored takes the operator's approval of a stored digest whose copy
-// is leaving the store.
-//
-// **What the system root trusts is left to it, and is no reason to keep the
-// file.** plugintrust.Remove refuses a digest only the system root's record
-// holds, which is right for `rta plugin untrust`: it was asked to stop an
-// artifact loading, and rta cannot take the image's trust away. Here the
-// operator asked for the store's copy to go, which rta can do whatever the
-// image trusts. Passed on, the refusal left remove and prune unable to delete
-// that copy once the operator's own approval of it was gone — which is what
-// `plugin untrust` leaves behind for an artifact the image ships too.
-func withdrawStored(digest string) *view.Error {
-	if _, verr := plugintrust.Remove(digest); verr != nil && verr.Code != "plugin.untrust.system" {
-		return verr
-	}
-	return nil
 }
 
 // Upgraded is one upgrade's outcome: the move, and the declaration diff that
@@ -674,6 +654,9 @@ type Upgraded struct {
 	// CodeDowngrade, before anything is fetched, unless it is the move
 	// somebody agreed to (Downgrade), and then the move itself.
 	Older bool
+	// Cleared is what the move took out of the store: the builds from before the
+	// one it replaced.
+	Cleared Cleared
 	// FromDeclared is the declaration of the build moved off, read from the
 	// installed binary before anything changed. Its renamed keys, read
 	// backwards, are what a move back is told a key the newer build
@@ -686,11 +669,12 @@ type Upgraded struct {
 const CodeDowngrade = "plugin.upgrade.downgrade"
 
 // Upgrade moves one installed plugin to what its index now claims, printing
-// the declaration diff. The previous digest's store directory is kept, and its
-// trust entry with it, because the operator's approval named that artifact and
-// the artifact has not changed: an index that moves back to it lands on bytes
-// already approved, with what they were given. They are fetched again — a move
-// always fetches before it can know which digest it is moving to.
+// the declaration diff. The digest it moves off keeps its store directory, and
+// its trust entry with it, because the operator's approval named that artifact
+// and the artifact has not changed: an index that moves back to it lands on
+// bytes already approved, with what they were given. They are fetched again — a
+// move always fetches before it can know which digest it is moving to. The
+// builds from before that one go (clearOlder).
 //
 // A claim older than the installed version is refused before anything is
 // fetched (CodeDowngrade): moving back is Downgrade's, given the version a
@@ -809,6 +793,7 @@ func upgrade(ctx context.Context, name string, dryRun, guard bool, agreed string
 		Report: report, FromDigest: locked.Digest, FromVersion: locked.Version,
 		Diff:  declarationDiff(oldDecl, newDecl),
 		Older: older, FromDeclared: oldDecl.Plugin,
+		Cleared: clearOlder(name, dryRun, report.Digest, locked.Digest),
 	}, nil
 }
 
