@@ -272,6 +272,29 @@ func answerTile(t *testing.T, m Model, i int, v view.View) Model {
 	return out.(Model)
 }
 
+// A key with its middle cut out still looks like a key. So the width the tile asks for is
+// one at which every value is whole, and the grid gives it that on any terminal that has it.
+func TestNoValueOnTheGeneratorsTileIsCut(t *testing.T) {
+	m := genTileModel(t, 80, 60)
+	i := tileIndex(t, m, "gen.overview")
+	answer, err := m.tiles[i].cap.Run(t.Context(), plugin.NewRequest(nil, false, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = answerTile(t, m, i, answer)
+	for w := 80; w <= 240; w++ {
+		um, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: 60})
+		sized := um.(Model)
+		wide := placed(t, sized, i).w
+		body := plain(renderTile(sized.asReturned(i), wide, 12, false, false))
+		for _, row := range answer.(view.Table).Rows {
+			if !strings.Contains(body, row[1]) {
+				t.Fatalf("on %d columns the tile is %d wide and the value for %q is cut:\n%s", w, wide, row[0], body)
+			}
+		}
+	}
+}
+
 func TestPressingCOnATileOpensThePickerAgainstItsOwnPreview(t *testing.T) {
 	base := genTileModel(t, 120, 40)
 	i := tileIndex(t, base, "gen.overview")
@@ -421,9 +444,6 @@ func TestPressingCOnTheRealGenTileEndToEnd(t *testing.T) {
 	for range back {
 		tm.Send(tea.KeyPressMsg{Code: tea.KeyLeft})
 	}
-	// The overview is paced at a day, which leaves it unrun when the dashboard
-	// opens; `r` is the person asking for it, and it runs the selected tile.
-	tm.Send(tea.KeyPressMsg{Code: 'r', Text: "r"})
 	// **The tile's own answer is what `c` copies from, and it is a command of
 	// its own, answered when it is.** The title this test first waited on is
 	// on the first frame, ahead of the run that fills the tile, and the keys

@@ -44,6 +44,19 @@ const (
 	maxCount          = 1000
 	maxPasswordLength = 1024
 	maxTokenBytes     = 4096
+
+	// hold is how long a tile keeps what it drew.
+	//
+	// **A value that changes every few seconds cannot be read, let alone copied, before it
+	// is gone**, and that is the pace of a tile whose capability declares none: the
+	// password on it was a different one each time a person looked up from copying the
+	// last. It is a floor, which a configuration can lengthen and never shorten.
+	//
+	// And a minute short of the pace from which a host leaves a tile unrun when it starts.
+	// That is for a run which costs somebody something, and this one costs nobody: the
+	// overview held its values for a day, so the tile a person had added in order to have
+	// them there said at every start that it had not been run, until they pressed `r`.
+	hold = plugin.SlowPace - time.Minute
 )
 
 // Plugin returns the gen plugin declaration.
@@ -69,26 +82,18 @@ func Plugin() plugin.Plugin {
 				// "which shape do I need" — a password, an actual 32-byte key, a
 				// UUID — and a column of passwords cannot answer it.
 				//
-				// **Rolled once a day at most, because a value that changes every
-				// five seconds cannot be read, let alone copied, before it is
-				// gone.** An added tile ran at the timer's tick like any local read,
-				// and the password on it was a different one each time a person
-				// looked up from copying the last. Refresh is a floor that a
-				// configuration can lengthen and never shorten: a day is also over the
-				// hour from which the host leaves a tile unrun when the TUI opens, so
-				// the tile rolls when a person presses `r` and then once a day, and
-				// no secret is drawn that nobody asked for. NoPreview is
-				// not the declaration for this — it governs the automatic dashboard,
-				// which leftOff already keeps this off, and a plugin whose overview
-				// is NoPreview falls through to gen.password, which is the same
-				// re-rolled secret as one line.
-				Refresh: 24 * time.Hour,
-				// Wide enough for a 44-character base64 key and its label.
-				// Everything here is a real value somebody is meant to read
-				// and copy, and a value that wrapped or got an ellipsis is
-				// not one — this is the one tile whose content has a natural
-				// minimum width rather than a natural amount.
-				MinWidth: 64,
+				// NoPreview is not the declaration for that: it governs the automatic
+				// dashboard, which leftOff already keeps this off, and a plugin whose
+				// overview is NoPreview falls through to gen.password, which is the
+				// same secret as one line.
+				Refresh: hold,
+				// Wide enough for a 44-character base64 key between the longest
+				// label and its bits, and for the frame around them. Everything
+				// here is a real value somebody is meant to read and copy, and a
+				// value that wrapped or got an ellipsis is not one — this is the
+				// one tile whose content has a natural minimum width rather than
+				// a natural amount.
+				MinWidth: 73,
 				Description: "Generates one of each common shape side by side — passwords, encryption " +
 					"key material, URL-safe and TOTP tokens, UUIDs — labelled with what it is for, the " +
 					"entropy it actually carries and the call that reproduces it, so picking the " +
@@ -136,6 +141,7 @@ func Plugin() plugin.Plugin {
 				Copy: "Password",
 				// The value alone when the answer goes to a pipe: `gen password | pbcopy`.
 				Primary: "Password",
+				Refresh: hold,
 				Run:     runPassword,
 			},
 			{
@@ -154,6 +160,7 @@ func Plugin() plugin.Plugin {
 				},
 				Copy:    "token",
 				Primary: "token",
+				Refresh: hold,
 				Run:     runToken,
 			},
 			{
@@ -172,6 +179,7 @@ func Plugin() plugin.Plugin {
 				},
 				Copy:    "UUID",
 				Primary: "UUID",
+				Refresh: hold,
 				Run:     runUUID,
 			},
 		},

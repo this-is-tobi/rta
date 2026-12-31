@@ -1141,8 +1141,7 @@ type Capability struct {
 	// tile each time would spend on every launch what the pace is there to spare.
 	//
 	// Declared and never inferred from the pace, since it moves an answer from the
-	// screen to the disk. gen.overview paces itself by the day and draws passwords
-	// nobody asked for, which belong in neither place.
+	// screen to the disk: only who writes the capability knows that it holds no secret.
 	//
 	// For an answer about what the inputs and the configuration name and nothing else,
 	// since those are what the host knows it by. One that reads the current folder, as
