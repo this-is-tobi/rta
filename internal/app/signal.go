@@ -80,12 +80,15 @@ var shutdownOwned atomic.Bool
 // no grace applies to it, and only a second signal exits without it. For
 // `mcp serve`, whose drain is bounded by its own grace and whose clean stop
 // exits 0, and the TUI, which restores the terminal on the way out.
-func ownShutdown() { shutdownOwned.Store(true) }
+func ownShutdown() {
+	shutdownOwned.Store(true)
+	outliveReaders()
+}
 
 // outliveReaders has a write to a pipe that nobody reads any more fail, as one to any other
 // file does. The runtime ends a process there and then that writes so to its standard output
 // or standard error. That is right for `rta fs tree | head`, and not for one that has
-// something to take back first.
+// something to take back first, nor for a server, which has calls in flight.
 //
 // Caught and dropped rather than ignored, which every program that rta starts would inherit.
 func outliveReaders() { signal.Notify(unread, syscall.SIGPIPE) }
