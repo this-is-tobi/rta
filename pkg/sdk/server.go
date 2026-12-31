@@ -94,6 +94,7 @@ func (s *server) Call(ctx context.Context, req *rtav1.CallRequest) (resp *rtav1.
 	pr := plugin.NewRequest(values, req.GetDryRun(), req.GetYes()).
 		WithSurface(surface).
 		WithProfile(req.GetProfile(), wire.TunnelFromProto(req.GetTunnel())).
+		WithTunnelStays(req.GetTunnelStays()).
 		WithTrusted(req.GetTrusted()).
 		WithTemporary(written...)
 	if surface == plugin.SurfaceMCP {

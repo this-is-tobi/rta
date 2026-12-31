@@ -3,9 +3,11 @@ package profile
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/testenv"
@@ -80,6 +82,45 @@ func TestAnSSHTargetFillsEndpointsFromAForwardThatAnswers(t *testing.T) {
 	closeTunnel()
 	if _, err := net.Dial("tcp", fmt.Sprint(got["addr"])); err == nil {
 		t.Fatal("the endpoint still answers after the teardown Dial returned")
+	}
+}
+
+// Each connection through an ssh forward is an ssh of its own, so what a stopped call has
+// left to say needs a new one after its context is over, and the one it had to be there.
+func TestAStoppedCallConnectsAgainThroughAnSSHForward(t *testing.T) {
+	fakeSSHOnPath(t, "exec cat\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	got, _, closeTunnel, verr := Dial(ctx, "bastion", config.Connection{SSH: sshTarget}, tunnelCap(), nil, plugin.SurfaceCLI)
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	defer closeTunnel()
+	answers := func(c net.Conn) error {
+		_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+		if _, err := c.Write([]byte("ping")); err != nil {
+			return err
+		}
+		_, err := io.ReadFull(c, make([]byte, 4))
+		return err
+	}
+	dial := func() net.Conn {
+		c, err := net.Dial("tcp", fmt.Sprint(got["addr"]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+		return c
+	}
+	first := dial()
+	if err := answers(first); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if err := answers(dial()); err != nil {
+		t.Errorf("a connection made once the call was stopped: %v", err)
+	}
+	if err := answers(first); err != nil {
+		t.Errorf("the connection the call had: %v", err)
 	}
 }
 

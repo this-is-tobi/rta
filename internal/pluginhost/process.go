@@ -36,6 +36,8 @@ type process interface {
 	told() string
 	// end ends the process and everything it started.
 	end()
+	// kill is end without asking the plugin first, and without waiting.
+	kill()
 }
 
 // spawned is a process that was given its connection as it was started

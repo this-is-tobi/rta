@@ -8,8 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
@@ -354,6 +357,93 @@ func TestDialFillsFromAForwardThatAnswers(t *testing.T) {
 		t.Fatalf("the address Dial filled in does not answer: %v", err)
 	}
 	_ = conn2.Close()
+}
+
+// isThere reports whether the kubectl that wrote its number in the file at path is still
+// running, and waits for it to be so for as long as within.
+func isThere(t *testing.T, path string, want bool, within time.Duration) bool {
+	t.Helper()
+	for deadline := time.Now().Add(within); ; time.Sleep(10 * time.Millisecond) {
+		pid := 0
+		if raw, err := os.ReadFile(path); err == nil {
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(raw)))
+		}
+		if there := pid > 1 && syscall.Kill(pid, 0) == nil; there == want || time.Now().After(deadline) {
+			return there
+		}
+	}
+}
+
+// standingKubectl is a kubectl that writes its number down and goes on until it is ended,
+// with a forward up if up.
+func standingKubectl(t *testing.T, up bool) (pid string) {
+	t.Helper()
+	pid = filepath.Join(t.TempDir(), "pid")
+	line := ""
+	if up {
+		line = "echo 'Forwarding from 127.0.0.1:1 -> 5432'\n"
+	}
+	fakeKubectl(t, "echo $$ > '"+pid+"'\n"+line+"exec sleep 60\n")
+	return pid
+}
+
+// A call that is stopped may have something to say through its forward yet, that its
+// statement is not waited for any more. So the forward is there until the call returns.
+func TestAForwardOutlastsTheContextOfItsCall(t *testing.T) {
+	pid := standingKubectl(t, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	_, _, closeTunnel, verr := Dial(ctx, "homelab", config.Connection{Kube: kubeCoord}, tunnelCap(), nil, plugin.SurfaceCLI)
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	cancel()
+	if !isThere(t, pid, false, 300*time.Millisecond) {
+		t.Error("the forward went with the context of the call")
+	}
+	closeTunnel()
+	if isThere(t, pid, false, 0) {
+		t.Error("the forward is there after the call has returned")
+	}
+}
+
+// Nobody closes the forward of a call that never returns, and nobody watches it.
+func TestAForwardDoesNotOutlastItsCallForLong(t *testing.T) {
+	t.Cleanup(func(d time.Duration) func() { return func() { lingers = d } }(lingers))
+	lingers = 50 * time.Millisecond
+	pid := standingKubectl(t, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	_, _, closeTunnel, verr := Dial(ctx, "homelab", config.Connection{Kube: kubeCoord}, tunnelCap(), nil, plugin.SurfaceCLI)
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	defer closeTunnel()
+	if !isThere(t, pid, false, 300*time.Millisecond) {
+		t.Fatal("the forward ended by itself")
+	}
+	cancel()
+	if isThere(t, pid, false, 20*time.Second) {
+		t.Error("the forward is there with its call long over")
+	}
+}
+
+// A forward that is not up yet serves nobody, and ends with the call that asked for it.
+func TestAForwardStillComingUpEndsWithTheContext(t *testing.T) {
+	pid := standingKubectl(t, false)
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { isThere(t, pid, true, 20*time.Second); cancel() }()
+	asked := time.Now()
+	_, _, closeTunnel, verr := Dial(ctx, "homelab", config.Connection{Kube: kubeCoord}, tunnelCap(), nil, plugin.SurfaceCLI)
+	defer closeTunnel()
+	// By itself an opening has a minute.
+	if took := time.Since(asked); took > 40*time.Second {
+		t.Errorf("a forward nobody asked for any more was waited for, for %s", took)
+	}
+	if verr == nil || verr.Code != "tunnel.open.timeout" {
+		t.Errorf("the call was told %v", verr)
+	}
+	if isThere(t, pid, false, 0) {
+		t.Error("the kubectl it was waiting for is still there")
+	}
 }
 
 // A connection naming no cluster opens nothing, fills nothing, and still

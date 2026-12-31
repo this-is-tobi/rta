@@ -478,20 +478,21 @@ func TestAJSONNumberIsReadAsTheNumberItSpells(t *testing.T) {
 // The request a surface builds carries the profile in play and the tunnel
 // opened on it, as ResolveRequest's Inputs name them, through everything a
 // handler does to a request on its way down: a Page's section is the same
-// call, on the same connection. A tunnel is never claimed without a
-// profile, and a request nobody stamped carries neither.
+// call, on the same connection, and the tunnel is there until it returns. A
+// tunnel is never claimed without a profile, and a request nobody stamped
+// carries neither.
 func TestARequestCarriesTheProfileItCameThrough(t *testing.T) {
 	c := Capability{ID: "db.status", Inputs: []Field{{Name: "host", Type: String, Config: "host"}}}
 	req := ResolveRequest(c, Inputs{ProfileName: "homelab", Tunnel: TunnelKube,
 		Profile: map[string]any{"host": "127.0.0.1"}}, false, false)
-	if req.Profile() != "homelab" || req.Tunnel() != TunnelKube {
-		t.Errorf("resolved request carries profile %q, tunnel %q", req.Profile(), req.Tunnel())
+	if req.Profile() != "homelab" || req.Tunnel() != TunnelKube || !req.TunnelStays() {
+		t.Errorf("resolved request carries profile %q, tunnel %q that stays: %v", req.Profile(), req.Tunnel(), req.TunnelStays())
 	}
-	if sec := req.With(map[string]any{"detail": false}); sec.Profile() != "homelab" || sec.Tunnel() != TunnelKube {
-		t.Errorf("a section of the call lost its profile: %q, %q", sec.Profile(), sec.Tunnel())
+	if sec := req.With(map[string]any{"detail": false}); sec.Profile() != "homelab" || sec.Tunnel() != TunnelKube || !sec.TunnelStays() {
+		t.Errorf("a section of the call lost its profile: %q, %q that stays: %v", sec.Profile(), sec.Tunnel(), sec.TunnelStays())
 	}
-	if bare := ResolveRequest(c, Inputs{Tunnel: TunnelSSH}, false, false); bare.Profile() != "" || bare.Tunnel() != TunnelNone {
-		t.Errorf("a tunnel with no profile was claimed: %q, %q", bare.Profile(), bare.Tunnel())
+	if bare := ResolveRequest(c, Inputs{Tunnel: TunnelSSH}, false, false); bare.Profile() != "" || bare.Tunnel() != TunnelNone || bare.TunnelStays() {
+		t.Errorf("a tunnel with no profile was claimed: %q, %q that stays: %v", bare.Profile(), bare.Tunnel(), bare.TunnelStays())
 	}
 	if none := NewRequest(nil, false, false); none.Profile() != "" || none.Tunnel() != TunnelNone {
 		t.Errorf("an unstamped request claims profile %q, tunnel %q", none.Profile(), none.Tunnel())

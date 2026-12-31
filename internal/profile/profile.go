@@ -31,8 +31,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/frames"
 	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/registry"
@@ -813,16 +815,33 @@ func Dial(ctx context.Context, name string, conn config.Connection, c plugin.Cap
 	if verr := forwardTLSRefusal(name, conn, c, caller, sf); verr != nil {
 		return nil, plugin.TunnelNone, noop, verr
 	}
-	tun, verr := tunnel.Open(ctx, name, target(conn))
+	life, end := context.WithCancel(context.WithoutCancel(ctx))
+	coming := context.AfterFunc(ctx, end)
+	tun, verr := tunnel.Open(life, name, target(conn))
+	coming()
 	if verr != nil {
+		end()
 		return nil, plugin.TunnelNone, noop, verr
 	}
+	// Read here: nobody waits for what the end of a context starts, a test that changes it included.
+	longest := lingers
+	up := context.AfterFunc(ctx, func() { time.AfterFunc(longest, end) })
 	kind := plugin.TunnelKube
 	if conn.TunnelKey() == "ssh" {
 		kind = plugin.TunnelSSH
 	}
-	return endpointValues(c, tun.Endpoint, conn.TunnelTLS), kind, tun.Close, nil
+	return endpointValues(c, tun.Endpoint, conn.TunnelTLS), kind, func() { up(); tun.Close(); end() }, nil
 }
+
+// lingers is how long a forward is there yet once the context of its call is over, for a
+// call that has not returned by then.
+//
+// The context used to end it, and a call that is stopped has something left to say: to the
+// database, that its statement is not waited for any more, over a connection of its own
+// through the same forward. So it is the call that ends it, by returning, which one served
+// by a plugin does within frames.Grace of being stopped. This is for the call that never
+// does, since nobody watches a forward that nobody closes.
+var lingers = frames.Grace + 250*time.Millisecond
 
 // Problem is one thing wrong with a configured profile.
 //

@@ -336,7 +336,7 @@ func (t *Tunnel) spliceSSH(ctx context.Context, spec sshSpec, conn net.Conn) {
 		t.mu.Unlock()
 		return
 	}
-	out, oerr := cmd.StdoutPipe()
+	stdout, oerr := cmd.StdoutPipe()
 	if oerr != nil {
 		t.mu.Unlock()
 		_ = in.Close()
@@ -347,11 +347,13 @@ func (t *Tunnel) spliceSSH(ctx context.Context, spec sshSpec, conn net.Conn) {
 	// mid-call surfaces as the reset the plugin reports in its own words.
 	cmd.Stderr = io.Discard
 	harden(cmd)
-	if err := cmd.Start(); err != nil {
+	gone, err := out.start(cmd)
+	if err != nil {
 		t.mu.Unlock()
 		// Go's own cleanup handles this branch: os/exec closes both halves
 		// of each pipe when Start fails partway through, in.Close/out.Close
-		// included.
+		// included. A start that is refused is one of an rta that is closing,
+		// which takes the pipes with it.
 		return
 	}
 	// The connection is registered alongside because reaping the process is
@@ -367,8 +369,9 @@ func (t *Tunnel) spliceSSH(ctx context.Context, spec sshSpec, conn net.Conn) {
 		// closes back — the same clean shutdown probeSSH relies on.
 		_ = in.Close()
 	}()
-	_, _ = io.Copy(conn, out)
+	_, _ = io.Copy(conn, stdout)
 	_ = cmd.Wait()
+	gone()
 	t.abandon(cmd)
 }
 

@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/internal/frames"
+	"github.com/this-is-tobi/rta/internal/tunnel"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/wire"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -27,6 +28,15 @@ func (c *Client) call(ctx context.Context, id string, req plugin.Request) (view.
 	if err != nil {
 		return nil, c.liveError(id, req.Surface(), err)
 	}
+	if req.Tunnel() != plugin.TunnelNone {
+		// The plugin itself is what logs in through the forward, and it goes on for a while
+		// after an rta that does not wait for it.
+		done, err := through(p.kill)
+		if err != nil {
+			return nil, c.liveError(id, req.Surface(), err)
+		}
+		defer done()
+	}
 	// **The bound is on what the host receives, not on what it is shown.** A
 	// plugin that answered with 100 MB took the server to 1.68 GB before anything
 	// could look at the size: the answer is held whole as it arrives and again at
@@ -37,6 +47,9 @@ func (c *Client) call(ctx context.Context, id string, req plugin.Request) (view.
 		var over *frames.TooLargeError
 		if errors.As(err, &over) {
 			return nil, plugin.ResultTooLarge(id, over.Size, over.Most)
+		}
+		if req.Tunnel() != plugin.TunnelNone {
+			settle(p, err)
 		}
 		return nil, transportError(ctx, p, id, err)
 	}
@@ -51,6 +64,31 @@ func (c *Client) call(ctx context.Context, id string, req plugin.Request) (view.
 		return nil, failed
 	}
 	return d.withoutKubeconfig(id, req.Surface(), asks, kept, wire.AnswerFromProto(resp)), nil
+}
+
+// through is tunnel.Through, but for a test of what it is told.
+var through = tunnel.Through
+
+// settle waits until the plugin is done with a call through a forward, err being what came of
+// it in place of an answer.
+//
+// **A forward is closed once the call it was opened for has returned.** What stops a
+// statement is said to the database over a connection of its own, through the same
+// forward: closed at once, it took that with it, and the database went on with a statement
+// that nobody waited for any more. A call without one comes back at once, as the plugin
+// needs nothing of rta to finish.
+//
+// An rta that closes ends the call and the connection together, and the call may see either
+// of the two first. The plugin finishes all the same, and its process is over when it has.
+func settle(p process, err error) {
+	until := time.Now().Add(frames.Grace)
+	var stopped *frames.StoppedError
+	if errors.As(err, &stopped) && stopped.Settled(frames.Grace) {
+		return
+	}
+	if !p.alive() {
+		p.gone(time.Until(until))
+	}
 }
 
 // reworded is verr, what the host says in place of err, with the answer err carried
@@ -139,6 +177,9 @@ func callRequest(id string, req plugin.Request) *rtav1.CallRequest {
 		// secret, and nothing else about the profile (Request.Profile).
 		Profile: req.Profile(),
 		Tunnel:  wire.TunnelToProto(req.Tunnel()),
+		// The caller closes the forward once the call has returned, and one that
+		// was stopped returns when the plugin is done with it (settle).
+		TunnelStays: req.TunnelStays(),
 		// What the operator trusted for the server the call reaches, which the
 		// host filled (trusting); never the coordinate that says which server
 		// that is, which stays the host's (Request.Coordinate).

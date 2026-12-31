@@ -23,6 +23,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/stdio"
+	"github.com/this-is-tobi/rta/internal/tunnel"
 )
 
 // version and commit are set by the linker at release time
@@ -255,6 +256,9 @@ func main() {
 	// defer here would leave a plugin subprocess behind on every single
 	// invocation of rta — including the ones that only printed help.
 	host.CloseAll()
+	// After the plugins, which may still have been stopping through a forward what a
+	// call they were in the middle of had begun.
+	tunnel.HangUp()
 	// Last of all, since nothing of rta is left once it is another program.
 	err = app.BecomeProgram(root, err)
 	os.Exit(app.ExitCode(err))

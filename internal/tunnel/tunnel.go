@@ -290,8 +290,8 @@ func openInstrumented(ctx context.Context, name string, t Target) (*Tunnel, *vie
 	// the whole group (reap) — rather than os/exec's default, which is
 	// SIGKILL to the leader alone: that gives kubectl no chance to tell the
 	// API server the forward is over, and leaves a credential helper it
-	// spawned running under nobody. The call whose context this is has
-	// nothing to do with a forward its caller gave up on.
+	// spawned running under nobody. The context is the forward's own once it is
+	// up, and lasts a little longer than the call's (profile.Dial).
 	//
 	// It also records that it ran (killed), before the signal goes: an exit
 	// it caused is the deadline's, and only that record says so without a

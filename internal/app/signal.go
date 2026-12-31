@@ -16,6 +16,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/internal/stdio"
+	"github.com/this-is-tobi/rta/internal/tunnel"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -31,7 +32,8 @@ import (
 // cancelled the context, the command has signalGrace to return on its own, and
 // then rta exits without it, with the status a shell expects of a process a
 // signal stopped — 130 for SIGINT, 143 for SIGTERM — and a coded error in the
-// format asked for. A second signal exits at once.
+// format asked for. A second signal exits at once, but for the half second that a
+// call through a forward may take to be done with it (tunnel.HangUp).
 //
 // Three things are not cut by that exit. A command that stops on its own
 // terms — `mcp serve`, which drains its connections, and the TUI, which hands
@@ -45,9 +47,10 @@ import (
 
 // signalGrace is how long a command has, after a signal cancelled its
 // context, to return on its own. Longer than the slowest cleanup a command
-// does when it does listen — a kube forward's kubectl gets SIGTERM and two
-// seconds to go (procgroup.WaitDelay) — and short enough that the
-// person who pressed ^C is not left wondering whether it registered.
+// does when it does listen — a plugin has two seconds to stop through a forward
+// what its call began (frames.Grace), and the kubectl is asked to end after
+// that — and short enough that the person who pressed ^C is not left wondering
+// whether it registered.
 const signalGrace = 3 * time.Second
 
 // CodeSignal is the error a command stopped by a signal ends with, when rta
@@ -140,16 +143,19 @@ func WatchSignals(parent context.Context) (context.Context, *Interrupts) {
 	ctx, cancel := context.WithCancel(parent)
 	saved := savedTerminal()
 	i := &Interrupts{
-		signals:    make(chan os.Signal, 2),
-		cancel:     cancel,
-		grace:      signalGrace,
-		after:      time.After,
-		patience:   time.Second,
-		owned:      shutdownOwned.Load,
-		lent:       shutdown.TerminalLent,
-		settle:     shutdown.Settle,
-		atExit:     shutdown.Exiting,
-		restore:    func() { stdio.GiveBack(); saved.restore() },
+		signals:  make(chan os.Signal, 2),
+		cancel:   cancel,
+		grace:    signalGrace,
+		after:    time.After,
+		patience: time.Second,
+		owned:    shutdownOwned.Load,
+		lent:     shutdown.TerminalLent,
+		settle:   shutdown.Settle,
+		atExit:   shutdown.Exiting,
+		// With the terminal, the forward of a call that is still out, which stays for a
+		// moment after the call was stopped and has nobody left to close it, and the plugin
+		// that calls through it.
+		restore:    func() { tunnel.HangUp(); stdio.GiveBack(); saved.restore() },
 		exit:       os.Exit,
 		stderr:     os.Stderr,
 		onTTY:      stderrIsTerminal(),

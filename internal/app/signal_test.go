@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,6 +16,8 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/testenv"
+	"github.com/this-is-tobi/rta/internal/tunnel"
 )
 
 // watch is an Interrupts with its signals, its exit and everything it reads
@@ -524,5 +529,42 @@ func TestRunningNestedMarksTheCommandLineUntilItReturns(t *testing.T) {
 	done()
 	if got := nestedLine.Load(); got != nil {
 		t.Errorf("once it has returned, the nested line is %v", got)
+	}
+}
+
+// A second ^C waits for no call, and so for none to close its forward.
+func TestAnExitWithoutTheCommandAsksItsForwardsToEnd(t *testing.T) {
+	// In a process of its own, since one that has come to its exit opens no forward any more.
+	const alone = "RTA_TEST_EXITS_ALONE"
+	if os.Getenv(alone) == "" {
+		self := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+		self.Env = append(os.Environ(), alone+"=1")
+		if said, err := self.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, said)
+		}
+		return
+	}
+	pid := filepath.Join(t.TempDir(), "pid")
+	testenv.ProgramsFirst(t, map[string]string{"kubectl": "echo $$ > '" + pid + "'\necho 'Forwarding from 127.0.0.1:1 -> 5432'\nexec sleep 60\n"})
+	tun, verr := tunnel.Open(context.Background(), "lab", tunnel.Target{Kube: "homelab/databases/svc/postgres:5432"})
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	t.Cleanup(tun.Close)
+	raw, err := os.ReadFile(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kubectl, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, i := WatchSignals(context.Background())
+	defer i.Stop()
+	i.restore()
+	for deadline := time.Now().Add(20 * time.Second); syscall.Kill(kubectl, 0) == nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the forward is still there")
+		}
 	}
 }

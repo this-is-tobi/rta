@@ -597,6 +597,15 @@ message CallRequest {
   // nothing a call carries can widen what it trusts. Empty for a server
   // nothing was trusted for, and ignored by a plugin older than the field.
   repeated bytes trusted = 8;
+  // Whether the forward of `tunnel` stays while a call that was told to stop has
+  // not been answered, which it does for two seconds at most.
+  //
+  // A statement that a database runs goes on without its client, and what stops it
+  // is said over a connection of its own, through the same forward. A host older
+  // than this field closes the forward as it says stop, and what listens on that
+  // port next is anybody's, who would be sent the password. So a plugin connects
+  // again through a forward only where this is set.
+  bool tunnel_stays = 9;
 }
 
 message CallResponse {

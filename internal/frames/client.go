@@ -41,6 +41,41 @@ type FaultError struct{ Text string }
 
 func (e *FaultError) Error() string { return e.Text }
 
+// StoppedError is a call whose context ended before its answer came. The plugin was told
+// to stop, and nothing it still says of the call is kept.
+type StoppedError struct {
+	Err error
+	// answered is where what the plugin says of the call yet is read past, nil when the
+	// plugin is not at it any more, and over is closed with the connection.
+	answered <-chan got
+	over     <-chan struct{}
+}
+
+func (e *StoppedError) Error() string { return e.Err.Error() }
+func (e *StoppedError) Unwrap() error { return e.Err }
+
+// Settled reports whether the plugin is done with the call, waiting for it to be at most as
+// long as within, and no longer than the connection is there. It is for a caller that holds
+// something the plugin may need to stop what the call began.
+func (e *StoppedError) Settled(within time.Duration) bool {
+	if e.answered == nil {
+		return true
+	}
+	select {
+	case <-e.answered:
+		return true
+	case <-e.over:
+	case <-time.After(within):
+	}
+	// It may have come just ahead of the end.
+	select {
+	case <-e.answered:
+		return true
+	default:
+		return false
+	}
+}
+
 // Client is rta's side of the connection to one plugin.
 //
 // One goroutine reads and one writes, for as long as the connection is there, and no
@@ -167,8 +202,11 @@ func roundTrip[A proto.Message](ctx context.Context, c *Client, kind Kind, q pro
 	select {
 	case g = <-call.got:
 	case <-ctx.Done():
-		c.leave(number)
-		return none, ctx.Err()
+		stopped := &StoppedError{Err: ctx.Err(), over: c.over}
+		if c.leave(number) {
+			stopped.answered = call.got
+		}
+		return none, stopped
 	case <-c.over:
 		// An answer that was read before the connection ended is an answer.
 		select {
@@ -220,27 +258,33 @@ func (c *Client) send(q queued) {
 // many is one that hangs in every call, and is better started again.
 const mostLeft = 1000
 
-// leave gives up on a call. One the writer has not come to yet was never made. Any
-// other is cancelled, and its answer expected and read past.
-func (c *Client) leave(number uint32) {
+// leave gives up on a call, and reports whether the plugin may still be at it. One the
+// writer has not come to yet was never made, and one whose answer has begun to come is
+// done with. Any other is cancelled, and its answer expected and read past. The end of the
+// connection says the same to the plugin, which is no more done with the call for that.
+func (c *Client) leave(number uint32) (working bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	call := c.asked[number]
-	if c.err != nil || call == nil {
-		return
+	if call == nil {
+		return false
+	}
+	if c.err != nil {
+		return true
 	}
 	if i := slices.IndexFunc(c.queue, func(q queued) bool { return q.number == number }); i >= 0 {
 		c.queue = slices.Delete(c.queue, i, i+1)
 		delete(c.asked, number)
-		return
+		return false
 	}
 	call.left = true
 	if c.left++; c.left > mostLeft {
 		c.endHeld(&BrokenError{fmt.Sprintf("left %d calls unanswered after it was told to stop", c.left)})
-		return
+		return true
 	}
 	frame, _ := encode(Cancel, number, nil)
 	c.send(queued{number, frame})
+	return true
 }
 
 // drain is how long the reader has, once the plugin takes nothing any more, for what
