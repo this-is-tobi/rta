@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/this-is-tobi/rta/internal/editor"
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/internal/tunnel"
@@ -143,8 +144,9 @@ func WatchSignals(parent context.Context) (context.Context, *Interrupts) {
 	ctx, cancel := context.WithCancel(parent)
 	saved := savedTerminal()
 	i := &Interrupts{
-		signals:  make(chan os.Signal, 2),
-		cancel:   cancel,
+		signals: make(chan os.Signal, 2),
+		// Marked before the context ends: who looks for the one may not have the other.
+		cancel:   func() { shutdown.Ask(); cancel() },
 		grace:    signalGrace,
 		after:    time.After,
 		patience: time.Second,
@@ -152,10 +154,10 @@ func WatchSignals(parent context.Context) (context.Context, *Interrupts) {
 		lent:     shutdown.TerminalLent,
 		settle:   shutdown.Settle,
 		atExit:   shutdown.Exiting,
-		// With the terminal, the forward of a call that is still out, which stays for a
-		// moment after the call was stopped and has nobody left to close it, and the plugin
-		// that calls through it.
-		restore:    func() { tunnel.HangUp(); stdio.GiveBack(); saved.restore() },
+		// With the terminal, the text of an editor that nobody waits for, and the forward of a
+		// call that is still out, which stays for a moment after the call was stopped and has
+		// nobody left to close it, and the plugin that calls through it.
+		restore:    func() { editor.Scrub(); tunnel.HangUp(); stdio.GiveBack(); saved.restore() },
 		exit:       os.Exit,
 		stderr:     os.Stderr,
 		onTTY:      stderrIsTerminal(),

@@ -56,6 +56,8 @@ rta kv copy db-password               # to the clipboard, never displayed
 rta kv edit config-json               # opens $EDITOR, re-encrypts on save
 ```
 
+An editor needs the value in a file. `kv edit` writes it to a folder that only you can enter, in memory on Linux (`/dev/shm`) and under your `$TMPDIR` on macOS, and removes the folder, with every copy the editor left beside the file, as soon as the editor ends. It does so as well when rta is stopped before that, and opens no editor once it was asked to stop.
+
 And for a whole shell environment:
 
 ```bash

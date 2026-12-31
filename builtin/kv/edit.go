@@ -155,25 +155,31 @@ func runEdit(ctx context.Context, req plugin.Request) (view.View, error) {
 	// Held until the directory is gone — released after the removal below,
 	// since a later defer runs first — so a process asked to stop lets the
 	// edit end before it exits rather than leaving the plaintext on disk
-	// (internal/shutdown). A second signal still exits at once.
+	// (internal/shutdown). A second signal still exits at once, and takes the
+	// directory with it (editor.Scrub).
 	defer shutdown.Hold()()
-	dir, err := editor.PrivateDir("rta-kv-")
+	dir, remove, err := editor.PrivateDir("rta-kv-")
 	if err != nil {
 		return nil, view.Errorf("kv.edit.notemp", "making a private directory to edit in: %v", err)
 	}
 	// Whatever happens next — the editor crashing, the store refusing to
 	// save, a panic on the way out — the plaintext and every backup file
 	// beside it go with the directory.
-	defer os.RemoveAll(dir)
+	defer remove()
 
 	path := filepath.Join(dir, editFilename(key, e.Kind))
 	if err := os.WriteFile(path, e.Value, 0o600); err != nil {
 		return nil, view.Errorf("kv.edit.notemp", "writing the value to edit: %v", err)
 	}
-	if err := editor.Run(argv, path); err != nil {
+	if err := editor.Run(argv, path); errors.Is(err, editor.ErrStopped) {
+		return nil, ended("changed")
+	} else if err != nil {
 		return nil, view.Errorf("kv.edit.failed", "%s: %v", argv[0], err).
 			WithHint("nothing was changed — set $EDITOR to something on this machine")
 	}
+	// What was saved is stored, though rta may have been asked to stop while the editor was open
+	// and have waited for it: whoever typed it was there until now.
+	ctx = context.WithoutCancel(ctx)
 	edited, verr := readEdited(path, e.Value)
 	if verr != nil {
 		return nil, verr

@@ -171,3 +171,19 @@ func TestAPromptTakesTheLineAwayOfACommandThatIsRunning(t *testing.T) {
 		})
 	}
 }
+
+func TestAStopIsMarkedUntilItIsTakenBack(t *testing.T) {
+	if Asked() {
+		t.Fatal("asked to stop before anybody asked")
+	}
+	first, second := Ask(), Ask()
+	first()
+	first()
+	if !Asked() {
+		t.Error("taken back while a second one still asks")
+	}
+	second()
+	if Asked() {
+		t.Error("still asked to stop after both were taken back")
+	}
+}

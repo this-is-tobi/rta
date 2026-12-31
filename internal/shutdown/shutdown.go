@@ -21,6 +21,9 @@
 // its answer (internal/stdio's ReadSecret), whose line the exit's report
 // would otherwise run on from.
 //
+// And one word the other way round, to the places that would begin something nobody is
+// there for any more: that the process was asked to stop (Asked).
+//
 // A prompt and a lent terminal take the line of a command that is still running away as
 // well (internal/waitline), since it would be drawn over them.
 //
@@ -131,6 +134,21 @@ func Exiting() {
 		fn()
 	}
 }
+
+var asked atomic.Int32
+
+// Ask marks the process as asked to stop, and returns what takes that back, for a test.
+// It comes before all else that a signal sets off: whoever was too late to be told of the
+// signal, as an editor that is only just being started, is too late for nothing else then.
+func Ask() (takeBack func()) {
+	asked.Add(1)
+	var once sync.Once
+	return func() { once.Do(func() { asked.Add(-1) }) }
+}
+
+// Asked reports whether the process was asked to stop. The context of a command says so as
+// well, to those that have it and look.
+func Asked() bool { return asked.Load() > 0 }
 
 var lent atomic.Int32
 

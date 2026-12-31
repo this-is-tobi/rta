@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -130,11 +131,11 @@ func runConfigEdit(reg *registry.Registry, dryRun bool, name string) (view.View,
 	// beside it: removing the directory removes all of them without knowing what
 	// any particular editor calls them.
 	defer shutdown.Hold()()
-	dir, err := os.MkdirTemp("", "rta-config-")
+	dir, remove, err := editor.PrivateDir("rta-config-")
 	if err != nil {
 		return nil, view.Errorf("core.config.edit.notemp", "making a private directory to edit in: %v", err)
 	}
-	defer os.RemoveAll(dir)
+	defer remove()
 	path := filepath.Join(dir, "config.yaml")
 	if name != "" {
 		// Beside a schema one directory up, which is where the header of a
@@ -151,7 +152,9 @@ func runConfigEdit(reg *registry.Registry, dryRun bool, name string) (view.View,
 		if err := atomicfile.Write(path, []byte(note+string(body)), 0o600); err != nil {
 			return nil, view.Errorf("core.config.edit.notemp", "writing the file to edit: %v", err)
 		}
-		if err := editor.Run(argv, path); err != nil {
+		if err := editor.Run(argv, path); errors.Is(err, editor.ErrStopped) {
+			return nil, view.Errorf("core.config.edit.cancelled", "%s was not changed: %v", target, err)
+		} else if err != nil {
 			return nil, view.Errorf("core.config.edit.failed", "%s: %v", argv[0], err).
 				WithHint("nothing was changed — set $EDITOR to something on this machine")
 		}

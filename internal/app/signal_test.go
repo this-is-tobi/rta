@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/editor"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/internal/tunnel"
 )
@@ -532,8 +535,9 @@ func TestRunningNestedMarksTheCommandLineUntilItReturns(t *testing.T) {
 	}
 }
 
-// A second ^C waits for no call, and so for none to close its forward.
-func TestAnExitWithoutTheCommandAsksItsForwardsToEnd(t *testing.T) {
+// A second ^C waits for no call, and so for none to close its forward, nor for an editor. What
+// looks for a stop before it begins something has seen the first one by then.
+func TestAnExitWithoutTheCommandLeavesNothingBehind(t *testing.T) {
 	// In a process of its own, since one that has come to its exit opens no forward any more.
 	const alone = "RTA_TEST_EXITS_ALONE"
 	if os.Getenv(alone) == "" {
@@ -559,9 +563,20 @@ func TestAnExitWithoutTheCommandAsksItsForwardsToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	dir, _, err := editor.PrivateDir("rta-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, i := WatchSignals(context.Background())
 	defer i.Stop()
+	i.cancel()
+	if !shutdown.Asked() {
+		t.Error("the stop is not there to be seen")
+	}
 	i.restore()
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the text is still there: %v", err)
+	}
 	for deadline := time.Now().Add(20 * time.Second); syscall.Kill(kubectl, 0) == nil; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the forward is still there")
