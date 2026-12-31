@@ -42,7 +42,7 @@ var (
 func Plugin() plugin.Plugin {
 	return plugin.Plugin{
 		Name:    "net",
-		Summary: "Network diagnostics: ping, DNS, domains, ports, hosts file",
+		Summary: "Network diagnostics: ping, DNS, domains, ports, traffic, hosts file",
 		Renamed: map[string]string{"dns.server": "dns.resolver"},
 		Capabilities: []plugin.Capability{
 			{
@@ -108,6 +108,45 @@ func Plugin() plugin.Plugin {
 						Help: "only this protocol (tcp covers tcp6, udp covers udp6)"},
 				},
 				Run: runListen,
+			},
+			{
+				ID:       "net.traffic",
+				Title:    "Traffic",
+				Summary:  "Which programs of this machine are talking, to whom, and how much",
+				Keywords: []string{"bandwidth", "connections", "netstat", "nettop", "iftop", "nethogs"},
+				Safety:   plugin.Read,
+				// Whom a machine talks to is what its owner reads and where they work, and it is
+				// the first thing to know for whoever has talked an agent into looking around.
+				HumanOnly:    true,
+				HostSpecific: true,
+				Idempotent:   true,
+				// It takes its seconds, and on macOS a program that reads every socket twice.
+				NoPreview: true,
+				Refresh:   trafficRefresh,
+				Description: "Reads the counters the system keeps of each connection twice, `seconds` apart, and " +
+					"ranks the programs and their connections by what went over them in between, then by all they " +
+					"have carried. No packet is looked at, so what was said is not seen, and it takes no root. The " +
+					"loopback is left out. A connection to a port this machine listens on was opened there, by the " +
+					"other side.\n\n" +
+					"With `program`, a part of its name or its pid, only that program and all of its connections. " +
+					"`names` asks your resolver for the name of each address, which tells it whom you talk to.\n\n" +
+					"macOS tells of every account's programs, UDP and QUIC included. Linux counts TCP alone, so " +
+					"a UDP peer is listed as not counted, and names only your own programs: the others are listed " +
+					"by their account, and by name as root.",
+				Inputs: []plugin.Field{
+					{Name: "program", Type: plugin.String, Positional: true, Help: "only programs with this in their name, or this pid"},
+					{Name: "seconds", Type: plugin.Int, Config: "traffic.seconds", Default: 2, Min: 1, Max: 60, Help: "how long to measure"},
+					{Name: "limit", Type: plugin.Int, Config: "traffic.limit", Default: 15, Min: 0, Max: 1000,
+						Help: "connections to list when no program is named, 0 for all"},
+					{Name: "names", Type: plugin.Bool, Help: "look up the name of each address"},
+				},
+				Actions: []plugin.Action{
+					{Key: "enter", Label: "connections", Target: "net.traffic", Source: plugin.ActionRow, Section: "programs", Bare: true},
+					{Key: "enter", Label: "whose address", Target: "net.dns", Source: plugin.ActionRow, Section: "connections", Bare: true,
+						Seed: map[string]string{"name": "peer"}},
+				},
+				Toggles: []plugin.Toggle{{Key: "N", Label: "names", Input: "names"}},
+				Run:     runTraffic,
 			},
 			{
 				ID:         "net.ping",

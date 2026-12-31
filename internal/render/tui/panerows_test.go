@@ -342,6 +342,7 @@ func TestOnlyTheRowsOfAWholeTableFillAPane(t *testing.T) {
 		"agent.log": true, "agent.session.list": true, "eol.products": true, "git.log": true,
 		"gitignore.list": true, "image.tags": true, "sys.ps": true,
 		"agent.session.show": false, "fs.tree": false, "fs.usage": false, "git.blame": false,
+		"net.traffic": false,
 	}
 	reg := realRegistry(t)
 	for _, c := range reg.Capabilities() {
