@@ -77,6 +77,9 @@ type notGraded struct {
 // that could not run, counted n times: the overall line says "57 checks could
 // not run" and not "1". An image the operator excluded is in neither number: it
 // is counted apart, in a row that grades nothing, and listed with the rest.
+//
+// The numbers are in what a row says and not in the name of its check, which is the
+// same from one run to the next (gradeImages).
 func reportNotGraded(r *findings.Report, ungraded []notGraded, total int, clusterWide bool) []view.Section {
 	if len(ungraded) == 0 {
 		return nil
@@ -90,9 +93,9 @@ func reportNotGraded(r *findings.Report, ungraded []notGraded, total int, cluste
 	}
 	excluded := len(ungraded) - len(could)
 	if len(could) > 0 {
-		r.AddUncheckedN(grpKubeEOLImages,
-			fmt.Sprintf("images not graded (%d of %d)", len(could), total-excluded),
-			tallyUngraded(could)+" — the detail page lists each", refUnmaintained, len(could))
+		r.AddUncheckedN(grpKubeEOLImages, "images not graded",
+			fmt.Sprintf("%d of %d: %s — the detail page lists each", len(could), total-excluded, tallyUngraded(could)),
+			refUnmaintained, len(could))
 		// Of those, the ones that were asked about and got no answer: the others
 		// are what this audit cannot grade on any day.
 		for _, n := range could {
@@ -102,19 +105,15 @@ func reportNotGraded(r *findings.Report, ungraded []notGraded, total int, cluste
 		}
 	}
 	if excluded > 0 {
-		r.Add(grpKubeEOLImages, fmt.Sprintf("images excluded (%d)", excluded), findings.Info,
-			"left out by the images setting — the detail page lists each", refUnmaintained)
+		r.Add(grpKubeEOLImages, "images excluded", findings.Info,
+			fmt.Sprintf("%d left out by the images setting — the detail page lists each", excluded), refUnmaintained)
 	}
 
 	t := view.Table{Columns: []view.Column{
 		{Name: "Image"}, {Name: "Where"}, {Name: "Reason"}, {Name: "Next Step"},
 	}}
 	for _, n := range ungraded {
-		where := findings.Plural(n.use.pods, "pod")
-		if clusterWide {
-			where += " in " + findings.Plural(len(n.use.namespaces), "namespace")
-		}
-		t.Rows = append(t.Rows, []string{plugin.ListedName(n.use.shown()), where, n.reason.code, n.next})
+		t.Rows = append(t.Rows, []string{plugin.ListedName(n.use.shown()), n.use.where(clusterWide), n.reason.code, n.next})
 	}
 	t.Total = len(t.Rows)
 	return []view.Section{{ID: "not-graded", Title: "not graded", View: t}}
@@ -150,15 +149,18 @@ func tallyUngraded(ungraded []notGraded) string {
 // shown is the reference as the table's Image column spells it: the repository
 // without its registry, the tag if it has one, and a marker where the bytes are
 // pinned by digest.
-func (u *imageUse) shown() string {
-	s := u.repo
-	if u.tag != "" {
-		s += ":" + u.tag
+func (u *imageUse) shown() string { return imageAs(u.repo, u.tag, u.digest) }
+
+// imageAs is a reference to an image by its repository, its tag if it has one,
+// and the marker of one pinned by digest.
+func imageAs(repository, tag string, digest bool) string {
+	if tag != "" {
+		repository += ":" + tag
 	}
-	if u.digest {
-		s += "@digest"
+	if digest {
+		repository += "@digest"
 	}
-	return s
+	return repository
 }
 
 // untracked says why an image whose name is not a catalogue product has no

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/builtin/internal/eolapi"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -93,11 +94,12 @@ type nodeVersionItem struct {
 }
 
 type imageCtn struct {
+	Name  string `json:"name"`
 	Image string `json:"image"`
 }
 
 type podImageItem struct {
-	Metadata meta `json:"metadata"`
+	Metadata podMeta `json:"metadata"`
 	Spec     struct {
 		Containers          []imageCtn `json:"containers"`
 		InitContainers      []imageCtn `json:"initContainers"`
@@ -178,7 +180,7 @@ func runKubeEOLAt(ctx context.Context, req plugin.Request, base string) (view.Vi
 	if verr != nil {
 		return nil, verr
 	}
-	extra := reportNotGraded(r, ungraded, len(running), ns == "")
+	extra := append(reportNotGraded(r, ungraded, len(running), ns == ""), workloadTable(running)...)
 
 	return r.Answer(finishKube(ctx, req, r, kubeGroupOrder5, sc, extra...), "audit.kube.eol.incomplete")
 }
@@ -322,7 +324,8 @@ func (g *grader) kubernetes() (*eolapi.Product, *view.Error) {
 }
 
 // gradeKubelets groups nodes by kubelet version — a fleet at one version is
-// one row, not one per node — and names the nodes in the detail.
+// one row, not one per node — and names the nodes beside it. How many they are
+// is no part of the check, for the reason gradeImages has.
 func (g *grader) gradeKubelets(r *findings.Report, nodes []nodeVersionItem) *view.Error {
 	byVersion := map[string][]string{}
 	for _, n := range nodes {
@@ -342,19 +345,17 @@ func (g *grader) gradeKubelets(r *findings.Report, nodes []nodeVersionItem) *vie
 		for i, n := range names {
 			names[i] = plugin.ListedName(n)
 		}
-		check := fmt.Sprintf("kubelets at %s (%s)", plugin.ListedName(v), findings.Plural(len(names), "node"))
-		if v == "" {
-			check = fmt.Sprintf("kubelets reporting no version (%s)", findings.Plural(len(names), "node"))
-			r.AddUnchecked(grpKubeEOLCluster, check, "nodes: "+strings.Join(names, ", "), refUnmaintained)
-			continue
+		check := "kubelets at " + plugin.ListedName(v)
+		switch {
+		case v == "":
+			r.AddUnchecked(grpKubeEOLCluster, "kubelets reporting no version", "there is nothing to grade", refUnmaintained)
+		case p == nil:
+			r.AddUnchecked(grpKubeEOLCluster, check, noKubernetesPage, refUnmaintained)
+		default:
+			status, detail := g.grade(p, releaseOf(v))
+			r.AddLinked(grpKubeEOLCluster, check, status, detail, refUnmaintained, productPage(p))
 		}
-		if p == nil {
-			r.AddUnchecked(grpKubeEOLCluster, check, noKubernetesPage+" — nodes: "+strings.Join(names, ", "), refUnmaintained)
-			continue
-		}
-		status, detail := g.grade(p, releaseOf(v))
-		r.AddLinked(grpKubeEOLCluster, check, status, detail+" — nodes: "+strings.Join(names, ", "),
-			refUnmaintained, productPage(p))
+		r.FoundIn(strings.Join(names, ", "))
 	}
 	return nil
 }
@@ -369,8 +370,9 @@ type imageUse struct {
 	fulls      []string
 	tag        string
 	digest     bool
-	pods       int
-	namespaces map[string]bool
+	places     []*usedIn
+	// status is the verdict on it, in the words of the report's Status column.
+	status string
 }
 
 // collectImages folds every container of every pod — init and ephemeral
@@ -384,9 +386,9 @@ type imageUse struct {
 func collectImages(pods []podImageItem) []*imageUse {
 	byRef := map[string]*imageUse{}
 	for _, p := range pods {
-		seenInPod := map[string]bool{}
-		all := append(append(append([]imageCtn{}, p.Spec.Containers...), p.Spec.InitContainers...), p.Spec.EphemeralContainers...)
-		for _, c := range all {
+		workload := p.Metadata.workload()
+		counted := map[*usedIn]bool{}
+		for _, c := range p.everyContainer() {
 			full, repo, tag, digest := splitImage(c.Image)
 			if repo == "" {
 				continue
@@ -397,23 +399,27 @@ func collectImages(pods []podImageItem) []*imageUse {
 			}
 			u, ok := byRef[key]
 			if !ok {
-				u = &imageUse{repo: repo, name: repo[strings.LastIndex(repo, "/")+1:], tag: tag, digest: digest,
-					namespaces: map[string]bool{}}
+				u = &imageUse{repo: repo, name: repo[strings.LastIndex(repo, "/")+1:], tag: tag, digest: digest}
 				byRef[key] = u
 			}
 			if !slices.Contains(u.fulls, full) {
 				u.fulls = append(u.fulls, full)
 			}
-			if !seenInPod[key] {
-				seenInPod[key] = true
-				u.pods++
+			at := u.at(p.Metadata.Namespace, workload, imageAs(full, tag, digest))
+			if !slices.Contains(at.containers, c.Name) {
+				at.containers = append(at.containers, c.Name)
 			}
-			u.namespaces[p.Metadata.Namespace] = true
+			// Once for the pod, however many of its containers run the image.
+			if !counted[at] {
+				counted[at] = true
+				at.pods++
+			}
 		}
 	}
 	out := make([]*imageUse, 0, len(byRef))
 	for _, u := range byRef {
 		sort.Strings(u.fulls)
+		inorder.By(u.places, comparePlaces)
 		out = append(out, u)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -428,9 +434,19 @@ func collectImages(pods []podImageItem) []*imageUse {
 // gradeImages adds a row for each image it can give a verdict on and returns
 // the ones it cannot, each with the reason: the caller counts them in one row
 // and lists them on the detail page (reportNotGraded).
+//
+// **The check is the image, and nothing of how many pods run it.** A check is
+// what a finding goes by from one run to the next: a code host keeps an alert
+// under it (render/sarif), and a script picks a row by it. It read
+// `image redis:6.2.1 (3 pods in 2 namespaces)`, so a Deployment scaled up by
+// one was a new alert, and the one somebody had dismissed came back as another.
 func (g *grader) gradeImages(r *findings.Report, images []*imageUse, clusterWide bool) ([]notGraded, *view.Error) {
 	var ungraded []notGraded
 	skip := func(u *imageUse, reason ungradedReason, next string) {
+		u.status = findings.Unchecked
+		if reason == reasonExcluded {
+			u.status = findings.Info
+		}
 		ungraded = append(ungraded, notGraded{use: u, reason: reason, next: next})
 	}
 	for _, u := range images {
@@ -482,17 +498,11 @@ func (g *grader) gradeImages(r *findings.Report, images []*imageUse, clusterWide
 				skip(u, reasonNoCycle, noCycle(p, version))
 				continue
 			}
-			ref := u.repo
-			if u.tag != "" {
-				ref += ":" + u.tag
-			}
-			check := "image " + plugin.ListedName(ref)
-			where := findings.Plural(u.pods, "pod")
-			if clusterWide {
-				where += " in " + findings.Plural(len(u.namespaces), "namespace")
-			}
 			status, detail := g.grade(p, version)
-			r.AddLinked(grpKubeEOLImages, check+" ("+where+")", status, detail, refUnmaintained, productPage(p))
+			u.status = status
+			r.AddLinked(grpKubeEOLImages, "image "+plugin.ListedName(imageAs(u.repo, u.tag, false)), status, detail,
+				refUnmaintained, productPage(p))
+			r.FoundIn(u.where(clusterWide))
 		}
 	}
 	return ungraded, nil
