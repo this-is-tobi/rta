@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/this-is-tobi/rta/internal/registry"
@@ -113,20 +112,20 @@ func TestAnEmptyFailureFromAPluginIsNamedForWhatItIs(t *testing.T) {
 
 // answering is a plugin process that gives every call one answer.
 type answering struct {
-	rtav1.PluginServiceClient
+	stubbed
 	resp *rtav1.CallResponse
 }
 
-func (a answering) Call(context.Context, *rtav1.CallRequest, ...grpc.CallOption) (*rtav1.CallResponse, error) {
+func (a answering) Call(context.Context, *rtav1.CallRequest, int) (*rtav1.CallResponse, error) {
 	return a.resp, nil
 }
 
 // registered is capability demo.thing.show as a surface gets it: declared by a
 // plugin whose process is stub, wired by attach, and read back off the registry.
-func registered(t *testing.T, stub rtav1.PluginServiceClient) plugin.Capability {
+func registered(t *testing.T, stub process) plugin.Capability {
 	t.Helper()
 	dst := plugin.Capability{ID: "demo.thing.show", Summary: "show it", Safety: plugin.Read}
-	(&Client{stub: stub}).attach(&dst, &rtav1.Capability{})
+	(&Client{proc: stub}).attach(&dst, &rtav1.Capability{})
 	reg := registry.New()
 	if err := reg.RegisterFrom(plugin.Plugin{Name: "demo", Summary: "d", Capabilities: []plugin.Capability{dst}},
 		registry.Origin{Path: "/demo", Digest: strings.Repeat("d", 64)}); err != nil {

@@ -61,8 +61,8 @@ const cacheEntries = 128
 // something with less trust than the operator can write, and an entry that
 // never ended — a link to /dev/zero — kept every rta reading until memory ran
 // out (atomicfile.ReadCapped). A plugin whose declaration is larger is refused
-// when it is asked for it (mostUnasked).
-const maxCacheEntry = sha256.Size + mostUnasked
+// when it is asked for it (mostDeclared).
+const maxCacheEntry = sha256.Size + mostDeclared
 
 // cacheName is what cachePath makes of a digest, which is all pruneCache removes.
 var cacheName = regexp.MustCompile(`^[0-9a-f]{64}\.pb$`)

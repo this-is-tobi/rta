@@ -1502,6 +1502,11 @@ func TestPluginDevPassesALaunchRefusalOnAsItself(t *testing.T) {
 		t.Skip("compiles a binary")
 	}
 	src := devModule(t)
+	// One on an SDK from before rta handed a plugin its connection, by what it says.
+	if err := os.WriteFile(filepath.Join(src, "main.go"), []byte("package main\n\nimport \"os\"\n\nfunc main() {\n"+
+		"\tprintln(\"This binary is a plugin. These are not meant to be executed directly.\")\n\tos.Exit(1)\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	// Too long for any socket's path, and there, so that the build, which
 	// makes its own directory in TMPDIR, gets as far as the launch.
 	long := filepath.Join(t.TempDir(), strings.Repeat("d", 110))

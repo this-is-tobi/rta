@@ -435,14 +435,20 @@ func carve(root string, off []string) []string {
 	return out
 }
 
+// needsTemp reports whether this launch is given a temporary directory of its own,
+// which is what confineLaunch does with one: a strict one is.
+func needsTemp(cmd *exec.Cmd, d DenySet) bool {
+	return d.Strict && len(cmd.Args) >= 2 && cmd.Args[1] == ConfineCommand
+}
+
 // confineLaunch gives a strict launch the one temporary directory it may use:
-// the one made for it (socketDir), where its socket goes and which teardown
-// removes, named on the policy and as its TMPDIR. Not TMPDIR itself, which is
+// the one made for it (tempDir), which goes with the process, named on the policy
+// and as its TMPDIR. Not TMPDIR itself, which is
 // everybody's: on a machine with no home directory rta's own state is kept in
 // a private directory under it (paths.Data), and a rule beneath TMPDIR would
 // hand that over with everything else there.
 func confineLaunch(cmd *exec.Cmd, d DenySet, dir string) {
-	if !d.Strict || len(cmd.Args) < 2 || cmd.Args[1] != ConfineCommand {
+	if !needsTemp(cmd, d) {
 		return
 	}
 	cmd.Args = slices.Insert(cmd.Args, 2, "--rw", dir)

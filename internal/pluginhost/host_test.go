@@ -20,8 +20,8 @@ import (
 //
 // A real binary, launched through the real spawn path, is the only test worth
 // writing here. Everything this package does that could break — the sandbox
-// wrapper, the environment allowlist, mTLS negotiation, the handshake, the
-// descriptor handling — happens between fork and the first RPC, and a fake
+// wrapper, the environment allowlist, the descriptor handling — happens between
+// fork and the first answer, and a fake
 // that skips the fork skips all of it. It also makes the test the same thing
 // the M2 acceptance gate measures: build a plugin, put it somewhere, use it.
 var (
@@ -108,7 +108,7 @@ func TestAPluginProcessLooksLikeABuiltIn(t *testing.T) {
 
 // A capability's own failure is not a transport failure, and the distinction
 // has to survive the process boundary: the code and the hint are what every
-// surface renders, and a gRPC status carries neither.
+// surface renders, and a fault of the connection carries neither.
 func TestAPluginErrorCrossesWithItsCodeAndHint(t *testing.T) {
 	_, c := open(t)
 	var greet plugin.Capability
@@ -187,12 +187,12 @@ func TestTheSameBinaryIsNotLaunchedTwice(t *testing.T) {
 	if _, err := greetWith(t, first, "one"); err != nil {
 		t.Fatal(err)
 	}
-	pid := first.cmd.Process.Pid
+	pid := commandOf(first).Process.Pid
 	if _, err := greetWith(t, second, "two"); err != nil {
 		t.Fatal(err)
 	}
-	if second.cmd.Process.Pid != pid {
-		t.Errorf("pids differ: %d and %d", pid, second.cmd.Process.Pid)
+	if commandOf(second).Process.Pid != pid {
+		t.Errorf("pids differ: %d and %d", pid, commandOf(second).Process.Pid)
 	}
 }
 
@@ -221,14 +221,8 @@ func TestADeadProcessIsReplacedOnTheNextOpen(t *testing.T) {
 	if _, err := greetWith(t, first, "x"); err != nil {
 		t.Fatal(err)
 	}
-	firstPid := first.cmd.Process.Pid
+	firstPid := commandOf(first).Process.Pid
 	first.Close()
-	// Kill is asynchronous in go-plugin; wait for it to be observable rather
-	// than sleeping a guessed interval.
-	deadline := time.Now().Add(5 * time.Second)
-	for !first.client.Exited() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
 
 	second, err := h.Open(context.Background(), hello(t))
 	if err != nil {
@@ -237,7 +231,7 @@ func TestADeadProcessIsReplacedOnTheNextOpen(t *testing.T) {
 	if _, err := greetWith(t, second, "y"); err != nil {
 		t.Fatalf("calling after a kill: %v", err)
 	}
-	if second.cmd.Process.Pid == firstPid {
+	if commandOf(second).Process.Pid == firstPid {
 		t.Error("the dead process was handed back")
 	}
 }
@@ -300,15 +294,13 @@ func TestIdentityIsContentAddressed(t *testing.T) {
 // launched, and not all of it is a plugin. Two shapes have to stay bounded,
 // because both are paid on every rta invocation:
 //
-//   - a binary that prints something that is not a handshake
-//   - a binary that prints nothing at all
+//   - a binary that says something and is no plugin
+//   - a binary that says nothing at all
 //
-// The second is the one that cost five minutes. go-plugin's StartTimeout
-// defaults to one minute, and its Kill then blocks on clientWaitGroup.Wait(),
-// which waits on the goroutines reading the child's stdout and stderr — pipes
-// a grandchild holds open long after runner.Kill has signalled the direct
-// child. A plugin whose entire body was `sleep 300` hung rta for the whole
-// three hundred seconds with the reap that would free it one line further on.
+// The second is the one that cost five minutes: its output is a pipe that a
+// grandchild holds open long after the direct child was killed, and a wait for
+// that pipe to end hung rta for the whole three hundred seconds of a plugin
+// whose entire body was `sleep 300`.
 func TestABinaryThatIsNotAPluginFailsQuickly(t *testing.T) {
 	giveUpAfter(t, time.Second)
 	for _, tc := range []struct{ name, script string }{
@@ -332,11 +324,9 @@ func TestABinaryThatIsNotAPluginFailsQuickly(t *testing.T) {
 				h.CloseAll()
 				t.Fatal("a script was accepted as a plugin")
 			}
-			// Derived from the handshake bound rather than hardcoded against
+			// Derived from the bound on a start rather than hardcoded against
 			// it, so the two cannot drift — a race build raises that bound
-			// (slow.go) and this has to move with it. Still far under
-			// the minute go-plugin would otherwise spend, which is the whole
-			// point of the test.
+			// (slow.go) and this has to move with it.
 			slack := startTimeout + 15*time.Second
 			if opened > slack {
 				t.Errorf("Open took %s; every rta invocation pays this", opened)
@@ -356,7 +346,7 @@ func TestABinaryThatIsNotAPluginFailsQuickly(t *testing.T) {
 // (slow.go), because a real plugin built with -race can be that slow to
 // start on a loaded machine; a script that sleeps is not one, and each such
 // test paid the whole bound, a minute of the suite between three of them.
-// Nothing here is about how long a handshake may take: the tests that are
+// Nothing here is about how long a start may take: the tests that are
 // keep the bound the build chose. A test whose script has something to do
 // before it is given up on leaves it the time for a first run (slow.go).
 func giveUpAfter(t *testing.T, bound time.Duration) {
@@ -417,16 +407,12 @@ func TestACrashedPluginIsRestartedForTheNextCall(t *testing.T) {
 	if _, err := greet.Run(context.Background(), req); err != nil {
 		t.Fatalf("the first call failed: %v", err)
 	}
-	firstPid := c.cmd.Process.Pid
+	firstPid := commandOf(c).Process.Pid
 
 	// Kill the process out from under the registered handler, the way a
 	// crashing plugin would.
-	reap(c.cmd)
-	deadline := time.Now().Add(5 * time.Second)
-	for !c.client.Exited() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !c.client.Exited() {
+	reap(commandOf(c))
+	if !c.proc.gone(5 * time.Second) {
 		t.Fatal("could not kill the plugin, so this test proves nothing")
 	}
 
@@ -438,7 +424,7 @@ func TestACrashedPluginIsRestartedForTheNextCall(t *testing.T) {
 	if text, _ := v.(view.Text); text.Body != "Hello, again!" {
 		t.Errorf("body = %q", text.Body)
 	}
-	if c.cmd.Process.Pid == firstPid {
+	if commandOf(c).Process.Pid == firstPid {
 		t.Error("the pid did not change, so nothing was actually restarted")
 	}
 }
@@ -463,7 +449,7 @@ func TestAForcedExitEndsThePluginsOfEveryHost(t *testing.T) {
 	resume := shutdown.Settle()
 	shutdown.Exiting()
 	c.mu.Lock()
-	ended := c.client.Exited()
+	ended := !c.proc.alive()
 	c.mu.Unlock()
 	resume()
 	if !ended {
@@ -492,7 +478,7 @@ func TestNoRestartStartsOnceAForcedExitHasBegun(t *testing.T) {
 	}()
 	time.Sleep(time.Second)
 	c.mu.Lock()
-	started := c.client != nil && !c.client.Exited()
+	started := c.proc != nil && c.proc.alive()
 	c.mu.Unlock()
 	resume()
 	<-restarted
@@ -533,11 +519,8 @@ func TestAChangedBinaryIsNotSilentlyRestarted(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reap(c.cmd)
-	deadline := time.Now().Add(5 * time.Second)
-	for !c.client.Exited() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	reap(commandOf(c))
+	c.proc.gone(5 * time.Second)
 	// Swap the binary for different bytes before the next call.
 	if err := os.WriteFile(path, append(data, '\n'), 0o755); err != nil {
 		t.Fatal(err)
@@ -555,16 +538,15 @@ func TestAChangedBinaryIsNotSilentlyRestarted(t *testing.T) {
 
 // Shutting down while a call is restarting the process must be safe.
 //
-// live() replaces c.client, c.stub, c.cmd and c.words in place — that is
-// what lets a restarted plugin keep serving handlers registered against the
-// dead one — and Close read three of those without holding the lock that
-// guards them. Host.cached and Host.Open read c.client under h.mu, which is a
-// different lock, and a different lock is no lock.
+// live() replaces c.proc in place — that is what lets a restarted plugin keep
+// serving handlers registered against the dead one — and Close once read it
+// without holding the lock that guards it. Host.cached and Host.Open read it under
+// h.mu, which is a different lock, and a different lock is no lock.
 //
 // The race detector never caught it, here or in two targeted probes, which is
 // worth saying plainly: -race reports races it observes, and an unsynchronised
 // read that happens not to interleave during a test run is still undefined
-// behaviour. The fix is structural — every read of those fields now happens
+// behaviour. The fix is structural — every read of that field now happens
 // under c.mu — and this test exercises the interleaving rather than claiming
 // to prove its absence.
 func TestShutdownDuringRestartIsSafe(t *testing.T) {
@@ -600,25 +582,16 @@ func TestShutdownDuringRestartIsSafe(t *testing.T) {
 	}
 }
 
-// Restarting a plugin used to leak the process it replaced.
+// Restarting a plugin used to leak what was left of the one it replaced.
 //
-// live() swaps four fields in place — that is what lets a restarted plugin
-// keep serving handlers registered against the dead one — and it dropped the
-// old *goplugin.Client without killing it, so nothing ever closed that
-// client's gRPC ClientConn. The connection outlives the process it was
-// dialled to, and gRPC keeps its callback serializers, its HTTP/2 transport
-// and yamux's session goroutine alive around it.
+// live() swaps the process in place — that is what lets a restarted plugin keep
+// serving handlers registered against the dead one — and it once dropped the old
+// one without ending it, so nothing closed the connection, which outlives the
+// process it led to with the goroutines that serve it.
 //
-// Measured before the fix: four goroutines per restart, none of them ever
-// collected. On the CLI that is invisible because the process exits. In `rta
-// mcp serve`, which is long-lived and is the whole reason live() exists, a
-// crash-looping plugin accumulates them for as long as the server runs.
-//
-// Counting goroutines rather than asserting on internals because the leak is
-// only observable as goroutines: rta passes Cmd rather than RunnerFunc, so
-// go-plugin never allocates the socket directory Kill would have removed, and
-// the process itself is already dead by the time live() runs. The thing that
-// survives is the connection.
+// On the CLI that is invisible because the process exits. In `rta mcp serve`,
+// which is long-lived and is the whole reason live() exists, a crash-looping
+// plugin accumulates them for as long as the server runs.
 func TestRestartingAPluginDoesNotLeakTheOneItReplaced(t *testing.T) {
 	h := New()
 	t.Cleanup(h.CloseAll)
@@ -641,8 +614,7 @@ func TestRestartingAPluginDoesNotLeakTheOneItReplaced(t *testing.T) {
 		t.Fatalf("the first call failed: %v", err)
 	}
 
-	// gRPC tears down asynchronously, so a count taken immediately measures
-	// scheduling rather than leakage.
+	// A count taken immediately measures scheduling rather than leakage.
 	settle := func() {
 		for range 5 {
 			runtime.GC()
@@ -654,8 +626,8 @@ func TestRestartingAPluginDoesNotLeakTheOneItReplaced(t *testing.T) {
 
 	const restarts = 8
 	for range restarts {
-		_ = c.cmd.Process.Kill()
-		_, _ = c.cmd.Process.Wait()
+		_ = commandOf(c).Process.Kill()
+		c.proc.gone(5 * time.Second)
 		// The failed call is not retried by design, so the next one is what
 		// gets the live process.
 		for call() != nil {
@@ -664,9 +636,8 @@ func TestRestartingAPluginDoesNotLeakTheOneItReplaced(t *testing.T) {
 	}
 	settle()
 
-	// A generous bound: the leak was four per restart, so eight restarts left
-	// thirty-two behind, and the fix leaves none. Anything under one per
-	// restart is scheduling noise rather than a connection nobody closed.
+	// Each connection has two goroutines, so one never closed is two per restart.
+	// Anything under one per restart is scheduling noise.
 	if grew := runtime.NumGoroutine() - before; grew > restarts {
 		t.Errorf("%d goroutines survived %d restarts (%.1f per restart) — "+
 			"the replaced client's connection is not being closed", grew, restarts, float64(grew)/restarts)

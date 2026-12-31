@@ -9,36 +9,25 @@ import (
 	"github.com/this-is-tobi/rta/pkg/format"
 )
 
-// What a plugin says, and where it goes.
+// What a plugin says on its stdout and stderr, and where it goes.
 //
-// go-plugin reads a plugin's stderr a line at a time and logs what it reads
-// as an error through the hclog logger a launch hands it — one beginning
-// [ERROR], a panic and the trace after it, an hclog entry at error — with its
-// own word on the process, "plugin process exited" and the status. That
-// logger wrote to rta's standard error, so every trusted plugin that failed
-// to start put a raw JSON line on the operator's terminal, before every
-// command, beside rta's own line about the same failure; a panic put its
-// whole trace there, a line of JSON at a time, in the middle of whatever the
-// command drew, the TUI's screen among them.
+// Nothing of it is written anywhere. Passed on, every trusted plugin that failed to
+// start put its lines on the operator's terminal, before every command, beside rta's
+// own line about the same failure; a panic put its whole trace there, in the middle
+// of whatever the command drew, the TUI's screen among them.
 //
-// Nothing of it is written anywhere now. What it says is kept, a little of
-// it, where rta's own word on the failure goes: the error a launch that
-// failed returns, which a load problem, an install's verification and plugin
-// dev each report, and the plugin.gone a call that lost its process ends in.
-// Those are drawn by the renderers, which clean what a terminal acts on out
-// of the plugin's words as they do out of everything else a plugin says.
+// What it says is kept, a little of it, where rta's own word on the failure goes: the
+// error a launch that failed returns, which a load problem, an install's verification
+// and plugin dev each report, and the plugin.gone a call that lost its process ends
+// in. Those are drawn by the renderers, which clean what a terminal acts on out of the
+// plugin's words as they do out of everything else a plugin says.
 //
-// **go-plugin does not read those lines either: lastWords does.** It hands
-// each line, as it came, to the writer it is given as Stderr, and parses it
-// as a JSON log entry only for a logger that logs something — in a parser
-// that asserts an entry's "@message", "@level" and "@timestamp" are strings.
-// A plugin that wrote {"@message":1} panicked the goroutine reading it and
-// took rta down with every plugin it ran, an MCP server's among them, the
-// TUI's terminal left as it was. So the logger logs nothing, lastWords is
-// the Stderr, and it reads each line by go-plugin's rule for what a plugin
-// says at error, declining what it does not expect. How the process exited
-// is the process's own state (exitStatus), no longer a line of go-plugin's
-// in a stream a plugin could write the same line into.
+// Each line is a stranger's, and is read as an entry of a JSON log where it is one,
+// declining what it does not expect. go-plugin, which still starts the plugins
+// built before internal/frames, reads the same lines when its logger logs anything, and
+// asserts that an entry's "@message", "@level" and "@timestamp" are strings: a plugin
+// that wrote {"@message":1} took rta down with every plugin it ran. How the process
+// exited is the process's own state and no line of it, which a plugin could write.
 
 // wordsKept is how many of a plugin's lines are kept, and wordLength how
 // long one may be: enough for the reason a plugin gives and a panic's first
@@ -48,22 +37,21 @@ const (
 	wordLength = 240
 )
 
-// lineLimit bounds the line being read: go-plugin's own buffer, the most it
-// hands on as one line, so an entry it would have read whole is read whole.
+// lineLimit bounds the line being read, so that a plugin that never ends one costs
+// no more. An entry of a log is read whole up to it.
 const lineLimit = 64 * 1024
 
-// lastWords is the writer a launch hands go-plugin as the plugin's stderr:
-// it keeps what the plugin said at error, and its last lines whatever they
-// said, and writes nothing.
+// lastWords is the writer a plugin's stdout and stderr go to: it keeps what the
+// plugin said at error, and its last lines whatever they said, and writes nothing.
 type lastWords struct {
 	mu sync.Mutex
-	// line is the line being written, up to lineLimit bytes of it: go-plugin
-	// writes a line and its end in two calls, and a long one in pieces.
+	// line is the line being written, up to lineLimit bytes of it: a line arrives
+	// in as many pieces as it was read in.
 	line []byte
 	// said is what the plugin said at error, and tail its last lines at any
 	// level, as written. A process that ran is judged by said: below error
-	// it talks to itself. One that exited before its handshake is judged by
-	// tail (beforeHandshake), since what it wrote on its way out is
+	// it talks to itself. One that never answered is judged by tail
+	// (spawned.unanswered), since what it wrote on its way out is
 	// the whole of what anyone learns of why, and much of what says so has
 	// no level at all: a shell's "not found", a dynamic loader's missing
 	// library, and sandbox-exec's own line when it could not run the plugin.
@@ -96,8 +84,8 @@ func (w *lastWords) Write(p []byte) (int, error) {
 	return written, nil
 }
 
-// heard reads one whole line, as go-plugin logs one at error: an hclog entry
-// at that level, its message; a line opening [ERROR]; and a panic from its
+// heard reads one whole line, for what is said at error: an hclog entry at
+// that level, its message; a line opening [ERROR]; and a panic from its
 // first line on. Anything else is a plugin talking to itself, kept only in
 // its last lines.
 func (w *lastWords) heard(line string) {
@@ -116,10 +104,9 @@ func (w *lastWords) heard(line string) {
 	}
 }
 
-// errorEntry reads line as an hclog JSON entry, which any JSON object is to
-// go-plugin: its message when it is at error, "" at any other level, and
-// whether it was one. A level or a message that is not a string is not one
-// at error, where go-plugin's own reading panicked.
+// errorEntry reads line as an hclog JSON entry, which any JSON object is: its
+// message when it is at error, "" at any other level, and whether it was one. A
+// level or a message that is not a string is not one at error.
 func errorEntry(line string) (message string, entry bool) {
 	var fields struct {
 		Level   json.RawMessage `json:"@level"`
@@ -162,11 +149,10 @@ func (w *lastWords) keep(lines []string, line string) []string {
 	return lines
 }
 
-// told is how the plugin exited, when it did not exit cleanly (exitStatus),
-// and what it said at error, as the end of rta's own word on its failure —
-// after everything of rta's, so a sequence a renderer reads as running to
-// the end of the text takes nothing of rta's with it — or "" when there is
-// neither.
+// told is how the plugin exited, when it did not exit cleanly, and what it said at
+// error, as the end of rta's own word on its failure — after everything of rta's, so a
+// sequence a renderer reads as running to the end of the text takes nothing of rta's
+// with it — or "" when there is neither.
 func (w *lastWords) told(exited string) string {
 	var b strings.Builder
 	if exited != "" {

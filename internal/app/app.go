@@ -654,8 +654,8 @@ func pluginsReached(reg *registry.Registry, args []string) (load bool, name stri
 // many plugins it stopped.
 //
 // **The hint.** The launch codes the refusals whose fix is the operator's —
-// a TMPDIR too long for a plugin's socket, or one that cannot hold the
-// socket's directory (pluginhost's socketDir) — and a call that finds the
+// a TMPDIR that cannot hold a plugin's own directory (pluginhost's tempDir), or
+// that is too long for the socket of one built before — and a call that finds the
 // declaration cached passes one on as itself (liveError). The load printed
 // the same refusal as "rta:" and its message, so whether the operator was
 // told what to change depended on whether a declaration happened to be
@@ -695,14 +695,11 @@ func ReportLoadProblems(w io.Writer, problems []error, unread error, args []stri
 				continue
 			}
 		}
-		// Through textclean, not as it came. A problem can quote what the
-		// plugin wrote — go-plugin puts the first line that is not a
-		// handshake in the error it returns — so a trusted plugin that wrote
+		// Through textclean, not as it came. A problem quotes what the plugin
+		// wrote last (pluginhost's lastWords), so a trusted plugin that wrote
 		// an OSC had it acted on by the operator's terminal, before every
-		// command. Its stderr reaches no terminal but as its last words at
-		// the end of a problem like this one (pluginhost's lastWords), and
-		// its answers and a coded refusal go through the renderer; this is
-		// the same rule for what is said about it failing to load.
+		// command. Its answers and a coded refusal go through the renderer;
+		// this is the same rule for what is said about it failing to load.
 		fmt.Fprintln(w, "rta:", onStderr(textclean.Terminal(p.about(p.cause.Error()))))
 	}
 }

@@ -1,7 +1,6 @@
 package pluginhost
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -244,7 +243,7 @@ func TestTheConfinementClaimMatchesTheBehaviour(t *testing.T) {
 // they are the ones carrying the weight on Linux.
 func TestTheNonConfinementHardeningIsPlatformIndependent(t *testing.T) {
 	id := Identity{Path: "/bin/echo", Digest: "abc"}
-	cmd := buildCmd(context.Background(), id, DenySet{}, nil)
+	cmd := buildCmd(id, DenySet{}, nil)
 
 	if len(cmd.Env) == 0 {
 		t.Error("no environment was set, so the child would inherit nothing or everything")
@@ -377,7 +376,7 @@ func TestTheConfiguredKubeconfigIsGuardedAndHandedOver(t *testing.T) {
 	if specHash(base) == specHash(granted) {
 		t.Error("the two launches share a process cache key")
 	}
-	if env := buildCmd(context.Background(), Identity{Path: "/bin/true"}, granted, nil).Env; !slices.Contains(env, "KUBECONFIG="+granted.Kubeconfig) {
+	if env := buildCmd(Identity{Path: "/bin/true"}, granted, nil).Env; !slices.Contains(env, "KUBECONFIG="+granted.Kubeconfig) {
 		t.Errorf("the launch environment does not carry the kubeconfig: %v", env)
 	}
 

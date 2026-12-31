@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"google.golang.org/grpc"
-
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/spelling"
 	"github.com/this-is-tobi/rta/pkg/sdk/wire"
@@ -18,11 +16,11 @@ import (
 
 // answeringStub is a plugin process that has one answer to every call.
 type answeringStub struct {
-	rtav1.PluginServiceClient
+	stubbed
 	answer *rtav1.CallResponse
 }
 
-func (s answeringStub) Call(context.Context, *rtav1.CallRequest, ...grpc.CallOption) (*rtav1.CallResponse, error) {
+func (s answeringStub) Call(context.Context, *rtav1.CallRequest, int) (*rtav1.CallResponse, error) {
 	return s.answer, nil
 }
 
@@ -153,7 +151,7 @@ func TestAnAnswerWithoutTheKubeconfigOfThisMachineSaysSo(t *testing.T) {
 				t.Fatal(err)
 			}
 			run := func(answer *rtav1.CallResponse) (view.View, error) {
-				c := &Client{stub: answeringStub{answer: answer}, deny: deny, Declared: plugin.Plugin{Name: "kube", Needs: tc.asks}}
+				c := &Client{proc: answeringStub{answer: answer}, deny: deny, Declared: plugin.Plugin{Name: "kube", Needs: tc.asks}}
 				dst := plugin.Capability{ID: "kube.context.list"}
 				c.attach(&dst, &rtav1.Capability{})
 				return dst.Run(context.Background(), plugin.NewRequest(nil, false, false).WithSurface(tc.sf))

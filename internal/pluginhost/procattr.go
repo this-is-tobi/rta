@@ -8,7 +8,7 @@ import (
 )
 
 // harden puts a plugin in a process group of its own (procgroup.Harden).
-// go-plugin kills the process it started and nothing else, and a plugin that
+// Killing the process rta started kills nothing else, and a plugin that
 // shells out — the entire exec tier and most of the interesting ones — leaves
 // its children behind when it dies.
 //
@@ -19,7 +19,6 @@ import (
 func harden(cmd *exec.Cmd) { procgroup.Harden(cmd) }
 
 // reap kills the whole process group a hardened plugin created. SIGKILL: the
-// plugin already had its chance at a graceful shutdown through go-plugin's
-// Kill, and anything still here after that is either ignoring signals or was
-// never told.
+// plugin already had its chance to end by itself (spawned.end), and anything still
+// here after that is taking no notice or was never told.
 func reap(cmd *exec.Cmd) { procgroup.Signal(cmd, syscall.SIGKILL) }

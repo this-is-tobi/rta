@@ -1,6 +1,7 @@
 package pluginhost
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // confining is d as strict confines with it here, the test binary being the shim (TestMain).
@@ -182,6 +184,57 @@ func TestTheShimConfinesWhatItStarts(t *testing.T) {
 	plain, err := exec.Command("/bin/sh", "-c", "cat "+secret).CombinedOutput()
 	if err != nil || !strings.Contains(string(plain), "hunter2") {
 		t.Fatalf("the file is not readable unconfined either, so the test proves nothing: %v %s", err, plain)
+	}
+}
+
+// A plugin under strict is called through the shim as any other is: its connection
+// reaches it past the policy, which is set in the process the shim then becomes. It has
+// a temporary directory of its own for as long as it runs. One built before rta handed a
+// plugin its connection has all the same.
+func TestAPluginIsCalledThroughTheShim(t *testing.T) {
+	if landlockABI() < 1 {
+		t.Skip("this kernel has no Landlock")
+	}
+	for name, bin := range map[string]string{"a plugin": hello(t), "one built before": olderHello(t)} {
+		t.Run(name, func(t *testing.T) {
+			tmp, err := os.MkdirTemp("", "rs")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.RemoveAll(tmp) })
+			dir := t.TempDir()
+			t.Setenv("TMPDIR", tmp)
+			t.Setenv("RTA_DATA_DIR", filepath.Join(dir, "data"))
+			t.Setenv("RTA_CONFIG", filepath.Join(dir, "config.yaml"))
+			if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("confine: strict\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h := New()
+			t.Cleanup(h.CloseAll)
+			c, err := h.Open(context.Background(), bin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v, err := greetWith(t, c, "world"); err != nil || v.(view.Text).Body != "Hello, world!" {
+				t.Errorf("a call answered %v, %v", v, err)
+			}
+			proc := fmt.Sprintf("/proc/%d/", commandOf(c).Process.Pid)
+			if status, err := os.ReadFile(proc + "status"); err != nil || !strings.Contains(string(status), "NoNewPrivs:\t1") {
+				t.Errorf("it is not confined: %v\n%s", err, status)
+			}
+			left := leftovers(t, tmp)
+			if len(left) != 1 {
+				t.Fatalf("it has %v in TMPDIR, want a directory of its own", left)
+			}
+			environ, err := os.ReadFile(proc + "environ")
+			if err != nil || !slices.Contains(strings.Split(string(environ), "\x00"), "TMPDIR="+filepath.Join(tmp, left[0])) {
+				t.Errorf("its TMPDIR is not that directory: %v\n%q", err, environ)
+			}
+			h.CloseAll()
+			if left := leftovers(t, tmp); len(left) != 0 {
+				t.Errorf("closed, it left %v", left)
+			}
+		})
 	}
 }
 

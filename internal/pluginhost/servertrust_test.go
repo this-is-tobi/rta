@@ -21,8 +21,6 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/grpc"
-
 	"github.com/this-is-tobi/rta/internal/tlstrust"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/wire"
@@ -37,13 +35,13 @@ var vault = plugin.Service{Namespace: "vault", Product: "Vault", Reach: plugin.E
 // the SDK does: plugin.Service's client reaches the server, and its refusal
 // crosses the wire, what the server presented with it.
 type serviceStub struct {
-	rtav1.PluginServiceClient
+	stubbed
 	calls int
 	// trusted is what each call carried.
 	trusted [][][]byte
 }
 
-func (s *serviceStub) Call(_ context.Context, req *rtav1.CallRequest, _ ...grpc.CallOption) (*rtav1.CallResponse, error) {
+func (s *serviceStub) Call(_ context.Context, req *rtav1.CallRequest, _ int) (*rtav1.CallResponse, error) {
 	s.calls++
 	s.trusted = append(s.trusted, req.GetTrusted())
 	pr := plugin.NewRequest(wire.ValuesFromProto(req.GetValues()), false, false).
@@ -94,8 +92,8 @@ func serving(t *testing.T) *httptest.Server {
 }
 
 // reaching is the vault capability wired to stub, as attach wires a plugin's.
-func reaching(stub rtav1.PluginServiceClient) plugin.Capability {
-	c := &Client{stub: stub}
+func reaching(stub process) plugin.Capability {
+	c := &Client{proc: stub}
 	dst := plugin.Capability{ID: "vault.health", Inputs: vault.Fields()}
 	c.attach(&dst, &rtav1.Capability{})
 	return dst
@@ -256,16 +254,16 @@ func TestAStoreRtaDidNotWriteKeepsNothing(t *testing.T) {
 // readingStub is a plugin process that only notes what a form's read and a
 // completion carried of what was trusted.
 type readingStub struct {
-	rtav1.PluginServiceClient
+	stubbed
 	prefilled, suggested [][]byte
 }
 
-func (s *readingStub) Prefill(_ context.Context, req *rtav1.PrefillRequest, _ ...grpc.CallOption) (*rtav1.PrefillResponse, error) {
+func (s *readingStub) Prefill(_ context.Context, req *rtav1.PrefillRequest, _ int) (*rtav1.PrefillResponse, error) {
 	s.prefilled = req.GetTrusted()
 	return &rtav1.PrefillResponse{}, nil
 }
 
-func (s *readingStub) Suggest(_ context.Context, req *rtav1.SuggestRequest, _ ...grpc.CallOption) (*rtav1.SuggestResponse, error) {
+func (s *readingStub) Suggest(_ context.Context, req *rtav1.SuggestRequest, _ int) (*rtav1.SuggestResponse, error) {
 	s.suggested = req.GetTrusted()
 	return &rtav1.SuggestResponse{}, nil
 }
@@ -280,7 +278,7 @@ func TestAFormAndACompletionAreHandedWhatWasTrusted(t *testing.T) {
 		t.Fatal(verr)
 	}
 	stub := &readingStub{}
-	c := &Client{stub: stub}
+	c := &Client{proc: stub}
 	inputs := append(vault.Fields(), plugin.Field{Name: "path", Type: plugin.String})
 	dst := plugin.Capability{ID: "vault.kv.set", Inputs: inputs}
 	raw := &rtav1.Capability{HasPrefill: true, Inputs: make([]*rtav1.Field, len(inputs))}
@@ -322,7 +320,7 @@ func selfSignedDER(t *testing.T) []byte {
 func TestACallReachingNoServerTouchesNoTrust(t *testing.T) {
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
 	stub := &countingStub{}
-	c := &Client{stub: stub}
+	c := &Client{proc: stub}
 	dst := plugin.Capability{ID: "demo.run", Inputs: []plugin.Field{{Name: "note", Type: plugin.String}}}
 	c.attach(&dst, &rtav1.Capability{})
 	if _, err := dst.Run(context.Background(), plugin.NewRequest(map[string]any{"note": "x"}, false, false)); err != nil || stub.calls != 1 {
@@ -336,14 +334,14 @@ func TestACallReachingNoServerTouchesNoTrust(t *testing.T) {
 // meeting is a plugin whose first calls are answered only once as many of them as want
 // have arrived, each with what it carried.
 type meeting struct {
-	rtav1.PluginServiceClient
+	stubbed
 	want    int
 	mu      sync.Mutex
 	carried [][][]byte
 	met     chan struct{}
 }
 
-func (m *meeting) Call(ctx context.Context, req *rtav1.CallRequest, o ...grpc.CallOption) (*rtav1.CallResponse, error) {
+func (m *meeting) Call(ctx context.Context, req *rtav1.CallRequest, most int) (*rtav1.CallResponse, error) {
 	m.mu.Lock()
 	m.carried = append(m.carried, req.GetTrusted())
 	if len(m.carried) == m.want {
@@ -351,7 +349,7 @@ func (m *meeting) Call(ctx context.Context, req *rtav1.CallRequest, o ...grpc.Ca
 	}
 	m.mu.Unlock()
 	<-m.met
-	return (&serviceStub{}).Call(ctx, req, o...)
+	return (&serviceStub{}).Call(ctx, req, most)
 }
 
 // Two targets of an environment on one server are read at the same time, and both set
@@ -403,9 +401,9 @@ type trustingMeanwhile struct {
 	chain [][]byte
 }
 
-func (m *trustingMeanwhile) Call(ctx context.Context, req *rtav1.CallRequest, o ...grpc.CallOption) (*rtav1.CallResponse, error) {
+func (m *trustingMeanwhile) Call(ctx context.Context, req *rtav1.CallRequest, most int) (*rtav1.CallResponse, error) {
 	if outcome, _, verr := tlstrust.Record("vault", "kube:lab/vault/svc/vault:8200", "lab", m.chain, true); verr != nil || outcome != tlstrust.TrustedNow {
 		m.t.Errorf("trusting it meanwhile: %v, %v", outcome, verr)
 	}
-	return m.serviceStub.Call(ctx, req, o...)
+	return m.serviceStub.Call(ctx, req, most)
 }

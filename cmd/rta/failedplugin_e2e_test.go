@@ -12,7 +12,7 @@ import (
 // plugin looked exactly like one never installed. main is what carries what
 // discovery found to the commands that list plugins.
 func TestAPluginThatCannotStartHasARowInPluginList(t *testing.T) {
-	env := installed(t, map[string]string{"broken": "echo no handshake here >&2; exit 1"})
+	env := installed(t, map[string]string{"broken": "echo nothing to serve >&2; exit 1"})
 
 	r := runIn(t, env, "plugin", "list")
 	if r.code != 0 {
@@ -24,7 +24,7 @@ func TestAPluginThatCannotStartHasARowInPluginList(t *testing.T) {
 			row = line
 		}
 	}
-	if !strings.Contains(row, "failed to start") || !strings.Contains(row, "no handshake here") {
+	if !strings.Contains(row, "failed to start") || !strings.Contains(row, "nothing to serve") {
 		t.Errorf("plugin list has no row saying broken failed to start and why:\n%s", r.stdout)
 	}
 	if !strings.Contains(row, "`rta plugin untrust broken`") {
@@ -36,12 +36,12 @@ func TestAPluginThatCannotStartHasARowInPluginList(t *testing.T) {
 }
 
 // The row quotes what the plugin wrote, and a plugin that is approved is still
-// a program rta does not control: what it prints in place of a handshake
+// a program rta does not control: what it prints in place of an answer
 // reaches the inventories as text, never as something the terminal
 // acts on.
 func TestWhatAFailedPluginWroteReachesTheInventoriesAsText(t *testing.T) {
 	env := installed(t, map[string]string{
-		"evil": `printf '\033]0;PWNED\007 not a handshake\n'`,
+		"evil": `printf '\033]0;PWNED\007 not a plugin\n'`,
 	})
 	for _, args := range [][]string{{"plugin", "list"}, {"doctor"}} {
 		r := runIn(t, env, args...)

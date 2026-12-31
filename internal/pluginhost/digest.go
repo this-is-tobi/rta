@@ -31,20 +31,17 @@ func (i Identity) Short() string { return registry.ShortDigest(i.Digest) }
 
 // Identify resolves a plugin command to a path and hashes it.
 //
-// rta computes this itself rather than using go-plugin's SecureConfig, and the
-// reason is specific rather than a preference. SecureConfig hashes cmd.Path —
-// which, under any wrapper, is /usr/bin/sandbox-exec. So either every spawn
-// fails the check, or the pin verifies Apple's binary while the plugin it was
-// meant to protect is never hashed at all. The second is the worse outcome by
-// a distance: a green checkmark over an unverified artifact is worse than no
-// checkmark, because somebody will build a policy on it.
+// The plugin's own file, and never the command that is started: under a wrapper
+// that is /usr/bin/sandbox-exec, so a check of it would verify Apple's binary while
+// the plugin it was meant to protect is never hashed at all, and a green checkmark
+// over an unverified artifact is worse than none, because somebody will build a
+// policy on it.
 //
 // The digest names *an artifact* for the cache key and for any later
 // authorisation — it does not prove origin, which nothing here can do. Nor is
 // hashing a path enough to say what a launch will run: the bytes are checked
 // again, and run, from a private copy (stage) for anything outside rta's own
-// directories, because go-plugin's SecureConfig has the same hash-then-exec
-// shape and the same gap between the two.
+// directories, because there is a gap between the hash and the start.
 func Identify(name string) (Identity, error) {
 	resolved, err := exec.LookPath(name)
 	if err != nil {

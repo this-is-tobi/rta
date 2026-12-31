@@ -5,18 +5,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/frames"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// saying is a launch's stderr as go-plugin writes it to lastWords: each line
-// as it came, and its end in a call of its own.
+// saying is what a plugin writes, as it reaches lastWords: a line in pieces, its end
+// in a call of its own.
 func saying(t *testing.T) (*lastWords, func(lines ...string)) {
 	t.Helper()
 	words := &lastWords{}
@@ -91,10 +94,10 @@ func TestALineKeptCutSaysSo(t *testing.T) {
 }
 
 // What a plugin writes to its stderr is read by nothing that panics on it.
-// go-plugin parsed every line as a JSON log entry and asserted its "@message",
-// "@level" and "@timestamp" were strings: a plugin that wrote {"@message":1}
-// took the goroutine reading it down, and rta with it — every plugin it ran,
-// an MCP server's included.
+// go-plugin, which rta reads those built before internal/frames through, parses every
+// line as a JSON log entry and asserts that its "@message", "@level" and "@timestamp"
+// are strings: a plugin that wrote {"@message":1} took the goroutine reading it down,
+// and rta with it — every plugin it ran, an MCP server's included.
 func TestAPluginsStderrIsReadByNothingThatPanicsOnIt(t *testing.T) {
 	lines := []string{
 		`{"@message":1,"@level":"error"}`,
@@ -117,10 +120,10 @@ func TestAPluginsStderrIsReadByNothingThatPanicsOnIt(t *testing.T) {
 	if err == nil {
 		t.Fatal("a script was accepted as a plugin")
 	}
-	// Before its handshake, so what is said is its last lines as written;
-	// what it said at error, read from the same lines, is what a process
-	// that ran is judged by.
-	for _, want := range []string{"exited before its handshake: exit status 4", "\n  [ERROR] still read after them"} {
+	// Before it answered, so what is said is its last lines as written; what
+	// it said at error, read from the same lines, is what a process that ran is
+	// judged by.
+	for _, want := range []string{"exited before it answered: exit status 4", "\n  [ERROR] still read after them"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the launch's error does not say %q: %v", want, err)
 		}
@@ -141,12 +144,9 @@ func TestAPluginThatStopsUnderACallSaysHowAndWhy(t *testing.T) {
 	if _, err := c.live(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = c.words.Write([]byte("[ERROR] dying words\n"))
-	_ = c.cmd.Process.Kill()
-	for deadline := time.Now().Add(5 * time.Second); !c.client.Exited() && time.Now().Before(deadline); {
-		time.Sleep(10 * time.Millisecond)
-	}
-	verr := c.transportError(context.Background(), "hello.greet", errors.New("connection reset"))
+	_, _ = c.proc.(*spawned).words.Write([]byte("[ERROR] dying words\n"))
+	_ = commandOf(c).Process.Kill()
+	verr := transportError(context.Background(), c.proc, "hello.greet", &frames.GoneError{Err: io.EOF})
 	if verr.Code != "plugin.gone" {
 		t.Fatalf("the call ended in %s: %s", verr.Code, verr.Message)
 	}
@@ -158,12 +158,12 @@ func TestAPluginThatStopsUnderACallSaysHowAndWhy(t *testing.T) {
 }
 
 // A call that races its plugin's death is reported as that death, whichever
-// comes first: the connection closing under the call, or go-plugin hearing
-// that the process has exited. The call that read the closed connection first
+// comes first: the connection closing under the call, or rta hearing that the
+// process has exited. The call that read the closed connection first
 // was said to have failed in talking to a plugin, which names no exit, none of
 // what the plugin said and no restart, about one in eight of the calls made
-// just after a kill. Each is either served by the restart a process
-// go-plugin had already heard of gets, or ends in plugin.gone.
+// just after a kill. Each is either served by the restart a process known to be
+// gone gets, or ends in plugin.gone.
 func TestACallThatRacesAPluginsDeathIsReportedAsItsDeath(t *testing.T) {
 	_, c := open(t)
 	for i := range 30 {
@@ -177,7 +177,7 @@ func TestACallThatRacesAPluginsDeathIsReportedAsItsDeath(t *testing.T) {
 			t.Fatalf("run %d: the plugin did not come back up: %v", i, up)
 		}
 		c.mu.Lock()
-		_ = c.cmd.Process.Kill()
+		_ = commandOf(c).Process.Kill()
 		c.mu.Unlock()
 
 		_, err := greetWith(t, c, "y")
@@ -200,15 +200,13 @@ const launchChild = "RTA_PLUGINHOST_TEST_LAUNCH"
 
 // A plugin that fails to start writes nothing to rta's standard error: what
 // it wrote and how it exited are in the error the launch returns, which every
-// caller reports in rta's own words. go-plugin's logger wrote each as a raw
-// line of JSON on the operator's terminal, beside rta's line about the same
-// failure, before every command.
+// caller reports in rta's own words, and not on the operator's terminal beside
+// rta's line about the same failure, before every command.
 //
 // The launch runs in a child process, and what is read is that process's own
-// standard error, the file descriptor and not the variable: handed no logger,
-// go-plugin writes to hclog's default output, which is the os.Stderr the
-// process started with, so a test that swapped os.Stderr for a pipe passed
-// with the logger taken out and every line on the terminal.
+// standard error, the file descriptor and not the variable: a plugin that was
+// handed the descriptor itself, or a library that kept the os.Stderr the process
+// started with, is seen by nothing less.
 func TestAPluginThatFailsToStartWritesNothingToTheTerminal(t *testing.T) {
 	if p := os.Getenv(launchChild); p != "" {
 		h := New()
@@ -232,7 +230,7 @@ func TestAPluginThatFailsToStartWritesNothingToTheTerminal(t *testing.T) {
 	if stderr.Len() != 0 {
 		t.Errorf("the launch wrote to standard error: %q", stderr.String())
 	}
-	for _, want := range []string{"exited before its handshake: exit status 3", "the plugin wrote: [ERROR] no config at /etc/x"} {
+	for _, want := range []string{"exited before it answered: exit status 3", "the plugin wrote: [ERROR] no config at /etc/x"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("the launch's error does not say %q: %s", want, stdout.String())
 		}
@@ -262,110 +260,143 @@ func TestAPluginsLastLinesAreKeptWhateverTheySay(t *testing.T) {
 	}
 }
 
-// A plugin that exits before its handshake is said to have, naming it, with
-// how it exited and the last lines it wrote at any level. go-plugin said it
-// as "Failed to read any lines from plugin's stdout", its guesses at a cause
-// and notes on the file it ran, which on macOS is /usr/bin/sandbox-exec, and
-// what the plugin wrote below error was dropped. One that printed a line of
-// its own where the handshake goes had that line said before the same
-// guesses, and is said to have exited too, with the line.
-//
-// Or, for that one, to have printed it: go-plugin kills the process as it
-// reads the line, and on a loaded runner that kill can land before the
-// script's own exit — which of the two accounts a run gives is that race,
-// and both are rta's, never go-plugin's guesses. Its stderr line is written
-// before its stdout line, so the line is there to be said whichever wins.
-//
-// Each case is launched as rta launches it, under the sandbox on macOS, and
-// unwrapped, as it runs everywhere else.
-func TestAPluginThatExitsBeforeItsHandshakeIsSaidToHave(t *testing.T) {
-	for _, tc := range []struct{ name, script, want, or string }{
-		{"exits at once", "exit 1", " exited before its handshake: exit status 1", ""},
-		{"prints, then exits", "echo 'no config at /etc/x' >&2\necho '[DEBUG] looked in /etc' >&2\nexit 3",
-			" exited before its handshake: exit status 3" +
-				"\nthe plugin wrote: no config at /etc/x\n  [DEBUG] looked in /etc", ""},
-		{"prints on stdout, then exits", "echo 'unknown flag' >&2\necho 'usage: x [flags]'\nexit 2",
-			" exited before its handshake: exit status 2" +
-				"\nit printed in place of its handshake: usage: x [flags]\nthe plugin wrote: unknown flag",
-			" printed in place of its handshake: usage: x [flags]\nthe plugin wrote: unknown flag"},
-	} {
-		p := filepath.Join(t.TempDir(), "rta-plugin-exits")
-		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+tc.script+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		id, err := Identify(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		saidAbout := func(t *testing.T, err error) {
-			t.Helper()
-			if err == nil {
-				t.Fatal("a script was accepted as a plugin")
-			}
-			got := err.Error()
-			if got != id.Path+tc.want && (tc.or == "" || got != id.Path+tc.or) {
-				t.Errorf("the launch said\n%s\nwant\n%s", got, id.Path+tc.want)
-			}
-		}
-		t.Run(tc.name+", launched", func(t *testing.T) {
-			h := New()
-			defer h.CloseAll()
-			_, err := h.Open(context.Background(), p)
-			saidAbout(t, err)
-		})
-		t.Run(tc.name+", unwrapped", func(t *testing.T) {
-			h := New()
-			defer h.CloseAll()
-			cmd := exec.Command(id.Path)
-			cmd.Env = Environ()
-			harden(cmd)
-			_, err := h.start(context.Background(), id, DenySet{}, nil, cmd, func() {})
-			saidAbout(t, err)
-		})
-	}
-}
-
-// A plugin that answers its handshake with something else and goes on
-// running is said to have printed it, in rta's words, launched or not.
-// go-plugin's notes on the file it ran named /usr/bin/sandbox-exec,
-// root-owned, as if it were the plugin, and its guesses — the architecture,
-// a library, the file's mode — were never why: a process that printed a line
-// ran.
-func TestAPluginThatSaysSomethingElseIsNotDescribedAsTheWrapper(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "rta-plugin-talks")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\necho not a handshake\nsleep 5\n"), 0o755); err != nil {
+// launchedBothWays starts the script as a plugin the way rta launches one, under the
+// sandbox on macOS, and unwrapped, as it runs everywhere else, and has check read what
+// each launch said after the plugin's path.
+func launchedBothWays(t *testing.T, script string, check func(t *testing.T, said string)) {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "rta-plugin-script")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	id, err := Identify(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	saidAbout := func(t *testing.T, err error) {
-		t.Helper()
-		if err == nil || !strings.HasPrefix(err.Error(), id.Path+" printed in place of its handshake: not a handshake") {
-			t.Fatalf("the launch said %v", err)
-		}
-		for _, guess := range []string{"sandbox-exec", "This usually means", "Additional notes"} {
-			if strings.Contains(err.Error(), guess) {
-				t.Errorf("the launch said %q, as go-plugin guessed: %v", guess, err)
+	ways := map[string]func(h *Host) error{
+		"launched": func(h *Host) error {
+			_, err := h.Open(context.Background(), p)
+			return err
+		},
+		"unwrapped": func(h *Host) error {
+			cmd := exec.Command(id.Path)
+			cmd.Env = Environ()
+			harden(cmd)
+			_, err := h.start(context.Background(), id, DenySet{}, nil, cmd)
+			return err
+		},
+	}
+	// Side by side, since what some scripts are launched for is to be waited on.
+	said := map[string]error{}
+	var mu sync.Mutex
+	var both sync.WaitGroup
+	for how, launch := range ways {
+		both.Go(func() {
+			h := New()
+			defer h.CloseAll()
+			err := launch(h)
+			mu.Lock()
+			defer mu.Unlock()
+			said[how] = err
+		})
+	}
+	both.Wait()
+	for how, err := range said {
+		t.Run(how, func(t *testing.T) {
+			if err == nil {
+				t.Fatal("a script was accepted as a plugin")
 			}
+			after, ok := strings.CutPrefix(err.Error(), id.Path)
+			if !ok {
+				t.Fatalf("the launch does not begin with the plugin: %v", err)
+			}
+			check(t, after)
+		})
+	}
+}
+
+// A plugin that exits before it answers is said to have, naming it, with how it
+// exited and the last lines it wrote at any level, on its standard output or its
+// standard error: that is all that anyone learns of why.
+func TestAPluginThatExitsBeforeItAnswersIsSaidToHave(t *testing.T) {
+	for _, tc := range []struct{ name, script, want string }{
+		{"exits at once", "exit 1", " exited before it answered: exit status 1"},
+		{"prints, then exits", "echo 'no config at /etc/x' >&2\necho '[DEBUG] looked in /etc' >&2\nexit 3",
+			" exited before it answered: exit status 3" +
+				"\nthe plugin wrote: no config at /etc/x\n  [DEBUG] looked in /etc"},
+		{"prints on stdout, then exits", "echo 'unknown flag' >&2\necho 'usage: x [flags]'\nexit 2",
+			" exited before it answered: exit status 2" +
+				"\nthe plugin wrote: unknown flag\n  usage: x [flags]"},
+		{"ends well, which no plugin does", "echo done", " exited before it answered: exit status 0\nthe plugin wrote: done"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			launchedBothWays(t, tc.script, func(t *testing.T, said string) {
+				if said != tc.want {
+					t.Errorf("the launch said\n%s\nwant\n%s", said, tc.want)
+				}
+			})
+		})
+	}
+}
+
+// One that says something and goes on running is not said to have ended, and the
+// signal rta ends it with is not reported as its way out: what is known is that it
+// did not answer, and what it wrote.
+func TestAPluginThatNeverAnswersIsSaidToHaveNot(t *testing.T) {
+	// A second is ample to print a line in, but for a machine so busy that the script
+	// had not started by then: that one is given more, once.
+	for _, within := range []time.Duration{time.Second, 10 * time.Second} {
+		giveUpAfter(t, within)
+		busy := false
+		launchedBothWays(t, "echo 'debug: starting'\nexec sleep 60", func(t *testing.T, said string) {
+			unanswered := " did not answer within " + within.String()
+			if said == unanswered && within == time.Second {
+				busy = true
+				return
+			}
+			if want := unanswered + "\nthe plugin wrote: debug: starting"; said != want {
+				t.Errorf("the launch said\n%s\nwant\n%s", said, want)
+			}
+		})
+		if !busy {
+			return
 		}
 	}
-	t.Run("launched", func(t *testing.T) {
-		h := New()
-		defer h.CloseAll()
-		_, err := h.Open(context.Background(), p)
-		saidAbout(t, err)
+}
+
+// Nor one whose caller stopped waiting: that is the caller's doing, said as such, and
+// the plugin is ended there and then.
+func TestALaunchNobodyWaitsForAnyMoreIsSaidToBeOne(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "rta-plugin-script")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\nexec sleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := New()
+	defer h.CloseAll()
+	ctx, stop := context.WithCancel(context.Background())
+	time.AfterFunc(200*time.Millisecond, stop)
+	began := time.Now()
+	_, err := h.Open(ctx, p)
+	if !errors.Is(err, context.Canceled) || !strings.HasSuffix(err.Error(), ": stopped before it answered: context canceled") {
+		t.Errorf("the launch said %v", err)
+	}
+	if took := time.Since(began); took > startTimeout-time.Second {
+		t.Errorf("it took %s", took)
+	}
+}
+
+// Nor is one that closes its connection and goes on running: nobody will answer, and
+// that is said without waiting out the time an answer has.
+func TestAPluginThatHangsUpIsSaidToHave(t *testing.T) {
+	began := time.Now()
+	launchedBothWays(t, "echo 'not today' >&2\nexec 3>&-\nexec sleep 60", func(t *testing.T, said string) {
+		if want := " closed its connection to rta before it answered\nthe plugin wrote: not today"; said != want {
+			t.Errorf("the launch said\n%s\nwant\n%s", said, want)
+		}
 	})
-	t.Run("unwrapped", func(t *testing.T) {
-		h := New()
-		defer h.CloseAll()
-		cmd := exec.Command(id.Path)
-		cmd.Env = Environ()
-		harden(cmd)
-		_, err := h.start(context.Background(), id, DenySet{}, nil, cmd, func() {})
-		saidAbout(t, err)
-	})
+	if took := time.Since(began); took > 2*(killTimeout+grace) {
+		t.Errorf("two plugins that hung up took %s", took)
+	}
 }
 
 // sandbox-exec's own line, when it cannot run the plugin, is what says why,
@@ -388,56 +419,10 @@ func TestTheSandboxsOwnWordOnAPluginItCannotRunIsKept(t *testing.T) {
 	if err == nil {
 		t.Fatal("a plugin that cannot run was launched")
 	}
-	for _, want := range []string{id.Path + " exited before its handshake: exit status 71",
+	for _, want := range []string{id.Path + " exited before it answered: exit status 71",
 		"\nthe plugin wrote: sandbox-exec: execvp() of '" + id.execPath() + "' failed"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the launch does not say %q: %v", want, err)
 		}
 	}
-}
-
-// A plugin that printed a line in place of its handshake and went on running
-// did not exit before it: go-plugin kills it as it reports the line, and its
-// SIGKILL is go-plugin's, not the plugin's way out. Said to have exited, it
-// read as a plugin something outside had killed; it is said to have printed
-// the line, which is all that is known, in rta's words and not go-plugin's
-// guesses.
-func TestAPluginKilledOverTheLineItPrintedIsNotSaidToHaveExited(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "rta-plugin-early")
-	// exec, so the one process that printed is the one go-plugin kills and
-	// no child holds its output open past it.
-	if err := os.WriteFile(p, []byte("#!/bin/sh\necho 'debug: starting'\nexec sleep 5\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	id, err := Identify(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	saidAbout := func(t *testing.T, err error) {
-		t.Helper()
-		if err == nil || !strings.HasPrefix(err.Error(), id.Path+" printed in place of its handshake: debug: starting") {
-			t.Fatalf("the launch said %v", err)
-		}
-		if strings.Contains(err.Error(), "exited before its handshake") {
-			t.Errorf("a plugin go-plugin killed was said to have exited: %v", err)
-		}
-		if strings.Contains(err.Error(), "This usually means") {
-			t.Errorf("go-plugin's guesses are back: %v", err)
-		}
-	}
-	t.Run("launched", func(t *testing.T) {
-		h := New()
-		defer h.CloseAll()
-		_, err := h.Open(context.Background(), p)
-		saidAbout(t, err)
-	})
-	t.Run("unwrapped", func(t *testing.T) {
-		h := New()
-		defer h.CloseAll()
-		cmd := exec.Command(id.Path)
-		cmd.Env = Environ()
-		harden(cmd)
-		_, err := h.start(context.Background(), id, DenySet{}, nil, cmd, func() {})
-		saidAbout(t, err)
-	})
 }

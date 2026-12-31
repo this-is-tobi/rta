@@ -23,7 +23,7 @@ func withFailedPlugins(t *testing.T, fs ...pluginhost.Failed) {
 
 var helloFailed = pluginhost.Failed{
 	Name: "hello", Path: "/usr/local/bin/rta-plugin-hello", Digest: strings.Repeat("a", 64),
-	Reason: "exited before its handshake: exit status 1 — the plugin wrote: hello stand-in",
+	Reason: "exited before it answered: exit status 1 — the plugin wrote: hello stand-in",
 	Remedy: "`rta plugin untrust hello` stops rta launching it",
 }
 
@@ -53,7 +53,7 @@ func TestAPluginThatFailedToStartHasARowInTheInventory(t *testing.T) {
 	if row[4] != "found on $PATH" {
 		t.Errorf("source = %q, want where the artifact is: /usr/local/bin is not rta's store", row[4])
 	}
-	for _, want := range []string{"exited before its handshake: exit status 1", "hello stand-in", "`rta plugin untrust hello`"} {
+	for _, want := range []string{"exited before it answered: exit status 1", "hello stand-in", "`rta plugin untrust hello`"} {
 		if !strings.Contains(row[3], want) {
 			t.Errorf("detail = %q, want %q", row[3], want)
 		}

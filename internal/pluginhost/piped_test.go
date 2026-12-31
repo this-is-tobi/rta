@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"google.golang.org/grpc"
-
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/wire"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -43,11 +41,11 @@ func TestAPluginsPipedInputIsTakenAsABuiltInsIs(t *testing.T) {
 
 // uncalled is a plugin process no call may reach.
 type uncalled struct {
-	rtav1.PluginServiceClient
+	stubbed
 	t *testing.T
 }
 
-func (u uncalled) Call(context.Context, *rtav1.CallRequest, ...grpc.CallOption) (*rtav1.CallResponse, error) {
+func (u uncalled) Call(context.Context, *rtav1.CallRequest, int) (*rtav1.CallResponse, error) {
 	u.t.Error("the plugin was called")
 	return &rtav1.CallResponse{}, nil
 }
@@ -60,9 +58,9 @@ func TestAValueThatIsNoTextIsRefusedByItsInput(t *testing.T) {
 		{Name: "tag", Type: plugin.StringSlice},
 		{Name: "limit", Type: plugin.Int},
 	}
-	run := func(stub rtav1.PluginServiceClient, values map[string]any, s plugin.Surface) error {
+	run := func(stub process, values map[string]any, s plugin.Surface) error {
 		dst := plugin.Capability{ID: "demo.seal", Summary: "seal", Safety: plugin.Read, Inputs: inputs}
-		(&Client{stub: stub}).attach(&dst, wire.CapabilityToProto(dst))
+		(&Client{proc: stub}).attach(&dst, wire.CapabilityToProto(dst))
 		_, err := dst.Run(context.Background(), plugin.NewRequest(values, false, false).WithSurface(s))
 		return err
 	}

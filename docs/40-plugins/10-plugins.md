@@ -1,6 +1,6 @@
 # Using plugins
 
-A plugin is a program that returns a declaration and serves it over [gRPC](../95-reference/10-glossary.md#acronyms). rta launches it and renders what it declares on every surface at once — CLI, TUI and [MCP](../95-reference/10-glossary.md#acronyms). There is no separate registration step, and no way for a plugin to appear on one surface but not another.
+A plugin is a program that says what it can do and does it when asked. rta launches it and renders what it declares on every surface at once — CLI, TUI and [MCP](../95-reference/10-glossary.md#acronyms). There is no separate registration step, and no way for a plugin to appear on one surface but not another.
 
 ```bash
 rta plugin list      # what rta has: built in, installed or found on $PATH

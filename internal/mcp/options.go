@@ -292,8 +292,7 @@ type Options struct {
 	// thirty seconds of a server that had been told to stop, still doing what
 	// an agent had asked, and one that never returned held it until a second
 	// signal. Cancelled here, a call that honours its context ends at once, and
-	// a plugin's is a gRPC call that returns whatever the plugin does
-	// (pluginhost's call).
+	// a plugin's returns whatever the plugin does (pluginhost's call).
 	Shutdown context.Context
 }
 

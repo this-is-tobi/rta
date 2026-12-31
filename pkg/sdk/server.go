@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/this-is-tobi/rta/internal/frames"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/wire"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -26,7 +27,6 @@ import (
 // succeeds or is a protocol violation, and a map makes the second case one
 // branch instead of a loop that falls off the end.
 type server struct {
-	rtav1.UnimplementedPluginServiceServer
 	decl plugin.Plugin
 	caps map[string]plugin.Capability
 }
@@ -41,7 +41,7 @@ func newServer(p plugin.Plugin) *server {
 
 // capability resolves an ID the host named, or says why it could not.
 //
-// A miss is a gRPC error rather than a CallResponse carrying a view.Error,
+// A miss is a fault rather than a CallResponse carrying a view.Error,
 // and that is the one place in this file where the distinction matters. The
 // oneof exists for "the transport worked and the operation failed", which is
 // an ordinary outcome a person should read. This is not that: the host is
@@ -58,7 +58,7 @@ func (s *server) capability(id string) (plugin.Capability, error) {
 }
 
 func (s *server) Describe(context.Context, *rtav1.DescribeRequest) (*rtav1.DescribeResponse, error) {
-	return &rtav1.DescribeResponse{Plugin: wire.PluginToProto(s.decl)}, nil
+	return &rtav1.DescribeResponse{Plugin: wire.PluginToProto(s.decl), Protocol: frames.Protocol}, nil
 }
 
 // Call runs one capability.

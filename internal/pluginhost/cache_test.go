@@ -31,7 +31,7 @@ func TestACachedDeclarationCostsNoProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.cmd == nil {
+	if first.proc == nil {
 		t.Fatal("the first open did not launch anything, so nothing was cached")
 	}
 	warm.CloseAll()
@@ -43,7 +43,7 @@ func TestACachedDeclarationCostsNoProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.cmd != nil {
+	if second.proc != nil {
 		t.Error("a cached declaration still launched a process")
 	}
 	if second.Declared.Name != first.Declared.Name ||
@@ -55,7 +55,7 @@ func TestACachedDeclarationCostsNoProcess(t *testing.T) {
 	if _, err := greetWith(t, second, "cached"); err != nil {
 		t.Fatalf("calling a plugin opened from cache: %v", err)
 	}
-	if second.cmd == nil {
+	if second.proc == nil {
 		t.Error("the call did not start a process")
 	}
 }

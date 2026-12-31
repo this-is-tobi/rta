@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"google.golang.org/grpc"
-
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
@@ -16,11 +14,11 @@ import (
 
 // refusingStub is a plugin process whose every call fails with e.
 type refusingStub struct {
-	rtav1.PluginServiceClient
+	stubbed
 	e *rtav1.Error
 }
 
-func (s refusingStub) Call(context.Context, *rtav1.CallRequest, ...grpc.CallOption) (*rtav1.CallResponse, error) {
+func (s refusingStub) Call(context.Context, *rtav1.CallRequest, int) (*rtav1.CallResponse, error) {
 	return &rtav1.CallResponse{Result: &rtav1.CallResponse_Error{Error: s.e}}, nil
 }
 
@@ -41,7 +39,7 @@ func TestAStrictPluginRefusedAFileOffItsPolicySaysWhichSetting(t *testing.T) {
 	} {
 		stub := refusingStub{e: &rtav1.Error{Code: "redis.tls.ca.unreadable",
 			Message: "open " + tc.path + ": permission denied", Hint: own}}
-		c := &Client{stub: stub, deny: DenySet{Strict: true}}
+		c := &Client{proc: stub, deny: DenySet{Strict: true}}
 		dst := plugin.Capability{ID: "redis.overview"}
 		c.attach(&dst, &rtav1.Capability{})
 		_, err := dst.Run(context.Background(), plugin.NewRequest(nil, false, false).WithSurface(plugin.SurfaceCLI))

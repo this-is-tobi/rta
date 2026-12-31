@@ -1,16 +1,52 @@
+// Package sdk is what a plugin author imports. One function — Serve — turns
+// a plugin.Plugin declaration into a process rta can launch.
+//
+// The whole point is that the declaration is the same value a built-in
+// writes. builtin/fs returns a plugin.Plugin; an external plugin returns a
+// plugin.Plugin and passes it here. Nothing about a capability changes on the
+// way across a process boundary, which is what makes "move a built-in out of
+// the binary" a refactor rather than a rewrite — and what keeps the four
+// renderers from ever learning that some plugins are remote.
+//
+// What an author does NOT do here is decide anything about security. There is
+// no confinement option, no environment knob, no descriptor choice: the host
+// makes every one of those, because a plugin that could ask to be
+// less confined is a plugin that will.
+//
+// # What a later SDK may add
+//
+// An addition to the contract (proto/rta/v1) travels under proto's rules: an
+// unknown field is ignored and an unknown enum value refused by name, which is why
+// the wire package returns "unknown" lists rather than errors.
+//
+// Two additions an rta cannot pass over. A new kind of view is one: ignored, it
+// is a call that answered nothing. So an answer in a form this rta does not know
+// is the failure of its call, which says that a newer rta reads it, and in a page
+// it takes the place of its own section alone.
+//
+// A restriction is the other: ignored, the call it forbids is made. So a
+// declaration names the restrictions it makes beside making them (requires,
+// which Serve fills), and an rta that does not know one, or the value one is
+// given, or the safety class of a capability or the type of an input, refuses to
+// run that capability and says what stopped it. The rest of the plugin runs. A
+// field added to a declaration is therefore one of two things, a restriction or
+// something a host loses nothing by missing, and a test in the wire package asks
+// which of every field there is. The second is passed over, and rta doctor says
+// that something was.
+//
+// A capability is what is refused, so requires is a capability's and says nothing
+// of the plugin around it: a restriction on the whole plugin would have nowhere to
+// be named, and every rta built before it would run the plugin without it. One is
+// put on each capability it is about.
 package sdk
 
 import (
-	"context"
 	"fmt"
 	"os"
 
-	goplugin "github.com/hashicorp/go-plugin"
-	"google.golang.org/grpc"
-
+	"github.com/this-is-tobi/rta/internal/frames"
 	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
-	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
 )
 
 // Serve runs p as an rta plugin and does not return until the host
@@ -52,43 +88,17 @@ func ServeErr(p plugin.Plugin) error {
 	if err := p.ValidateKeys(); err != nil {
 		return err
 	}
-	goplugin.Serve(&goplugin.ServeConfig{
-		HandshakeConfig: Handshake,
-		Plugins:         goplugin.PluginSet{PluginSetName: &grpcPlugin{decl: p}},
-		GRPCServer:      grpcServer,
-	})
-	return nil
+	conn, err := frames.Inherited()
+	if err != nil {
+		return err
+	}
+	return frames.Serve(conn, maxCall, newServer(p))
 }
 
-// maxCall is the most a call may weigh: gRPC's own bound on what a server takes,
-// 4 MiB, for the values a caller types, and beside them what a pipe may hold
-// (plugin.MaxPiped), which would otherwise be read whole by the host and refused
-// here.
+// Before anything of the plugin's own runs, which Serve is too late for (frames.Keep).
+func init() { frames.Keep() }
+
+// maxCall is the most a call may weigh: 4 MiB for the values a caller types, and
+// beside them what a pipe may hold (plugin.MaxPiped), which would otherwise be read
+// whole by the host and refused here.
 const maxCall = 4<<20 + plugin.MaxPiped
-
-func grpcServer(opts []grpc.ServerOption) *grpc.Server {
-	return grpc.NewServer(append(opts, grpc.MaxRecvMsgSize(maxCall))...)
-}
-
-// grpcPlugin adapts a declaration to go-plugin's plugin interface.
-//
-// Only the server half is implemented here. GRPCClient is what the *host*
-// would call to obtain a client stub, and the host does not use this type —
-// internal/pluginhost dials PluginService directly, because it needs the raw
-// connection to attach its own interceptors and to keep the whole client
-// surface in one place it controls. Returning an error rather than a stub
-// makes that explicit instead of leaving a second, subtly different client
-// path for somebody to find and use later.
-type grpcPlugin struct {
-	goplugin.NetRPCUnsupportedPlugin
-	decl plugin.Plugin
-}
-
-func (g *grpcPlugin) GRPCServer(_ *goplugin.GRPCBroker, s *grpc.Server) error {
-	rtav1.RegisterPluginServiceServer(s, newServer(g.decl))
-	return nil
-}
-
-func (g *grpcPlugin) GRPCClient(context.Context, *goplugin.GRPCBroker, *grpc.ClientConn) (any, error) {
-	return nil, fmt.Errorf("the host dials PluginService directly; see internal/pluginhost")
-}

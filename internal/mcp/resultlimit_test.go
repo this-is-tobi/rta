@@ -41,8 +41,8 @@ func connectWithData(t *testing.T, reg *registry.Registry, opts Options) *sdk.Cl
 	return connectWith(t, reg, opts)
 }
 
-// An answer is held in the gRPC buffer, the decoded view, the cleaned copy and
-// the JSON twice, and a model cannot read one of any size anyway: past what an
+// An answer is held as it arrived, as the decoded view, as the cleaned copy and
+// as the JSON twice, and a model cannot read one of any size anyway: past what an
 // operator allows, the answer is withheld and the caller told its size and how
 // to ask for less. The call ran, and the record says so beside why the answer
 // was not given.
