@@ -251,6 +251,7 @@ An rta released before this rule reads neither the names nor what they stand for
 ## Related
 
 - [Using plugins](./10-plugins.md) — how an operator finds, trusts and installs what you publish
+- [The plugin protocol](./26-the-plugin-protocol.md) — what crosses between rta and a plugin, for one written in another language
 
 ## Next
 

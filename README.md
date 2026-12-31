@@ -88,6 +88,7 @@ Ask Claude Code to add a note and rta asks you first — `rta agent pending` sho
 - [Answers, errors and hints](./docs/40-plugins/22-answers-errors-and-hints.md) *- Hints in the reader's own words, connection failures, refusals and warnings*
 - [Safety, credentials and what rta does to your process](./docs/40-plugins/23-safety-and-credentials.md) *- The claims a capability makes about itself, and the checks on declared text*
 - [Testing, conventions and publishing](./docs/40-plugins/24-testing-and-publishing.md) *- The conformance suite, the habits worth keeping, and publishing it to an index*
+- [The plugin protocol](./docs/40-plugins/26-the-plugin-protocol.md) *- What crosses between rta and a plugin, for writing one in a language other than Go*
 
 *Recipes*
 - [Recipes](./docs/90-recipes/01-readme.md) *- Worked end-to-end examples: incident triage, a scoped agent, CI checks, backups*

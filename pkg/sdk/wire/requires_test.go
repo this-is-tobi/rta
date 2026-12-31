@@ -2,6 +2,7 @@ package wire
 
 import (
 	"maps"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -300,6 +301,20 @@ func TestAHostThatReadsNoPipeRequiresTheInput(t *testing.T) {
 		if got, _ := FieldFromProto(crossed(t, FieldToProto(f))); got.Required != f.Required || got.Piped {
 			t.Errorf("an input that reads no pipe came back as Piped %v, Required %v, want Required %v",
 				got.Piped, got.Required, f.Required)
+		}
+	}
+}
+
+// A plugin written without the SDK names its restrictions by hand, from the list on
+// the page: one missing there is a field its author sets and nobody told them to name.
+func TestTheProtocolPageNamesEveryRestriction(t *testing.T) {
+	raw, err := os.ReadFile("../../../docs/40-plugins/26-the-plugin-protocol.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range restrictions {
+		if !strings.Contains(string(raw), "`"+name+"`") {
+			t.Errorf("the page does not name %s", name)
 		}
 	}
 }

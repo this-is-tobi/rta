@@ -46,7 +46,7 @@ When you want more of the everyday surface, these stand alone and read well in t
 
 ### D. Extend it
 
-[Using plugins](./40-plugins/10-plugins.md) first, for how a plugin is found, trusted and confined, and [Indexes and upgrades](./40-plugins/12-indexes-and-upgrades.md) for how one arrives. Then [Writing a plugin](./40-plugins/20-writing-a-plugin.md), which takes fifteen minutes from `plugin new` to a plugin that runs, and four pages for what comes after: [Declaring inputs](./40-plugins/21-declaring-inputs.md), [Answers, errors and hints](./40-plugins/22-answers-errors-and-hints.md), [Safety, credentials and what rta does to your process](./40-plugins/23-safety-and-credentials.md), and [Testing, conventions and publishing](./40-plugins/24-testing-and-publishing.md).
+[Using plugins](./40-plugins/10-plugins.md) first, for how a plugin is found, trusted and confined, and [Indexes and upgrades](./40-plugins/12-indexes-and-upgrades.md) for how one arrives. Then [Writing a plugin](./40-plugins/20-writing-a-plugin.md), which takes fifteen minutes from `plugin new` to a plugin that runs, and four pages for what comes after: [Declaring inputs](./40-plugins/21-declaring-inputs.md), [Answers, errors and hints](./40-plugins/22-answers-errors-and-hints.md), [Safety, credentials and what rta does to your process](./40-plugins/23-safety-and-credentials.md), and [Testing, conventions and publishing](./40-plugins/24-testing-and-publishing.md). For a language other than Go there is [the plugin protocol](./40-plugins/26-the-plugin-protocol.md).
 
 ## If you arrive with a job
 
