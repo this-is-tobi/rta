@@ -143,6 +143,9 @@ func TestAReadLeavesACopyItCannotOpen(t *testing.T) {
 
 // A read that cannot bring the copy up to date leaves it as it was, refused.
 func TestAReadThatCannotWriteTheCopyLeavesItStale(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("running as root: nothing is permission-denied")
+	}
 	staleStore(t)
 	key, err := loadCopyKey()
 	if err != nil {
