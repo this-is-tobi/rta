@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.99.0](https://github.com/this-is-tobi/rta/compare/v0.98.0...v0.99.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **plugin:** a plugin built on an rta SDK older than 0.98.0 does not run any more. Run `rta plugin index update` and then `rta plugin upgrade --all` to install the newer builds. One you build yourself needs rta v0.98.0 or later in its go.mod.
+
+### Bug Fixes
+
+* **cli:** a closed terminal window stops rta and leaves nothing behind ([aef21c0](https://github.com/this-is-tobi/rta/commit/aef21c0fe9fc5af97f5c173e42b301538f37ba96))
+* **cli:** a command that ends with its last write answers for itself ([5c14eb5](https://github.com/this-is-tobi/rta/commit/5c14eb57846b4175ff4b2cbd5f8574de9a365260))
+* **cli:** an exit does not wait for good for its last words to be read ([74b2672](https://github.com/this-is-tobi/rta/commit/74b2672462f9f587ac157e947802fcddda92e61b))
+* **cli:** the quit key leaves nothing behind either ([26e1747](https://github.com/this-is-tobi/rta/commit/26e174761a2084fd21afea26ebf891a77ea817e3))
+* **kv:** a program is not started once rta was asked to stop ([b7f0185](https://github.com/this-is-tobi/rta/commit/b7f01859672f35e53d252e85af7195b4fd5c34e9))
+* **kv:** no editor is opened once rta was asked to stop ([b194f9e](https://github.com/this-is-tobi/rta/commit/b194f9ec26783993809309e83b714c840cf3d740))
+* **mcp:** a server whose answers nobody reads ends as at a stop ([db69011](https://github.com/this-is-tobi/rta/commit/db69011f12dc94c635822d642cf1a93cf0b1a52b))
+* **plugin:** a forward stays until a stopped call is done with it ([5846412](https://github.com/this-is-tobi/rta/commit/5846412ebfb793f0a2a04ebec536d1fb366be052))
+* **plugin:** a host that is closing starts no plugin any more ([bcf9074](https://github.com/this-is-tobi/rta/commit/bcf907400316415ddc7bd6a19c742f93dc2d8914))
+* **plugin:** a refusal knows a connection that was typed for the call ([297a6ba](https://github.com/this-is-tobi/rta/commit/297a6ba1ad5f8f0832fa1bb72fee9861789bc28d))
+* **plugin:** a stopped call has longer to stop what it began ([685aced](https://github.com/this-is-tobi/rta/commit/685acedfdf5d047d5a9f5d8dd6f805f36e7f551b))
+* **plugin:** doctor starts each plugin, and an install the build it is given ([cddb90b](https://github.com/this-is-tobi/rta/commit/cddb90bb90c92339c3b7fc57a265d9e27bec7cce))
+* **plugin:** what stops several plugins of a sweep is said once, with their names ([af2411e](https://github.com/this-is-tobi/rta/commit/af2411eea1bbfcc6a9502a67cedcdb91c9316996))
+* **release:** an archive holds the whole guide, and the notices with it ([dbff3b0](https://github.com/this-is-tobi/rta/commit/dbff3b0b4ac062a56caafd011f0872c43e45ebde))
+* **sdk:** no client in a plugin goes past a proxy that does not read ([54de2e0](https://github.com/this-is-tobi/rta/commit/54de2e0fcd1504a924b4f2e8ce5003830edde062))
+
+
+### Performance Improvements
+
+* **cli:** the version is printed without reading the plugins ([9cc3df1](https://github.com/this-is-tobi/rta/commit/9cc3df1b04147472cc1750467422e0af99669f65))
+* **plugin:** an upgrade downloads only what has changed ([f2c6653](https://github.com/this-is-tobi/rta/commit/f2c665343d6131a6e4d42732ca450370bdf16c7c))
+
+
+### Code Refactoring
+
+* **plugin:** rta speaks one way to its plugins ([9ba8c8e](https://github.com/this-is-tobi/rta/commit/9ba8c8eb2ee1825fc59b1c9cc745fad8bc53c11a))
+
+
+### Dependencies
+
+* no tag for a tracing that is not in the binary any more ([62250ee](https://github.com/this-is-tobi/rta/commit/62250ee08efb1bd7d1e0ee77a001fce171022902))
+
 ## [0.98.0](https://github.com/this-is-tobi/rta/compare/v0.97.0...v0.98.0) (2026-12-31)
 
 
