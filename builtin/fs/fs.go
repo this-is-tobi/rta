@@ -9,7 +9,8 @@
 // of them is hard; all of them are fiddly enough that the answer arrives slower
 // than the question deserves. The fourth, fs.show, is the look inside that the
 // other three lead to: the file at the top of a ranking is named, and what is
-// in it is the next thing somebody asks.
+// in it is the next thing somebody asks. The fifth, fs.access, is for the file
+// that is not shown: who may read it, and what on the way says no.
 //
 // Everything here is read-only, and deliberately so. Deleting files is the
 // one operation on this list with no undo, `rm` is already in everybody's
@@ -36,6 +37,11 @@ func opens(source plugin.ActionSource, section string) plugin.Action {
 	return plugin.Action{Key: "enter", Label: "show", Target: "fs.show", Source: source, Section: section, Under: "path"}
 }
 
+// asksAccess is the other key on such a line: who may do what with what it names.
+func asksAccess(source plugin.ActionSource, section string) plugin.Action {
+	return plugin.Action{Key: "a", Label: "access", Target: "fs.access", Source: source, Section: section, Under: "path"}
+}
+
 // usageRefresh is how often a dashboard tile of fs.usage is re-run, a floor an
 // operator's file can lengthen and never shorten. A run walks the tree it was
 // pointed at: 0.46 s of one core for 100,000 files, more for a home directory,
@@ -47,7 +53,7 @@ const usageRefresh = 5 * time.Minute
 func Plugin() plugin.Plugin {
 	return plugin.Plugin{
 		Name:    "fs",
-		Summary: "Filesystem answers: what is using space, what is here, what is this file",
+		Summary: "Filesystem answers: what is using space, what is here, what is this file, who can read it",
 		Capabilities: []plugin.Capability{
 			{
 				ID:      "fs.usage",
@@ -96,6 +102,7 @@ func Plugin() plugin.Plugin {
 				},
 				Actions: []plugin.Action{
 					opens(plugin.ActionRow, ""), opens(plugin.ActionRow, "entries"), opens(plugin.ActionRow, "largest-files"),
+					asksAccess(plugin.ActionRow, ""), asksAccess(plugin.ActionRow, "entries"), asksAccess(plugin.ActionRow, "largest-files"),
 				},
 				Run: runUsage,
 			},
@@ -133,8 +140,9 @@ func Plugin() plugin.Plugin {
 					{Name: "limit", Type: plugin.Int, Config: "tree.limit", Default: 12, Min: 1, Max: 500, Help: "entries to show per directory"},
 					{Name: "all", Type: plugin.Bool, Config: "all", Help: "include hidden entries"},
 				},
-				Actions: []plugin.Action{opens(plugin.ActionNode, ""), opens(plugin.ActionRow, "largest")},
-				Run:     runTree,
+				Actions: []plugin.Action{opens(plugin.ActionNode, ""), opens(plugin.ActionRow, "largest"),
+					asksAccess(plugin.ActionNode, ""), asksAccess(plugin.ActionRow, "largest")},
+				Run: runTree,
 			},
 			{
 				ID:           "fs.show",
@@ -156,8 +164,38 @@ func Plugin() plugin.Plugin {
 				Inputs: []plugin.Field{
 					{Name: "path", Type: plugin.Path, Positional: true, Required: true, Help: "file or directory to show"},
 				},
-				Actions: []plugin.Action{opens(plugin.ActionRow, "")},
+				Actions: []plugin.Action{opens(plugin.ActionRow, ""), asksAccess(plugin.ActionRow, "")},
 				Run:     runShow,
+			},
+			{
+				ID:           "fs.access",
+				Title:        "Access",
+				Summary:      "Whether an account can read, write or run a file, and what on the way stops it",
+				Keywords:     []string{"permission", "permissions", "denied", "chmod", "acl", "namei"},
+				Safety:       plugin.Read,
+				HostSpecific: true,
+				Idempotent:   true,
+				// What another account may do on this machine is a map of where to go next, for
+				// whoever has talked an agent into looking. And the way to a file is the folders
+				// above it, which are outside the roots an agent is given.
+				HumanOnly: true,
+				Description: "Follows the way to a file as the system does, each folder and each link, and says " +
+					"for the account whether it gets there and what it may do then. For what stops it, the one rule " +
+					"that counts: the owner's, the group's, the others', or an entry of an access list, of Linux or " +
+					"of macOS. A folder is answered as one: list, add and remove, enter.\n\n" +
+					"The account is the one rta runs as, or `user`: a name, a number, or a number and a group's as a " +
+					"container is given them, `1000:1000`, which need not exist here. It is worked out from what is " +
+					"written on the way and nothing is opened. For your own account the system is asked as well, and " +
+					"where it says otherwise its answer is the one given.\n\n" +
+					"Not seen for another account: a Linux capability, what SELinux or AppArmor refuses, and what " +
+					"macOS refuses to a program and not to an account, as it does for Documents or Mail until the " +
+					"program is let in.",
+				Inputs: []plugin.Field{
+					{Name: "path", Type: plugin.Path, Positional: true, Required: true, Help: "file or folder to get to"},
+					{Name: "user", Type: plugin.String, Suggest: suggestAccounts,
+						Help: "the account: a name, a uid, or uid:gid; the one rta runs as when left out"},
+				},
+				Run: runAccess,
 			},
 			{
 				ID:           "fs.hash",

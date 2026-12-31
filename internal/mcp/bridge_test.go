@@ -381,7 +381,7 @@ func TestHostSpecificCoversExactlyTheKnownHostDescribingCapabilities(t *testing.
 		"sys.load": true, "sys.host": true, "sys.ps": true, "sys.temp": true,
 		"fs.usage": true, "fs.tree": true, "fs.hash": true,
 		// For the person alone on every transport, as pkg is below: the second wall.
-		"fs.show":      true,
+		"fs.show": true, "fs.access": true,
 		"git.overview": true, "git.status": true, "git.log": true, "git.diff": true,
 		"git.branches": true, "git.blame": true, "git.remotes": true, "git.config": true, "git.hooks": true,
 		// pkg is the inventory of what is installed on this host and what is

@@ -15,6 +15,7 @@ Worked examples. Each one is a real shape rather than a demonstration of a flag.
 | [What in the cluster is out of support](#what-in-the-cluster-is-out-of-support) | everyday | `kubectl` with a context | 3 |
 | [Pin an image by its digest](#pin-an-image-by-its-digest) | everyday | nothing | 2 |
 | [Whether a record is wrong or your resolver is stale](#whether-a-record-is-wrong-or-your-resolver-is-stale) | everyday | nothing | 2 |
+| [Why a file cannot be read](#why-a-file-cannot-be-read) | everyday | nothing | 1 |
 | [When a domain ends, and who it is registered with](#when-a-domain-ends-and-who-it-is-registered-with) | everyday | nothing | 1 |
 | [A security review you can paste into an issue](#a-security-review-you-can-paste-into-an-issue) | everyday | a host name | 3 |
 | [Fill a shell with credentials, without them touching disk](#fill-a-shell-with-credentials-without-them-touching-disk) | everyday | a `kv` store | 2 |
@@ -255,6 +256,18 @@ rta net dns example.com --type SOA --resolver 9.9.9.9     # the zone's serial, o
 The first is this machine's own answer, its hosts file and the resolvers of a VPN included. A server given in `--resolver` is asked itself, for the name as it is typed: no hosts file, no search domain, and a wildcard such as `'*.example.com'` as it stands in the zone. Each of its records comes with a [TTL](../95-reference/10-glossary.md#acronyms), which is how long an old answer may still be around after a change. [SOA](../95-reference/10-glossary.md#acronyms) and [CAA](../95-reference/10-glossary.md#acronyms) have no answer from the system, and for a [CNAME](../95-reference/10-glossary.md#acronyms) it gives any name of the chain an alias leads to, which the first command shows as `alias of`. So without `--resolver` a `--type` of one of these is asked of this machine's first nameserver, and `--detail` says which server answered.
 
 In a script, the code of the error tells the answers apart. `net.dns.failed` is a server that did not answer or could not find out, and says nothing about the name. `net.dns.nxdomain` is a server saying that there is no such name, `net.dns.norecords` that the name has no record of that type. Where the system answers it is `net.dns.norecords` for both, since it does not say which of the two it was.
+
+## Why a file cannot be read
+
+```bash
+rta fs access /srv/app/conf/app.yml --user www-data
+rta fs access /data/dump.rdb --user 999:1000     # as a container is given its account
+rta fs access ~/Documents/report.pdf             # for the account you are
+```
+
+"Permission denied" names the file, and what denied it is as often a folder five levels above. The answer says whether the account may read, write and run the file, and under it is the way there, each folder and each link with its owner, its group and its mode: the one that stops the account says so, with the rule that counted. One rule does. An owner is held to the owner's part of the mode and one of the group to the group's, also where others are given more, and an access list, Linux's or macOS's, goes before that where there is one: `ls` shows it as a `+` and nothing else.
+
+It is worked out from what is written on the way, so nothing is opened and you need not become the account. For your own account the system is asked as well, and its answer wins where it knows better. Where you may not look inside a folder that the other account may enter, the answer says that rather than guess: ask again with `sudo`. What is not seen for another account is a Linux capability, a refusal of SELinux or AppArmor, and what macOS keeps from a program rather than from an account.
 
 ## When a domain ends, and who it is registered with
 
