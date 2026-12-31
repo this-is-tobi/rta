@@ -204,3 +204,18 @@ func TestLastWordsAreWaitedForButNotForGood(t *testing.T) {
 		}
 	})
 }
+
+func TestWhetherAnythingIsHeldIsToBeSeen(t *testing.T) {
+	if Held() {
+		t.Fatal("held before anybody did")
+	}
+	outer, inner := Hold(), Hold()
+	inner()
+	if !Held() {
+		t.Error("not held, with one still out")
+	}
+	outer()
+	if Held() {
+		t.Error("held after both were given back")
+	}
+}

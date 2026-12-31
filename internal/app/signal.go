@@ -101,15 +101,18 @@ type Interrupts struct {
 	// after starts the grace's clock: time.After, except under a test that
 	// has to say when the grace ran out rather than race it.
 	after func(time.Duration) <-chan time.Time
-	// patience is how long Stop waits before it says that it is waiting.
+	// patience is how long Stop waits before it says that it is waiting, and how long a
+	// command has to return once what it held is done (letFinish).
 	patience time.Duration
 	owned    func() bool
 	lent     func() bool
 	settle   func() (resume func())
-	atExit   func()
-	restore  func()
-	exit     func(code int)
-	stderr   io.Writer
+	// busy is whether settle has something to wait for (letFinish).
+	busy    func() bool
+	atExit  func()
+	restore func()
+	exit    func(code int)
+	stderr  io.Writer
 	// onTTY is whether stderr is a terminal, and prompting whether a prompt
 	// is waiting for its answer: either way the report starts on a line of
 	// its own (report).
@@ -153,6 +156,7 @@ func WatchSignals(parent context.Context) (context.Context, *Interrupts) {
 		owned:    shutdownOwned.Load,
 		lent:     shutdown.TerminalLent,
 		settle:   shutdown.Settle,
+		busy:     shutdown.Held,
 		atExit:   shutdown.Exiting,
 		// With the terminal, the text of an editor that nobody waits for, and the forward of a
 		// call that is still out, which stays for a moment after the call was stopped and has
@@ -296,7 +300,7 @@ func (i *Interrupts) run() {
 				continue
 			}
 			settled = make(chan func(), 1)
-			go func(c chan func()) { c <- i.settle() }(settled)
+			go func(c chan func()) { c <- i.letFinish() }(settled)
 		case resume := <-settled:
 			settled = nil
 			i.mu.Lock()
@@ -328,6 +332,24 @@ func (i *Interrupts) run() {
 			return
 		}
 	}
+}
+
+// letFinish waits until nothing is held (shutdown.Settle), and where something was, a moment for
+// the command as well. That was the last it had to do, as a rule: a value that was saved in an
+// editor, a plugin put in its place. It returns with what came of it then, and an exit without it
+// said that it had not, of an edit that was stored.
+func (i *Interrupts) letFinish() (resume func()) {
+	busy := i.busy != nil && i.busy()
+	resume = i.settle()
+	if !busy {
+		return resume
+	}
+	resume()
+	select {
+	case <-i.done:
+	case <-time.After(i.patience):
+	}
+	return i.settle()
 }
 
 // report writes the error a forced exit ends with, naming the command line's

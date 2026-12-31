@@ -240,6 +240,43 @@ func TestASecondSignalExitsAtOnce(t *testing.T) {
 	}
 }
 
+// What holds an exit back is the last that a command does, as a rule: an editor that was open for
+// longer than the grace, and the store that is written after it. The command returns then with what
+// came of it, and was reported as one that had not. What else it writes until then is let through,
+// and nothing is any more once rta exits without it.
+func TestACommandThatEndsWithWhatWasHeldAnswersForItself(t *testing.T) {
+	for _, returns := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			release := make(chan struct{})
+			var shut atomic.Bool
+			w := newWatch(t, 3*time.Second, never, never, func() func() {
+				<-release
+				shut.Store(true)
+				return func() { shut.Store(false) }
+			})
+			w.busy, w.patience = func() bool { return true }, time.Second
+			w.signals <- syscall.SIGTERM
+			time.Sleep(time.Minute)
+			close(release)
+			if code, ok := w.exited(300 * time.Millisecond); ok || shut.Load() {
+				t.Fatalf("as the last write ended: exited %v with %d, no other let through: %v", ok, code, shut.Load())
+			}
+			if returns {
+				w.Stop()
+				if code, ok := w.exited(time.Minute); ok || w.stderr.String() != "" {
+					t.Errorf("one that returned: exited %v with %d, said %q", ok, code, w.stderr.String())
+				}
+				w.signals <- syscall.SIGTERM // ends the watch
+				w.exited(time.Minute)
+				return
+			}
+			if code, ok := w.exited(time.Second); !ok || code != 143 || !shut.Load() {
+				t.Errorf("one that did not: exited %v with %d, no other let through: %v; want 143 in a moment", ok, code, shut.Load())
+			}
+		})
+	}
+}
+
 // What hangs may be whoever was to read it, with a full pipe between them.
 func TestAnExitDoesNotWaitForGoodForWhoeverReadsWhatItSays(t *testing.T) {
 	for _, tc := range []struct {
