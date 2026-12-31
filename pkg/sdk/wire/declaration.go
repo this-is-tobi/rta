@@ -613,8 +613,8 @@ func declared(c plugin.Capability) *rtav1.Capability {
 // stands. That is deliberate and is the host's job: only the host has the
 // connection the handler has to call over, so it attaches Run — and Prefill
 // and Suggest where the declaration says they exist — and validates after.
-// Returning something already runnable would mean this package holding a gRPC
-// client, which is the wrong thing for a package a plugin author also links.
+// Returning something already runnable would mean this package holding the
+// connection, which is the wrong thing for a package a plugin author also links.
 //
 // unknown lists what c declares and this host does not know, each as a sentence
 // names it after "it declares": a restriction, a safety class, the type of one

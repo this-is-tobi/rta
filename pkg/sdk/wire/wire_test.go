@@ -440,9 +440,10 @@ func TestAnAnswerInAFormThisHostDoesNotKnowIsAnError(t *testing.T) {
 	inPage := func(v *rtav1.View) *rtav1.CallResponse {
 		return &rtav1.CallResponse{Result: &rtav1.CallResponse_View{View: v}}
 	}
+	const empty = "a view with no kind"
 	for name, resp := range map[string]*rtav1.CallResponse{
 		"a view of a newer kind":              inPage(newerKind(t)),
-		"a view with no kind":                 inPage(&rtav1.View{}),
+		empty:                                 inPage(&rtav1.View{}),
 		"an answer that is no view, or error": decoded(t, newerField(nil, 99), &rtav1.CallResponse{}),
 	} {
 		verr, ok := AnswerFromProto(crossed(t, resp)).(*view.Error)
@@ -453,6 +454,9 @@ func TestAnAnswerInAFormThisHostDoesNotKnowIsAnError(t *testing.T) {
 		if verr.Code != "plugin.view.unknown" || !strings.Contains(verr.Message, "this rta does not know") ||
 			!strings.Contains(verr.Hint, "a newer rta reads it") {
 			t.Errorf("%s reads %+v", name, *verr)
+		}
+		if strings.Contains(verr.Hint, "sends an empty view") != (name == empty) {
+			t.Errorf("%s has the hint %q", name, verr.Hint)
 		}
 	}
 }

@@ -574,8 +574,7 @@ func repoRoot(t *testing.T) string {
 // line and never fills the on-disk lookup cache that would answer offline. On
 // a runner that has only ever built rta that cache is empty and this tidy is
 // the only thing in the job that touches the network at all — which is how a
-// 30-second DNS timeout on "verifying module: github.com/hashicorp/go-plugin@v1.8.0"
-// came to fail a release.
+// 30-second DNS timeout on "verifying module: …" came to fail a release.
 //
 // GOSUMDB=off is what removes the call, and it gives up nothing. Every module
 // the template can reach is one this test binary is already linked against,
@@ -1494,36 +1493,29 @@ func TestPluginNewAnswersWithAViewInTheFormatAskedFor(t *testing.T) {
 
 // A refusal the launch already coded reaches the author as itself. plugin dev
 // re-coded every load failure as plugin.dev.load, with a hint about a panic
-// in Plugin() or a declaration rta refuses, so a TMPDIR too long for the
-// plugin's socket arrived under the wrong code and with a hint that sent the
-// author to their own code for a problem in their environment.
+// in Plugin() or a declaration rta refuses, so an SDK too old for this rta
+// arrived under the wrong code and with a hint that sent the author to their
+// own code for a line of their go.mod.
 func TestPluginDevPassesALaunchRefusalOnAsItself(t *testing.T) {
 	if testing.Short() {
 		t.Skip("compiles a binary")
 	}
 	src := devModule(t)
-	// One on an SDK from before rta handed a plugin its connection, by what it says.
+	// One on such an SDK, by what it says.
 	if err := os.WriteFile(filepath.Join(src, "main.go"), []byte("package main\n\nimport \"os\"\n\nfunc main() {\n"+
 		"\tprintln(\"This binary is a plugin. These are not meant to be executed directly.\")\n\tos.Exit(1)\n}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Too long for any socket's path, and there, so that the build, which
-	// makes its own directory in TMPDIR, gets as far as the launch.
-	long := filepath.Join(t.TempDir(), strings.Repeat("d", 110))
-	if err := os.Mkdir(long, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("TMPDIR", long)
 	reg, err := NewRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, _, err = run(t, reg, "plugin", "dev", src)
 	var verr *view.Error
-	if !errors.As(err, &verr) || verr.Code != "plugin.tmpdir.toolong" {
-		t.Fatalf("got %v, want the launch's own plugin.tmpdir.toolong", err)
+	if !errors.As(err, &verr) || verr.Code != pluginhost.CodeOlder {
+		t.Fatalf("got %v, want the launch's own %s", err, pluginhost.CodeOlder)
 	}
-	if strings.Contains(verr.Hint, "Plugin()") || !strings.Contains(verr.Hint, "TMPDIR") {
+	if strings.Contains(verr.Hint, "Plugin()") || !strings.Contains(verr.Hint, "go.mod") {
 		t.Errorf("the hint is not the launch's own: %q", verr.Hint)
 	}
 }

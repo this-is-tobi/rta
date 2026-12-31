@@ -93,30 +93,21 @@ func TestALoadProblemReachesTheTerminalAsText(t *testing.T) {
 	}
 }
 
-// A refusal every plugin meets alike is said once, and with its hint. The
-// TMPDIR refusals are the machine's and not any plugin's, and on a cold
-// declaration cache, which is the first run after an install, every plugin
-// met them at load: each was printed as rta: and its message, without the
-// hint that says what to change, as many times as there were plugins.
+// A refusal every plugin meets alike is said once, and with its hint: an rta that does
+// not run the builds that are installed meets it at each of them, and each was printed as
+// rta: and its message, without the hint that says what to do, as many times as there
+// were plugins.
 func TestARefusalEveryPluginMeetsIsSaidOnceWithItsHint(t *testing.T) {
-	// Two built before rta handed a plugin its connection: what those listen on is a
-	// socket in TMPDIR.
-	const before = "echo 'This binary is a plugin. These are not meant to be executed directly.' >&2; exit "
-	env := installed(t, map[string]string{"one": before + "1", "two": before + "2"})
-	// Too long for any socket's path, and there, so nothing fails on
-	// TMPDIR before a plugin's launch does.
-	long := filepath.Join(t.TempDir(), strings.Repeat("d", 110))
-	if err := os.Mkdir(long, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	r := runIn(t, append(env, "TMPDIR="+long), "--version")
+	const older = "echo 'This binary is a plugin. These are not meant to be executed directly.' >&2; exit "
+	env := installed(t, map[string]string{"one": older + "1", "two": older + "2"})
+	r := runIn(t, env, "--version")
 	if r.code != 0 {
 		t.Fatalf("exit %d, want 0 (stderr %q)", r.code, r.stderr)
 	}
-	if n := strings.Count(r.stderr, "TMPDIR is too long"); n != 1 {
+	if n := strings.Count(r.stderr, "does not run on this rta"); n != 1 {
 		t.Errorf("the refusal was said %d times, want once: %q", n, r.stderr)
 	}
-	for _, want := range []string{"plugin.tmpdir.toolong", "plugins one, two:", "HINT", "shorter directory"} {
+	for _, want := range []string{"plugin.older", "plugins one, two:", "HINT", "rta plugin upgrade --all"} {
 		if !strings.Contains(r.stderr, want) {
 			t.Errorf("stderr does not say %q: %q", want, r.stderr)
 		}

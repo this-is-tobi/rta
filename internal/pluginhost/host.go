@@ -19,7 +19,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"os/exec"
 	"slices"
@@ -562,11 +561,7 @@ func (h *Host) launch(ctx context.Context, id Identity, deny DenySet, args []str
 	if _, err := stage(id); err != nil {
 		return nil, err
 	}
-	c, err := h.start(ctx, id, deny, args, buildCmd(id, deny, args))
-	if errors.Is(err, errOlder) {
-		return h.startOlder(ctx, id, deny, args)
-	}
-	return c, err
+	return h.start(ctx, id, deny, args, buildCmd(id, deny, args))
 }
 
 // notWaitedFor is the error of a launch whose caller stopped waiting for it,

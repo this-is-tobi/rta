@@ -130,8 +130,8 @@ func TestAnAnswerFromANewerPluginIsTheFailureItIs(t *testing.T) {
 	if v != nil || !errors.As(err, &verr) || verr.Code != "plugin.view.unknown" {
 		t.Errorf("the map came back as (%#v, %v)", v, err)
 	}
-	if verr != nil && strings.Contains(verr.Hint, "older SDK") {
-		t.Errorf("a plugin that said something newer is told it may be older: %q", verr.Hint)
+	if verr != nil && strings.Contains(verr.Hint, "empty view") {
+		t.Errorf("a plugin that said something newer is told it may have said nothing: %q", verr.Hint)
 	}
 	v, err = call("newer.item.page")
 	page, ok := v.(view.Sections)

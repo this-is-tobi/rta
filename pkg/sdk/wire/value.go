@@ -8,9 +8,8 @@
 // two halves are written together, tested against each other by round trip,
 // and drift is a failing test rather than a support thread.
 //
-// It is public because both sides need it: pkg/sdk serves a Go plugin over
-// gRPC, and the host consumes one. A plugin author normally never names this
-// package.
+// It is public because both sides need it: pkg/sdk serves a Go plugin with it,
+// and the host consumes one. A plugin author normally never names this package.
 package wire
 
 import (

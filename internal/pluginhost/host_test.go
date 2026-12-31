@@ -352,9 +352,9 @@ func TestABinaryThatIsNotAPluginFailsQuickly(t *testing.T) {
 // this again with more.
 func giveUpAfter(t *testing.T, bound time.Duration) {
 	t.Helper()
-	startWas, describeWas := startTimeout, describeTimeout
-	startTimeout, describeTimeout = bound, bound
-	t.Cleanup(func() { startTimeout, describeTimeout = startWas, describeWas })
+	was := startTimeout
+	startTimeout = bound
+	t.Cleanup(func() { startTimeout = was })
 }
 
 // argv is one of the three launch levers this package exposes, so it has to

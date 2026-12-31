@@ -186,26 +186,26 @@ func TestLoadProblemsAreSaidOncePerCauseAndCodedOnesKeepTheirHint(t *testing.T) 
 	t.Cleanup(func() { stderrIsTerminal = saved })
 	stderrIsTerminal = func() bool { return false }
 
-	tooLong := func() error {
-		return view.Errorf("plugin.tmpdir.toolong", "TMPDIR is too long").WithHint("use a shorter one")
+	unusable := func() error {
+		return view.Errorf("plugin.tmpdir.unusable", "TMPDIR cannot hold it").WithHint("use another one")
 	}
 	unconfined := errors.New("sandbox-exec is not available")
 	var out bytes.Buffer
 	ReportLoadProblems(&out, []error{
-		fmt.Errorf("plugin one: %w", tooLong()),
+		fmt.Errorf("plugin one: %w", unusable()),
 		fmt.Errorf("plugin two: %w", unconfined),
-		fmt.Errorf("plugin three: %w", tooLong()),
+		fmt.Errorf("plugin three: %w", unusable()),
 		fmt.Errorf("plugin four: %w", unconfined),
 		fmt.Errorf("plugin five: %w",
-			view.Errorf("plugin.tmpdir.toolong", "TMPDIR is too long").WithHint("another hint")),
+			view.Errorf("plugin.tmpdir.unusable", "TMPDIR cannot hold it").WithHint("another hint")),
 		fmt.Errorf("plugin six: %w", errors.New("starting plugin /bin/six: exit status 1")),
 		errors.New("plugin seven is the same binary as the one already loaded as one"),
 	}, nil, nil)
 	want := strings.Join([]string{
-		"ERROR plugin.tmpdir.toolong plugins one, three: TMPDIR is too long",
-		"HINT use a shorter one",
+		"ERROR plugin.tmpdir.unusable plugins one, three: TMPDIR cannot hold it",
+		"HINT use another one",
 		"rta: plugins two, four: sandbox-exec is not available",
-		"ERROR plugin.tmpdir.toolong plugin five: TMPDIR is too long",
+		"ERROR plugin.tmpdir.unusable plugin five: TMPDIR cannot hold it",
 		"HINT another hint",
 		"rta: plugin six: starting plugin /bin/six: exit status 1",
 		"rta: plugin seven is the same binary as the one already loaded as one",
@@ -226,7 +226,7 @@ func TestALoadProblemHonoursNoColorOnTheCommandLine(t *testing.T) {
 	isTTY = func() bool { return true }
 
 	problems := []error{fmt.Errorf("plugin one: %w",
-		view.Errorf("plugin.tmpdir.toolong", "TMPDIR is too long").WithHint("use a shorter one"))}
+		view.Errorf("plugin.tmpdir.unusable", "TMPDIR cannot hold it").WithHint("use another one"))}
 	escape := string(rune(0x1b))
 	for _, c := range []struct {
 		args   []string
@@ -243,7 +243,7 @@ func TestALoadProblemHonoursNoColorOnTheCommandLine(t *testing.T) {
 		if got := strings.Contains(out.String(), escape); got != c.colour {
 			t.Errorf("%q: colour %v, want %v: %q", c.args, got, c.colour, out.String())
 		}
-		if !strings.Contains(out.String(), "use a shorter one") {
+		if !strings.Contains(out.String(), "use another one") {
 			t.Errorf("%q: the hint is gone: %q", c.args, out.String())
 		}
 	}

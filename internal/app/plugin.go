@@ -1294,11 +1294,11 @@ func renderNested(w io.Writer, root *cobra.Command, args []string, err error) er
 // from.
 //
 // A coded refusal names its own cause and its own fix — a TMPDIR that cannot
-// hold the plugin's own directory (pluginhost's tempDir), or that is too long for
-// the socket of one built before — and wrapping it replaced both: the code read as
+// hold the plugin's own directory (pluginhost's tempDir), an SDK too old for this rta
+// (pluginhost.CodeOlder) — and wrapping it replaced both: the code read as
 // this plugin failing to load, and the hint sent the author looking for a
 // panic in Plugin() or a declaration rta refuses, which is to say in their
-// own code, for a problem in their environment.
+// own code, for a problem in their environment or their go.mod.
 func devLoadError(err error, hint string) error {
 	var verr *view.Error
 	if errors.As(err, &verr) {

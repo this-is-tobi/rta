@@ -814,12 +814,12 @@ func Outcome(exits bool, v view.View, err error) (view.View, error) {
 //
 // A handler that returns a &view.Error{} it never filled in has failed, and
 // handed on as it stood, it reached every surface as ERROR with nothing
-// after it — out of process, as the Error an SDK older than Failure sent
-// for a call that worked, which the host blamed on an old build. So it is
-// coded and worded as a failure of the handler's own, and one with a code
-// and no message is worded too, since every surface prints the message and
-// would print nothing. What the handler did give, a hint or a refusal, is
-// kept, and its own Error is not changed: the handler may hold it.
+// after it — out of process, as a failure the host can only say the plugin
+// said nothing about. So it is coded and worded as a failure of the handler's
+// own, and one with a code and no message is worded too, since every surface
+// prints the message and would print nothing. What the handler did give, a hint
+// or a refusal, is kept, and its own Error is not changed: the handler may hold
+// it.
 //
 // Its words too, where it wrapped the empty Error in them: view.AsError
 // hands back the Error it finds inside, and fmt.Errorf("listing %s: %w",

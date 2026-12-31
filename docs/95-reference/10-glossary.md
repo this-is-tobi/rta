@@ -39,7 +39,7 @@ The words this documentation uses in one particular way, and the acronyms it ass
 - **CWE** — Common Weakness Enumeration, the numbered weaknesses (`CWE-250`) an `rta audit` finding cites beside its OWASP category.
 - **DSN** — data source name, a database's connection string; a profile spells the same thing as separate `set:` keys.
 - **EPUB** — the e-book format, a zip of web pages; the `convert` plugin reads one as Markdown and writes one, through pandoc.
-- **gRPC** — a remote procedure call protocol, which `qdrant` answers on a port of its own beside the REST one. Plugins built before rta gave each one a connection of its own are still called over it.
+- **gRPC** — a remote procedure call protocol, which `qdrant` answers on a port of its own beside the REST one.
 - **HTML** — the markup a web page is written in; `convert` reads it as Markdown and writes it from Markdown.
 - **IDE** — integrated development environment, an editor with a project's tools built in; Antigravity's reads the same hooks file as its CLI. [What your AI CLIs did](../30-boundary/42-what-your-ai-clis-did.md)
 - **INI** — the plain settings format of `name = value` lines under `[section]` headings, which `~/.gitconfig` and many programs' files are written in.

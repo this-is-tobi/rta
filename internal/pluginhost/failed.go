@@ -33,9 +33,9 @@ type Failed struct {
 	// Remedy is the command that takes the plugin out of the way, as a
 	// sentence a hint can carry, and "" when none can: a plugin the system
 	// root provides is not the operator's to remove, and rta's words about it
-	// must not offer a command that cannot work. For a launch the machine
-	// refused it is that refusal's own hint instead — a TMPDIR too long for a
-	// socket stops every plugin, and withdrawing this one's approval fixes none.
+	// must not offer a command that cannot work. For a launch refused with a
+	// code it is that refusal's own hint instead — a TMPDIR that does not exist
+	// stops every plugin, and withdrawing this one's approval fixes none.
 	Remedy string
 }
 
@@ -61,19 +61,19 @@ func (h *Host) Failed() []Failed {
 // $PATH, `remove` for one rta installed, nothing for one the system root
 // provides.
 //
-// A refusal that is already coded is left as it is. Those are the machine's —
-// a TMPDIR that cannot hold what is made in it, or that is too long for a socket —
-// and they stop every plugin in the same words, which ReportLoadProblems says once
-// for all of them; a hint naming this plugin would make each cause its own and
-// bring back the dozen copies of one sentence. The plugin is recorded all the same,
-// so the inventory still shows it did not start — beside that refusal's own
-// hint and not the command that withdraws this plugin, which would have the
-// operator untrust twelve working plugins for a TMPDIR.
+// A refusal that is already coded is left as it is. Those are the machine's, a
+// TMPDIR that cannot hold what is made in it, or are about a build rta does not run
+// any more (older), and they stop every plugin they stop in the same words, which
+// ReportLoadProblems says once for all of them; a hint naming this plugin would make
+// each cause its own and bring back the dozen copies of one sentence. The plugin is
+// recorded all the same, so the inventory still shows it did not start — beside that
+// refusal's own hint and not the command that withdraws this plugin, which would have
+// the operator untrust twelve plugins for a TMPDIR, or for want of an upgrade.
 func (h *Host) failedToStart(f Found, id Identity, err error) error {
 	var coded *view.Error
-	machines := errors.As(err, &coded)
+	named := errors.As(err, &coded)
 	remedy := remedyFor(f)
-	if machines {
+	if named {
 		remedy = coded.Hint
 	}
 	h.mu.Lock()
@@ -83,7 +83,7 @@ func (h *Host) failedToStart(f Found, id Identity, err error) error {
 	})
 	h.mu.Unlock()
 
-	if machines {
+	if named {
 		return fmt.Errorf("plugin %s: %w", f.Name, err)
 	}
 	cause := view.Errorf("plugin.start", "%s", err.Error())

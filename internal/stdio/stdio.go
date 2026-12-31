@@ -1,10 +1,13 @@
 // Package stdio takes standard input away from anything rta launches.
 //
-// go-plugin's client.go does `cmd.Stdin = os.Stdin` unconditionally, with no
-// ClientConfig field to suppress it, and it does so *after* the block that
-// applies the host's own command settings — so a host that carefully sets
-// cmd.Stdin to /dev/null has it overwritten one line later. There is no way
-// to opt out at the call site.
+// A library that starts a program may hand it os.Stdin, and there may be no way
+// to opt out at the call site. go-plugin, which started rta's plugins until rta
+// started them itself (internal/frames), did `cmd.Stdin = os.Stdin`
+// unconditionally, with no ClientConfig field to suppress it, and *after* the
+// block that applied the host's own command settings — so a host that carefully
+// set cmd.Stdin to /dev/null had it overwritten one line later. What rta starts
+// is given nothing there now. The next library that starts something is one
+// dependency away, and this is what holds for all of them.
 //
 // That matters most under `rta mcp serve`, which speaks its protocol on
 // stdio: fd 0 in the host is the agent's JSON-RPC request stream, and
@@ -15,7 +18,7 @@
 // keystrokes, and a plugin holding it eats them from the TUI.
 //
 // The contract specifies dup(2) on fd 0 plus a reopen. This does the simpler
-// thing that covers the actual gap: go-plugin reads the `os.Stdin` *variable*
+// thing that covers the actual gap: such a library reads the `os.Stdin` *variable*
 // at spawn time, so repointing that variable is sufficient. What the dup
 // would additionally cover is a child inheriting raw fd 0 without going
 // through exec.Cmd's descriptor plumbing, which is not reachable here:
@@ -61,10 +64,10 @@ var claimed *os.File
 // Claim points os.Stdin at /dev/null and keeps the real stream for Real.
 //
 // It must be the first thing main does. Not "before the first plugin call" —
-// before the first plugin *spawn*, which is what copies the descriptor, and
-// rta spawns every installed plugin during startup to build its command tree
-// from their declarations. Any later is too late, and "later" includes every
-// cobra RunE.
+// before the first *spawn*, which is when a descriptor is handed on, and rta may
+// spawn every installed plugin during startup to build its command tree from
+// their declarations. Any later is too late, and "later" includes every cobra
+// RunE.
 //
 // Idempotent: a second call is a no-op rather than a way to lose the real
 // stream behind a second /dev/null.

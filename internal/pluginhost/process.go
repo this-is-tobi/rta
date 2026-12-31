@@ -227,8 +227,8 @@ func (p *spawned) unanswered(id Identity, err error) error {
 	case errors.As(err, &over):
 		return tooLarge(id, over.Size)
 	case errors.As(err, &ended) && p.gone(killTimeout):
-		if isOlder(p.words) {
-			return errOlder
+		if verr := older(id.Path, p.words); verr != nil {
+			return verr
 		}
 		return fmt.Errorf("%s exited before it answered: %s%s", id.Path, p.cmd.ProcessState, p.words.wrote(true))
 	case ended != nil:

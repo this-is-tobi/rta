@@ -654,8 +654,8 @@ func pluginsReached(reg *registry.Registry, args []string) (load bool, name stri
 // many plugins it stopped.
 //
 // **The hint.** The launch codes the refusals whose fix is the operator's —
-// a TMPDIR that cannot hold a plugin's own directory (pluginhost's tempDir), or
-// that is too long for the socket of one built before — and a call that finds the
+// a TMPDIR that cannot hold a plugin's own directory (pluginhost's tempDir), a build
+// too old for this rta (pluginhost.CodeOlder) — and a call that finds the
 // declaration cached passes one on as itself (liveError). The load printed
 // the same refusal as "rta:" and its message, so whether the operator was
 // told what to change depended on whether a declaration happened to be
@@ -665,7 +665,8 @@ func pluginsReached(reg *registry.Registry, args []string) (load bool, name stri
 // binary that will not start, a namespace already taken — in words no other
 // plugin's problem shares. What is the machine's — that TMPDIR, a macOS
 // without sandbox-exec, a deny set that cannot be built — stops every plugin
-// in the same words, and it was said once per plugin, so with a dozen
+// in the same words, as an upgrade of rta does every one that is too old for
+// it, and it was said once per plugin, so with a dozen
 // installed a command opened with a dozen copies of one sentence. A cause is
 // said once, naming every plugin it stopped.
 //

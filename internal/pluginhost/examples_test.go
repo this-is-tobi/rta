@@ -55,9 +55,6 @@ func TestTheExampleIsTheSamePluginInEveryLanguage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, now := c.proc.(*spawned); !now {
-				t.Fatalf("it was started as %T, and not the way the page is about", c.proc)
-			}
 			sameDeclaration(t, inGo, c)
 			sameAnswers(t, inGo, c)
 			holdsToTheConnection(t, c)
