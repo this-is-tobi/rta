@@ -60,7 +60,9 @@ func TestAFewCommandsLoadFewerPluginsThanAreInstalled(t *testing.T) {
 		"audit web a.example":    "all",
 		"explain pg.query":       "all",
 		"mcp serve":              "all",
-		"--version":              "all",
+		"--version":              "none",
+		"-v":                     "none",
+		"--version pg":           "all",
 		"no-such <>":             "no-such",
 		"<> query":               "all",
 	} {

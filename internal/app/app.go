@@ -603,6 +603,7 @@ var handsOver = []string{"env", "exec", "headers"}
 //     installed under (LoadInto refuses any other), so nothing else answers to it.
 //   - `rta completion <shell>` writes cobra's script, which asks `rta
 //     __complete` for every word at run time and holds no name of its own.
+//   - `rta --version` is a line about rta, which scripts and version managers ask for.
 //   - `rta __complete <word> ...`, a shell asking how to finish a command line
 //     whose first word is already typed, needs what a command under that word needs.
 //
@@ -626,7 +627,7 @@ func pluginsReached(reg *registry.Registry, args []string) (load bool, name stri
 	}
 	word, completes := args[0], isCompletion(args[0])
 	switch {
-	case word == "completion":
+	case word == "completion", len(args) == 1 && (word == "--version" || word == "-v"):
 		return false, ""
 	case word == "kv" && len(args) > 1 && slices.Contains(handsOver, args[1]):
 		return false, ""

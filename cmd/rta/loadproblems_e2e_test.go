@@ -12,7 +12,8 @@ import (
 )
 
 // What rta says at startup about the plugins it could not load, through the
-// real binary: main is what prints it, before any command runs.
+// real binary: main is what prints it, before any command runs that loads them. Asked for
+// with --help, which names the commands of every plugin.
 
 // installed puts an executable named rta-plugin-<name> running each script in
 // a directory of its own, trusts it, and returns the environment a run that
@@ -78,7 +79,7 @@ func TestALoadProblemReachesTheTerminalAsText(t *testing.T) {
 	env := installed(t, map[string]string{
 		"evil": `printf '\033]0;PWNED\007 not a plugin\n'`,
 	})
-	r := runIn(t, env, "--version")
+	r := runIn(t, env, "--help")
 	if r.code != 0 {
 		t.Fatalf("exit %d, want 0: a plugin that fails to load costs only itself (stderr %q)",
 			r.code, r.stderr)
@@ -100,7 +101,7 @@ func TestALoadProblemReachesTheTerminalAsText(t *testing.T) {
 func TestARefusalEveryPluginMeetsIsSaidOnceWithItsHint(t *testing.T) {
 	const older = "echo 'This binary is a plugin. These are not meant to be executed directly.' >&2; exit "
 	env := installed(t, map[string]string{"one": older + "1", "two": older + "2"})
-	r := runIn(t, env, "--version")
+	r := runIn(t, env, "--help")
 	if r.code != 0 {
 		t.Fatalf("exit %d, want 0 (stderr %q)", r.code, r.stderr)
 	}
