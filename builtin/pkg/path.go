@@ -70,6 +70,7 @@ func pathCapability() plugin.Capability {
 		Actions: []plugin.Action{
 			{Key: "enter", Label: "copies", Target: "pkg.path", Source: plugin.ActionRow, Section: "twice", Bare: true},
 		},
+		Toggles: []plugin.Toggle{{Key: "A", Label: "all", Input: "all"}},
 		Run: func(_ context.Context, req plugin.Request) (view.View, error) {
 			m := readHost()
 			if name := req.String("name"); name != "" {
