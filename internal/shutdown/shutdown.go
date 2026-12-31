@@ -73,6 +73,13 @@ func Hold() (release func()) {
 	}
 }
 
+// Held reports whether anything is, for now.
+func Held() bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return held > 0
+}
+
 // Settle waits until nothing is held, and returns with every later Hold kept
 // waiting until resume is called. A process calls it on the way to an exit
 // it has decided to take, and resumes only if it turns out not to take it —
