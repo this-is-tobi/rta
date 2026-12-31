@@ -212,8 +212,9 @@ type Column struct {
 	// Whole wraps for it.
 	//
 	// On a tile of a dashboard, a box a third of a screen wide, one that declares a
-	// number is let in once the title is whole beside it, and takes none of it: the
-	// end of a name says more there than a column its table can do without.
+	// number is let in once every zero is whole beside it, the title with them, and
+	// takes nothing from any: the end of a name says more there than a column its table
+	// can do without.
 	//
 	// Never encoded, as Table.Empty is not: it is a hint about a screen's
 	// width, and json, yaml, csv and MCP have no width to fit. It was encoded,

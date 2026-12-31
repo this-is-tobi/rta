@@ -254,8 +254,9 @@ const (
 // For a tile (Options.Tile) the same steps run with the changes of giveUpRanking:
 // only the title is required, a column that says the same in every row is let in
 // last and only whole beside every other one whole (spare), one the table says it can
-// do without is let in beside the title whole and not beside half the line, the floors
-// may cut a heading, a table is never records, and no note names what was left off.
+// do without is let in once every other one is whole beside it, the title with them,
+// and has what they leave, the floors may cut a heading, a table is never records, and
+// no note names what was left off.
 func Fit(t view.Table, o Options) Plan {
 	st := stylesFor(o)
 	t, _ = view.Redact(o.clean(t)).(view.Table)
@@ -450,13 +451,15 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	// dropped without ever having been squeezed.
 	//
 	// A column the table says it can do without (view.Column.Priority) is the other
-	// way about, and is owed nothing until the title is whole: the number of a note
-	// is for the next command, which nobody types from a dashboard, and its four
-	// cells were the end of the title. A page lets one in beside half the line,
+	// way about, and is owed nothing until every other one is whole, the title with
+	// them: the number of a note is for the next command, which nobody types from a
+	// dashboard, and its four cells were the end of the title; and how often an event
+	// was seen is no use beside half of what happened. lacking is what the columns let
+	// in so far are short of that. A page lets one in beside half the line of title,
 	// where the number is read, and says what it left off.
-	give, take := 0, 0
+	give, lacking := 0, 0
 	if st.tile {
-		give, take = need[title]-floor[title], natural[title]-need[title]
+		give, lacking = need[title]-floor[title], natural[title]-need[title]
 	}
 	admitted := map[int]bool{}
 	kept := append([]int(nil), required...)
@@ -475,11 +478,14 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 			case giveGraded:
 				room += give
 			case giveDeclared:
-				room -= take
+				room -= lacking
 			}
 		}
 		if room < 0 {
 			break
+		}
+		if st.tile && ranks[i] != giveDeclared {
+			lacking += natural[i] - floor[i]
 		}
 		used += columnGap + floor[i]
 		admitted[i] = true
@@ -585,6 +591,9 @@ func idNeed(natural, floor int) int {
 // column a cut should reach. And last the rest of it and the optional columns, which
 // were let in at their floors, in equal shares: given to the title alone, one title of
 // two hundred characters kept every one of them a stub in every row, on any terminal.
+// A status or an id the table can do without is one of those: what lets it in is that the
+// required text is whole beside it, and its reason before that text cut what it had waited
+// for. On a tile they come after the title too, which is whole there before one is let in.
 //
 // What a column of paths was given and none of its cells reaches is then handed on, in
 // the same order (filledWidths).
@@ -623,11 +632,15 @@ func allocate(t view.Table, kept []int, admitted map[int]bool, floor, need, natu
 			}
 		}
 	}
-	var status, ids, text, extra []int
+	var status, ids, text, extra, last []int
 	for _, i := range kept {
 		c := t.Columns[i]
 		switch {
 		case i == title:
+		case admitted[i] && c.Priority > 0 && st.tile:
+			last = append(last, i)
+		case admitted[i] && c.Priority > 0:
+			extra = append(extra, i)
 		case c.Kind == view.KindStatus || c.Kind == view.KindUsage:
 			status = append(status, i)
 		case c.Role == view.RoleID:
@@ -659,6 +672,7 @@ func allocate(t view.Table, kept []int, admitted map[int]bool, floor, need, natu
 		grow(text, natural)
 		grow([]int{title}, subject)
 		grow(append(extra, title), natural)
+		grow(last, natural)
 	}
 	share(need, subject, natural)
 
