@@ -31,18 +31,18 @@ import (
 // forwardCeiling bounds a run that opened a port-forward, and only such a
 // run.
 //
-// The run's context is the forward's lifetime: internal/tunnel starts
-// kubectl under it, so whatever ends the context ends the hole into the
-// operator's cluster. The running screen is modal to the keyboard, not to
-// the clock — a person can leave the room — and an external plugin whose
-// handler never returns (pluginhost adds no deadline of its own) would
-// otherwise hold that forward open until somebody came back and pressed
-// esc. This bounds how long a forward can stay open with nobody watching,
-// which is a number rta can know, unlike a ceiling on how long a
-// capability may run, which it cannot (see startRun). Generous, because it
-// is not bounding anybody's patience: fifteen minutes is longer than any
-// built-in lets a caller state and short enough that an abandoned forward
-// closes within the hour.
+// The run's context is the forward's lifetime, but for the moment a stopped
+// call has yet to stop through it what it began (profile.Dial), so whatever
+// ends the context ends the hole into the operator's cluster. The running
+// screen is modal to the keyboard, not to the clock — a person can leave the
+// room — and an external plugin whose handler never returns (pluginhost adds
+// no deadline of its own) would otherwise hold that forward open until
+// somebody came back and pressed esc. This bounds how long a forward can stay
+// open with nobody watching, which is a number rta can know, unlike a ceiling
+// on how long a capability may run, which it cannot (see startRun). Generous,
+// because it is not bounding anybody's patience: fifteen minutes is longer
+// than any built-in lets a caller state and short enough that an abandoned
+// forward closes within the hour.
 const forwardCeiling = 15 * time.Minute
 
 // formSeed is what a form opens showing: declared defaults, the operator's

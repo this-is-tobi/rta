@@ -257,7 +257,7 @@ func Sources(c Capability, in Inputs) map[string]Source {
 // by each surface, for the same reason as the note.
 func ResolveRequest(c Capability, in Inputs, dryRun, yes bool) Request {
 	values, from := resolve(c, in)
-	req := NewRequest(values, dryRun, yes).WithProfile(in.ProfileName, in.Tunnel)
+	req := NewRequest(values, dryRun, yes).WithProfile(in.ProfileName, in.Tunnel).WithTunnelStays(true)
 	req.origins = from
 	if req.Tunnel() != TunnelNone {
 		req.coordinate = in.Coordinate

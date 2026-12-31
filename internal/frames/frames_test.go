@@ -264,6 +264,115 @@ func TestAStoppedCallMayUndoWhatItBeganBeforeThePluginEnds(t *testing.T) {
 	}
 }
 
+// Whoever holds something the plugin needs to stop what a call began can wait for it to be
+// done, and is not held by one that never is, nor by a connection that is over.
+func TestAStoppedCallSaysWhenThePluginIsDoneWithIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		undoes, closed time.Duration
+		settled        bool
+		took           time.Duration
+	}{
+		"done in time":             {700 * time.Millisecond, time.Hour, true, 700 * time.Millisecond},
+		"no notice taken":          {time.Hour, time.Hour, false, Grace},
+		"rta closes in the middle": {700 * time.Millisecond, 100 * time.Millisecond, false, 100 * time.Millisecond},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ours, theirs := net.Pipe()
+				s := service{began: make(chan string, 1), ended: make(chan string, 1), undoes: tc.undoes}
+				go func() { _ = Serve(theirs, 1<<20, s) }()
+				c := NewClient(ours)
+				ctx, cancel := context.WithCancel(context.Background())
+				go func() { <-s.began; cancel(); time.Sleep(tc.closed); c.Close() }()
+				_, err := c.Call(ctx, calling("wait"), 0)
+				var stopped *StoppedError
+				if !errors.As(err, &stopped) || !errors.Is(err, context.Canceled) {
+					t.Fatalf("the call ended with %v", err)
+				}
+				told := time.Now()
+				if settled := stopped.Settled(Grace); settled != tc.settled || time.Since(told) != tc.took {
+					t.Errorf("settled is %v after %s, want %v after %s", settled, time.Since(told), tc.settled, tc.took)
+				}
+				<-s.ended
+				time.Sleep(tc.closed)
+			})
+		})
+	}
+}
+
+// The end of the connection is no word on the call that was under way: it tells the plugin to
+// stop, as the end of the call does, and the plugin may be at it yet. An answer is one, however
+// close the two are.
+func TestTheEndOfTheConnectionDoesNotSettleACall(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before, after func(c *Client, call *asked)
+		settled       bool
+	}{
+		"it ended first":                  {before: func(c *Client, _ *asked) { c.Close() }},
+		"it ended in the call's answer":   {before: func(c *Client, _ *asked) { clear(c.asked); c.Close() }, settled: true},
+		"it ended just after that answer": {after: func(c *Client, call *asked) { call.got <- got{}; c.Close() }, settled: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// More than once, for the one that is seen first when both are there is either.
+			for range 20 {
+				synctest.Test(t, func(t *testing.T) {
+					ours, theirs := net.Pipe()
+					defer func() { _ = theirs.Close() }()
+					c := NewClient(ours)
+					defer c.Close()
+					frame, err := encode(Call, 0, calling("wait"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					number, call, err := c.ask(Call, frame, mostEver)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := readHead(theirs); err != nil {
+						t.Fatal(err)
+					}
+					if tc.before != nil {
+						tc.before(c, call)
+					}
+					stopped := &StoppedError{over: c.over}
+					if c.leave(number) {
+						stopped.answered = call.got
+					}
+					if tc.after != nil {
+						tc.after(c, call)
+					}
+					told := time.Now()
+					if settled := stopped.Settled(Grace); settled != tc.settled || time.Since(told) != 0 {
+						t.Errorf("settled is %v after %s, want %v at once", settled, time.Since(told), tc.settled)
+					}
+				})
+			}
+		})
+	}
+}
+
+// There is nothing to wait for in a call the plugin was never asked.
+func TestACallThatWasNotSentIsSettled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ours, _ := net.Pipe()
+		c := NewClient(ours)
+		defer c.Close()
+		go func() { _, _ = c.Call(context.Background(), calling("read by nobody"), 0) }()
+		synctest.Wait()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_, err := c.Call(ctx, calling("behind it"), 0)
+		var stopped *StoppedError
+		if !errors.As(err, &stopped) {
+			t.Fatalf("the call ended with %v", err)
+		}
+		told := time.Now()
+		if !stopped.Settled(Grace) || time.Since(told) != 0 {
+			t.Errorf("a call nobody was asked was waited for, for %s", time.Since(told))
+		}
+	})
+}
+
 // late is a context that a call comes to wait on only once ready is closed, so that
 // what would be a race is there every time.
 type late struct {

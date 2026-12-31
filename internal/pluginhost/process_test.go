@@ -3,11 +3,13 @@ package pluginhost
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -420,5 +422,199 @@ func TestACallToAPluginThatReadsNothingEndsWithItsContext(t *testing.T) {
 	}
 	if verr := transportError(ctx, p, "x.y", err); verr.Code != "plugin.canceled" {
 		t.Errorf("the call was told %+v", verr)
+	}
+}
+
+// piped is a plugin at the other end of a pipe, whose process is over once it has served.
+type piped struct {
+	*frames.Client
+	over   chan struct{}
+	killed atomic.Bool
+}
+
+func (p *piped) alive() bool  { return p.Err() == nil }
+func (p *piped) told() string { return "" }
+func (p *piped) end()         { p.Close(); p.gone(frames.Grace) }
+func (p *piped) kill()        { p.killed.Store(true); p.Close() }
+func (p *piped) gone(within time.Duration) bool {
+	select {
+	case <-p.over:
+		return true
+	case <-time.After(within):
+		return false
+	}
+}
+
+// undoing is a plugin whose every call goes on until it is stopped, and is then done with
+// it after a while.
+type undoing struct {
+	frames.Service
+	takes  time.Duration
+	began  chan struct{}
+	undone atomic.Bool
+}
+
+func (u *undoing) Call(ctx context.Context, _ *rtav1.CallRequest) (*rtav1.CallResponse, error) {
+	close(u.began)
+	<-ctx.Done()
+	time.Sleep(u.takes)
+	u.undone.Store(true)
+	return nil, ctx.Err()
+}
+
+// A forward is closed as the call it was opened for returns. So one that is stopped
+// returns when the plugin has stopped what the call began, which it may do through that
+// forward, as it does when rta itself is closing meanwhile. Nobody waits for a plugin
+// that takes no notice, nor for any where there is no forward to hold.
+func TestAStoppedCallThroughAForwardIsOverWhenThePluginIsDoneWithIt(t *testing.T) {
+	const soon, never = 300 * time.Millisecond, time.Hour
+	for name, tc := range map[string]struct {
+		tunnel        plugin.Tunnel
+		takes, closed time.Duration
+		undone        bool
+		took          time.Duration
+	}{
+		"through a forward":                   {plugin.TunnelKube, soon, never, true, soon},
+		"through a forward of the other kind": {plugin.TunnelSSH, soon, never, true, soon},
+		"as rta closes":                       {plugin.TunnelKube, soon, soon / 3, true, soon},
+		"no notice taken":                     {plugin.TunnelKube, never, never, false, frames.Grace},
+		"no notice taken as rta closes":       {plugin.TunnelKube, never, soon, false, soon + 1500*time.Millisecond},
+		"no forward":                          {plugin.TunnelNone, soon, never, false, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ours, theirs := net.Pipe()
+				u := &undoing{takes: tc.takes, began: make(chan struct{})}
+				p := &piped{Client: frames.NewClient(ours), over: make(chan struct{})}
+				go func() { _ = frames.Serve(theirs, 1<<20, u); close(p.over) }()
+				c := &Client{proc: p}
+				ctx, cancel := context.WithCancel(context.Background())
+				var stopped time.Time
+				go func() { <-u.began; stopped = time.Now(); cancel(); time.Sleep(tc.closed); p.Close() }()
+				_, err := c.call(ctx, "db.query", plugin.NewRequest(nil, false, false).WithProfile("lab", tc.tunnel))
+				took, undone := time.Since(stopped), u.undone.Load()
+				if verr := view.AsError(err, ""); verr == nil || verr.Code != "plugin.canceled" {
+					t.Errorf("the call ended with %v", err)
+				}
+				if undone != tc.undone || took != tc.took {
+					t.Errorf("the call was over after %s, with its work undone: %v; want %s, %v", took, undone, tc.took, tc.undone)
+				}
+				time.Sleep(2 * never)
+			})
+		})
+	}
+}
+
+// late is a context that a call comes to wait on only once ready is closed, so that what would
+// be a race is there every time.
+type late struct {
+	context.Context
+	ready <-chan struct{}
+}
+
+func (l late) Done() <-chan struct{} { <-l.ready; return l.Context.Done() }
+
+// An rta that closes stops its calls and ends the connections of its plugins in one go. Which
+// of the two a call sees first is a throw of the dice, and its forward stays for as long.
+func TestACallThroughAForwardThatEndsWithItsConnectionIsWaitedForAllTheSame(t *testing.T) {
+	const takes = 300 * time.Millisecond
+	for range 40 {
+		synctest.Test(t, func(t *testing.T) {
+			ours, theirs := net.Pipe()
+			u := &undoing{takes: takes, began: make(chan struct{})}
+			p := &piped{Client: frames.NewClient(ours), over: make(chan struct{})}
+			go func() { _ = frames.Serve(theirs, 1<<20, u); close(p.over) }()
+			ctx, cancel := context.WithCancel(t.Context())
+			ready := make(chan struct{})
+			var stopped time.Time
+			go func() { <-u.began; stopped = time.Now(); cancel(); p.Close(); close(ready) }()
+			_, err := (&Client{proc: p}).call(late{ctx, ready}, "db.query", plugin.NewRequest(nil, false, false).WithProfile("lab", plugin.TunnelKube))
+			if verr := view.AsError(err, ""); verr == nil || verr.Code != "plugin.canceled" {
+				t.Errorf("the call ended with %v", err)
+			}
+			if took := time.Since(stopped); took != takes || !u.undone.Load() {
+				t.Errorf("the call was over after %s, with its work undone: %v", took, u.undone.Load())
+			}
+		})
+	}
+}
+
+// faulty is a plugin whose every call goes wrong.
+type faulty struct{ frames.Service }
+
+func (faulty) Call(context.Context, *rtav1.CallRequest) (*rtav1.CallResponse, error) {
+	return nil, errors.New("out of memory")
+}
+
+// What goes wrong in a call through a forward, in a plugin that is there all the same, is told
+// at once: there is nothing left to wait for.
+func TestACallThroughAForwardThatFailsIsOverAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ours, theirs := net.Pipe()
+		p := &piped{Client: frames.NewClient(ours), over: make(chan struct{})}
+		go func() { _ = frames.Serve(theirs, 1<<20, faulty{}); close(p.over) }()
+		defer p.end()
+		began := time.Now()
+		_, err := (&Client{proc: p}).call(t.Context(), "db.query", plugin.NewRequest(nil, false, false).WithProfile("lab", plugin.TunnelKube))
+		if took := time.Since(began); err == nil || took != 0 {
+			t.Errorf("it ended with %v after %s", err, took)
+		}
+	})
+}
+
+// An exit that waits for no call ends the plugin of one through a forward, which goes with rta.
+// The plugin of any other is left to finish: what it stops the call's work with does not go
+// through anything of rta's.
+func TestAPluginIsHeldToTheForwardItCallsThrough(t *testing.T) {
+	defer func(was func(func()) (func(), error)) { through = was }(through)
+	for via, held := range map[plugin.Tunnel]bool{plugin.TunnelKube: true, plugin.TunnelSSH: true, plugin.TunnelNone: false} {
+		var end func()
+		done := false
+		through = func(e func()) (func(), error) { end = e; return func() { done = true }, nil }
+		ours, theirs := net.Pipe()
+		u := &undoing{began: make(chan struct{})}
+		p := &piped{Client: frames.NewClient(ours), over: make(chan struct{})}
+		go func() { _ = frames.Serve(theirs, 1<<20, u); close(p.over) }()
+		returned := make(chan error, 1)
+		go func() {
+			_, err := (&Client{proc: p}).call(context.Background(), "db.query", plugin.NewRequest(nil, false, false).WithProfile("lab", via))
+			returned <- err
+		}()
+		<-u.began
+		if (end != nil) != held || done {
+			t.Errorf("tunnel %v: the exit was told of the call: %v, and that it was over: %v", via, end != nil, done)
+		}
+		if end == nil {
+			end = p.Close
+		}
+		end()
+		if err := <-returned; err == nil {
+			t.Error("a call whose plugin was ended came to an answer")
+		}
+		if done != held || p.killed.Load() != held {
+			t.Errorf("tunnel %v: the exit was told that it was over: %v, and its plugin was killed: %v", via, done, p.killed.Load())
+		}
+	}
+}
+
+// A call that comes to a forward as rta goes is not made: the forward goes too.
+func TestNoCallIsMadeThroughAForwardThatIsGoing(t *testing.T) {
+	defer func(was func(func()) (func(), error)) { through = was }(through)
+	through = func(func()) (func(), error) { return nil, errors.New("rta is closing") }
+	asked := &undoing{began: make(chan struct{})}
+	ours, theirs := net.Pipe()
+	p := &piped{Client: frames.NewClient(ours), over: make(chan struct{})}
+	go func() { _ = frames.Serve(theirs, 1<<20, asked); close(p.over) }()
+	defer p.end()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	_, err := (&Client{proc: p}).call(ctx, "db.query", plugin.NewRequest(nil, false, false).WithProfile("lab", plugin.TunnelKube))
+	if verr := view.AsError(err, ""); verr == nil || verr.Code != "plugin.gone" || !strings.Contains(verr.Message, "rta is closing") {
+		t.Errorf("the call ended with %v", err)
+	}
+	select {
+	case <-asked.began:
+		t.Error("the plugin was called")
+	default:
 	}
 }

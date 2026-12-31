@@ -36,7 +36,7 @@ rta asks, and you answer with the same number and with the kind of the request p
 
 `0xff` answers any request that makes no sense to you, with a sentence in UTF-8 and no protobuf. An operation that failed is not that: it is an `Error` in the answer, with a code and a hint, and it is what a person or an agent reads.
 
-- **Every request is answered once**, the one you were told to stop included, with whatever it came to. rta reads past that answer.
+- **Every request is answered once**, the one you were told to stop included, with whatever it came to. rta reads past that answer. Where the call came through a forward and says `tunnel_stays`, the forward is there until that answer, for two seconds at most, so a statement can still be stopped through it. An rta that has to end sooner ends your process ahead of the forward, whose port is anybody's from then on.
 - **Calls come side by side.** A dashboard asks for all its tiles at once. You may answer in any order, or take one at a time, and then a slow call holds up the ones behind it and you hear of a stop once it is over.
 - **`3` and `4` are asked only for what you declared**, a capability with `has_prefill` or an input with `has_suggest`. A plugin with neither can leave them out.
 - **A kind you do not know is answered with `0xff`.** The numbers `0x20` and `0x40` are kept for later and refused until then.

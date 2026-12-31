@@ -18,7 +18,8 @@ import (
 
 // The plugin is told which profile a call came through and the kind of
 // forward opened on it, for a receipt that names the connection again once
-// the call is over — and nothing else about the profile: the values it filled
+// the call is over, with whether that is there while a stopped call is not
+// answered — and nothing else about the profile: the values it filled
 // travel as values, like any other layer's, and nothing names where they came
 // from.
 func TestACallCarriesItsProfileAndTunnelToThePlugin(t *testing.T) {
@@ -36,9 +37,9 @@ func TestACallCarriesItsProfileAndTunnelToThePlugin(t *testing.T) {
 			Caller: map[string]any{"host": "127.0.0.1"}, ProfileName: tc.profile, Tunnel: tc.tunnel,
 		}, false, false).WithSurface(plugin.SurfaceCLI)
 		got := callRequest("db.status", req)
-		if got.GetProfile() != tc.profile || got.GetTunnel() != tc.want {
-			t.Errorf("profile %q, tunnel %q: sent profile %q, tunnel %s", tc.profile, tc.tunnel,
-				got.GetProfile(), got.GetTunnel())
+		if got.GetProfile() != tc.profile || got.GetTunnel() != tc.want || got.GetTunnelStays() != (tc.tunnel != plugin.TunnelNone) {
+			t.Errorf("profile %q, tunnel %q: sent profile %q, tunnel %s that stays: %v", tc.profile, tc.tunnel,
+				got.GetProfile(), got.GetTunnel(), got.GetTunnelStays())
 		}
 		if got.GetCapabilityId() != "db.status" || got.GetSurface() != rtav1.Surface_SURFACE_CLI ||
 			got.GetValues()["host"].GetStringValue() != "127.0.0.1" {

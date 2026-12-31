@@ -77,6 +77,8 @@ type Request struct {
 	surface Surface
 	profile string
 	tunnel  Tunnel
+	// tunnelStays is a tunnel that is there until the handler returns (TunnelStays).
+	tunnelStays bool
 	// coordinate is the host's alone (Coordinate), and trusted what the host
 	// hands a plugin of what it remembers (Trusted).
 	coordinate string
@@ -166,6 +168,25 @@ func (r Request) WithProfile(name string, t Tunnel) Request {
 		t = TunnelNone
 	}
 	r.profile, r.tunnel = name, t
+	return r
+}
+
+// TunnelStays reports whether the forward this call came through is there until
+// the handler returns, though the call was stopped: for two seconds at most.
+//
+// For a handler that has something left to do at the service once it was stopped,
+// as a statement a database goes on with has to be stopped there, over a
+// connection of its own (context.WithoutCancel and a timeout). Where Tunnel is
+// TunnelNone it connects as it did before. Through a forward it does so only where
+// this is true: an rta before this one closed the forward as it stopped the call,
+// and what listens on that port next is anybody's, who would be sent the password.
+func (r Request) TunnelStays() bool { return r.tunnelStays }
+
+// WithTunnelStays stamps whether the forward WithProfile named stays (TunnelStays).
+// ResolveRequest says so of every one the host opens, and the plugin process's
+// server says what the host sent.
+func (r Request) WithTunnelStays(stays bool) Request {
+	r.tunnelStays = stays && r.tunnel != TunnelNone
 	return r
 }
 

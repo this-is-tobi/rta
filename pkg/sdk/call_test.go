@@ -268,12 +268,13 @@ func roundTrip[M proto.Message](t *testing.T, m M) M {
 func TestAnExternalPluginsHandlerIsToldItsProfile(t *testing.T) {
 	var profile string
 	var tunnel plugin.Tunnel
+	var stays bool
 	p := plugin.Plugin{
 		Name: "demo", Summary: "d",
 		Capabilities: []plugin.Capability{{
 			ID: "demo.dump", Summary: "d", Safety: plugin.Read,
 			Run: func(_ context.Context, req plugin.Request) (view.View, error) {
-				profile, tunnel = req.Profile(), req.Tunnel()
+				profile, tunnel, stays = req.Profile(), req.Tunnel(), req.TunnelStays()
 				return view.Text{}, nil
 			},
 		}},
@@ -283,23 +284,25 @@ func TestAnExternalPluginsHandlerIsToldItsProfile(t *testing.T) {
 		sent        *rtav1.CallRequest
 		wantProfile string
 		wantTunnel  plugin.Tunnel
+		wantStays   bool
 	}{
-		{&rtav1.CallRequest{CapabilityId: "demo.dump"}, "", plugin.TunnelNone},
-		{&rtav1.CallRequest{CapabilityId: "demo.dump", Profile: "direct"}, "direct", plugin.TunnelNone},
+		{&rtav1.CallRequest{CapabilityId: "demo.dump"}, "", plugin.TunnelNone, false},
+		{&rtav1.CallRequest{CapabilityId: "demo.dump", Profile: "direct"}, "direct", plugin.TunnelNone, false},
+		// A host that closes the forward as it stops the call says nothing about it.
 		{&rtav1.CallRequest{CapabilityId: "demo.dump", Profile: "homelab", Tunnel: rtav1.Tunnel_TUNNEL_KUBE},
-			"homelab", plugin.TunnelKube},
-		{&rtav1.CallRequest{CapabilityId: "demo.dump", Profile: "bastion", Tunnel: rtav1.Tunnel_TUNNEL_SSH},
-			"bastion", plugin.TunnelSSH},
+			"homelab", plugin.TunnelKube, false},
+		{&rtav1.CallRequest{CapabilityId: "demo.dump", Profile: "bastion", Tunnel: rtav1.Tunnel_TUNNEL_SSH, TunnelStays: true},
+			"bastion", plugin.TunnelSSH, true},
 		// A tunnel without a profile is none: the host opens a forward only on
 		// a profile's connection.
-		{&rtav1.CallRequest{CapabilityId: "demo.dump", Tunnel: rtav1.Tunnel_TUNNEL_KUBE}, "", plugin.TunnelNone},
+		{&rtav1.CallRequest{CapabilityId: "demo.dump", Tunnel: rtav1.Tunnel_TUNNEL_KUBE, TunnelStays: true}, "", plugin.TunnelNone, false},
 	} {
-		profile, tunnel = "unset", "unset"
+		profile, tunnel, stays = "unset", "unset", !tc.wantStays
 		if _, err := s.Call(context.Background(), roundTrip(t, tc.sent)); err != nil {
 			t.Fatal(err)
 		}
-		if profile != tc.wantProfile || tunnel != tc.wantTunnel {
-			t.Errorf("sent %v: the handler saw profile %q, tunnel %q", tc.sent, profile, tunnel)
+		if profile != tc.wantProfile || tunnel != tc.wantTunnel || stays != tc.wantStays {
+			t.Errorf("sent %v: the handler saw profile %q, tunnel %q that stays: %v", tc.sent, profile, tunnel, stays)
 		}
 	}
 }
