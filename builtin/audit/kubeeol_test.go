@@ -129,19 +129,19 @@ func TestKubeEOLGradesTheControlPlaneTheKubeletsAndEveryDistinctImage(t *testing
 	}
 	rendered := renderText(t, out)
 	for _, want := range []string{
-		"control plane: v1.30.2+k3s1 | " + findings.OK + " | kubernetes 1.30 is supported until 2099-06-28",
-		"kubelets at v1.28.0 (2 nodes) | " + findings.Fail + " | kubernetes 1.28 reached end of life on 2024-10-28",
+		"control plane: v1.30.2+k3s1 | " + findings.OK + " | kubernetes 1.30 supported until 2099-06-28",
+		"kubelets at v1.28.0 (2 nodes) | " + findings.Fail + " | kubernetes 1.28 EOL 2024-10-28, ",
 		"nodes: old-1, old-2",
 		"kubelets at v1.30.2+k3s1 (1 node) | " + findings.OK,
 		// Three pods across two namespaces pull the same image under two
 		// spellings of its registry: one row, counted once per pod.
-		"image postgres:15.4 (3 pods in 2 namespaces) | " + findings.OK + " | postgresql 15 is supported until 2099-11-11",
+		"image postgres:15.4 (3 pods in 2 namespaces) | " + findings.OK + " | postgresql 15 supported until 2099-11-11",
 		// An init container's image is graded like a main one's, and the
 		// variant suffix is not part of the release. It is x/redis, not redis:
 		// the organisation says it is not the official image.
-		"image x/redis:6.2.1-alpine (1 pod in 1 namespace) | " + findings.Fail + " | redis 6.2 reached end of life on 2025-01-01",
-		"image redis:7.2.4 (1 pod in 1 namespace) | " + findings.Warn + " | redis 7.2 reaches end of life on",
-		"image debian:bookworm-slim (1 pod in 1 namespace) | " + findings.OK + " | debian 12 is supported until 2099-06-30",
+		"image x/redis:6.2.1-alpine (1 pod in 1 namespace) | " + findings.Fail + " | redis 6.2 EOL 2025-01-01, ",
+		"image redis:7.2.4 (1 pod in 1 namespace) | " + findings.Warn + " | redis 7.2 EOL ",
+		"image debian:bookworm-slim (1 pod in 1 namespace) | " + findings.OK + " | debian 12 supported until 2099-06-30",
 		// What was not graded is one row that counts them, by distinct image:
 		// nine run here and four are graded. A floating tag, a bare digest, a
 		// tag that names no cycle of a product the catalogue lists, and an
@@ -258,6 +258,36 @@ func TestGradeSaysWhenTheAnnouncedDateHasAlreadyPassed(t *testing.T) {
 	}
 	if strings.Contains(detail, "-") && strings.Contains(detail, "in -") {
 		t.Errorf("detail counts to a negative number: %q", detail)
+	}
+}
+
+// The dates are days, so they are counted as a calendar does: an hour before midnight a
+// release that ends tomorrow ends in one day, and it said "in 0 days".
+func TestGradeCountsTheDaysOfTheCalendar(t *testing.T) {
+	ends := func(date string, ended bool) eolapi.Release {
+		return eolapi.Release{Name: "1", EolFrom: &date, IsEol: ended}
+	}
+	for _, tc := range []struct {
+		rel  eolapi.Release
+		want string
+	}{
+		{ends("2027-01-01", false), "demo 1 EOL 2027-01-01, in 1 day"},
+		{ends("2027-01-02", false), "demo 1 EOL 2027-01-02, in 2 days"},
+		{ends("2026-12-31", true), "demo 1 EOL 2026-12-31, today"},
+		{ends("2026-12-31", false), "demo 1 passed its announced end-of-life date, 2026-12-31, today; "},
+		{ends("2026-12-30", true), "demo 1 EOL 2026-12-30, 1 day ago"},
+	} {
+		// The same moment on two clocks: half past midnight in Paris is still the day before
+		// in UTC, in which the dates are.
+		for _, now := range []time.Time{
+			time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC),
+			time.Date(2027, 1, 1, 0, 30, 0, 0, time.FixedZone("CET", 3600)),
+		} {
+			g := &grader{within: 90 * 24 * time.Hour, now: now}
+			if _, detail := g.grade(&eolapi.Product{Name: "demo", Releases: []eolapi.Release{tc.rel}}, "1.4"); !strings.HasPrefix(detail, tc.want) {
+				t.Errorf("at %s: %q, want %q", now, detail, tc.want)
+			}
+		}
 	}
 }
 

@@ -234,6 +234,11 @@ func (g *grader) product(name string) (*eolapi.Product, *view.Error) {
 
 // grade is the verdict on one version of one product: a status and the
 // sentence beside it, with the end-of-life date where there is one.
+//
+// The date is as near to the front as it can be, and the days after it: a list cuts the
+// end of a sentence, and "postgresql 12 reached end of life…" beside a status of fail
+// said what the status had. A supported release has words of its own, so that no row
+// says EOL beside an ok once its date is off the line.
 func (g *grader) grade(p *eolapi.Product, version string) (status, detail string) {
 	rel, ok := cycleFor(p.Releases, version)
 	if !ok {
@@ -244,8 +249,7 @@ func (g *grader) grade(p *eolapi.Product, version string) (status, detail string
 	switch eolapi.Grade(rel, g.within, g.now) {
 	case eolapi.Ended:
 		if d, ok := eolapi.EolDate(rel); ok {
-			return findings.Fail, fmt.Sprintf("%s reached end of life on %s, %s ago",
-				label, *rel.EolFrom, findings.Plural(daysBetween(d, g.now), "day"))
+			return findings.Fail, fmt.Sprintf("%s EOL %s, %s", label, *rel.EolFrom, away(d, g.now))
 		}
 		return findings.Fail, label + " is past its end of life"
 	case eolapi.Ending:
@@ -254,16 +258,15 @@ func (g *grader) grade(p *eolapi.Product, version string) (status, detail string
 		// regenerates daily, and the API's own verdict is what Grade trusts.
 		// Warn, as the verdict says, but not "in -3 days".
 		if d.Before(g.now) {
-			return findings.Warn, fmt.Sprintf("%s passed its announced end-of-life date, %s, %s ago; endoflife.date has not marked the cycle EOL yet",
-				label, *rel.EolFrom, findings.Plural(daysBetween(d, g.now), "day"))
+			return findings.Warn, fmt.Sprintf("%s passed its announced end-of-life date, %s, %s; endoflife.date has not marked the cycle EOL yet",
+				label, *rel.EolFrom, away(d, g.now))
 		}
-		return findings.Warn, fmt.Sprintf("%s reaches end of life on %s, in %s",
-			label, *rel.EolFrom, findings.Plural(daysBetween(g.now, d), "day"))
+		return findings.Warn, fmt.Sprintf("%s EOL %s, %s", label, *rel.EolFrom, away(d, g.now))
 	}
 	if rel.EolFrom == nil {
-		return findings.OK, label + " is supported, no end-of-life date announced"
+		return findings.OK, label + " supported, no end-of-life date announced"
 	}
-	return findings.OK, label + " is supported until " + *rel.EolFrom
+	return findings.OK, label + " supported until " + *rel.EolFrom
 }
 
 func (g *grader) gradeControlPlane(r *findings.Report, gitVersion string) *view.Error {
@@ -577,4 +580,18 @@ func cycleNames(releases []eolapi.Release) string {
 	return strings.Join(names, ", ")
 }
 
-func daysBetween(from, to time.Time) int { return int(to.Sub(from).Hours() / 24) }
+// away is how far a date of the API is from now, in the days of a calendar: "in 40 days",
+// "today", "3 days ago".
+//
+// The calendar of UTC, where those dates are read. Counted in hours, a release that ends
+// tomorrow ended "in 0 days" for the whole of the day before.
+func away(date, now time.Time) string {
+	days := int(date.Sub(now.UTC().Truncate(24*time.Hour)).Hours() / 24)
+	switch {
+	case days < 0:
+		return findings.Plural(-days, "day") + " ago"
+	case days > 0:
+		return "in " + findings.Plural(days, "day")
+	}
+	return "today"
+}
