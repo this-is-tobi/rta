@@ -3,8 +3,10 @@ package pluginhost
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -170,10 +172,24 @@ func holdStored(id Identity) error {
 }
 
 // ClaimStored takes dir, the directory of a stored build, for the caller to
-// remove, and reports whether it may: not one that a running rta holds, and not
-// one that cannot be looked at, since nothing then says that none does. No rta
-// can open the build until release. A directory that is not there is free.
+// remove, and reports whether it may: not one that a running rta holds, this one
+// included, and not one that cannot be looked at, since nothing then says that
+// none does. No rta can open the build until release. A directory that is not
+// there is free.
+//
+// On a filesystem with no flock(2) another rta's hold cannot be seen. What is
+// asked there is whether an open server started with the build (Holds), and a
+// screen that is open elsewhere is not known of.
 func ClaimStored(dir string) (release func(), ok bool) {
+	// Under the name the hold is kept by: Identify resolved it.
+	if real, err := filepath.EvalSymlinks(dir); err == nil && holding(real) {
+		return func() {}, false
+	}
+	return take(dir)
+}
+
+// take is ClaimStored as an rta that does not hold dir itself sees it.
+func take(dir string) (release func(), ok bool) {
 	f, err := os.Open(dir)
 	if err != nil {
 		return func() {}, errors.Is(err, os.ErrNotExist)
@@ -183,6 +199,25 @@ func ClaimStored(dir string) (release func(), ok bool) {
 		return func() {}, false
 	}
 	return func() { _ = f.Close() }, true
+}
+
+// Holds reports whether another rta can see that this one holds the stored builds
+// it opened, for a server's record to say (session.Record). It asks as that rta
+// would: a filesystem can have no flock(2), or refuse the exclusive lock on a
+// directory where it gives the shared one, as NFS does.
+func Holds() bool {
+	heldMu.Lock()
+	dirs := slices.Collect(maps.Keys(held))
+	heldMu.Unlock()
+	for _, dir := range dirs {
+		if !Beneath(dir, ManagedStore()) {
+			continue
+		}
+		release, free := take(dir)
+		release()
+		return !free
+	}
+	return true
 }
 
 // claim takes dir, a directory judged stale, for the caller to remove, and

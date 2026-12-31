@@ -393,7 +393,9 @@ func newPluginPruneCommand(opts *globalOpts) *cobra.Command {
 			"every stored version that is neither the one bin/ points at nor the one\n" +
 			"rta.lock records, withdrawing trust from each the way remove does. One\n" +
 			"that an open rta still runs stays until that rta is closed. A plugin whose\n" +
-			"store names no current version is left alone, and the row says so.\n\n" +
+			"store names no current version is left alone, and the row says so. A version\n" +
+			"that cannot be removed does not keep the others: a warning names its plugin,\n" +
+			"and the command ends with an error.\n\n" +
 			"A plugin found on $PATH runs from a private copy. The copies nobody has\n" +
 			"started in a day go too, and your approval of the plugin stays.",
 		Example: "  rta plugin prune --dry-run\n" +
@@ -418,13 +420,24 @@ func newPluginPruneCommand(opts *globalOpts) *cobra.Command {
 				prune = plugindist.PreviewPrune
 			}
 			pruned, verr := prune()
-			if verr != nil {
+			if verr != nil && len(pruned) == 0 {
 				return verr
 			}
 			copies, copied := plugindist.PruneCopies(opts.dryRun)
 			v, some := pruneView(pruned, copies, copied, opts.dryRun)
 			opts.nothingToDo = !some
-			return renderView(cmd, opts, v)
+			if err := renderView(cmd, opts, v); err != nil {
+				return err
+			}
+			// Shown first, then refused, as a sweep's page is (upgradeAllView):
+			// approvals went with what is on it.
+			if verr == nil {
+				verr = pruneIncomplete(pruned)
+			}
+			if verr != nil {
+				return verr
+			}
+			return nil
 		},
 	}
 }
@@ -463,7 +476,38 @@ func pruneView(pruned []plugindist.Pruned, copies int, copied int64, dryRun bool
 		t.Rows = append(t.Rows, []string{"found on $PATH", "", format.Count(copies, "private copy", "private copies"), format.Bytes(copied)})
 	}
 	t.Rows = append(t.Rows, []string{"total", "", "", format.Bytes(total)})
+	var warnings []view.Error
+	for _, p := range pruned {
+		if p.Problem != nil {
+			warnings = append(warnings, *notAllRemoved(p.Name, p.Problem).WithHint("`rta plugin prune` takes the rest once that is put right"))
+		}
+	}
+	if len(warnings) > 0 {
+		return view.Sections{Items: []view.Section{{ID: "pruned", Title: "Pruned", View: t}}, Warnings: warnings}, some
+	}
 	return t, some
+}
+
+// notAllRemoved is the line about old builds of a plugin that stayed on the disk,
+// with what kept them there.
+func notAllRemoved(name string, p *view.Error) *view.Error {
+	return view.Errorf(p.Code, "the old builds of %s were not all removed: %s", name, p.Message)
+}
+
+// pruneIncomplete is the refusal a prune ends with where a build could not go, so
+// that a script does not take it for one that finished.
+func pruneIncomplete(pruned []plugindist.Pruned) *view.Error {
+	var names []string
+	for _, p := range pruned {
+		if p.Problem != nil {
+			names = append(names, p.Name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return view.Errorf("plugin.prune.incomplete", "not every old build of %s was removed", format.And(names)).
+		WithHint("the others are pruned; the warnings above say what stopped these")
 }
 
 // clearedPairs says which older builds an upgrade took out of the store, and

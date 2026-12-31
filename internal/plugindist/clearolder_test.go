@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -164,7 +165,7 @@ func TestAnApprovalOfAFileOutsideTheStoreStays(t *testing.T) {
 		name, holds string
 		stays       bool
 	}{{"the file is there", content, true}, {"it is a later build", "a later build", false}, {"it is gone", "", false},
-		{"it is the store's own", content, false}} {
+		{"it is the store's own", content, false}, {"it is a link to the store's own", "", false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := builtOver(t, "bc")
 			own := stored(t, "hello", digest, content)
@@ -173,6 +174,11 @@ func TestAnApprovalOfAFileOutsideTheStoreStays(t *testing.T) {
 			}
 			if tc.holds != "" {
 				if err := os.WriteFile(own, []byte(tc.holds), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.name == "it is a link to the store's own" {
+				if err := os.Symlink(stored(t, "hello", digest, content), own); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -437,5 +443,155 @@ func TestOneBuildThatCannotGoKeepsNoOther(t *testing.T) {
 	removeAll = original
 	if got := clearOlder("hello", false, d[3]); strings.Join(got.Removed, " ") != d[1] || got.Problem != nil {
 		t.Errorf("cleared = %+v, want the one that stayed", got)
+	}
+}
+
+// Nor does it keep the builds of the plugins after it, and what went is answered.
+func TestAPruneGoesOnPastABuildThatCannotGo(t *testing.T) {
+	d := builtOver(t, "ab")
+	for _, name := range []string{"aaa", "zzz"} {
+		stored(t, name, strings.Repeat("1", 64), "old")
+		stored(t, name, strings.Repeat("2", 64), "current")
+		current(t, name, strings.Repeat("2", 64))
+	}
+	original := removeAll
+	t.Cleanup(func() { removeAll = original })
+	removeAll = func(path string) error {
+		if path == filepath.Join(StoreDir(), "hello", d[0]) {
+			return errors.New("not today")
+		}
+		return original(path)
+	}
+	out, verr := Prune()
+	if verr != nil || len(out) != 3 || len(out[0].Removed) != 1 || out[1].Problem == nil || len(out[1].Removed) != 0 || len(out[2].Removed) != 1 {
+		t.Errorf("pruned = %+v, %v; want aaa and zzz pruned and why hello was not", out, verr)
+	}
+}
+
+// What stops a prune half way is answered with what went before it: the approvals
+// of those are gone, and no other line says so.
+func TestAPruneThatStopsHalfWaySaysWhatWent(t *testing.T) {
+	d := builtOver(t, "ab")
+	stored(t, "aaa", strings.Repeat("1", 64), "old")
+	stored(t, "aaa", strings.Repeat("2", 64), "current")
+	current(t, "aaa", strings.Repeat("2", 64))
+	original := removeAll
+	t.Cleanup(func() { removeAll = original })
+	removeAll = func(path string) error {
+		if err := os.WriteFile(LockPath(), []byte("not a record"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return original(path)
+	}
+	if out, verr := Prune(); verr == nil || len(out) != 1 || out[0].Name != "aaa" || len(out[0].Removed) != 1 {
+		t.Errorf("pruned = %+v, %v; want what went of aaa, and the refusal", out, verr)
+	}
+	wantStored(t, d...)
+}
+
+// A build whose approval could not be withdrawn stays: gone from the store, it
+// would be approved for as long as nobody looked.
+func TestABuildStaysWhereItsApprovalCannotBeWithdrawn(t *testing.T) {
+	d := builtOver(t, "abc")
+	if err := os.WriteFile(plugintrust.Path(), []byte("not a record"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := clearOlder("hello", false, d[2]); got.Problem == nil || len(got.Removed) != 0 {
+		t.Errorf("cleared = %+v, want a refusal and nothing gone", got)
+	}
+	if left := StoredDigests("hello"); len(left) != 3 {
+		t.Errorf("the store holds %v, want all three", left)
+	}
+}
+
+// Every claim on a build is an open file, and a store can hold more builds of one
+// plugin than a process may have open: none of them could go then, ever.
+func TestBuildsAreClaimedAFewAtATime(t *testing.T) {
+	d := builtOver(t, "f")
+	for n := range atOnce + 8 {
+		stored(t, "hello", fmt.Sprintf("%064x", n), "old")
+	}
+	original := removeAll
+	t.Cleanup(func() { removeAll = original })
+	unclaimed := -1
+	removeAll = func(path string) error {
+		if unclaimed < 0 {
+			unclaimed = 0
+			for n := range atOnce + 8 {
+				release, free := pluginhost.ClaimStored(filepath.Join(StoreDir(), "hello", fmt.Sprintf("%064x", n)))
+				release()
+				if free {
+					unclaimed++
+				}
+			}
+		}
+		return original(path)
+	}
+	if got := clearOlder("hello", false); len(got.Removed) != atOnce+8 || got.Problem != nil {
+		t.Errorf("cleared %d, %v; want all %d", len(got.Removed), got.Problem, atOnce+8)
+	}
+	if unclaimed != 8 {
+		t.Errorf("%d builds were not claimed at the first removal, want the 8 of the next round", unclaimed)
+	}
+	wantStored(t, d[0])
+}
+
+// The operator's own directory for the builds of one plugin, linked into the
+// store, is not cleared, and `plugin rm` still finds what was approved there.
+func TestRemoveWithdrawsWhatALinkedDirectoryHolds(t *testing.T) {
+	d := builtOver(t, "ab")
+	dir, outside := filepath.Join(StoreDir(), "hello"), filepath.Join(t.TempDir(), "builds")
+	if err := os.Rename(dir, outside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, verr := Remove("hello"); verr != nil {
+		t.Fatal(verr)
+	}
+	if trust := plugintrust.Load(); trust.Trusts(d[0]) || trust.Trusts(d[1]) {
+		t.Error("the plugin was removed and its builds are still approved")
+	}
+	if _, err := os.Stat(filepath.Join(outside, d[1])); err != nil {
+		t.Errorf("what the link leads to was removed: %v", err)
+	}
+}
+
+// An install that could not place its build takes back the approval it gave, where
+// the system root has one of its own as well: that one can go, and this would stay.
+// One that the operator gave before it is not its to take.
+func TestAnInstallThatFailedLeavesNoApproval(t *testing.T) {
+	testData(t)
+	root := t.TempDir()
+	t.Setenv("RTA_SYSTEM_DIR", root)
+	digest := sha256Of(t, hello(t))
+	if err := os.WriteFile(filepath.Join(root, "trusted.json"),
+		[]byte(`{"trusted":[{"digest":"`+digest+`","names":["hello"],"at":"2026-01-01T00:00:00Z"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	attach(t, helloManifest(t, hello(t), ""))
+	original := symlink
+	t.Cleanup(func() { symlink = original })
+	symlink = func(string, string) error { return os.ErrPermission }
+	if _, verr := Install(context.Background(), "hello"); verr == nil {
+		t.Fatal("installed")
+	}
+	if !plugintrust.Load().Trusts(digest) {
+		t.Fatal("the system root's own approval went")
+	}
+	t.Setenv("RTA_SYSTEM_DIR", "")
+	if plugintrust.Load().Trusts(digest) {
+		t.Error("an install that failed left an approval of the operator's")
+	}
+
+	if verr := plugintrust.Add(digest, "hello", ""); verr != nil {
+		t.Fatal(verr)
+	}
+	if _, verr := Install(context.Background(), "hello"); verr == nil {
+		t.Fatal("installed")
+	}
+	if !plugintrust.Load().Trusts(digest) {
+		t.Error("an install that failed took back an approval from before it")
 	}
 }

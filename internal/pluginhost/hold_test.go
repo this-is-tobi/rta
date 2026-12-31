@@ -256,9 +256,9 @@ func storedBuild(t *testing.T) (Identity, string) {
 	return Identity{Path: filepath.Join(dir, "rta-plugin-hello"), Digest: "digest"}, dir
 }
 
-// free reports whether a removal may take dir, and lets go of it.
+// free reports whether a removal by another rta may take dir, and lets go of it.
 func free(dir string) bool {
-	release, ok := ClaimStored(dir)
+	release, ok := take(dir)
 	release()
 	return ok
 }
@@ -367,4 +367,35 @@ func TestABuildThatIsKeptLockedIsRefused(t *testing.T) {
 	release()
 	opened(t, id)
 	rtaEnds(t, dir)
+}
+
+// On a filesystem without flock(2) no other rta sees a hold, which is what a
+// server's record is to say, and this one still knows what it has open itself.
+func TestWithoutFlockAHoldIsKnownToItsOwnRtaAlone(t *testing.T) {
+	id, dir := storedBuild(t)
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id.Path = filepath.Join(real, "rta-plugin-hello")
+	if !Holds() {
+		t.Error("an rta that has opened nothing says it cannot hold")
+	}
+	opened(t, id)
+	if !Holds() {
+		t.Error("a hold that others see is said not to be")
+	}
+	rtaEnds(t, real)
+
+	turn := flock
+	t.Cleanup(func() { flock = turn })
+	flock = func(int, int) error { return syscall.ENOTSUP }
+	opened(t, id)
+	if Holds() {
+		t.Error("a hold that nobody can see is said to be one")
+	}
+	if _, ok := ClaimStored(dir); ok {
+		t.Error("a build this rta has open was free for it to remove")
+	}
+	rtaEnds(t, real)
 }

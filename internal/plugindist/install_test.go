@@ -933,9 +933,13 @@ func fullRecord(t *testing.T) (empty func()) {
 		t.Fatal(err)
 	}
 	// One name of the size that is left does it without thousands of entries.
-	doc.Trusted = append(doc.Trusted, plugintrust.Entry{Digest: strings.Repeat("9", 64), Names: []string{strings.Repeat("n", 1<<20-900)}})
-	raw, err := json.MarshalIndent(doc, "", "  ")
+	doc.Trusted = append(doc.Trusted, plugintrust.Entry{Digest: strings.Repeat("9", 64), Names: []string{"n"}})
+	raw, err := json.Marshal(doc)
 	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Trusted[len(doc.Trusted)-1].Names[0] = strings.Repeat("n", 1<<20-len(raw))
+	if raw, err = json.Marshal(doc); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(plugintrust.Path(), raw, 0o600); err != nil {
