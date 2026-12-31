@@ -245,3 +245,126 @@ func TestALaunchWaitsForTheSweepThatIsRemovingItsCopy(t *testing.T) {
 	}
 	rtaEnds(t, dir)
 }
+
+func storedBuild(t *testing.T) (Identity, string) {
+	t.Helper()
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	dir := filepath.Join(ManagedStore(), "hello", "digest")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return Identity{Path: filepath.Join(dir, "rta-plugin-hello"), Digest: "digest"}, dir
+}
+
+// free reports whether a removal may take dir, and lets go of it.
+func free(dir string) bool {
+	release, ok := ClaimStored(dir)
+	release()
+	return ok
+}
+
+func opened(t *testing.T, id Identity) {
+	t.Helper()
+	if err := holdStored(id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A stored build is held from the moment it is opened until the rta that opened
+// it ends, however often it is opened.
+func TestAStoredBuildIsHeldUntilTheRtaThatOpenedItEnds(t *testing.T) {
+	id, dir := storedBuild(t)
+	if !free(dir) {
+		t.Fatal("a build nobody has opened is not free")
+	}
+	opened(t, id)
+	opened(t, id)
+	if free(dir) {
+		t.Error("a build that is open was free to take")
+	}
+	rtaEnds(t, dir)
+	if !free(dir) {
+		t.Error("a build is still held after the rta that opened it ended")
+	}
+}
+
+// A build taken out and placed again under a name this rta held is held anew: the
+// hold it had was on the directory that is gone.
+func TestABuildPlacedAgainIsHeldAgain(t *testing.T) {
+	id, dir := storedBuild(t)
+	opened(t, id)
+	if err := os.Rename(dir, dir+".gone"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if !free(dir) {
+		t.Fatal("the new directory is held by nothing yet")
+	}
+	opened(t, id)
+	if free(dir) {
+		t.Error("the build placed again is not held")
+	}
+	rtaEnds(t, dir)
+}
+
+// Only the operator's own store is cleared, so only a build of it is held: a
+// plugin on $PATH lies in a directory that is not rta's to lock.
+func TestAPluginOutsideTheStoreIsNotHeld(t *testing.T) {
+	storedBuild(t)
+	dir := t.TempDir()
+	opened(t, Identity{Path: filepath.Join(dir, "rta-plugin-hello")})
+	if !free(dir) {
+		t.Error("a directory on $PATH was locked")
+	}
+}
+
+// A build that is gone is nobody's, and is refused where it is opened: what it
+// declares may still be in the cache.
+func TestABuildThatIsGoneIsFreeAndIsNotOpened(t *testing.T) {
+	id, dir := storedBuild(t)
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := holdStored(id); err == nil || held[dir] != nil {
+		t.Errorf("opened, with %v", err)
+	}
+	if !free(dir) {
+		t.Error("a directory that is not there was held")
+	}
+}
+
+// What cannot be looked at may be anybody's, and is not taken.
+func TestABuildThatCannotBeLookedAtIsNotFree(t *testing.T) {
+	_, dir := storedBuild(t)
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, dir); err != nil {
+		t.Fatal(err)
+	}
+	if free(dir) {
+		t.Error("a directory that cannot be opened was free to take")
+	}
+}
+
+// A plugin that locks the store's directory it runs from is refused, and the rta
+// that opens it comes back.
+func TestABuildThatIsKeptLockedIsRefused(t *testing.T) {
+	id, dir := storedBuild(t)
+	release := locked(t, dir)
+	refused := make(chan error, 1)
+	go func() { refused <- holdStored(id) }()
+	select {
+	case err := <-refused:
+		if err == nil {
+			t.Error("a build that somebody else has locked was opened")
+		}
+	case <-time.After(20 * holdWait):
+		t.Fatal("opening it never came back")
+	}
+	release()
+	opened(t, id)
+	rtaEnds(t, dir)
+}

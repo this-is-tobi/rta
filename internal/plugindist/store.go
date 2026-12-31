@@ -17,10 +17,11 @@ import (
 //	<data>/plugins/store/pg/<digest>/rta-plugin-pg   # by name, then by digest
 //	<data>/plugins/bin/rta-plugin-pg -> ../store/pg/<digest>/rta-plugin-pg
 //
-// A previous digest's directory is kept, and its trust entry with it, so an
-// index that moves back to it lands on bytes already approved, with what they
-// were given; the move fetches them again, since nothing records where they
-// came from. The bin/ symlink is the one place "current" is stated, and
+// The digest an upgrade moves off keeps its directory, and its trust entry with
+// it, so an index that moves back to it lands on bytes already approved, with
+// what they were given; the move fetches them again, since nothing records where
+// they came from. The ones before it go with the upgrade (clearOlder). The bin/
+// symlink is the one place "current" is stated, and
 // swapping it is the upgrade. Bare $PATH discovery keeps working unchanged —
 // the store is discovered *after* $PATH, so an operator's own copy earlier on
 // $PATH shadows the managed one the ordinary way and `rta doctor` reports it,
@@ -174,16 +175,25 @@ func CurrentDigest(name string) (string, bool) {
 	return parts[3], true
 }
 
-// StoredDigests lists the digests the store holds for one plugin, sorted —
-// the current one and any kept from before an upgrade.
+// StoredDigests lists the digests the store holds for one plugin, sorted — the
+// current one, the one before it, and any an open rta was still running when an
+// upgrade went by.
+//
+// Only a directory of its own, and only what is named as rta names a build: what
+// is listed here is taken out with the approval that has its name, and a link in
+// the place of the plugin's directory led that to somebody else's files.
 func StoredDigests(name string) []string {
-	entries, err := os.ReadDir(filepath.Join(StoreDir(), name))
+	dir := filepath.Join(StoreDir(), name)
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
 	var out []string
 	for _, e := range entries {
-		if e.IsDir() {
+		if e.IsDir() && hexDigest.MatchString(e.Name()) {
 			out = append(out, e.Name())
 		}
 	}

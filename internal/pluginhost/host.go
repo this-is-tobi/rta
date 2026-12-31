@@ -501,6 +501,9 @@ func (h *Host) OpenAllowing(ctx context.Context, name string, allowed []plugin.N
 }
 
 func (h *Host) openIdentified(ctx context.Context, id Identity, deny DenySet, args []string) (*Client, error) {
+	if err := holdStored(id); err != nil {
+		return nil, err
+	}
 	// Here and not in buildCmd, so the cache key, the launch and the restart
 	// (Client.again) all see the same policy.
 	deny, err := deny.Launching(id.execPath())

@@ -123,6 +123,10 @@ func upgradeAllView(outcomes []plugindist.UpgradeOutcome, left []view.Pair, dryR
 			// the receipt of `upgrade <name>` says: a capability somebody used
 			// yesterday may be one of them, and the row reads as done.
 			warnings = append(warnings, fewRefusedWarnings(o.Name, o.Refused)...)
+			if p := o.Cleared.Problem; p != nil {
+				warnings = append(warnings, *view.Errorf(p.Code, "the old builds of %s were not all removed: %s", o.Name, p.Message).
+					WithHint("`rta plugin prune` removes the rest"))
+			}
 		}
 	}
 
@@ -130,6 +134,9 @@ func upgradeAllView(outcomes []plugindist.UpgradeOutcome, left []view.Pair, dryR
 	items := []view.Section{{ID: "upgrades", Title: "Upgrades", View: t}}
 	if len(left) > 0 {
 		items = append(items, view.Section{ID: "left-behind", Title: "Left behind", View: view.KeyValue{Pairs: left}})
+	}
+	if old := sweepCleared(outcomes, dryRun); len(old) > 0 {
+		items = append(items, view.Section{ID: "old-builds", Title: "Old builds", View: view.KeyValue{Pairs: old}})
 	}
 	if len(items) > 1 || len(warnings) > 0 {
 		v = view.Sections{Items: items, Warnings: warnings}
@@ -172,6 +179,39 @@ func fewWidenings(widenings []string) string {
 	}
 	return strings.Join(widenings[:most], "; ") + "; and " +
 		format.Count(len(widenings)-most, "more change", "more changes")
+}
+
+// sweepCleared is clearedPairs for a whole sweep, added up: which builds went is
+// in the receipt of one plugin, and here what counts is how many and how much.
+func sweepCleared(outcomes []plugindist.UpgradeOutcome, dryRun bool) []view.Pair {
+	var plugins, removed, approved int
+	var freed int64
+	var waiting []string
+	for _, o := range outcomes {
+		if n := len(o.Cleared.Removed); n > 0 {
+			plugins++
+			removed += n
+			approved += len(o.Cleared.Approved)
+			freed += o.Cleared.Bytes
+		}
+		if len(o.Cleared.InUse) > 0 {
+			waiting = append(waiting, o.Name)
+		}
+	}
+	var pairs []view.Pair
+	if removed > 0 {
+		key := "removed"
+		if dryRun {
+			key = "would be removed"
+		}
+		pairs = append(pairs, view.Pair{Key: key, Value: format.Count(removed, "build", "builds") + " of " +
+			format.Count(plugins, "plugin", "plugins") + approvalsGone(removed, approved) + ", " + format.Bytes(freed)})
+	}
+	if len(waiting) > 0 {
+		pairs = append(pairs, view.Pair{Key: "still in use", Value: "an open rta runs an old build of " +
+			format.And(waiting) + "; `rta plugin prune` removes what is left once it is closed"})
+	}
+	return pairs
 }
 
 // sweepLeftBehind is leftBehind for every plugin the sweep moved, each line

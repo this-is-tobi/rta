@@ -812,7 +812,7 @@ func systemKeeps(n int) string {
 
 // systemTrustedAmong counts the digests the system root trusts as well, of
 // those a remove took the operator's approval from: each is deleted from the
-// store all the same (plugindist.withdrawStored), and goes on being trusted,
+// store all the same (plugintrust.Withdraw), and goes on being trusted,
 // so a copy of it anywhere else goes on loading.
 func systemTrustedAmong(digests []string) int {
 	n := 0

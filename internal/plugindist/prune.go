@@ -4,8 +4,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/this-is-tobi/rta/internal/pluginhost"
+	"github.com/this-is-tobi/rta/internal/plugintrust"
+	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -16,6 +19,8 @@ type Pruned struct {
 	// Kept are the digests that stay — the one bin/ points at and the one
 	// rta.lock records, which agree unless an install is mid-way.
 	Kept []string
+	// InUse are the ones that stay for now: an open rta still runs them.
+	InUse []string
 	// Removed are the digests taken out, trust withdrawn from each.
 	Removed []string
 	// Bytes is what they held, or would have.
@@ -26,25 +31,39 @@ type Pruned struct {
 	Unclear bool
 }
 
+// Cleared is what an upgrade took out of the store behind it.
+type Cleared struct {
+	// Removed are the digests taken out, trust withdrawn from each, and Bytes
+	// what they held. In a preview, what would be.
+	Removed []string
+	Bytes   int64
+	// Approved are those of Removed whose approval stays, because it is for the
+	// same bytes outside the store as well (approvedOutside).
+	Approved []string
+	// InUse are the older ones an open rta still runs, left for a later upgrade
+	// or a prune.
+	InUse []string
+	// Problem is what kept the rest of them from going. The upgrade stands: it
+	// had landed before any of this began.
+	Problem *view.Error
+}
+
 // Prune removes every stored version of every managed plugin that nothing
 // runs, and reports what went.
 //
-// The store keeps a previous digest's directory, with its trust entry, so an
-// index that moves back to it lands on bytes already approved (store.go), and
-// nothing ever took the older ones out: an upgrade added a directory and
-// removed none, so a machine that followed a plugin through ten releases held
-// ten copies of it — a gigabyte and a half, measured, for twelve plugins. What
-// stays is what runs: the digest bin/ points at and the one rta.lock records.
-// A move back fetches its bytes again in any case. Trust is withdrawn from
-// each pruned digest the way remove withdraws it: the approval was for those
-// bytes, and the bytes are going.
+// An upgrade keeps the digest it moves off, and leaves the ones an open rta
+// still runs (clearOlder). What stays here is only what runs: the digest bin/
+// points at, the one rta.lock records, and those of an open rta. A move back
+// fetches its bytes again in any case. Trust is withdrawn from each pruned
+// digest the way remove withdraws it: the approval was for those bytes, and the
+// bytes are going.
 func Prune() ([]Pruned, *view.Error) { return prune(false) }
 
 // PreviewPrune answers what Prune would do without touching the store or
 // the trust record, for `rta plugin prune --dry-run`.
 func PreviewPrune() ([]Pruned, *view.Error) { return prune(true) }
 
-func prune(dryRun bool) ([]Pruned, *view.Error) {
+func prune(dryRun bool) (out []Pruned, verr *view.Error) {
 	entries, err := os.ReadDir(StoreDir())
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -52,59 +71,198 @@ func prune(dryRun bool) ([]Pruned, *view.Error) {
 		}
 		return nil, view.Errorf("plugin.prune.store", "%v", err)
 	}
-	// The record's half of what is kept, read so that one which cannot be
-	// read refuses the prune: shown as empty, it left bin/ alone to say which
-	// copy was current, and a copy the record names while an install is
-	// mid-way was then pruned (ReadLockForChange).
-	locked, verr := ReadLockForChange()
-	if verr != nil {
-		return nil, verr
-	}
-	recorded := map[string]string{}
-	for _, l := range locked {
-		recorded[l.Name] = l.Digest
-	}
-	var out []Pruned
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
 		}
-		name := e.Name()
-		keep := map[string]bool{}
-		if cur, ok := CurrentDigest(name); ok {
-			keep[cur] = true
-		}
-		if d := recorded[name]; d != "" {
-			keep[d] = true
-		}
-		p := Pruned{Name: name}
-		stored := StoredDigests(name)
-		if len(keep) == 0 {
-			p.Unclear, p.Kept = true, stored
-			out = append(out, p)
-			continue
-		}
-		for _, d := range stored {
-			if keep[d] {
-				p.Kept = append(p.Kept, d)
-				continue
+		p := Pruned{Name: e.Name()}
+		// The lock for one plugin at a time: an install that comes meanwhile
+		// waits for the builds of one and not of all.
+		verr := whileNothingLands(dryRun, func(locked []LockEntry) *view.Error {
+			keep := runs(p.Name, locked)
+			if len(keep) == 0 {
+				p.Unclear, p.Kept = true, StoredDigests(p.Name)
+				return nil
 			}
-			p.Removed = append(p.Removed, d)
-			p.Bytes += dirSize(filepath.Join(StoreDir(), name, d))
-		}
-		if len(p.Removed) == 0 {
-			continue
-		}
-		if !dryRun {
-			for _, d := range p.Removed {
-				if verr := pruneStored(name, d); verr != nil {
-					return nil, verr
+			for _, d := range StoredDigests(p.Name) {
+				if keep[d] {
+					p.Kept = append(p.Kept, d)
 				}
 			}
+			c := takeOut(p.Name, keep, dryRun)
+			p.Removed, p.InUse, p.Bytes = c.Removed, c.InUse, c.Bytes
+			return c.Problem
+		})
+		if verr != nil {
+			return nil, verr
 		}
-		out = append(out, p)
+		if p.Unclear || len(p.Removed)+len(p.InUse) > 0 {
+			out = append(out, p)
+		}
 	}
 	return out, nil
+}
+
+// clearOlder takes out the stored builds of a plugin that an upgrade has just
+// left two moves behind: all but the ones in stay, which are the digest it moved
+// to and the one it moved off, what runs, and what an open rta still does.
+//
+// **An upgrade added a directory and removed none.** A plugin followed through
+// fifty releases held fifty copies, each with its approval: ten gigabytes in 710
+// copies, measured, for eighteen plugins. Prune took them out for whoever knew
+// to ask. The one moved off is kept, since a move back is the next thing
+// somebody does about a bad release; nobody goes back two.
+//
+// The approvals go with the bytes, as a prune's do. That is the safe direction,
+// and an index that moves back further than one build installs bytes the
+// operator approves again by naming the plugin, as any others.
+//
+// What goes wrong here is told beside the upgrade and does not undo it: the new
+// build is placed, trusted and recorded by now, and old copies are only space.
+func clearOlder(name string, dryRun bool, stay ...string) (c Cleared) {
+	verr := whileNothingLands(dryRun, func(locked []LockEntry) *view.Error {
+		keep := runs(name, locked)
+		for _, d := range stay {
+			keep[d] = true
+		}
+		c = takeOut(name, keep, dryRun)
+		return c.Problem
+	})
+	c.Problem = verr
+	return c
+}
+
+// whileNothingLands runs do under the lock an install places a build with
+// (underLock). Outside it, a build placed and not yet linked is one nothing
+// names, and was taken out from under the install that had just placed it. A
+// preview takes no lock, since it writes nothing, and reads the record the same
+// way: one that cannot be read refuses it, since shown as empty it left bin/
+// alone to say which copy was current, and a copy the record names while an
+// install is mid-way was then pruned (ReadLockForChange).
+func whileNothingLands(dryRun bool, do func(locked []LockEntry) *view.Error) *view.Error {
+	if !dryRun {
+		return underLock(do)
+	}
+	locked, verr := ReadLockForChange()
+	if verr != nil {
+		return verr
+	}
+	return do(locked)
+}
+
+// runs is the digests of name that are current: the one bin/ points at and the
+// one rta.lock records.
+func runs(name string, locked []LockEntry) map[string]bool {
+	keep := map[string]bool{}
+	if cur, ok := CurrentDigest(name); ok {
+		keep[cur] = true
+	}
+	for _, l := range locked {
+		if l.Name == name && l.Digest != "" {
+			keep[l.Digest] = true
+		}
+	}
+	return keep
+}
+
+// takeOut removes the stored builds of name that are not in keep, and leaves the
+// ones an open rta runs. What went before a problem is still answered.
+//
+// An open rta says so itself, by its hold (pluginhost.ClaimStored). A server from
+// before there was a hold says it in its record, and there a silent one counts as
+// well: a machine that just woke has not heard from any of them yet. A list of
+// them that cannot be read refuses: taken for none, it let the build of one that
+// is open go. A record can only keep a build, since it is a file that anything
+// that runs as the operator can write.
+//
+// The approvals and the copies are held off a forced exit together, as an
+// install's and a remove's writes are. An exit between them left copies in the
+// store whose approval was gone, kept for a move back they could no longer serve,
+// and holding their space until a prune ran again. That is also how one that
+// cannot be removed is left, with the rest gone all the same: the next prune
+// takes it.
+func takeOut(name string, keep map[string]bool, dryRun bool) (c Cleared) {
+	open, silent, err := session.Records()
+	if err != nil {
+		c.Problem = view.Errorf("plugin.prune.open", "which servers are open could not be read: %v", err)
+		return c
+	}
+	for _, r := range silent {
+		if !r.Holds {
+			open = append(open, r)
+		}
+	}
+	trust := plugintrust.Load()
+	var going, withdrawn []string
+	for _, d := range StoredDigests(name) {
+		if keep[d] {
+			continue
+		}
+		release, free := pluginhost.ClaimStored(filepath.Join(StoreDir(), name, d))
+		defer release()
+		if !free || slices.ContainsFunc(open, func(r session.Record) bool { return r.Plugins[name] == d }) {
+			c.InUse = append(c.InUse, d)
+			continue
+		}
+		going = append(going, d)
+		if !approvedOutside(trust, d) {
+			withdrawn = append(withdrawn, d)
+		}
+	}
+	if !dryRun && len(withdrawn) > 0 {
+		defer shutdown.Hold()()
+		// By digest, as remove does: untrusting by name would also revoke a
+		// same-named binary the operator trusted on $PATH.
+		if c.Problem = plugintrust.Withdraw(withdrawn...); c.Problem != nil {
+			return c
+		}
+	}
+	for _, d := range going {
+		dir := filepath.Join(StoreDir(), name, d)
+		size := dirSize(dir)
+		if !dryRun {
+			if err := removeAll(dir); err != nil {
+				c.Problem = view.Errorf("plugin.prune.store", "%v", err)
+				continue
+			}
+		}
+		c.Removed, c.Bytes = append(c.Removed, d), c.Bytes+size
+		if !slices.Contains(withdrawn, d) {
+			c.Approved = append(c.Approved, d)
+		}
+	}
+	return c
+}
+
+// approvedOutside reports whether the approval of a stored build is for more than
+// the store's copy of it, and has to stay when that goes: the operator approved a
+// file of their own with these bytes, or the system root has them too, where
+// their entry is what says which files the plugin may read.
+func approvedOutside(trust plugintrust.Set, digest string) bool {
+	_, own := ownFile(trust, digest)
+	return own || len(plugintrust.SystemTrusted(digest)) > 0
+}
+
+// ownFile is the file outside the store that the operator approved digest for,
+// where it still has those bytes: the name alone may hold a later build by now.
+func ownFile(trust plugintrust.Set, digest string) (path string, ok bool) {
+	e, ok := trust.Entry(digest)
+	if !ok || e.System || e.Path == "" || InStore(e.Path) {
+		return "", false
+	}
+	id, err := pluginhost.Identify(e.Path)
+	return e.Path, err == nil && id.Digest == digest
+}
+
+// approvedPath is the path an install records with its approval: stored, where it
+// places the build, or that of a file of the operator's own that has the same
+// approval already. There is one path to an approval, and with the store's in its
+// place nothing said that the other file needs it when the store's copy goes.
+func approvedPath(digest, stored string) string {
+	if own, ok := ownFile(plugintrust.Load(), digest); ok {
+		return own
+	}
+	return stored
 }
 
 // PruneCopies removes the private copies of plugins on $PATH that nobody has
@@ -124,27 +282,6 @@ func PruneCopies(dryRun bool) (copies int, size int64) {
 		size += held
 	}
 	return copies, size
-}
-
-// pruneStored takes one stored version out: its trust, then its copy.
-//
-// The two are held off a forced exit together, one version at a time, as an
-// install's and a remove's writes are. An exit between them left a copy in
-// the store whose trust was gone — kept for a move back it could no longer
-// serve, and holding its space until a prune ran again. Between versions an
-// exit leaves each one whole, gone or kept, which is all a prune promises:
-// the next one takes what this one did not reach.
-func pruneStored(name, digest string) *view.Error {
-	defer shutdown.Hold()()
-	// By digest, as remove does: untrusting by name would also revoke a
-	// same-named binary the operator trusted on $PATH.
-	if verr := withdrawStored(digest); verr != nil {
-		return verr
-	}
-	if err := removeAll(filepath.Join(StoreDir(), name, digest)); err != nil {
-		return view.Errorf("plugin.prune.store", "%v", err)
-	}
-	return nil
 }
 
 // dirSize is the bytes under dir, for the receipt. An entry that cannot be

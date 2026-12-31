@@ -671,9 +671,25 @@ func TestUpgradeMovesKeepsRollbackAndReportsUpToDate(t *testing.T) {
 	}
 	empty()
 
+	older := strings.Repeat("a", 64)
+	if verr := plugintrust.Add(older, "hello", stored(t, "hello", older, "older")); verr != nil {
+		t.Fatal(verr)
+	}
+	preview, verr := PreviewUpgrade(context.Background(), "hello")
+	if verr != nil || strings.Join(preview.Cleared.Removed, " ") != older || len(StoredDigests("hello")) != 2 {
+		t.Fatalf("preview = %+v, %v; want the oldest build named and still there", preview.Cleared, verr)
+	}
+
 	up, verr = Upgrade(context.Background(), "hello")
 	if verr != nil {
 		t.Fatalf("upgrade: %v", verr)
+	}
+	if strings.Join(up.Cleared.Removed, " ") != older || len(up.Cleared.InUse) != 0 || up.Cleared.Problem != nil ||
+		plugintrust.Load().Trusts(older) {
+		t.Errorf("cleared = %+v, want the build from before the one replaced, and its approval", up.Cleared)
+	}
+	if _, err := os.Stat(filepath.Join(StoreDir(), "hello", older)); !os.IsNotExist(err) {
+		t.Errorf("the oldest build is still in the store: %v", err)
 	}
 	// A respin under the version already installed is a move like any other,
 	// never one back: the claim did not go down.
