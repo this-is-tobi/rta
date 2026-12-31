@@ -111,41 +111,265 @@ func alive(pid int) bool {
 	return syscall.Kill(pid, 0) == nil
 }
 
-// A launch under way holds off a forced exit until it ends, and the exit then
-// closes what it produced. A launch runs outside the host's lock, so the process
-// it is starting is in no map CloseAll reads until it ends: an exit that closed
+// A host that is closed gives up on a launch under way, and its process has ended
+// by then. It is in no map CloseAll reads until it has answered: an exit that closed
 // the host meanwhile closed everything but that one, which then outlived rta in a
-// process group of its own. Here for a launch nobody cancelled, which is the one
-// that takes its time to end.
-func TestALaunchUnderWayHoldsOffAForcedExit(t *testing.T) {
-	giveUpAfter(t, 2*time.Second)
-	dir := t.TempDir()
-	pidFile := filepath.Join(dir, "pid")
-	p := filepath.Join(dir, "rta-plugin-silent")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\necho $$ > "+pidFile+"\nexec sleep 60\n"), 0o755); err != nil {
+// process group of its own. And one that waited for the launch instead was held for as
+// long as a plugin has to start. Here for launches nobody cancelled, a dashboard's.
+func TestAHostThatIsClosedGivesUpOnALaunchUnderWay(t *testing.T) {
+	giveUpAfter(t, time.Hour)
+	for name, launch := range map[string]func(t *testing.T, h *Host, p, pidFile, mute string) (int, <-chan error){
+		"the first": func(t *testing.T, h *Host, p, pidFile, mute string) (int, <-chan error) {
+			t.Helper()
+			touch(t, mute, 0o600)
+			return launchUnderWay(context.Background(), t, h, p, pidFile)
+		},
+		"one more, for a call": func(t *testing.T, h *Host, p, pidFile, mute string) (int, <-chan error) {
+			t.Helper()
+			c, err := h.Open(context.Background(), p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.Close()
+			touch(t, mute, 0o600)
+			return underWay(t, pidFile, func() error { _, err := c.live(context.Background()); return err })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			pidFile, mute := filepath.Join(dir, "pid"), filepath.Join(dir, "mute")
+			p := script(t, dir, "[ -e "+mute+" ] || exec '"+hello(t)+"'\necho $$ > "+pidFile+"\nexec sleep 60")
+			h := New()
+			pid, launched := launch(t, h, p, pidFile, mute)
+			t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+
+			// The exit's order: settle, close the host, run the hooks. Not for as long as
+			// the script sleeps, whose end would be the launch's.
+			resume := shutdown.Settle()
+			defer resume()
+			left := make(chan struct{})
+			go func() { h.CloseAll(); shutdown.Exiting(); close(left) }()
+			select {
+			case <-left:
+			case <-time.After(20 * time.Second):
+				t.Fatal("the exit waits for a plugin that does not answer")
+			}
+			// A killed process stays a zombie until the wait on it collects it, and
+			// signal 0 reaches a zombie, so give that a moment.
+			for deadline := time.Now().Add(2 * time.Second); alive(pid); {
+				if time.Now().After(deadline) {
+					t.Errorf("pid %d, still starting when the exit began, was running once it had closed the host", pid)
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if err := <-launched; err == nil {
+				t.Error("a plugin that never answered was opened")
+			}
+		})
+	}
+}
+
+// script is a plugin in dir that does what the lines of sh say.
+func script(t *testing.T, dir, lines string) string {
+	t.Helper()
+	p := filepath.Join(dir, BinaryName("scripted"))
+	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+lines+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	h := New()
-	pid, opened := launchUnderWay(context.Background(), t, h, p, pidFile)
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	return p
+}
 
-	// The exit's order: settle, close the host, run the hooks.
-	resume := shutdown.Settle()
-	h.CloseAll()
-	shutdown.Exiting()
-	// A killed process stays a zombie until the wait on it collects it, and
-	// signal 0 reaches a zombie, so give that a moment.
-	for deadline := time.Now().Add(2 * time.Second); alive(pid); {
-		if time.Now().After(deadline) {
-			t.Errorf("pid %d, still starting when the exit began, was running once it had closed the host", pid)
-			break
+// A launch is over once CloseAll finds its process, and not when the plugin has answered:
+// in between it is in no map, and a host closed at that moment left it running. Nor
+// before the one it replaces has ended, whose directory goes with it.
+func TestALaunchIsOverOnceNothingOfItIsOutOfSight(t *testing.T) {
+	// sooner reports whether the host is through with its launches before the test
+	// lets them go on, and waits until it is.
+	sooner := func(h *Host, letGo func()) bool {
+		ended := make(chan struct{})
+		go func() { h.launches.end(); close(ended) }()
+		early := false
+		select {
+		case <-ended:
+			early = true
+		case <-time.After(50 * time.Millisecond):
 		}
-		time.Sleep(10 * time.Millisecond)
+		letGo()
+		<-ended
+		return early
 	}
-	resume()
-	if err := <-opened; err == nil {
-		t.Error("a plugin that never answered was opened")
+
+	t.Run("one that has answered", func(t *testing.T) {
+		t.Setenv("RTA_DATA_DIR", t.TempDir())
+		dir := t.TempDir()
+		pidFile, may := filepath.Join(dir, "pid"), filepath.Join(dir, "may")
+		p := script(t, dir, "echo $$ > "+pidFile+"\nuntil [ -e "+may+" ]; do sleep 0.01; done\nexec '"+hello(t)+"'")
+		id, err := Identify(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := New()
+		t.Cleanup(h.CloseAll)
+		_, opened := launchUnderWay(t.Context(), t, h, p, pidFile)
+		// Held here, so that the plugin answers and cannot be put into the map.
+		h.mu.Lock()
+		touch(t, may, 0o600)
+		for {
+			if _, remembered := readCache(id.Digest); remembered {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		if sooner(h, h.mu.Unlock) {
+			t.Error("the launch was over with its process in no map that CloseAll reads")
+		}
+		if err := <-opened; err != nil {
+			t.Errorf("a plugin that had answered was given up on: %v", err)
+		}
+	})
+
+	t.Run("one that takes the place of another", func(t *testing.T) {
+		h := New()
+		t.Cleanup(h.CloseAll)
+		c, err := h.Open(t.Context(), hello(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Close()
+		asked, may := make(chan struct{}), make(chan struct{})
+		c.proc = lingering{dead: true, asked: asked, may: may}
+		called := make(chan error, 1)
+		go func() { _, err := c.live(t.Context()); called <- err }()
+		<-asked
+		if sooner(h, func() { close(may) }) {
+			t.Error("the launch was over with what it replaces still to be ended")
+		}
+		if err := <-called; err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+// Nothing waits for a dashboard's tile once it has been left, so one can come to its
+// call while the plugins are being told to end. What it had started then was in no map,
+// or in one that had been gone through, and ran on after rta.
+func TestAHostThatIsClosingStartsNothing(t *testing.T) {
+	bin := hello(t)
+	h := New()
+	c, err := h.Open(t.Context(), bin)
+	if err != nil {
+		t.Fatal(err)
 	}
+	c.Close()
+	asked, may := make(chan struct{}), make(chan struct{})
+	h.running["one that takes its time"] = &Client{proc: lingering{asked: asked, may: may}}
+	closed := make(chan struct{})
+	go func() { h.CloseAll(); close(closed) }()
+	<-asked
+	_, whileClosing := c.live(t.Context())
+	close(may)
+	<-closed
+	_, called := c.live(t.Context())
+	_, opened := h.Open(t.Context(), bin)
+	for what, err := range map[string]error{
+		"a call while it closes": whileClosing, "a call after that": called, "a plugin opened after that": opened,
+	} {
+		if err == nil || !strings.Contains(err.Error(), "rta is closing") {
+			t.Errorf("%s: %v, want a refusal", what, err)
+		}
+	}
+	if c.proc != nil && c.proc.alive() {
+		c.proc.end()
+		t.Error("a plugin runs that its host started as it closed")
+	}
+}
+
+// A plugin whose process has died is the same one to whoever opens it again. Its commands
+// are registered with the client that has it, and the next call to one of them starts it
+// again: a second client in its place in the host's map took the first out of CloseAll's
+// sight, with what it started from then on.
+func TestAPluginThatDiedIsOpenedAsTheSameOne(t *testing.T) {
+	t.Run("and not launched for it", func(t *testing.T) {
+		t.Setenv("RTA_DATA_DIR", t.TempDir())
+		dir := t.TempDir()
+		starts := filepath.Join(dir, "starts")
+		p := script(t, dir, "echo one >> "+starts+"\nexec '"+hello(t)+"'")
+		h := New()
+		t.Cleanup(h.CloseAll)
+		first, err := h.Open(t.Context(), p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first.Close()
+		// What it declares is not remembered either, which is what a launch would be for.
+		if err := os.Remove(cachePath(first.Identity.Digest)); err != nil {
+			t.Fatal(err)
+		}
+		if again, err := h.Open(t.Context(), p); err != nil || again != first {
+			t.Errorf("opened as another plugin (%p for %p, %v)", again, first, err)
+		}
+		if started, _ := os.ReadFile(starts); string(started) != "one\n" {
+			t.Errorf("started %d times, want once", strings.Count(string(started), "one"))
+		}
+	})
+
+	t.Run("while somebody else launches it", func(t *testing.T) {
+		dir := t.TempDir()
+		pidFile, may := filepath.Join(dir, "pid"), filepath.Join(dir, "may")
+		p := script(t, dir, "echo $$ > "+pidFile+"\nuntil [ -e "+may+" ]; do sleep 0.01; done\nexec '"+hello(t)+"'")
+		id, err := Identify(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deny, err := Resolve()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if deny, err = deny.Launching(id.execPath()); err != nil {
+			t.Fatal(err)
+		}
+		h := New()
+		t.Cleanup(h.CloseAll)
+		opened := make(chan *Client, 1)
+		_, done := underWay(t, pidFile, func() error {
+			c, err := h.Open(t.Context(), p)
+			opened <- c
+			return err
+		})
+		died := &Client{Identity: id, proc: ended{}}
+		h.mu.Lock()
+		h.running[cacheKey(id, deny, nil)] = died
+		h.mu.Unlock()
+		touch(t, may, 0o600)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if got := <-opened; got != died {
+			t.Error("the one that was there first is out of the host's sight")
+		}
+	})
+}
+
+// ended is a plugin whose process is no more.
+type ended struct{ stubbed }
+
+func (ended) alive() bool { return false }
+func (ended) end()        {}
+
+// lingering is a plugin that says when it is told to end, and is through with that once
+// it may be.
+type lingering struct {
+	stubbed
+	dead       bool
+	asked, may chan struct{}
+}
+
+func (p lingering) alive() bool { return !p.dead }
+
+func (p lingering) end() {
+	close(p.asked)
+	<-p.may
 }
 
 // Nor does a launch start once a forced exit has begun: the command it is for
@@ -285,16 +509,19 @@ func TestAPluginThatAnsweredOutlivesTheCallThatStartedIt(t *testing.T) {
 // "never started" and without the error that said so.
 func launchUnderWay(ctx context.Context, t *testing.T, h *Host, p, pidFile string) (pid int, opened <-chan error) {
 	t.Helper()
+	return underWay(t, pidFile, func() error { _, err := h.Open(ctx, p); return err })
+}
+
+// underWay is launchUnderWay for whatever launches the plugin.
+func underWay(t *testing.T, pidFile string, launch func() error) (pid int, launched <-chan error) {
+	t.Helper()
 	var err error
 	for range 4 {
 		if err := os.RemoveAll(pidFile); err != nil {
 			t.Fatal(err)
 		}
 		done := make(chan error, 1)
-		go func() {
-			_, err := h.Open(ctx, p)
-			done <- err
-		}()
+		go func() { done <- launch() }()
 		if pid, err = pidWritten(t, pidFile, done); err == nil {
 			return pid, done
 		}

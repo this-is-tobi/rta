@@ -19,6 +19,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os/exec"
 	"slices"
@@ -73,6 +74,8 @@ var startTimeout = 5 * time.Second
 type Host struct {
 	mu      sync.Mutex
 	running map[string]*Client
+	// launches is what is on its way into running, or into a client that is there.
+	launches launches
 	// unregister takes CloseAll off the forced exit's list (New), once
 	// CloseAll has done what the exit would. Guarded by mu.
 	unregister func()
@@ -224,25 +227,26 @@ func (c *Client) again(id Identity) (DenySet, error) {
 // call reports honestly and the *next* one gets a live process, which is what
 // the hint always claimed.
 func (c *Client) live(ctx context.Context) (process, error) {
-	// Held off a forced exit, as a first launch is (openIdentified), because
-	// this may be one: a process restarted here once the exit had closed the
-	// host outlived rta the same way. Taken before c.mu and never under it: a
-	// Hold asked for once the exit has begun waits for good, and waiting
-	// under c.mu would keep the exit's own Close, which takes c.mu, waiting
-	// with it. Every call passes here; a Hold is a lock and a counter.
-	defer shutdown.Hold()()
+	// Never past a forced exit that has begun. The command runs on beside it, and
+	// one whose calls failed as its plugins were ended would say so over the exit's
+	// own report. So it waits here, for good, and before c.mu: under it, the exit's
+	// Close, which takes c.mu, would wait as well. Every call passes here; this is
+	// a lock and a counter.
+	shutdown.Hold()()
 
 	// Registered before the unlock and therefore run after it: defers are
 	// LIFO, so this is how the process being replaced gets torn down outside
 	// the lock it was read under. Synchronous rather than a goroutine so the
 	// restart is observable — a test can assert the old connection is gone
 	// rather than eventually gone — and it is bounded, which is the wait Close
-	// already accepts.
-	var old process
+	// already accepts. The launch is over after that, and not before: what the
+	// old one leaves on the disk is removed as it ends.
+	old, over := process(nil), func() {}
 	defer func() {
 		if old != nil {
 			old.end()
 		}
+		over()
 	}()
 
 	c.mu.Lock()
@@ -273,7 +277,12 @@ func (c *Client) live(ctx context.Context) (process, error) {
 	if err != nil {
 		return nil, fmt.Errorf("restarting plugin %s: %w", c.Identity.Path, err)
 	}
-	fresh, err := c.host.launch(ctx, id, deny, c.args)
+	launching, done, err := c.host.launches.begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("restarting plugin %s: %w", c.Identity.Path, err)
+	}
+	over = done
+	fresh, err := c.host.launch(launching, id, deny, c.args)
 	if err != nil {
 		return nil, fmt.Errorf("restarting plugin %s: %w", c.Identity.Path, err)
 	}
@@ -286,22 +295,6 @@ func (c *Client) live(ctx context.Context) (process, error) {
 	old = c.proc
 	c.proc, c.deny = fresh.proc, deny
 	return c.proc, nil
-}
-
-// usable reports whether this client can be handed to a caller: either it has
-// no process yet — the ordinary state once declarations come from the cache —
-// or the one it has is still alive.
-//
-// It exists so the two places that ask are not reading c.proc while live()
-// replaces it. Both held h.mu when they asked, which is a different lock from
-// the one that guards the field, and a different lock is no lock.
-//
-// Lock order is h.mu then c.mu wherever both are held. Nothing takes them the
-// other way round: live() holds c.mu and calls launch, which takes neither.
-func (c *Client) usable() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.proc == nil || c.proc.alive()
 }
 
 // Close kills the process and everything it started.
@@ -408,23 +401,19 @@ func (h *Host) openIdentified(ctx context.Context, id Identity, deny DenySet, ar
 	}
 
 	// Launched outside the lock. Holding it across a fork and an answer would
-	// mean one plugin that is slow to start blocks every other plugin's lookup — and, worse, blocks CloseAll, so the ctrl-c that was
-	// meant to escape a hanging startup could not clean up after it either.
+	// mean one plugin that is slow to start blocks every other plugin's lookup — and,
+	// worse, blocks CloseAll, so the ctrl-c that was meant to escape a hanging startup
+	// could not clean up after it either. CloseAll knows of it all the same, from here
+	// until it is in h.running (launches).
 	//
-	// Held off a forced exit instead (internal/shutdown), until the process is
-	// in h.running for CloseAll to find. Outside the lock, the process being
-	// started is in no map CloseAll reads until the launch ends: an exit that
-	// closed the host meanwhile closed everything but that one, which outlived
-	// rta in a process group of its own — measured with a plugin that never
-	// answers, an install's verification launch. Held, the exit
-	// waits for the launch to end and then closes what it produced, and a
-	// launch asked for once the exit has begun never starts, since its Hold
-	// waits for good. The wait is short: a forced exit follows a cancelled
-	// context, which ends the launch (start), and one launched for a context
-	// nobody cancels is bounded by startTimeout, the trade shutdown.Settle
-	// already makes for a write under way.
-	defer shutdown.Hold()()
-	c, err := h.describeOnly(ctx, id, deny, args)
+	// Never past a forced exit that has begun, as live says.
+	shutdown.Hold()()
+	launching, over, err := h.launches.begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("starting plugin %s: %w", id.Path, err)
+	}
+	defer over()
+	c, err := h.describeOnly(launching, id, deny, args)
 	if err != nil {
 		return nil, err
 	}
@@ -437,7 +426,7 @@ func (h *Host) openIdentified(ctx context.Context, id Identity, deny DenySet, ar
 	// Checked again: two goroutines can reach the launch above for the same
 	// key. The first to arrive here wins and the loser's process is closed,
 	// so the cache never holds a process nothing will use.
-	if existing, ok := h.running[key]; ok && existing.usable() {
+	if existing := h.running[key]; existing != nil {
 		c.Close()
 		return existing, nil
 	}
@@ -492,30 +481,87 @@ func cacheKey(id Identity, deny DenySet, args []string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// cached returns a usable client for key, or nil.
+// cached returns the client for key, or nil.
 //
-// A nil client field means "declared, not started yet", which is the ordinary
-// state once declarations come from the cache — and it is usable, because the
-// first call starts the process. Requiring a live process here was the first
-// version and it quietly disabled the whole process cache: every Open built a
-// fresh Client, so two callers of the same plugin got two processes.
+// Whether it has a process or not. One that was declared and not started yet is the
+// ordinary state once declarations come from the cache, and the next call starts it,
+// as it does for one whose process has died (live). Requiring a live process here was
+// the first version and it quietly disabled the whole process cache: every Open built a
+// fresh Client, so two callers of the same plugin got two processes. And the client
+// with a dead one was put out of the map by it, with its commands still registered, so
+// that nothing ended what the next call to them started.
 func (h *Host) cached(key string) *Client {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if c, ok := h.running[key]; ok && c.usable() {
-		return c
-	}
-	return nil
+	return h.running[key]
 }
 
-// CloseAll ends every process this host started. One still starting is in
-// none of its maps yet; a forced exit, the close that can come while one
-// starts, waits for it first (openIdentified).
+// launches is what a host is starting. A process that has not answered yet is in none
+// of the host's maps, which is where CloseAll finds what there is to end.
+type launches struct {
+	// mu is taken last: a restart comes to it with its client's held.
+	mu     sync.Mutex
+	over   bool
+	last   int
+	giveUp map[int]context.CancelFunc
+	under  sync.WaitGroup
+}
+
+// begin is for one launch: the context it has, which ends with ctx and with the host,
+// and what says that the launch is over, once its process has ended or is where
+// CloseAll finds it.
+func (l *launches) begin(ctx context.Context) (context.Context, func(), error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.over {
+		return nil, nil, errors.New("rta is closing and starts no plugin any more")
+	}
+	if l.giveUp == nil {
+		l.giveUp = map[int]context.CancelFunc{}
+	}
+	launching, cancel := context.WithCancel(ctx)
+	l.last++
+	id := l.last
+	l.giveUp[id] = cancel
+	l.under.Add(1)
+	return launching, func() {
+		l.mu.Lock()
+		delete(l.giveUp, id)
+		l.mu.Unlock()
+		cancel()
+		l.under.Done()
+	}, nil
+}
+
+// end gives up on what is being started, waits until all of it is over, and lets
+// nothing begin after that.
+func (l *launches) end() {
+	l.mu.Lock()
+	l.over = true
+	for _, cancel := range l.giveUp {
+		cancel()
+	}
+	l.mu.Unlock()
+	l.under.Wait()
+}
+
+// CloseAll ends every process this host started, and it starts no other.
+//
+// **Somebody may still be asking for one.** A dashboard's tiles run on contexts of
+// their own, and nobody waits for them when it is left. One that came to its call
+// while the plugins were being told to end had its own started, in no map yet or in
+// one that had been gone through, and it ran on after rta in a process group of its
+// own. So nothing is started from here on, and what is being started is given up on
+// before the maps are read. Whoever leaves waits for no plugin to come up either.
 //
 // All at the same time: each has up to grace for what its calls have to undo, and a
 // dashboard has as many plugins at work as it has tiles. One after the other, whoever
 // left it waited for the sum.
+//
+// Lock order is h.mu then c.mu wherever both are held. Nothing takes them the other way
+// round: live() holds c.mu and comes to launches alone, whose lock is taken last.
 func (h *Host) CloseAll() {
+	h.launches.end()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var closing sync.WaitGroup
