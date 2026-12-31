@@ -3,8 +3,10 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"io"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -163,4 +165,38 @@ func TestRunReturnsWithinItsGraceWhateverACallDoes(t *testing.T) {
 	if !strings.Contains(stderr.String(), "calls still running") {
 		t.Errorf("Run said nothing of the call it ended without: %q", stderr.String())
 	}
+}
+
+// stalled is a transport, and a standard error, of a client that hangs.
+type stalled chan struct{}
+
+func (s stalled) Connect(context.Context) (sdk.Connection, error) {
+	<-s
+	return nil, io.ErrClosedPipe
+}
+
+func (s stalled) Write(p []byte) (int, error) {
+	<-s
+	return len(p), nil
+}
+
+// What hangs may be whoever reads the server's log, with the pipe between them full.
+func TestRunReturnsThoughNobodyReadsWhatItSays(t *testing.T) {
+	saved := settle
+	settle = func() func() { return func() {} }
+	t.Cleanup(func() { settle = saved })
+	synctest.Test(t, func(t *testing.T) {
+		client := make(stalled)
+		defer close(client)
+		ctx, stopped := context.WithCancel(context.Background())
+		stopped()
+		began := time.Now()
+		server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "0"}, nil)
+		if err := Run(ctx, server, client, time.Second, client); err != nil {
+			t.Errorf("Run = %v, want nil: a stop that was asked for is not a failure", err)
+		}
+		if took := time.Since(began); took > 10*time.Second {
+			t.Errorf("Run returned %s after the stop, with a grace of a second", took)
+		}
+	})
 }

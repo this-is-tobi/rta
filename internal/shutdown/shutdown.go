@@ -34,6 +34,7 @@ package shutdown
 import (
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/this-is-tobi/rta/internal/waitline"
 )
@@ -132,6 +133,23 @@ func Exiting() {
 	hooksMu.Unlock()
 	for _, fn := range pending {
 		fn()
+	}
+}
+
+// audience is how long an exit waits for what it says to be taken.
+const audience = 3 * time.Second
+
+// LastWords has say write what an exit has to say, and waits for that, but not for good: what
+// hangs may be whoever was to read it, with the pipe between them full.
+func LastWords(say func()) {
+	said := make(chan struct{})
+	go func() {
+		defer close(said)
+		say()
+	}()
+	select {
+	case <-said:
+	case <-time.After(audience):
 	}
 }
 
