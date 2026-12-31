@@ -9,38 +9,36 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/frames"
-	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/wire"
 	"github.com/this-is-tobi/rta/pkg/view"
 	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
 )
 
-// A plugin's own client, or a library's, goes out on the transport they all share, and a
-// plugin that put a proxy of its own there before it was served has its reasons.
-func TestAPluginsOwnClientReadsTheProxyVariableAsRtaDoes(t *testing.T) {
-	type choice = func(*http.Request) (*url.URL, error)
-	shared := http.DefaultTransport.(*http.Transport)
-	before := shared.Proxy
-	t.Cleanup(func() { shared.Proxy = before })
-	own := http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy.corp:3128"})
-	for name, tc := range map[string]struct{ set, want choice }{
-		"nothing of its own": {http.ProxyFromEnvironment, proxyenv.Proxy},
-		"a proxy of its own": {own, own},
-		"no proxy at all":    {nil, nil},
+// A client that a library made reads the proxy by itself, and so does a program the plugin
+// starts. Where rta started the process, one that does not read is refused to both.
+func TestNoCallOfAPluginGoesPastAProxyThatDoesNotRead(t *testing.T) {
+	const value = "http://user:50%@proxy.corp:3128"
+	if os.Getenv("SDK_TEST_PROXY") != "" {
+		proxy, err := http.ProxyFromEnvironment(&http.Request{URL: &url.URL{Scheme: "https", Host: "a.example"}})
+		said, runErr := exec.Command("/bin/sh", "-c", `echo "$HTTPS_PROXY"`).Output()
+		fmt.Printf("%v %v %s", proxy, errors.Join(err, runErr), said)
+		os.Exit(0)
+	}
+	const refused = "http://https-proxy-does-not-read.invalid:0/@"
+	for how, tc := range map[string]struct{ variable, want string }{
+		"by rta":  {frames.Variable + "=" + frames.Value, refused + " <nil> " + refused + "\n"},
+		"by hand": {frames.Variable + "=", "<nil> <nil> " + value + "\n"},
 	} {
-		shared.Proxy = tc.set
-		if err := ServeErr(plugin.Plugin{}); err == nil {
-			t.Fatal("a plugin that declares nothing was served")
-		}
-		if reflect.ValueOf(shared.Proxy).Pointer() != reflect.ValueOf(tc.want).Pointer() {
-			t.Errorf("%s: the shared transport has another", name)
+		cmd := exec.Command(os.Args[0], "-test.run=^TestNoCallOfAPluginGoesPastAProxyThatDoesNotRead$")
+		cmd.Env = []string{"SDK_TEST_PROXY=1", "HTTPS_PROXY=" + value, tc.variable}
+		if out, err := cmd.CombinedOutput(); err != nil || string(out) != tc.want {
+			t.Errorf("started %s, it said %q (%v), want %q", how, out, err, tc.want)
 		}
 	}
 }

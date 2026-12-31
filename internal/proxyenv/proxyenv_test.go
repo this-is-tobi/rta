@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -195,6 +196,110 @@ func TestAProxyThatAnotherProgramWouldMisreadIsSaidAhead(t *testing.T) {
 		}
 		if got := ahead(&url.URL{Scheme: "https", Host: "a.example:6443"}); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// A library reads the variable with Go's reader, and a program that is started reads it by
+// itself. Neither takes what does not read for a proxy, or goes without one, or is left any
+// of the value. A proxy that reads is theirs as it was.
+func TestAProxyThatDoesNotReadIsRefusedToWhoeverReadsIt(t *testing.T) {
+	const dropped, misread, reads = "http://user:50%@proxy.corp:3128", "http://user:80/ter2@proxy.corp:3128", "http://user:pw@proxy.corp:3128"
+	type env map[string]string
+	for name, tc := range map[string]struct {
+		env                   env
+		target, proxy, unread string
+	}{
+		"one that does not parse":   {env{"HTTPS_PROXY": dropped}, "https://a.example", "https-proxy-does-not-read.invalid:0", "HTTPS_PROXY"},
+		"one that names no host":    {env{"HTTPS_PROXY": misread}, "https://a.example", "https-proxy-does-not-read.invalid:0", "HTTPS_PROXY"},
+		"in small letters":          {env{"http_proxy": dropped}, "http://a.example", "http-proxy-does-not-read.invalid:0", "http_proxy"},
+		"a call that goes directly": {env{"HTTPS_PROXY": dropped, "NO_PROXY": "a.example"}, "https://a.example", "", ""},
+		"one that reads":            {env{"HTTPS_PROXY": reads}, "https://a.example", "proxy.corp:3128", ""},
+		// The reader below takes the small letters first, and net/http the capitals.
+		"beside one that reads": {env{"HTTPS_PROXY": reads, "https_proxy": dropped}, "https://a.example", "https-proxy-does-not-read.invalid:0", ""},
+		"none":                  {env{}, "https://a.example", "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			variables := []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy"}
+			for _, variable := range variables {
+				t.Setenv(variable, tc.env[variable])
+			}
+			Refuse()
+			for _, variable := range variables {
+				got, was := os.Getenv(variable), tc.env[variable]
+				if replaced := strings.Contains(got, ".invalid"); !replaced && got != was {
+					t.Errorf("%s held %q and holds %q", variable, was, got)
+				} else if replaced && strings.Contains(got, "user") {
+					t.Errorf("%s holds %q, with a part of what it held", variable, got)
+				}
+			}
+			at, err := url.Parse(tc.target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			proxy, err := httpproxy.FromEnvironment().ProxyFunc()(at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			through := ""
+			if proxy != nil {
+				through = proxy.Host
+			}
+			if through != tc.proxy {
+				t.Errorf("Go goes through %q, want %q", through, tc.proxy)
+			}
+			if got := ahead(at); got != tc.unread {
+				t.Errorf("a program that says why is stopped over %q, want %q", got, tc.unread)
+			}
+			var unread *Unread
+			var asked *url.URL
+			if proxied(at) {
+				asked = Read(os.Getenv(Variable(at)))
+			}
+			// And one whose reader had dropped the value before anything was in its place.
+			for reader, proxy := range map[string]*url.URL{"a client that says why": asked, "one that read before": nil} {
+				if _, err := Checked(at, proxy, nil); errors.As(err, &unread) != (tc.unread != "") {
+					t.Errorf("%s: %v", reader, err)
+				}
+			}
+		})
+	}
+}
+
+// Read is Go's reader written out, and worth nothing where Go makes something else of a value.
+func FuzzAValueIsReadAsGoReadsIt(f *testing.F) {
+	for _, value := range []string{
+		"", "proxy", "proxy.corp:3128", "http://proxy.corp:3128", "http://proxy.corp:", "https://[::1]:3128/", "socks4://proxy.corp:1080",
+		"http://user:50%@proxy.corp:3128", "http://user:80/ter2@proxy.corp:3128", "user:80#ter2@proxy.corp:3128", "http:/proxy.corp:3128",
+		"http://", "//proxy.corp", "proxy.corp/path", "mailto:somebody", " http://proxy.corp", "http://proxy.corp\n", "a%zz", "://",
+	} {
+		f.Add(value)
+	}
+	f.Fuzz(func(t *testing.T, value string) {
+		goes, _ := (&httpproxy.Config{HTTPSProxy: value}).ProxyFunc()(&url.URL{Scheme: "https", Host: "a.example"})
+		if got := Read(value); !reflect.DeepEqual(got, goes) {
+			t.Errorf("%q is read as %#v, and by Go as %#v", value, got, goes)
+		}
+	})
+}
+
+// A program's own client, or a library's, goes out on the transport they all share, and one
+// that put a proxy of its own there has its reasons.
+func TestTheSharedClientReadsTheVariableAsRtaDoes(t *testing.T) {
+	type choice = func(*http.Request) (*url.URL, error)
+	shared := http.DefaultTransport.(*http.Transport)
+	before := shared.Proxy
+	t.Cleanup(func() { shared.Proxy = before })
+	own := http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy.corp:3128"})
+	for name, tc := range map[string]struct{ set, want choice }{
+		"nothing of its own": {http.ProxyFromEnvironment, Proxy},
+		"a proxy of its own": {own, own},
+		"no proxy at all":    {nil, nil},
+	} {
+		shared.Proxy = tc.set
+		Default()
+		if reflect.ValueOf(shared.Proxy).Pointer() != reflect.ValueOf(tc.want).Pointer() {
+			t.Errorf("%s: the shared transport has another", name)
 		}
 	}
 }
