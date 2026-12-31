@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/this-is-tobi/rta/internal/editor"
 	"github.com/this-is-tobi/rta/internal/registry"
@@ -34,6 +37,7 @@ type watch struct {
 	restored atomic.Int32
 	closed   atomic.Int32
 	undone   atomic.Int32
+	passedOn atomic.Int32
 	stderr   *lockedBuffer
 }
 
@@ -71,6 +75,7 @@ func clockedWatch(t *testing.T, grace time.Duration, after func(time.Duration) <
 		settle:  settle,
 		atExit:  func() { w.undone.Add(1) },
 		restore: func() { w.restored.Add(1) },
+		passOn:  func() { w.passedOn.Add(1) },
 		exit: func(code int) {
 			w.codes <- code
 			runtime.Goexit()
@@ -79,6 +84,7 @@ func clockedWatch(t *testing.T, grace time.Duration, after func(time.Duration) <
 		prompting: never,
 		done:      make(chan struct{}),
 		attached:  make(chan struct{}),
+		over:      make(chan struct{}),
 	}
 	go w.run()
 	// Not Stop: a forced exit keeps the watch's lock for good, as it may,
@@ -132,7 +138,7 @@ func (w *watch) exited(within time.Duration) (int, bool) {
 // process exits after the grace with 143, having said why, closed the plugins
 // and put the terminal back.
 func TestACommandThatIgnoresTheSignalIsExitedAfterTheGrace(t *testing.T) {
-	for sig, want := range map[os.Signal]int{syscall.SIGTERM: 143, os.Interrupt: 130} {
+	for sig, want := range map[os.Signal]int{syscall.SIGTERM: 143, os.Interrupt: 130, syscall.SIGHUP: 129} {
 		w := newWatch(t, 20*time.Millisecond, never, never, nil)
 		w.signals <- sig
 		select {
@@ -182,7 +188,7 @@ func TestASignalWhileThePluginsLoadWaitsForTheCommand(t *testing.T) {
 // Whether one arrived is there to be asked before the command is begun, with the
 // status it ends rta with.
 func TestASignalBeforeTheCommandIsKnownWithItsStatus(t *testing.T) {
-	for sig, want := range map[os.Signal]int{os.Interrupt: 130, syscall.SIGTERM: 143} {
+	for sig, want := range map[os.Signal]int{os.Interrupt: 130, syscall.SIGTERM: 143, syscall.SIGHUP: 129} {
 		w := unattachedWatch(t, time.Hour, never, never, nil)
 		if code, asked := w.AskedToStop(); asked {
 			t.Fatalf("asked to stop, with %d, before any signal", code)
@@ -240,6 +246,83 @@ func TestASecondSignalExitsAtOnce(t *testing.T) {
 	}
 }
 
+// A terminal that is gone is told twice, by the system and by the shell in it, and what ends a
+// session sends a SIGTERM as well. Nobody is there to be in a hurry, so what the command has
+// begun to end is let finish.
+func TestAHangupIsNobodyInAHurry(t *testing.T) {
+	const hup, term = syscall.SIGHUP, syscall.SIGTERM
+	for _, before := range [][]os.Signal{{hup, hup, term}, {hup, term, hup}, {os.Interrupt, hup, hup}, {term, hup}} {
+		synctest.Test(t, func(t *testing.T) {
+			w := newWatch(t, time.Hour, never, never, nil)
+			for _, sig := range before {
+				w.signals <- sig
+				synctest.Wait()
+			}
+			if w.ctx.Err() == nil {
+				t.Errorf("%v: the command was not told", before)
+			}
+			if code, ok := w.exited(time.Minute); ok {
+				t.Fatalf("%v: exited %d inside the grace", before, code)
+			}
+			w.signals <- term
+			if code, ok := w.exited(time.Minute); !ok || code != 143 {
+				t.Errorf("%v, and somebody who is: exited %v with %d, want 143", before, ok, code)
+			}
+		})
+	}
+}
+
+// What the command has left is counted from the hang-up, and the work it holds is waited for
+// once. The status is that of the signal that was sent on purpose.
+func TestASignalAfterAHangupGivesTheCommandNoMoreTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		waits := 0
+		w := newWatch(t, 3*time.Second, never, never, func() func() { waits++; return func() {} })
+		began := time.Now()
+		w.signals <- syscall.SIGHUP
+		time.Sleep(2 * time.Second)
+		w.signals <- syscall.SIGTERM
+		code, ok := w.exited(time.Minute)
+		if took := time.Since(began); !ok || code != 143 || took != 3*time.Second || waits != 1 {
+			t.Errorf("exited %v with %d after %s, held work waited for %d times; want 143 after 3s, once", ok, code, took, waits)
+		}
+	})
+}
+
+// An editor is told of a terminal that is gone, once, and after everything that would keep one
+// from opening: the hang-up reaches rta itself as well, and an editor that is not there yet
+// looks for the stop.
+func TestAHangupIsPassedOnToWhatHasTheTerminal(t *testing.T) {
+	for _, tc := range []struct {
+		lent    bool
+		signals []os.Signal
+		want    int32
+	}{
+		{true, []os.Signal{syscall.SIGHUP, syscall.SIGHUP, syscall.SIGHUP}, 1},
+		{true, []os.Signal{syscall.SIGTERM, syscall.SIGHUP, syscall.SIGHUP}, 1},
+		{true, []os.Signal{syscall.SIGTERM}, 0},
+		{false, []os.Signal{syscall.SIGHUP, syscall.SIGHUP}, 0},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			var early atomic.Bool
+			w := newWatch(t, time.Hour, never, func() bool { return tc.lent }, nil)
+			w.passOn = func() {
+				early.Store(w.ctx.Err() == nil)
+				w.passedOn.Add(1)
+			}
+			for _, sig := range tc.signals {
+				w.signals <- sig
+			}
+			synctest.Wait()
+			defer func() { w.signals <- syscall.SIGTERM; w.signals <- syscall.SIGTERM }()
+			if told := w.passedOn.Load(); told != tc.want || early.Load() {
+				t.Errorf("%v with the terminal lent (%v): told %d times, want %d, before the stop was marked: %v",
+					tc.signals, tc.lent, told, tc.want, early.Load())
+			}
+		})
+	}
+}
+
 // What holds an exit back is the last that a command does, as a rule: an editor that was open for
 // longer than the grace, and the store that is written after it. The command returns then with what
 // came of it, and was reported as one that had not. What else it writes until then is let through,
@@ -277,12 +360,14 @@ func TestACommandThatEndsWithWhatWasHeldAnswersForItself(t *testing.T) {
 	}
 }
 
-// What hangs may be whoever was to read it, with a full pipe between them.
+// What hangs may be whoever was to read it, with a full pipe between them. A terminal that is gone
+// sends nothing that would hurry rta then.
 func TestAnExitDoesNotWaitForGoodForWhoeverReadsWhatItSays(t *testing.T) {
 	for _, tc := range []struct {
 		signals []os.Signal
 		want    int
 	}{
+		{[]os.Signal{syscall.SIGHUP, syscall.SIGHUP}, 129},
 		{[]os.Signal{syscall.SIGTERM}, 143},
 	} {
 		synctest.Test(t, func(t *testing.T) {
@@ -310,6 +395,97 @@ func TestAnExitDoesNotWaitForGoodForWhoeverReadsWhatItSays(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// Once the command has returned a signal has rta exit at once and on its own terms, with what
+// is held not waited for: its default action would leave the forwards that are still there.
+func TestASignalOnceTheCommandHasReturnedExitsAtOnce(t *testing.T) {
+	for sig, want := range map[os.Signal]int{os.Interrupt: 130, syscall.SIGTERM: 143} {
+		synctest.Test(t, func(t *testing.T) {
+			release := make(chan struct{})
+			w := newWatch(t, time.Second, never, never, func() func() { <-release; return func() {} })
+			go w.Stop()
+			synctest.Wait()
+			w.signals <- sig
+			if code, ok := w.exited(time.Minute); !ok || code != want || w.restored.Load() != 1 || w.ctx.Err() != nil {
+				t.Errorf("exited %v with %d, the terminal and the forwards seen to %d times, want %d and once",
+					ok, code, w.restored.Load(), want)
+			}
+			close(release)
+		})
+	}
+}
+
+// A hang-up is in no hurry there either, since rta is ending as it is. The first one, from the
+// system or from the shell, may have come while the command ran.
+func TestAHangupOnceTheCommandHasReturnedLetsRtaEnd(t *testing.T) {
+	for _, before := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			w := newWatch(t, time.Hour, never, never, nil)
+			if before {
+				w.signals <- syscall.SIGHUP
+				<-w.ctx.Done()
+			}
+			w.Stop()
+			w.signals <- syscall.SIGHUP
+			w.signals <- syscall.SIGHUP
+			if code, ok := w.exited(time.Minute); ok {
+				t.Fatalf("exited %d in the middle of its end", code)
+			}
+			if status, asked := w.AskedToStop(); !asked || status != 129 {
+				t.Errorf("known of: %v, with %d; want 129", asked, status)
+			}
+			w.signals <- syscall.SIGTERM
+			if code, ok := w.exited(time.Minute); !ok || code != 143 {
+				t.Errorf("and a SIGTERM: exited %v with %d, want 143", ok, code)
+			}
+		})
+	}
+}
+
+// The two can come together, and which the watch sees first is a throw of the dice: here it is
+// kept busy until both are there.
+func TestASignalJustAfterTheCommandReturnedIsNoFirstOne(t *testing.T) {
+	for range 30 {
+		synctest.Test(t, func(t *testing.T) {
+			busy := make(chan struct{})
+			w := newWatch(t, time.Hour, never, func() bool { <-busy; return true }, nil)
+			w.signals <- os.Interrupt
+			synctest.Wait()
+			w.Stop()
+			w.signals <- syscall.SIGTERM
+			close(busy)
+			if code, ok := w.exited(time.Minute); !ok || code != 143 || w.ctx.Err() != nil {
+				t.Errorf("exited %v with %d, want 143 at once", ok, code)
+			}
+		})
+	}
+}
+
+// Nor does it matter whether the watch learns first that the command has returned, or that the
+// work it was waiting for by then is done.
+func TestASignalAfterACommandThatReturnedLateExitsAtOnce(t *testing.T) {
+	for range 30 {
+		synctest.Test(t, func(t *testing.T) {
+			release, busy := make(chan struct{}), make(chan struct{})
+			w := newWatch(t, time.Second, never, func() bool { <-busy; return true }, func() func() { <-release; return func() {} })
+			w.signals <- syscall.SIGTERM
+			time.Sleep(time.Minute)
+			w.signals <- os.Interrupt
+			synctest.Wait()
+			go w.Stop()
+			close(release)
+			synctest.Wait()
+			close(busy)
+			if code, ok := w.exited(time.Minute); ok {
+				t.Fatalf("exited %d under a command that returned", code)
+			}
+			w.signals <- syscall.SIGTERM
+			if code, ok := w.exited(time.Minute); !ok || code != 143 {
+				t.Errorf("a signal after that: exited %v with %d, want 143", ok, code)
+			}
+		})
+	}
+}
 
 // mcp serve and the TUI stop on their own terms: no grace applies, so their
 // shutdown is what it was, and only a second signal exits without them.
@@ -607,51 +783,194 @@ func TestRunningNestedMarksTheCommandLineUntilItReturns(t *testing.T) {
 	}
 }
 
-// A second ^C waits for no call, and so for none to close its forward, nor for an editor. What
-// looks for a stop before it begins something has seen the first one by then.
-func TestAnExitWithoutTheCommandLeavesNothingBehind(t *testing.T) {
-	// In a process of its own, since one that has come to its exit opens no forward any more.
-	const alone = "RTA_TEST_EXITS_ALONE"
-	if os.Getenv(alone) == "" {
-		self := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
-		self.Env = append(os.Environ(), alone+"=1")
-		if said, err := self.CombinedOutput(); err != nil {
-			t.Fatalf("%v\n%s", err, said)
+// aloneAs names what a test does in the process of its own that it has started (alone).
+const aloneAs = "RTA_TEST_ALONE_AS"
+
+// alone starts the test it is called from once more, in a process of its own that has mode in
+// aloneAs, prepared as prepare says. A signal is the whole process's, and so is an exit. The
+// group is its own too, so that a hang-up passed on by mistake does not reach the go command.
+func alone(t *testing.T, mode string, prepare func(*exec.Cmd)) (*exec.Cmd, *lockedBuffer) {
+	t.Helper()
+	// Without the limit one whose exit hangs is there for good: only the go command has one.
+	self := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.timeout="+(3*owed).String())
+	// What it leaves in the temporary directory as it exits goes with this test.
+	self.Env = append(os.Environ(), aloneAs+"="+mode, "TMPDIR="+t.TempDir())
+	said := &lockedBuffer{}
+	self.Stdout, self.Stderr = said, said
+	self.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if prepare != nil {
+		prepare(self)
+	}
+	if err := self.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = self.Process.Kill() })
+	return self, said
+}
+
+// sends has this process get sig, as from outside.
+func sends(sig syscall.Signal) { _ = syscall.Kill(os.Getpid(), sig) }
+
+// until waits for reached, and ends the test when it does not come.
+func until(t *testing.T, what string, reached func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(2 * owed); !reached(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal(what)
 		}
-		return
+	}
+}
+
+// unheard makes the standard error of this process a pipe whose reader is gone, as the `tee` is
+// that the same ^C, or the same hang-up, has ended.
+func unheard(t *testing.T) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Dup2(int(w.Fd()), 2); err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Close()
+}
+
+// An exit that a signal takes leaves no forward behind, whether the command was still running or
+// had returned, with the plugins of what it left behind it still ending. Nor the text that is
+// open in an editor.
+func TestAnExitThatASignalTakesLeavesNothingBehind(t *testing.T) {
+	modes := map[string]func(ctx context.Context, i *Interrupts){
+		"a second one": func(ctx context.Context, _ *Interrupts) {
+			sends(syscall.SIGINT)
+			<-ctx.Done()
+			if !shutdown.Asked() {
+				t.Fatal("the command was told before what looks for the stop could see it")
+			}
+			sends(syscall.SIGINT)
+		},
+		"one once the command has returned": func(_ context.Context, i *Interrupts) {
+			i.Stop()
+			sends(syscall.SIGINT)
+		},
+		// The person is asked for something, so the exit is at once.
+		"with nobody to read why": func(_ context.Context, i *Interrupts) {
+			unheard(t)
+			shutdown.Prompting()
+			i.Attach(nil, nil)
+			sends(syscall.SIGHUP)
+		},
+		"a terminal closed as rta ends": func(_ context.Context, i *Interrupts) {
+			i.Stop()
+			sends(syscall.SIGHUP)
+			time.Sleep(50 * time.Millisecond)
+			tunnel.HangUp()
+			editor.Scrub()
+			os.Exit(0)
+		},
 	}
 	pid := filepath.Join(t.TempDir(), "pid")
-	testenv.ProgramsFirst(t, map[string]string{"kubectl": "echo $$ > '" + pid + "'\necho 'Forwarding from 127.0.0.1:1 -> 5432'\nexec sleep 60\n"})
-	tun, verr := tunnel.Open(context.Background(), "lab", tunnel.Target{Kube: "homelab/databases/svc/postgres:5432"})
-	if verr != nil {
-		t.Fatal(verr)
-	}
-	t.Cleanup(tun.Close)
-	raw, err := os.ReadFile(pid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	kubectl, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir, _, err := editor.PrivateDir("rta-test-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, i := WatchSignals(context.Background())
-	defer i.Stop()
-	i.cancel()
-	if !shutdown.Asked() {
-		t.Error("the stop is not there to be seen")
-	}
-	i.restore()
-	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("the text is still there: %v", err)
-	}
-	for deadline := time.Now().Add(20 * time.Second); syscall.Kill(kubectl, 0) == nil; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the forward is still there")
+	if mode := os.Getenv(aloneAs); mode != "" {
+		testenv.ProgramsFirst(t, map[string]string{"kubectl": "echo $$ > '" + pid + "'\necho 'Forwarding from 127.0.0.1:1 -> 5432'\nexec sleep 60\n"})
+		if _, verr := tunnel.Open(context.Background(), "lab", tunnel.Target{Kube: "homelab/databases/svc/postgres:5432"}); verr != nil {
+			t.Fatal(verr)
 		}
+		raw, err := os.ReadFile(pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir, _, err := editor.PrivateDir("rta-test-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("kubectl is %s\nthe text is in %s\n", strings.TrimSpace(string(raw)), dir)
+		ctx, i := WatchSignals(context.Background())
+		modes[mode](ctx, i)
+		time.Sleep(owed)
+		t.Fatal("it was not ended")
+	}
+	for mode, want := range map[string]int{"a second one": 130, "one once the command has returned": 130,
+		"with nobody to read why": 129, "a terminal closed as rta ends": 0} {
+		self, said := alone(t, mode, nil)
+		if err := self.Wait(); self.ProcessState.ExitCode() != want {
+			t.Errorf("%s: it ended with %v, want %d\n%s", mode, err, want, said)
+		}
+		told := func(what string) string {
+			_, word, _ := strings.Cut(said.String(), what+" ")
+			word, _, _ = strings.Cut(word, "\n")
+			return word
+		}
+		kubectl, err := strconv.Atoi(told("kubectl is"))
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", mode, err, said)
+		}
+		until(t, mode+": the forward is still there", func() bool { return syscall.Kill(kubectl, 0) != nil })
+		if _, err := os.Stat(told("the text is in")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: the text is still there: %v\n%s", mode, err, said)
+		}
+	}
+}
+
+// The system tells the leader of a session that its terminal is gone, and nobody else: an rta
+// that is it tells the editor that has the terminal, and any other leaves that to the shell it
+// was started by. What else there is in its group is somebody else's.
+func TestAHangupIsPassedOnByTheLeaderOfTheSession(t *testing.T) {
+	if mode := os.Getenv(aloneAs); mode != "" {
+		editor := exec.Command("/bin/sh", "-c", "exec sleep 60")
+		if err := editor.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if mode != "leads, with no editor" {
+			shutdown.LendTerminal()
+		}
+		ctx, _ := WatchSignals(context.Background())
+		sends(syscall.SIGHUP)
+		<-ctx.Done()
+		ended := make(chan struct{})
+		go func() { _ = editor.Wait(); close(ended) }()
+		select {
+		case <-ended:
+			fmt.Println("the editor was told")
+		case <-time.After(map[string]time.Duration{"leads": owed}[mode] + 300*time.Millisecond):
+			fmt.Println("the editor was not told")
+			_ = editor.Process.Kill()
+		}
+		os.Exit(0)
+	}
+	leads := func(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
+	for mode, tc := range map[string]struct {
+		prepare func(*exec.Cmd)
+		want    string
+	}{
+		"leads":  {leads, "the editor was told"},
+		"is led": {nil, "the editor was not told"},
+
+		"leads, with no editor": {leads, "the editor was not told"},
+	} {
+		self, said := alone(t, mode, tc.prepare)
+		if err := self.Wait(); err != nil || !strings.Contains(said.String(), tc.want+"\n") {
+			t.Errorf("an rta that %s: %v, said %q, want %q", mode, err, said, tc.want)
+		}
+	}
+}
+
+// What nohup starts has the hang-up ignored, and is to go on without its terminal.
+func TestWhatIsToOutliveItsTerminalDoes(t *testing.T) {
+	if os.Getenv(aloneAs) != "" {
+		ctx, _ := WatchSignals(context.Background())
+		sends(syscall.SIGHUP)
+		select {
+		case <-ctx.Done():
+			fmt.Println("the hang-up stopped it")
+		case <-time.After(200 * time.Millisecond):
+		}
+		sends(syscall.SIGTERM)
+		<-ctx.Done()
+		os.Exit(0)
+	}
+	self, said := alone(t, "nohup", func(c *exec.Cmd) {
+		c.Path, c.Args = "/bin/sh", append([]string{"sh", "-c", `trap '' HUP; exec "$0" "$@"`}, c.Args...)
+	})
+	if err := self.Wait(); err != nil || said.String() != "" {
+		t.Errorf("it ended with %v and said %q", err, said)
 	}
 }

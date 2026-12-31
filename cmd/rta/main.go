@@ -151,7 +151,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	// SIGINT and SIGTERM cancel ctx, and a command that does not return
+	// SIGINT, SIGTERM and SIGHUP cancel ctx, and a command that does not return
 	// within a short grace of that is exited without — see app.WatchSignals.
 	// Before the plugins load, since loading them is the first thing a
 	// signal can find running: one then cancels the load, which ends rta
@@ -250,7 +250,9 @@ func main() {
 	// The command returned on its own: no grace applies any more. It waits
 	// instead when an exit without the command is already under way, which
 	// then ends the process with the status the signal gave it, and until what
-	// the command left at work has finished, where that may not be cut.
+	// the command left at work has finished, where that may not be cut. A ^C or a
+	// SIGTERM that comes later than this ends rta at once, with what is done below
+	// but the plugins, which end by themselves.
 	interrupts.Stop()
 	// Explicitly, not deferred: os.Exit does not run deferred functions, so a
 	// defer here would leave a plugin subprocess behind on every single

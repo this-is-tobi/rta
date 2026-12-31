@@ -70,7 +70,7 @@ func BecomeProgram(root *cobra.Command, err error, interrupts *Interrupts) (stat
 	if !errors.As(err, &next) {
 		return ExitCode(err)
 	}
-	if status, asked := interrupts.AskedToStop(); asked {
+	if status, asked := interrupts.handOver(); asked {
 		return status
 	}
 	cause := execve(next.path, next.args, next.env)
