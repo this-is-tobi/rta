@@ -19,6 +19,9 @@ func TestCredentialSourcesNameTheVariableTheCallReads(t *testing.T) {
 		{cli.WithProfile("staging", TunnelNone), "$" + ProfileEnvVar("staging", "client-secret") +
 			" or --client-secret, or a reference in the `secrets:` of profile staging"},
 		{cli.WithProfile("staging/eu", TunnelNone), "--client-secret, or a reference in the `secrets:` of profile staging/eu"},
+		{cli.WithProfile(AdHocProfile, TunnelKube), "`--secret client-secret=<reference>` or --client-secret"},
+		{cli.WithSurface(SurfaceTUI).WithProfile(AdHocProfile, TunnelKube),
+			"the client-secret box, or a reference in the connection that was typed for it"},
 	} {
 		if got := CredentialSources(tc.req, "keycloak.overview", "client-secret"); got != tc.want {
 			t.Errorf("profile %q: got %q, want %q", tc.req.Profile(), got, tc.want)

@@ -15,7 +15,8 @@ import "strings"
 // reader to export a variable the call never reads. A labelled instance,
 // profile/label, has no variable: the host derives none for one, since a
 // spelling like that could be forged by naming another profile carefully, and
-// its credential comes from secrets: alone.
+// its credential comes from secrets: alone. Neither has a connection typed for
+// one call (AdHocProfile), whose credential is typed with it or named beside it.
 //
 // **The login is named to a person with no profile, and to nobody else.** That is
 // the one call it can fill (LoginProgram): an agent told of it would have its
@@ -36,6 +37,10 @@ func CredentialSources(req Request, capability, input string) string {
 		}
 		return "$" + LocalEnvVar(capability, input) + " or " + sf.SettingName(input) + login +
 			", or a reference in the `secrets:` of a profile"
+	case profile == AdHocProfile && sf == SurfaceCLI:
+		return "`--secret " + input + "=<reference>` or " + sf.SettingName(input)
+	case profile == AdHocProfile:
+		return sf.SettingName(input) + ", or a reference in the connection that was typed for it"
 	case strings.Contains(profile, "/"):
 		return sf.SettingName(input) + ", or a reference in the `secrets:` of profile " + profile
 	}

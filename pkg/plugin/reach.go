@@ -12,6 +12,10 @@ package plugin
 // whatever the configuration named, which for a removal was a delete on a
 // server the copy never reached.
 
+// AdHocProfile is what Request.Profile says of a call that goes through a connection typed for
+// it alone, on the command line or in the TUI. No profile is called that: a name holds no space.
+const AdHocProfile = "ad hoc"
+
 // Reached names the server this call reached as its reader reaches it again:
 // endpoint, the address the handler was given, alone when no profile filled
 // the call, and beside the profile that did — and the profile alone when the
@@ -19,13 +23,17 @@ package plugin
 // end, 127.0.0.1 and a port, closed with the call. For a sentence's object:
 // "copied to <Reached>", "would restore into <Reached>".
 func (r Request) Reached(endpoint string) string {
-	switch profile := r.Profile(); {
-	case profile == "":
+	by := "profile " + r.Profile()
+	if r.Profile() == AdHocProfile {
+		by = "the ad hoc connection"
+	}
+	switch {
+	case r.Profile() == "":
 		return endpoint
 	case r.Tunnel() == TunnelNone:
-		return endpoint + " (profile " + profile + ")"
+		return endpoint + " (" + by + ")"
 	default:
-		return "profile " + profile + " (through its " + string(r.Tunnel()) + ": forward)"
+		return by + " (through its " + string(r.Tunnel()) + ": forward)"
 	}
 }
 
