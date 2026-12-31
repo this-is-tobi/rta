@@ -229,6 +229,8 @@ func TestAnIndexIsNamedWithTheHostThatGitCalls(t *testing.T) {
 	}
 	word := "ses" + "ame"
 	dir := t.TempDir()
+	// Not in this checkout, whose configuration git would read as well.
+	t.Chdir(dir)
 	asked := filepath.Join(dir, "asked")
 	ssh := filepath.Join(dir, "ssh")
 	if err := os.WriteFile(ssh, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >'"+asked+"'\nexit 1\n"), 0o755); err != nil {
