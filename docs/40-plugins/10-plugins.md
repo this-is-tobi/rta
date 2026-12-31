@@ -57,7 +57,7 @@ What is built in, with a first command for each. `rta plugin list` is the same i
 | `codec` | Mechanical encode/decode: base64, hex, URL escaping, JWT and JWK inspection, data formats | `rta codec b64 hello` |
 | `time` | Read an instant in every form worth having: epoch, UTC, local, a named zone | `rta time at` |
 | `eol` | Support windows and end-of-life dates, via endoflife.date | `rta eol check go` |
-| `pkg` | What is outdated on this machine — every package manager, your own binaries, the OS — and one upgrade at a time | `rta pkg overview` |
+| `pkg` | What is outdated on this machine, from every package manager and the OS, one upgrade at a time, and what $PATH runs | `rta pkg overview` |
 | `keys` | Back up an SSH private key as memorizable words, and restore it | `rta keys list` |
 | `debug` | Explain terminal escape sequences, and the characters that hide themselves | `rta debug ansi` |
 | `grant` | Permissions for AI agents that expire on their own | `rta grant list` |
