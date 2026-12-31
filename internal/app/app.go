@@ -685,11 +685,8 @@ func pluginsReached(reg *registry.Registry, args []string) (load bool, name stri
 // said here is that.
 func ReportLoadProblems(w io.Writer, problems []error, unread error, args []string) {
 	opts := renderOptions(nil, cli.Pretty, !stderrIsTerminal() || noColorOnCommandLine(args))
-	for _, p := range groupLoadProblems(problems) {
-		var verr *view.Error
-		if errors.As(p.cause, &verr) {
-			said := *verr
-			said.Message = p.about(verr.Message)
+	for _, p := range groupProblems(problems) {
+		if said, ok := p.coded(); ok {
 			if stopped, ok := besidesTheFault(p.cause, unread); ok {
 				said.Message, said.Hint = p.about(stopped), ""
 			}
@@ -715,16 +712,16 @@ func besidesTheFault(err, unread error) (string, bool) {
 	return strings.CutSuffix(err.Error(), ": "+unread.Error())
 }
 
-// loadProblem is one cause LoadPlugins reported, and whom it stopped, each
-// named as its problem named it: "plugin kv".
-type loadProblem struct {
+// pluginProblem is one cause that a load or a sweep over every plugin reported, and whom it
+// stopped, each named as its problem named it: "plugin kv".
+type pluginProblem struct {
 	subjects []string
 	cause    error
 }
 
 // about is text led by whom the problem stopped: "plugin kv: …" for one, and
 // "plugins kv, pg: …" for several.
-func (p loadProblem) about(text string) string {
+func (p pluginProblem) about(text string) string {
 	switch len(p.subjects) {
 	case 0:
 		return text
@@ -742,15 +739,26 @@ func (p loadProblem) about(text string) string {
 	return "plugins " + strings.Join(names, ", ") + ": " + text
 }
 
-// groupLoadProblems splits each problem into whom it stopped and why, by the
+// coded is the refusal that stopped them, about each of them, where the cause is one.
+func (p pluginProblem) coded() (view.Error, bool) {
+	var verr *view.Error
+	if !errors.As(p.cause, &verr) {
+		return view.Error{}, false
+	}
+	said := *verr
+	said.Message = p.about(verr.Message)
+	return said, true
+}
+
+// groupProblems splits each problem into whom it stopped and why, by the
 // wrapping LoadInto gives it — "plugin kv" before the error it wraps — and
 // gathers those whose causes are the same, in the order the first of each
 // was found. The same means the same words, and for a coded refusal the same
 // code and hint too: a cause can only be said once if what is said is true
 // of every plugin it names. A problem that wraps nothing, or whose text does
 // not end in what it wraps, is a cause of its own and is said as it is.
-func groupLoadProblems(problems []error) []loadProblem {
-	var out []loadProblem
+func groupProblems(problems []error) []pluginProblem {
+	var out []pluginProblem
 	at := map[string]int{}
 	for _, p := range problems {
 		cause := errors.Unwrap(p)
@@ -759,7 +767,7 @@ func groupLoadProblems(problems []error) []loadProblem {
 			subject, wrapped = strings.CutSuffix(p.Error(), ": "+cause.Error())
 		}
 		if !wrapped || subject == "" {
-			out = append(out, loadProblem{cause: p})
+			out = append(out, pluginProblem{cause: p})
 			continue
 		}
 		key := cause.Error()
@@ -772,7 +780,7 @@ func groupLoadProblems(problems []error) []loadProblem {
 			continue
 		}
 		at[key] = len(out)
-		out = append(out, loadProblem{subjects: []string{subject}, cause: cause})
+		out = append(out, pluginProblem{subjects: []string{subject}, cause: cause})
 	}
 	return out
 }

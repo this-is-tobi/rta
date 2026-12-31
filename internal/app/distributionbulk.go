@@ -83,13 +83,14 @@ func upgradeAllView(outcomes []plugindist.UpgradeOutcome, left []view.Pair, dryR
 		{Name: "Digest"}, {Name: "Result"}}}
 	var warnings []view.Error
 	var heldNames, failedNames []string
+	var failed []error
 
 	for _, o := range outcomes {
 		switch {
 		case o.Problem != nil:
 			failedNames = append(failedNames, o.Name)
 			t.Rows = append(t.Rows, []string{o.Name, "", "", "failed"})
-			warnings = append(warnings, *o.Problem)
+			failed = append(failed, fmt.Errorf("plugin %s: %w", o.Name, o.Problem))
 		case o.Older:
 			// Before the authority case: nothing was fetched, so there is no
 			// declaration to have widened, and a move back is asked about by
@@ -126,6 +127,13 @@ func upgradeAllView(outcomes []plugindist.UpgradeOutcome, left []view.Pair, dryR
 			if p := o.Cleared.Problem; p != nil {
 				warnings = append(warnings, *notAllRemoved(o.Name, p).WithHint("`rta plugin prune` removes the rest"))
 			}
+		}
+	}
+	// Once, and of whom: an upgrade of rta itself stops every plugin that is too old for it in
+	// the same words, and they do not say which plugin they are about.
+	for _, p := range groupProblems(failed) {
+		if said, ok := p.coded(); ok {
+			warnings = append(warnings, said)
 		}
 	}
 
