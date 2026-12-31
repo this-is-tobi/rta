@@ -56,14 +56,22 @@ func (p *program) Error() string { return "about to run " + p.path }
 // execve is syscall.Exec, a var so a test can see what would be run.
 var execve = syscall.Exec
 
-// BecomeProgram turns this process into the program err asks for, and returns err
-// for every other. rta becomes the program rather than starting it, so no process
-// stays behind holding the values, the program has the terminal, the signals and
-// the parent it would have had without rta, and its exit code is its own.
-func BecomeProgram(root *cobra.Command, err error) error {
+// BecomeProgram turns this process into the program err asks for, and returns the
+// status rta ends with where there is none, or it does not start. rta becomes the
+// program rather than starting it, so no process stays behind holding the values, the
+// program has the terminal, the signals and the parent it would have had without rta,
+// and its exit code is its own.
+//
+// A ^C that came before that was meant for the program as well. Nothing after the store was
+// opened looks for one, nor does the read of an exposed entry, so the program ran all the
+// same, with the values in its environment.
+func BecomeProgram(root *cobra.Command, err error, interrupts *Interrupts) (status int) {
 	var next *program
 	if !errors.As(err, &next) {
-		return err
+		return ExitCode(err)
+	}
+	if status, asked := interrupts.AskedToStop(); asked {
+		return status
 	}
 	cause := execve(next.path, next.args, next.env)
 	failed := view.Errorf("kv.exec.failed", "starting %s: %v", textclean.Record(next.path), cause)
@@ -76,7 +84,7 @@ func BecomeProgram(root *cobra.Command, err error) error {
 				plugin.Arg{Name: "out", Value: plugin.Placeholder("file")}) + "`")
 	}
 	RenderTopLevelError(root.ErrOrStderr(), root, failed)
-	return failed
+	return ExitCode(failed)
 }
 
 func newKVExecCommand(opts *globalOpts) *cobra.Command {

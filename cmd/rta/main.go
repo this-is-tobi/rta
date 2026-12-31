@@ -260,6 +260,5 @@ func main() {
 	// call they were in the middle of had begun.
 	tunnel.HangUp()
 	// Last of all, since nothing of rta is left once it is another program.
-	err = app.BecomeProgram(root, err)
-	os.Exit(app.ExitCode(err))
+	os.Exit(app.BecomeProgram(root, err, interrupts))
 }

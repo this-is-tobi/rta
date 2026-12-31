@@ -189,9 +189,10 @@ func (i *Interrupts) Attach(root *cobra.Command, closeAll func()) {
 }
 
 // AskedToStop is whether a signal has arrived, and the status it ends rta with:
-// for main, before it begins the command, which nobody is waiting for any more.
-// A command begun after its signal had a cancelled context and no other word of
-// it, and most have written what they write before they read one.
+// for main, before it begins the command, which nobody is waiting for any more,
+// and before rta becomes another program (BecomeProgram). A command begun after
+// its signal had a cancelled context and no other word of it, and most have
+// written what they write before they read one.
 func (i *Interrupts) AskedToStop() (code int, asked bool) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
