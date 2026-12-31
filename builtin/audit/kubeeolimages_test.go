@@ -110,8 +110,8 @@ func TestKubeEOLGradesAComponentAsItsProductFromTheTable(t *testing.T) {
 		"mirror.corp/jetstack/cert-manager-webhook:v1.19.1"), nil)
 	rendered := renderText(t, out)
 	for _, want := range []string{
-		"image jetstack/cert-manager-controller:v1.19.1 (1 pod in 1 namespace) | ok | cert-manager 1.19 is supported until 2099-06-10",
-		"image jetstack/cert-manager-webhook:v1.19.1 (1 pod in 1 namespace) | ok | cert-manager 1.19 is supported",
+		"image jetstack/cert-manager-controller:v1.19.1 (1 pod in 1 namespace) | ok | cert-manager 1.19 supported until 2099-06-10",
+		"image jetstack/cert-manager-webhook:v1.19.1 (1 pod in 1 namespace) | ok | cert-manager 1.19 supported",
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("missing %q in:\n%s", want, rendered)
@@ -282,7 +282,7 @@ func TestOperatorMappingGradesAnImageAsTheProductNamed(t *testing.T) {
 	out := runEOL(t, podsRunning(t, "registry.corp/platform/cache-engine:6.2.1"),
 		map[string]any{"images": []string{"platform/cache-engine=redis"}})
 	if rendered := renderText(t, out); !strings.Contains(rendered,
-		"image platform/cache-engine:6.2.1 (1 pod in 1 namespace) | fail | redis 6.2 reached end of life") {
+		"image platform/cache-engine:6.2.1 (1 pod in 1 namespace) | fail | redis 6.2 EOL ") {
 		t.Errorf("the mapped image was not graded as redis:\n%s", rendered)
 	}
 }
