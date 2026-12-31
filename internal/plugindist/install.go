@@ -283,7 +283,7 @@ func installFrom(ctx context.Context, listed Listed, dryRun bool,
 	defer shutdown.Hold()()
 	entry := LockEntry{
 		Name: m.Name, Digest: digest, Version: m.Version,
-		Index: listed.Index, URL: plat.URL,
+		Index: listed.Index, URL: plat.URL, Artifact: gotSHA, Bin: plat.Bin,
 		InstalledAt: time.Now().UTC().Truncate(time.Second),
 	}
 	var dest string
@@ -343,13 +343,7 @@ func describe(ctx context.Context, path string) (declaration, *view.Error) {
 	defer host.CloseAll()
 	client, err := host.Open(ctx, path)
 	if verr := launchRefusal(err); verr != nil {
-		if verr.Code == pluginhost.CodeOlder {
-			// That refusal's hint is for a plugin that is installed. This is the build an
-			// index has, or one that somebody made.
-			return declaration{}, verr.WithHint("`rta plugin index update` reads the newer build its index " +
-				"may have by now; one you build yourself needs rta v0.98.0 or later in its go.mod")
-		}
-		return declaration{}, verr
+		return declaration{}, indexRefusal(verr)
 	}
 	if err != nil {
 		// Neutrally coded, because this is reached from install and from
@@ -376,6 +370,17 @@ func describe(ctx context.Context, path string) (declaration, *view.Error) {
 			"a binary that cannot answer is not one rta will use")
 	}
 	return declarationOf(client), nil
+}
+
+// indexRefusal is verr, the refusal of a build that an index has, or that somebody made. The
+// hint of one that is too old to run is for a plugin whose index has a newer one, and names the
+// upgrade that this is.
+func indexRefusal(verr *view.Error) *view.Error {
+	if verr.Code != pluginhost.CodeOlder {
+		return verr
+	}
+	return verr.WithHint("`rta plugin index update` reads the newer build its index " +
+		"may have by now; one you build yourself needs rta v0.98.0 or later in its go.mod")
 }
 
 // launchRefusal is the refusal a failed launch already carries, coded by the
@@ -429,7 +434,10 @@ var hexDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // The launch names the Identity that was checked, not the path — hashing once
 // to decide and again to run is two reads of a file that can change in
 // between, which is the window pluginhost's own split exists to close.
-func describeStored(ctx context.Context, name, want string) (declaration, *view.Error) {
+//
+// stays is a build that nothing is to replace. It is started and asked, since what rta
+// remembers of it does not say that it still runs.
+func describeStored(ctx context.Context, name, want string, stays bool) (declaration, *view.Error) {
 	if !hexDigest.MatchString(want) {
 		return declaration{}, view.Errorf("plugin.upgrade.lock",
 			"rta.lock records %q as %s's digest, which is not a digest", want, name).
@@ -458,13 +466,16 @@ func describeStored(ctx context.Context, name, want string) (declaration, *view.
 				name + "` takes the artifact out")
 	}
 	host := pluginhost.New()
+	if stays {
+		host = pluginhost.NewAsking()
+	}
 	defer host.CloseAll()
 	client, err := host.OpenIdentified(ctx, id)
-	// One too old to run is what an upgrade is for, and its own hint says to run one. It
-	// comes here only where what it declared is not remembered any more: rta reads that
-	// from its cache, whichever build it was.
-	if verr := launchRefusal(err); verr != nil && verr.Code != pluginhost.CodeOlder {
-		return declaration{}, verr
+	// One too old to run is what an upgrade is for, and its own hint says to run one. Where
+	// there is a newer one it comes here only if what it declared is not remembered any more:
+	// rta reads that from its cache, whichever build it was.
+	if verr := launchRefusal(err); verr != nil && (stays || verr.Code != pluginhost.CodeOlder) {
+		return declaration{}, indexRefusal(verr)
 	}
 	if err != nil {
 		return declaration{}, view.Errorf("plugin.upgrade.old",
@@ -685,7 +696,8 @@ const CodeDowngrade = "plugin.upgrade.downgrade"
 // and the artifact has not changed: an index that moves back to it lands on
 // bytes already approved, with what they were given. They are fetched again — a
 // move always fetches before it can know which digest it is moving to. The
-// builds from before that one go (clearOlder).
+// builds from before that one go (clearOlder). Where the index claims what is
+// installed, nothing is (unchanged).
 //
 // A claim older than the installed version is refused before anything is
 // fetched (CodeDowngrade): moving back is Downgrade's, given the version a
@@ -758,9 +770,27 @@ func upgrade(ctx context.Context, name string, dryRun, guard bool, agreed string
 	// Reading it means *running* it, and this is the only place in the tree
 	// that runs bytes out of the store. describeStored is what makes that a
 	// load rather than an exec.
-	oldDecl, verr := describeStored(ctx, name, locked.Digest)
+	same := unchanged(listed, locked)
+	oldDecl, verr := describeStored(ctx, name, locked.Digest, same)
 	if verr != nil {
 		return Upgraded{}, verr
+	}
+
+	// The record's word for it and the build's: rta.lock is a file like any other, and one that
+	// was changed to say what the index does would keep an old build in place. The two have to
+	// say the same, for versions that rta cannot order say nothing of which of them is newer.
+	if same && strings.TrimPrefix(oldDecl.Version, "v") == strings.TrimPrefix(claim, "v") {
+		// What an index says a plugin declares can change with the plugin as it is.
+		if verr := verifyClaims(listed, oldDecl.whole()); verr != nil {
+			return Upgraded{}, verr
+		}
+		return Upgraded{
+			Report: Report{
+				Name: name, Version: claim, Index: listed.Index, URL: locked.URL, Digest: locked.Digest,
+				Path: storedPath(name, locked.Digest), Declared: oldDecl.Plugin, Refused: oldDecl.refused,
+			},
+			FromDigest: locked.Digest, FromVersion: locked.Version, UpToDate: true,
+		}, nil
 	}
 
 	var grew []string
@@ -806,6 +836,26 @@ func upgrade(ctx context.Context, name string, dryRun, guard bool, agreed string
 		Older: older, FromDeclared: oldDecl.Plugin,
 		Cleared: clearOlder(name, dryRun, report.Digest, locked.Digest),
 	}, nil
+}
+
+// unchanged is whether the index claims nothing of a plugin but what was installed from
+// it: the same version of the same download. To fetch it is to be given what is there
+// already, and an upgrade of everything did that for each plugin with nothing newer: a
+// hundred megabytes, on the days when all it had to say was "up to date".
+//
+// Only while the store serves that build. Where it does not, installing the same again is
+// what puts it right.
+func unchanged(listed Listed, locked LockEntry) bool {
+	plat, ok := listed.Manifest.PlatformFor(runtime.GOOS, runtime.GOARCH)
+	current, linked := CurrentDigest(locked.Name)
+	return ok && linked && current == locked.Digest && locked.Artifact != "" && cameIn(plat, locked) &&
+		listed.Manifest.Version == locked.Version
+}
+
+// cameIn is whether plat is the download that locked was installed from, and the same member of
+// it: by the hash rta took of that, wherever the index says that it is to be had now.
+func cameIn(plat Platform, locked LockEntry) bool {
+	return plat.SHA256 == locked.Artifact && plat.Bin == locked.Bin
 }
 
 // olderClaim is the refusal of a claim below the installed version: the move

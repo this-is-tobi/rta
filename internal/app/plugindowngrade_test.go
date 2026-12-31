@@ -294,6 +294,7 @@ func TestOutdatedMarksAnOlderClaim(t *testing.T) {
 	}{
 		{plugindist.OutdatedRow{Name: "hello", InstalledVersion: "1.4.0", AvailableVersion: "1.3.2", Older: true}, "1.3.2 (older)"},
 		{plugindist.OutdatedRow{Name: "hello", InstalledVersion: "1.3.2", AvailableVersion: "1.4.0"}, "1.4.0"},
+		{plugindist.OutdatedRow{Name: "hello", InstalledVersion: "1.4.0", AvailableVersion: "1.4.0", Rebuilt: true}, "1.4.0 (rebuilt)"},
 		{plugindist.OutdatedRow{Name: "hello", InstalledVersion: "1.4.0", Problem: "no index called lab is attached"},
 			"no index called lab is attached"},
 	} {

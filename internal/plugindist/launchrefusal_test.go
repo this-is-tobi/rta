@@ -9,6 +9,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // olderSays is what a plugin on an SDK too old for this rta does when it is started, which
@@ -144,5 +145,34 @@ func TestALaunchFailureWithNoCodeIsNamedByItsCaller(t *testing.T) {
 	_, verr := Describe(context.Background(), filepath.Join(t.TempDir(), "rta-plugin-absent"))
 	if verr == nil || verr.Code != "plugin.declaration.unreadable" {
 		t.Fatalf("Describe = %v, want plugin.declaration.unreadable", verr)
+	}
+}
+
+// Nor is such a build up to date where its index has no other, which is how an index is found
+// that has not been updated since rta was. What rta remembers of the build says nothing of that.
+func TestABuildTooOldToRunIsNotUpToDate(t *testing.T) {
+	testData(t)
+	before, older := ranOnceAndIsTooOldNow(t)
+	repo := gitFixture(t, map[string]string{"hello": claiming(t, older, "0.1.0")})
+	if verr := AddIndex(context.Background(), "lab", repo); verr != nil {
+		t.Fatal(verr)
+	}
+	if _, verr := Install(context.Background(), "hello"); verr != nil {
+		t.Fatal(verr)
+	}
+	if err := os.Remove(before); err != nil {
+		t.Fatal(err)
+	}
+	for name, upgrade := range map[string]func() *view.Error{
+		"an upgrade": func() *view.Error { _, verr := Upgrade(context.Background(), "hello"); return verr },
+		"a sweep":    func() *view.Error { return UpgradeAll(context.Background(), "", nil)[0].Problem },
+	} {
+		verr := upgrade()
+		if verr == nil || verr.Code != pluginhost.CodeOlder {
+			t.Fatalf("%s: %v, want %s", name, verr, pluginhost.CodeOlder)
+		}
+		if !strings.Contains(verr.Hint, "`rta plugin index update`") || strings.Contains(verr.Hint, "plugin upgrade") {
+			t.Errorf("%s: the hint is not the way out of here: %q", name, verr.Hint)
+		}
 	}
 }

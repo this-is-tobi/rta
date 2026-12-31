@@ -96,7 +96,7 @@ func TestABuildAnOpenRtaHasOpenedStays(t *testing.T) {
 	if verr != nil {
 		t.Fatal(verr)
 	}
-	if _, verr := describeStored(context.Background(), "hello", rep.Digest); verr != nil {
+	if _, verr := describeStored(context.Background(), "hello", rep.Digest, false); verr != nil {
 		t.Fatal(verr)
 	}
 	newer := strings.Repeat("e", 64)
