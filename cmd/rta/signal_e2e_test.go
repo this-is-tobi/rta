@@ -5,6 +5,7 @@ package main_test
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -149,10 +150,10 @@ func TestASecondSignalExitsAtOnce(t *testing.T) {
 	}
 }
 
-// `mcp serve` stops on its own terms, as it did before any of this: SIGTERM
-// ends the session and it exits 0 at once, with no deadline of the command
-// line's in the way.
-func TestMCPServeStillStopsCleanlyOnSIGTERM(t *testing.T) {
+// serving starts `rta mcp serve`, which answers to stdout when there is one, and returns once
+// it listens. Its input stays open for as long as the test runs.
+func serving(t *testing.T, stdout *os.File) (*exec.Cmd, io.Writer, *lockedBuffer) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("e2e builds the binary")
 	}
@@ -162,9 +163,12 @@ func TestMCPServeStillStopsCleanlyOnSIGTERM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = stdin.Close() }()
+	t.Cleanup(func() { _ = stdin.Close() })
 	stderr := &lockedBuffer{}
 	cmd.Stderr = stderr
+	if stdout != nil {
+		cmd.Stdout = stdout
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -176,6 +180,34 @@ func TestMCPServeStillStopsCleanlyOnSIGTERM(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	return cmd, stdin, stderr
+}
+
+// A client that is gone ends the server as one that hangs up does, though another program has
+// the other end of the server's input and no end of file comes. The first answer that nobody
+// read ended rta there and then, by SIGPIPE, and the forward of every call under way was left.
+func TestMCPServeStopsCleanlyWhenNobodyReadsItsAnswers(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, stdin, stderr := serving(t, w)
+	_, _ = w.Close(), r.Close()
+	sent := time.Now()
+	if _, err := io.WriteString(stdin, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",`+
+		`"capabilities":{},"clientInfo":{"name":"probe","version":"1"}}}`+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	if code, took := exit(t, cmd, sent); code != 0 {
+		t.Errorf("exit %d after %s, want 0 (%v, stderr %q)", code, took, cmd.ProcessState, stderr.String())
+	}
+}
+
+// `mcp serve` stops on its own terms, as it did before any of this: SIGTERM
+// ends the session and it exits 0 at once, with no deadline of the command
+// line's in the way.
+func TestMCPServeStillStopsCleanlyOnSIGTERM(t *testing.T) {
+	cmd, _, stderr := serving(t, nil)
 	sent := time.Now()
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)

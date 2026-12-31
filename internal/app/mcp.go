@@ -901,9 +901,11 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 				// taken it away from anything this process launches — it had
 				// to, since plugins are spawned during startup, long before
 				// this runs — so what is left to do is ask for it back.
-				err = mcp.Run(cmd.Context(), server, &sdk.IOTransport{
+				ctx, unread := context.WithCancel(cmd.Context())
+				defer unread()
+				err = mcp.Run(ctx, server, &sdk.IOTransport{
 					Reader: mcp.LimitRequests(stdio.Real()),
-					Writer: stdio.Writer(cmd.OutOrStdout()),
+					Writer: toClient{stdio.Writer(cmd.OutOrStdout()), unread},
 				}, 0, cmd.ErrOrStderr())
 			}
 			// Client hang-up and ctrl-c are clean shutdowns, not failures.
@@ -971,6 +973,26 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 	completeFiles(cmd, tokenFileFlag, operatorsFlag)
 	completeFlag(cmd, "area", completeAreas(reg))
 	return cmd
+}
+
+// toClient is what a stdio server writes its answers to, and ends the session at the first that
+// nobody reads.
+//
+// A client that is gone has closed the server's input as well, unless another program has the
+// other end of that too, as one that the client started may: then no end of file ever comes.
+// The first answer after that ended rta there and then (SIGPIPE), and left the kubectl of every
+// call in flight.
+type toClient struct {
+	io.WriteCloser
+	unread context.CancelFunc
+}
+
+func (c toClient) Write(p []byte) (int, error) {
+	n, err := c.WriteCloser.Write(p)
+	if err != nil {
+		c.unread()
+	}
+	return n, err
 }
 
 // pluginsOffered is the external plugins behind the capabilities a server
