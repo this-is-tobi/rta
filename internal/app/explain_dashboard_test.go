@@ -139,3 +139,23 @@ func TestTheCardSaysWhenACapabilityRevealsTheValue(t *testing.T) {
 		t.Errorf("kv.list reveals = %q, want no such row", got)
 	}
 }
+
+// A plugin has one automatic tile or none. gen has none, its overview being left off the
+// landing screen, and the cards of its passwords, its tokens and its UUIDs each said that
+// they were the one.
+func TestOneCapabilityOfAPluginAtMostIsCalledItsAutomaticTile(t *testing.T) {
+	reg, _ := NewRegistry()
+	for _, p := range reg.Plugins() {
+		picked, _ := tui.TileFor(reg, p)
+		for _, c := range p.Capabilities {
+			got := pairValue(cardOf(reg, c), "dashboard")
+			if strings.Contains(got, "this plugin's automatic tile") != (c.ID == picked) {
+				t.Errorf("%s: %q, and the automatic tile of %s is %q", c.ID, got, p.Name, picked)
+			}
+		}
+	}
+	c, _ := reg.Capability("gen.password")
+	if got, want := pairValue(cardOf(reg, c), "dashboard"), "the automatic dashboard leaves gen.overview out: "; !strings.Contains(got, want) {
+		t.Errorf("gen.password: %q, want %q in it", got, want)
+	}
+}

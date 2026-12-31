@@ -602,10 +602,14 @@ func dashboardRow(reg *registry.Registry, c plugin.Capability) view.Pair {
 		if p.Name != plugin.Namespace(c.ID) {
 			continue
 		}
-		if id, ok := tui.TileFor(reg, p); ok && id != c.ID {
-			return view.Pair{Key: "dashboard",
-				Value: "a tile when added (" + strings.TrimSuffix(add, ",") + "), re-run " + every +
-					"; the automatic dashboard shows " + id + " for this plugin"}
+		added := "a tile when added (" + strings.TrimSuffix(add, ",") + "), re-run " + every + "; "
+		switch id, ok := tui.TileFor(reg, p); {
+		case !ok:
+			// The host leaves the tile of gen and of fs off the landing screen, and puts
+			// no other in its place.
+			return view.Pair{Key: "dashboard", Value: added + tui.NoTileReason(p)}
+		case id != c.ID:
+			return view.Pair{Key: "dashboard", Value: added + "the automatic dashboard shows " + id + " for this plugin"}
 		}
 	}
 	return view.Pair{Key: "dashboard", Value: "this plugin's automatic tile, re-run " + every}
