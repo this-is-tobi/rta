@@ -185,7 +185,8 @@ type Client struct {
 
 	// raw is the declaration exactly as it arrived, kept because attach needs
 	// the has_prefill/has_suggest flags that do not survive into
-	// plugin.Capability, and because it is what gets cached.
+	// plugin.Capability, and because it is what gets cached and what every
+	// later start is held to (changed).
 	raw *rtav1.Plugin
 
 	// What it takes to launch this again, kept so revive does not have to be
@@ -291,11 +292,11 @@ func (c *Client) live(ctx context.Context) (process, error) {
 	if err != nil {
 		return nil, fmt.Errorf("restarting plugin %s: %w", c.Identity.Path, err)
 	}
-	// Same bytes, so Describe is the same answer; asserting it costs nothing
-	// and turns a wrong assumption into a message instead of a mystery.
-	if len(fresh.Declared.Capabilities) != len(c.Declared.Capabilities) {
+	// What the capabilities of c are registered as, and every grant was decided on, is
+	// what the process before this one declared, or the cache.
+	if err := changed(id, c.raw, fresh.raw); err != nil {
 		fresh.Close()
-		return nil, fmt.Errorf("the plugin at %s declared a different catalogue on restart", c.Identity.Path)
+		return nil, err
 	}
 	old = c.proc
 	c.proc, c.deny = fresh.proc, deny
@@ -480,15 +481,23 @@ func (h *Host) describeOnly(ctx context.Context, id Identity, deny DenySet, args
 		if err := c.adopt(raw); err == nil {
 			return c, nil
 		}
-		// A cached declaration this rta will not accept is not a reason to
-		// refuse the plugin: the entry may predate a validation rule. Fall
-		// through and ask the process, which is also what replaces the entry.
+		// A cached declaration this rta will not accept is not a reason of its own
+		// to refuse the plugin: the entry may predate a validation rule. Fall
+		// through and ask the process, which is refused for what it says.
 	}
 	c, err := h.launch(ctx, id, deny, args)
 	if err != nil {
 		return nil, err
 	}
-	writeCache(id.Digest, c.raw)
+	// What is recorded is never written over, by this rta or by another that asked the
+	// same file in the meantime. So the first declaration is the one every later one is
+	// held to, and what this rta cannot read of one is the first's too.
+	known := writeCache(id.Digest, c.raw)
+	if err := changed(id, known, c.raw); err != nil {
+		c.Close()
+		return nil, err
+	}
+	c.raw = known
 	if len(named(os.Args[1:])) > 0 {
 		// Not kept where the command line names a file for the call: this process was
 		// started without, before rta knew what it declares or that it is called at

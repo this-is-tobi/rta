@@ -63,6 +63,8 @@ An answer over its limit fails that call and says how large it was, or how many 
 
 `requires` on a capability names every restriction it makes, and here nobody fills it in for you. A field that rta does not know is passed over, which is right for a heading and wrong for a rule: the call that the field forbids would be made. An rta that finds a name here it does not know refuses the capability instead. Name each of these that you set: `needs_grant`, `human_only`, `scope`, `scope_also`, `reveals`, `host_specific`, `no_preview`, and of any input `inputs.local`, `inputs.required`, `inputs.options`, `inputs.min`, `inputs.max`, `inputs.widens`, `inputs.endpoint`, `inputs.live`.
 
+Say the same at every start. rta keeps the first declaration of a file and refuses the plugin, as `plugin.declaration.changed`, when a later one differs. Only the order of the capabilities is free: a default that reads the time or the environment, or options listed in the order a map gave them, is another declaration.
+
 rta holds the declaration to the rules it holds a Go plugin to, and refuses to load one that breaks them, with a sentence that says which.
 
 ## A plugin in TypeScript, Rust or Python
