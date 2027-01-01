@@ -1,18 +1,10 @@
 # Installation
 
-rta runs on macOS and Linux, on both `amd64` and `arm64`; [Supported platforms](#supported-platforms) lists where the two differ. It is one binary with nothing else to install first.
+rta runs on macOS and Linux, on both `amd64` and `arm64`; [Supported platforms](#supported-platforms) lists where the two differ. It is one binary with nothing else to install first; [plugins](../40-plugins/10-plugins.md), which you add when you want one, are fetched with `git`.
 
 ## Install a release
 
-Every release ships a prebuilt binary for macOS and Linux on both `amd64` and `arm64`, as `rta_<version>_<os>_<arch>.tar.gz`, plus `.deb`/`.rpm`/`.apk` packages for Linux. With the [gh CLI](https://cli.github.com):
-
-```bash
-gh release download --repo this-is-tobi/rta \
-    --pattern "rta_*_$(uname -s | tr A-Z a-z)_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" \
-    --pattern checksums.txt
-```
-
-Or with nothing but curl — the asset names carry the version, so ask the API which one is latest first:
+Every release ships a prebuilt binary for macOS and Linux on both `amd64` and `arm64`, as `rta_<version>_<os>_<arch>.tar.gz`, plus `.deb`/`.rpm`/`.apk` packages for Linux. The asset names carry the version, so ask the API which one is latest first:
 
 ```bash
 tag=$(curl -s https://api.github.com/repos/this-is-tobi/rta/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
@@ -21,13 +13,25 @@ curl -fsSLO "https://github.com/this-is-tobi/rta/releases/download/v${tag}/rta_$
 curl -fsSLO "https://github.com/this-is-tobi/rta/releases/download/v${tag}/checksums.txt"
 ```
 
+Or with the [gh CLI](https://cli.github.com), which wants you logged in (`gh auth login`) for a public repository too:
+
+```bash
+gh release download --repo this-is-tobi/rta \
+    --pattern "rta_*_$(uname -s | tr A-Z a-z)_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" \
+    --pattern checksums.txt
+```
+
 Check what you downloaded before you extract it: [Verify a download](../95-reference/30-verify-a-download.md) takes a minute and proves the archive was built by this repository's release workflow from the tagged commit. Then put the binary on your `$PATH`:
 
 ```bash
 tar -xzf rta_*.tar.gz rta
-install -m 0755 rta /usr/local/bin/rta    # or ~/.local/bin, anywhere on $PATH
+sudo mkdir -p /usr/local/bin && sudo install -m 0755 rta /usr/local/bin/rta
 rta --version
 ```
+
+Without `sudo`, any directory of yours that is on your `$PATH` does, `~/.local/bin` for one. Prefer `/usr/local/bin` where it belongs to root, as on Linux and on a Mac with Apple silicon: nothing that runs as you can put another program in rta's place there, an agent with a shell included.
+
+**On macOS, download with one of the commands above and not in a browser.** A browser marks what it downloads, `tar` hands the mark on to `rta`, and macOS then refuses to open it, because the binary is not notarized by Apple. Once you have checked the download, `xattr -d com.apple.quarantine rta` takes the mark off.
 
 On a Debian, RPM or Alpine machine the package does the `$PATH` half for you: download the matching `.deb`, `.rpm` or `.apk` the same way and hand it to `dpkg -i` / `rpm -i` / `apk add --allow-untrusted`.
 
