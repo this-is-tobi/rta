@@ -68,8 +68,10 @@ func TestProfileSetRefusesWhatAFenceCannotHold(t *testing.T) {
 			if err == nil || !strings.Contains(errOut, tc.code) {
 				t.Fatalf("err = %v, stderr = %q, want %s", err, errOut, tc.code)
 			}
+			// Without the file's path, whose folder has a number of the test's own in it.
+			said := strings.ReplaceAll(errOut, config.Path(), "")
 			for _, echoed := range []string{"hunter2", "70000", "never"} {
-				if strings.Contains(errOut, echoed) {
+				if strings.Contains(said, echoed) {
 					t.Errorf("the refusal repeats %q:\n%s", echoed, errOut)
 				}
 			}
