@@ -51,7 +51,7 @@ func TestTheRekeyToAGeneratedKeySaysThePassphraseNoLongerOpensTheStore(t *testin
 // A store that was already locked to keys has no passphrase to stop mattering.
 func TestTheRekeyOfAStoreAlreadyLockedToKeysDoesNotTalkOfAPassphrase(t *testing.T) {
 	keyed := []string{"age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"}
-	preview := rekeyPreview(true, true, []string{"age1new"}, keyed)
+	preview := rekeyPreview(true, true, []string{"age1new"}, keyed, false)
 	summary := rekeySummary(plugin.SurfaceCLI, "/key", []string{"age1new"}, keyed, false)
 	for name, body := range map[string]string{"preview": preview, "summary": summary} {
 		if strings.Contains(body, "passphrase") {

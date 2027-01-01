@@ -399,7 +399,7 @@ func TestAStoreWrittenWithoutTheMarksExposesNothing(t *testing.T) {
 	}
 	marks := s.Exposed
 	s.Exposed = nil
-	recipients, _, _, verr := writeKeys(req(nil, false), nil)
+	recipients, _, _, verr := writeKeys(req(nil, false), s)
 	if verr != nil {
 		t.Fatal(verr)
 	}

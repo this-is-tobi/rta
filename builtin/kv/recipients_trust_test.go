@@ -2,11 +2,15 @@ package kv
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"filippo.io/age"
 
@@ -326,5 +330,385 @@ func TestANamedRecipientIsNotProofOfHoldingItsKey(t *testing.T) {
 	}
 	if ve := view.AsError(err, "z"); ve.Code != "kv.rekey.lockout" {
 		t.Fatalf("code = %q, want kv.rekey.lockout (%v)", ve.Code, err)
+	}
+}
+
+// opensWith is whether the key file at path opens the store and reads the entry.
+func opensWith(path, key string) bool {
+	_, err := runGet(context.Background(), plugin.NewRequest(map[string]any{"key": key, "identity": path}, false, false))
+	return err == nil
+}
+
+// A list of keys laid beside a store that a passphrase locks made it a store of keys, and
+// with no record inside to compare it with: the next write that had the passphrase at hand
+// encrypted every secret to the planted key alone, and the passphrase opened nothing any
+// more. So did a re-key that only adds a key, and a read that settles the exposed copy.
+func TestAListBesideAPassphraseStoreIsReadByNothing(t *testing.T) {
+	cli := func(v map[string]any) plugin.Request { return req(v, false).WithSurface(plugin.SurfaceCLI) }
+	for name, c := range map[string]struct {
+		before, after func(t *testing.T) error
+		rekeyed       bool
+	}{
+		"a write": {after: func(*testing.T) error {
+			_, err := runSet(context.Background(), req(map[string]any{"key": "other", "value": "v"}, false))
+			return err
+		}},
+		"a re-key that adds a key": {rekeyed: true, after: func(*testing.T) error {
+			_, err := runRekey(context.Background(), req(map[string]any{"generate": true}, false))
+			return err
+		}},
+		"a read that settles the exposed copy": {
+			before: func(t *testing.T) error {
+				if _, err := runExpose(context.Background(), cli(map[string]any{"key": []string{"db-password"}})); err != nil {
+					t.Fatal(err)
+				}
+				if verr := removeCopy(); verr != nil {
+					t.Fatal(verr)
+				}
+				return nil
+			},
+			after: func(*testing.T) error {
+				_, err := runList(context.Background(), cli(nil))
+				return err
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setupWithConfig(t)
+			text(t, runSet, map[string]any{"key": "db-password", "value": "s"}, false)
+			if c.before != nil {
+				_ = c.before(t)
+			}
+			planted, spec := ageKey(t, t.TempDir(), "planted")
+			plant(t, spec)
+			if err := c.after(t); err != nil {
+				t.Errorf("refused over a file that says nothing of the store: %v", err)
+			}
+			if opensWith(planted, "db-password") {
+				t.Error("the planted key reads the store")
+			}
+			if c.rekeyed {
+				if !opensWith(defaultIdentity(), "db-password") {
+					t.Error("the key the re-key made does not read the store")
+				}
+				return
+			}
+			if _, err := runGet(context.Background(), req(map[string]any{"key": "db-password"}, false)); err != nil {
+				t.Errorf("the passphrase does not open the store any more: %v", err)
+			}
+		})
+	}
+}
+
+// Nothing reads that list, and somebody who can write the store's directory wrote it.
+func TestAListBesideAPassphraseStoreIsSaid(t *testing.T) {
+	setupWithConfig(t)
+	text(t, runSet, map[string]any{"key": "db-password", "value": "s"}, false)
+	said := func() string {
+		out, err := runRecipients(context.Background(), req(nil, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.(view.Table).Empty
+	}
+	if got := said(); !strings.Contains(got, "encrypted with a passphrase") || strings.Contains(got, "all the same") {
+		t.Errorf("with no list: %q", got)
+	}
+	_, spec := ageKey(t, t.TempDir(), "planted")
+	plant(t, spec)
+	if got := said(); !strings.Contains(got, "encrypted with a passphrase") || !strings.Contains(got, recipientsPath()+" lists keys all the same") {
+		t.Errorf("with a planted list: %q", got)
+	}
+}
+
+// The store and the list are two files, and a re-key cut off between them left a store of
+// keys with no list, which was taken for a passphrase's: no key opened it, and the way
+// back its own error names was refused.
+func TestARekeyCutBetweenItsTwoFilesStillOpens(t *testing.T) {
+	setupWithConfig(t)
+	text(t, runSet, map[string]any{"key": "db-password", "value": "s"}, false)
+	if _, err := runRekey(context.Background(), req(map[string]any{"generate": true}, false)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(recipientsPath()); err != nil {
+		t.Fatal(err)
+	}
+	if !opensWith(defaultIdentity(), "db-password") {
+		t.Fatal("the key does not open the store")
+	}
+	out, err := runRecipients(context.Background(), req(nil, false))
+	if err != nil || !strings.Contains(out.(view.Table).Empty, "locked to keys") {
+		t.Errorf("recipients = %+v, %v, want that the list is missing", out, err)
+	}
+	if facts, err := readStoreFacts(req(nil, false)); err != nil || !strings.Contains(facts.locked.Value, "is missing") {
+		t.Errorf("status = %+v, %v, want that the list is missing and not a count of none", facts.locked, err)
+	}
+	_, err = runSet(context.Background(), plugin.NewRequest(map[string]any{"key": "other", "value": "v", "identity": defaultIdentity()}, false, false))
+	var verr *view.Error
+	if !errors.As(err, &verr) || verr.Code != "kv.recipients.mismatch" {
+		t.Errorf("a write with no list to keep to: %v, want it refused", err)
+	}
+	if _, err := runRekey(context.Background(), plugin.NewRequest(map[string]any{"only": true, "recipient": []string{defaultIdentity()},
+		"identity": defaultIdentity()}, false, false)); err != nil {
+		t.Errorf("the way back is refused: %v", err)
+	}
+	if specs, _ := loadRecipients(); len(specs) != 1 {
+		t.Errorf("the list was not written again: %v", specs)
+	}
+}
+
+// swapsOnceOpened replaces files of the data directory at the one moment nothing held it
+// back: when the store was read and its key derived, and the write was not decided yet. open
+// asks the context then, whether the person has changed their mind.
+type swapsOnceOpened struct {
+	context.Context
+	once sync.Once
+	swap func()
+}
+
+func (c *swapsOnceOpened) Err() error {
+	pcs := make([]uintptr, 8)
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs)])
+	if at, _ := frames.Next(); strings.HasSuffix(at.Function, "/kv.open") {
+		c.once.Do(c.swap)
+	}
+	return c.Context.Err()
+}
+
+// How the store was locked is asked of the bytes that were opened. Asked of the disk again
+// after a passphrase was derived, it was answered by whatever somebody had put there in the
+// meantime, and the secrets just read were encrypted to the keys of their list.
+func TestAStoreSwappedWhileItIsOpenedChangesNoReader(t *testing.T) {
+	for what, swapped := range map[string]func(t *testing.T) []byte{
+		"the header of a store of keys": func(*testing.T) []byte { return []byte(ageFile) },
+		"nothing":                       func(*testing.T) []byte { return nil },
+	} {
+		for verb, run := range map[string]func(ctx context.Context) error{
+			"set": func(ctx context.Context) error {
+				_, err := runSet(ctx, req(map[string]any{"key": "other", "value": "v"}, false))
+				return err
+			},
+			"rm": func(ctx context.Context) error {
+				_, err := runRemove(ctx, req(map[string]any{"key": "db-password"}, false))
+				return err
+			},
+			"rekey --generate": func(ctx context.Context) error {
+				_, err := runRekey(ctx, req(map[string]any{"generate": true}, false))
+				return err
+			},
+		} {
+			t.Run(verb+", "+what, func(t *testing.T) {
+				setupWithConfig(t)
+				text(t, runSet, map[string]any{"key": "db-password", "value": "s"}, false)
+				mine, err := os.ReadFile(storePath())
+				if err != nil {
+					t.Fatal(err)
+				}
+				planted, spec := ageKey(t, t.TempDir(), "planted")
+				happened := false
+				ctx := &swapsOnceOpened{Context: context.Background(), swap: func() {
+					happened = true
+					if err := os.WriteFile(storePath(), swapped(t), 0o600); err != nil {
+						t.Error(err)
+					}
+					plant(t, spec)
+				}}
+				if ve := view.AsError(run(ctx), "z"); ve.Code != "kv.store.changed" {
+					t.Errorf("%+v, want kv.store.changed", ve)
+				}
+				if !happened {
+					t.Fatal("nothing was swapped, so this shows nothing")
+				}
+				if opensWith(planted, "db-password") {
+					t.Error("the planted key reads the store")
+				}
+				if fileExists(defaultIdentity()) {
+					t.Error("a key that opens nothing was left behind")
+				}
+				if err := os.WriteFile(storePath(), mine, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := run(context.Background()); err != nil {
+					t.Errorf("once the store is back: %v", err)
+				}
+				if opensWith(planted, "db-password") {
+					t.Error("the planted key reads the store that was put back")
+				}
+			})
+		}
+	}
+}
+
+// The header of a store that is not on disk says nothing, so the check of the keys of a
+// write has to be right with nothing but what was opened.
+func TestTheKeysOfAWriteAreTheOpenedStores(t *testing.T) {
+	setupWithConfig(t)
+	text(t, runSet, map[string]any{"key": "db-password", "value": "s"}, false)
+	s, verr := load(context.Background(), req(nil, false))
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	_, spec := ageKey(t, t.TempDir(), "planted")
+	if err := os.WriteFile(storePath(), []byte(ageFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plant(t, spec)
+	recipients, specs, _, verr := writeKeys(req(nil, false), s)
+	if verr != nil || len(specs) != 0 || len(recipients) != 1 {
+		t.Fatalf("%v, %v, %v, want the passphrase alone", recipients, specs, verr)
+	}
+	if _, ok := recipients[0].(*age.ScryptRecipient); !ok {
+		t.Errorf("a passphrase store is written to %T", recipients[0])
+	}
+}
+
+// A store that was not there when it was read and is when it is written, a copy put back in
+// between, is not replaced with one that holds the new entry alone.
+func TestAStorePutBackDuringAFirstWriteIsKept(t *testing.T) {
+	setupWithConfig(t)
+	text(t, runSet, map[string]any{"key": "db-password", "value": "s"}, false)
+	if err := os.Rename(storePath(), storePath()+".aside"); err != nil {
+		t.Fatal(err)
+	}
+	s, verr := load(context.Background(), req(nil, false))
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	if err := os.Rename(storePath()+".aside", storePath()); err != nil {
+		t.Fatal(err)
+	}
+	if _, verr := save(context.Background(), req(nil, false), s); verr == nil || verr.Code != "kv.store.changed" {
+		t.Errorf("%v, want kv.store.changed", verr)
+	}
+	if _, err := runGet(context.Background(), req(map[string]any{"key": "db-password"}, false)); err != nil {
+		t.Errorf("what was put back is gone: %v", err)
+	}
+}
+
+// What a re-key takes away is said from the store and not from the list beside it: with the
+// list missing, a store of keys was told that its passphrase stops opening it, and nobody
+// was told of the readers it drops.
+func TestTheWayBackFromAMissingListSaysWhoItDrops(t *testing.T) {
+	setupWithConfig(t)
+	text(t, runInit, map[string]any{"generate": true}, false)
+	_, colleague := ageKey(t, t.TempDir(), "colleague")
+	text(t, runRekey, map[string]any{"recipient": []string{colleague}}, false)
+	if err := os.Remove(recipientsPath()); err != nil {
+		t.Fatal(err)
+	}
+	for _, dry := range []bool{true, false} {
+		body := text(t, runRekey, map[string]any{"only": true, "recipient": []string{defaultIdentity()}}, dry)
+		if strings.Contains(body, "passphrase") || !strings.Contains(body, "1 reader") {
+			t.Errorf("dry %t: %q, want the one reader it drops and no passphrase", dry, body)
+		}
+	}
+}
+
+// The data directory alone, on another machine: the refusal has to lead to the key that
+// kv init made, also where the list did not come along to say that the lock is an age key.
+func TestAStoreWithNoListSaysWhereItsKeyIsLookedFor(t *testing.T) {
+	setupWithConfig(t)
+	text(t, runInit, map[string]any{"generate": true}, false)
+	for _, gone := range []string{recipientsPath(), defaultIdentity()} {
+		if err := os.Remove(gone); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := runList(context.Background(), plugin.NewRequest(nil, false, false))
+	if ve := view.AsError(err, "z"); ve.Code != "kv.identity.required" || !strings.Contains(ve.Hint, defaultIdentity()) {
+		t.Errorf("%+v, want the place of the key that kv init makes", ve)
+	}
+}
+
+// With no record inside and no list beside it, nothing says who reads a store of keys. An
+// adding re-key kept the readers it named and dropped the others without a word.
+func TestAStoreOfKeysThatNamesNoReaderIsNotAddedTo(t *testing.T) {
+	setupWithConfig(t)
+	text(t, runInit, map[string]any{"generate": true}, false)
+	mine, _ := loadRecipients()
+	colleague, theirs := ageKey(t, t.TempDir(), "colleague")
+	_, third := ageKey(t, t.TempDir(), "third")
+	s, verr := load(context.Background(), req(nil, false))
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	recipients, verr := recipientsFor([]string{mine[0], theirs})
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	s.Recipients, s.Entries = nil, map[string]entry{"old": {Value: []byte("v")}}
+	if _, verr := saveTo(context.Background(), plugin.SurfaceCLI, s, recipients, nil); verr != nil {
+		t.Fatal(verr)
+	}
+	if err := os.Remove(recipientsPath()); err != nil {
+		t.Fatal(err)
+	}
+	for name, run := range map[string]func() error{
+		"set": func() error {
+			_, err := runSet(context.Background(), req(map[string]any{"key": "a", "value": "b"}, false))
+			return err
+		},
+		"rekey that adds": func() error {
+			_, err := runRekey(context.Background(), req(map[string]any{"recipient": []string{defaultIdentity(), third}}, false))
+			return err
+		},
+	} {
+		if ve := view.AsError(run(), "z"); ve.Code != "kv.recipients.mismatch" || !strings.Contains(ve.Hint, "only") {
+			t.Errorf("%s: %+v, want it refused with the way to name the readers", name, ve)
+		}
+	}
+	if !opensWith(colleague, "old") {
+		t.Error("a reader was dropped")
+	}
+}
+
+// A key made for a store that is then not written opens nothing, and the next try to make
+// one finds it in the way.
+func TestAStoreThatAppearsMeanwhileLeavesNoKeyBehind(t *testing.T) {
+	for name, run := range map[string]func(appears func()) error{
+		"the first set, which asks who reads": func(appears func()) error {
+			was := promptWhoReads
+			promptWhoReads = func() (bool, error) { appears(); return was() }
+			_, err := runSet(context.Background(), plugin.NewRequest(map[string]any{"key": "a", "value": "b"}, false, false))
+			return err
+		},
+		"init --generate": func(appears func()) error {
+			release, verr := lockStore()
+			if verr != nil {
+				return verr
+			}
+			go func() {
+				time.Sleep(50 * time.Millisecond)
+				appears()
+				release()
+			}()
+			_, err := runInit(context.Background(), plugin.NewRequest(map[string]any{"generate": true}, false, false))
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setupWithConfig(t)
+			text(t, runSet, map[string]any{"key": "db-password", "value": "s"}, false)
+			aside := storePath() + ".aside"
+			if err := os.Rename(storePath(), aside); err != nil {
+				t.Fatal(err)
+			}
+			newTerminal(t).key = true
+			unlocks := canUnlock
+			canPrompt, canUnlock = func(plugin.Request) bool { return true }, func(plugin.Request) bool { return true }
+			t.Cleanup(func() { canUnlock = unlocks })
+			prompted = ""
+			err := run(func() {
+				if err := os.Rename(aside, storePath()); err != nil {
+					t.Error(err)
+				}
+			})
+			if ve := view.AsError(err, "z"); ve.Code != "kv.store.changed" {
+				t.Errorf("%+v, want kv.store.changed", ve)
+			}
+			if fileExists(defaultIdentity()) {
+				t.Error("a key that opens nothing was left behind")
+			}
+		})
 	}
 }
