@@ -19,23 +19,26 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// crowded is the catalogue of one plugin with n capabilities, each of which takes a grant.
+// crowded is the catalogue of plugins with n capabilities between them, each of which
+// takes a grant.
 func crowded(t *testing.T, n int) Model {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("RTA_CONFIG", filepath.Join(dir, "config.yaml"))
 	t.Setenv("RTA_DATA_DIR", dir)
 	run := func(context.Context, plugin.Request) (view.View, error) { return view.Text{}, nil }
-	p := plugin.Plugin{Name: "acme", Summary: "s"}
-	for i := range n {
-		p.Capabilities = append(p.Capabilities, plugin.Capability{
-			ID: fmt.Sprintf("acme.station.number%d", i), Summary: "Show a station and what it holds",
-			Safety: plugin.Read, NeedsGrant: true, Run: run,
-		})
-	}
 	reg := registry.New()
-	if err := reg.Register(p); err != nil {
-		t.Fatal(err)
+	for from := 0; from < n; from += plugin.MaxCapabilities {
+		p := plugin.Plugin{Name: fmt.Sprintf("acme%d", from/plugin.MaxCapabilities), Summary: "s"}
+		for i := from; i < min(n, from+plugin.MaxCapabilities); i++ {
+			p.Capabilities = append(p.Capabilities, plugin.Capability{
+				ID: fmt.Sprintf("%s.station.number%d", p.Name, i), Summary: "Show a station and what it holds",
+				Safety: plugin.Read, NeedsGrant: true, Run: run,
+			})
+		}
+		if err := reg.Register(p); err != nil {
+			t.Fatal(err)
+		}
 	}
 	m, _ := New(reg, config.Dashboard{}, nil).Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 	return press(t, m.(Model), "b")

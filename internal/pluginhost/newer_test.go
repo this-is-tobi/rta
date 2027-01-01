@@ -230,11 +230,12 @@ func TestWhatPointsAtARefusedCapabilityGoesWithIt(t *testing.T) {
 		{Name: "tool", Type: plugin.String, Help: "the program", Local: true, Config: "tool"},
 		{Name: "key", Type: plugin.String, Help: "which"},
 	}})
+	p.Capabilities[0].Inputs = []plugin.Field{{Name: "pager", Type: plugin.String, Help: "the pager", Local: true, Config: "pager"}}
 	p.Capabilities[0].Actions = []plugin.Action{
 		{Key: "x", Label: "wipe", Target: "demo.wipe", Source: plugin.ActionRow, Seed: map[string]string{"key": "Name"}},
 		{Key: "d", Label: "show", Target: "demo.show"},
 	}
-	p.Runs = []plugin.Program{{Name: "shred", Setting: "tool"}, {Name: "ls"}}
+	p.Runs = []plugin.Program{{Name: "shred", Setting: "tool"}, {Name: "ls"}, {Name: "less", Setting: "pager"}}
 	c, err := adopted(p, func(p *rtav1.Plugin) { p.Capabilities[1].Requires = []string{"two_person"} })
 	if err != nil {
 		t.Fatalf("the plugin was refused whole: %v", err)
@@ -242,7 +243,7 @@ func TestWhatPointsAtARefusedCapabilityGoesWithIt(t *testing.T) {
 	if got := c.Declared.Capabilities[0].Actions; len(got) != 1 || got[0].Target != "demo.show" {
 		t.Errorf("the listing offers %+v", got)
 	}
-	if got := c.Declared.Runs; len(got) != 1 || got[0].Name != "ls" {
+	if got := c.Declared.Runs; len(got) != 2 || got[0].Name != "ls" || got[1].Name != "less" {
 		t.Errorf("the plugin runs %+v", got)
 	}
 	// Kept beside it, for whoever compares what two builds declare.
