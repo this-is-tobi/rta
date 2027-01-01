@@ -22,8 +22,7 @@ func packedApart(t *testing.T) (dir string, blobs [3]plumbing.Hash) {
 	t.Helper()
 	dir, _ = testRepo(t)
 	for i, name := range []string{"a.txt", "b.txt", "c.txt"} {
-		// The second is longer than go-git reads as it finds an object: it keeps the name of
-		// the pack instead, and opens that again once the content is asked for.
+		// The second is longer than what is read of a pack at a time.
 		content := name + "\n"
 		if i == 1 {
 			content = strings.Repeat("a line of "+name+"\n", 4<<10)
@@ -150,8 +149,8 @@ func TestARepackWhileARepositoryIsReadLosesNothing(t *testing.T) {
 	}
 }
 
-// A file of some length is read from its pack once its content is asked for, which may be
-// after the pack is gone, too.
+// An object is read as it is found, and its content is asked for after the pack it was in is
+// gone, too.
 func TestAnObjectFoundBeforeARepackIsReadAfterIt(t *testing.T) {
 	dir, blobs := packedApart(t)
 	repo, done, verr := openRepo(context.Background(), req(t, dir, nil))
@@ -275,6 +274,25 @@ func TestThePacksAreListedAgainOnlyWhereTheyChanged(t *testing.T) {
 	}
 }
 
+// What a commit has just written is in no pack, and a call that reads it alone need not read
+// the index of each.
+func TestAnObjectInNoPackIsReadWithoutThePacks(t *testing.T) {
+	dir, blobs := packedApart(t)
+	store, listed := listingsOf(dir, nil)
+	defer func() { _ = store.Close() }()
+	if err := store.HasEncodedObject(blobs[2]); err != nil {
+		t.Error(err)
+	}
+	if o, err := store.EncodedObject(plumbing.BlobObject, blobs[2]); err != nil {
+		t.Error(err)
+	} else if content, err := contentOf(o); err != nil || content != "c.txt\n" {
+		t.Errorf("the content is %q, %v", content, err)
+	}
+	if *listed != 0 {
+		t.Errorf("the packs were listed %d times, want none", *listed)
+	}
+}
+
 // Two changes that follow each other closely may leave the folder the same time, and the
 // second is seen as well.
 func TestPacksThatChangedTwiceInAMomentAreListedAgain(t *testing.T) {
@@ -321,8 +339,8 @@ func TestPacksThatGoAsTheyAreListedAreListedAgain(t *testing.T) {
 	}
 }
 
-// Packs that can no longer be listed are said to be so of each object, where go-git says it of
-// the first alone and then that the repository has none.
+// Packs that can no longer be listed are said to be so of each object, and not that the
+// repository has none.
 func TestPacksThatCannotBeListedAgainAreNotLost(t *testing.T) {
 	dir, blobs := packedApart(t)
 	store, _ := listingsOf(dir, nil)

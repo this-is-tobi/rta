@@ -2,7 +2,6 @@ package git
 
 import (
 	"errors"
-	"io"
 	iofs "io/fs"
 	"time"
 
@@ -55,7 +54,7 @@ func notFound(err error) bool {
 // find is what get answers, asked again with the packs listed anew where what it is after was
 // not found and they have changed since they were listed.
 //
-// **go-git lists the packs once, and git replaces them.** `git gc`, `git repack -d` and the
+// **The packs are listed once, and git replaces them.** `git gc`, `git repack -d` and the
 // maintenance git starts by itself write what is there into a new pack, and then delete the old
 // ones and the objects that were in none. A call that was reading meanwhile looked for the rest
 // in files that were gone, and failed, or said that the repository had lost it. git lists the
@@ -64,38 +63,41 @@ func notFound(err error) bool {
 // Only where they have changed: a partial clone lacks thousands of objects on purpose, and a
 // listing reads the index of every pack. And more than once, since git deletes the old packs
 // one after the other: a listing made meanwhile names some that are gone when they are read.
+// Packs that could not be listed are a reason of their own, for as long as they stay so.
 func (s onDisk) find(get func() error) error {
 	err := get()
 	for range packListings {
-		if !notFound(err) || !s.packs.changed(s.Filesystem()) {
+		if err == nil || !notFound(err) && s.objects.unlisted == nil || !s.packs.changed(s.Filesystem()) {
 			break
 		}
 		s.Reindex()
-		if err = get(); err != nil && !notFound(err) {
-			// Where that is why the packs cannot be listed, go-git says it once, and of every
-			// object after it that it is not there (packsReadable).
-			s.packs.fresh = true
-		}
+		err = get()
 	}
 	return err
 }
 
+// Reindex has the packs listed again for the next object.
+func (s onDisk) Reindex() { s.objects.forget() }
+
+// Close closes the packs that reading objects kept open.
+func (s onDisk) Close() error { return s.objects.close() }
+
 func (s onDisk) EncodedObjectSize(h plumbing.Hash) (size int64, err error) {
 	err = s.find(func() (err error) {
-		size, err = s.Storage.EncodedObjectSize(h)
+		size, err = s.objects.size(h)
 		return err
 	})
 	return size, err
 }
 
 func (s onDisk) HasEncodedObject(h plumbing.Hash) error {
-	return s.find(func() error { return s.Storage.HasEncodedObject(h) })
+	return s.find(func() error { return s.objects.has(h) })
 }
 
 // HashesWithPrefix is what go-git takes the short name of a commit through.
 func (s onDisk) HashesWithPrefix(prefix []byte) (hashes []plumbing.Hash, err error) {
 	err = s.find(func() (err error) {
-		hashes, err = s.Storage.HashesWithPrefix(prefix)
+		hashes, err = s.objects.startingWith(prefix)
 		if err == nil && len(hashes) == 0 {
 			return plumbing.ErrObjectNotFound
 		}
@@ -105,27 +107,4 @@ func (s onDisk) HashesWithPrefix(prefix []byte) (hashes []plumbing.Hash, err err
 		return nil, nil
 	}
 	return hashes, err
-}
-
-// unreadObject is an object of store whose content go-git has not read yet. It keeps the name
-// of the file a longer one is in, and opens that when the content is asked for, by when git may
-// have put the object in another.
-type unreadObject struct {
-	plumbing.EncodedObject
-	store onDisk
-}
-
-func (o unreadObject) Reader() (r io.ReadCloser, err error) {
-	from := o.EncodedObject
-	err = o.store.find(func() (err error) {
-		if from == nil {
-			if from, err = o.store.Storage.EncodedObject(o.Type(), o.Hash()); err != nil {
-				return err
-			}
-		}
-		r, err = from.Reader()
-		from = nil
-		return err
-	})
-	return r, err
 }
