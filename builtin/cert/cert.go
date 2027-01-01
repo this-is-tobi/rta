@@ -656,9 +656,32 @@ func negativeSerialHint(blocks int) string {
 	return why + " — `GODEBUG=x509negativeserial=1` in front of this one command reads it anyway"
 }
 
-// verify reports whether the presented chain validates against system roots.
-func verify(certs []*x509.Certificate, host string) string {
-	return chainVerdict(x509check.Chain(certs, host))
+// verdict judges the chain loadCerts read. An agent reads a file with no grant, so
+// one is judged for it with nothing asked of the network (x509check.File). Whoever
+// named a host has reached it already, and a person who names a file chose it: for
+// them the system judges, with all it trusts.
+func verdict(ctx context.Context, req plugin.Request, certs []*x509.Certificate, state *handshake) string {
+	if state == nil && req.Surface() == plugin.SurfaceMCP {
+		return chainVerdict(x509check.File(certs))
+	}
+	return chainVerdict(inTime(ctx, dialTimeout(req), func() string { return x509check.Chain(certs, hostOf(state)) }))
+}
+
+// inTime is what judge answers within limit and before the call ends. macOS's
+// verifier may ask the network for what a chain lacks and takes no deadline, so a
+// host that does not answer held the call for as long as the system waits; what is
+// left behind here ends when the system gives up.
+func inTime(ctx context.Context, limit time.Duration, judge func() string) string {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	told := make(chan string, 1)
+	go func() { told <- judge() }()
+	select {
+	case reason := <-told:
+		return reason
+	case <-ctx.Done():
+		return "UNKNOWN: this system's verifier gave no answer in " + plugin.FormatDuration(limit)
+	}
 }
 
 // chainVerdict names the passing case. x509check.Chain answers with a reason
@@ -704,7 +727,7 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 		{Key: "public-key", Value: publicKeyOf(leaf)},
 	}
 	pairs = append(pairs, usagePairs(leaf)...)
-	pairs = append(pairs, view.Pair{Key: "chain", Value: verify(o.fromLeaf(), hostOf(state))})
+	pairs = append(pairs, view.Pair{Key: "chain", Value: verdict(ctx, req, o.fromLeaf(), state)})
 	// Beside the date it is about. expires-in counts down to an end that a
 	// certificate not yet valid is a long way from, which read as a sound one.
 	if now := time.Now(); now.Before(leaf.NotBefore) {

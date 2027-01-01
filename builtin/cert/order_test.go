@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/x509check"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -113,7 +114,7 @@ func TestTheChainIsVerifiedFromTheLeaf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := pairValue(v.(view.KeyValue), "chain"), verify(chain, ""); got != want {
+	if got, want := pairValue(v.(view.KeyValue), "chain"), chainVerdict(x509check.Chain(chain, "")); got != want {
 		t.Errorf("chain = %q, want what the leaf's own is, %q", got, want)
 	}
 }
