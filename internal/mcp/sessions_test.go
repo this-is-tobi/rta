@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -66,37 +65,46 @@ func TestTheCapClosesTheFirstSessionOpenedWhenItIsCountedLast(t *testing.T) {
 	}
 }
 
-// Every session a burst of openings leaves is one the cap counts. Each opening
-// read which sessions were live and then waited its turn to count its own, and
-// one that had read them before another session opened dropped that session as
-// closed, after its opening had counted it: never counted again, it was never
-// closed either, and a credential that opened sessions all at once held more
-// than the cap allows, as many more as the race was lost.
+// Every session a burst of openings leaves is one the cap counts. Counted once they were
+// open, those of a burst were over the cap until the last was counted, and one whose
+// opening read which sessions were live before its turn to count came was never counted,
+// nor closed. Those that find no place are refused, and the next ones to come have theirs.
 func TestABurstOfSessionsOnOneCredentialHoldsToTheCap(t *testing.T) {
-	addr := startRemote(t, Options{}, StaticTokenVerifier(map[string]string{"tok-a-0123456789abcdef": "alice"}))
+	endpoint, server, _ := slowServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	// Sixteen times the cap: a count that read the live sessions before the lock
-	// held more than the cap in half the runs of a burst of eight times it, and
-	// in every run of this one.
 	burst := 16 * maxSessions
-	opened := make([]*sdk.ClientSession, burst)
+	opened := make([]*sdk.ClientSession, burst, burst+maxSessions)
+	var most atomic.Int32
 	var wg sync.WaitGroup
 	for i := range opened {
-		// One the cap closes before its client is done connecting fails to
+		// One the cap refuses, or closes before its client is done connecting, fails to
 		// connect, which is the cap at work.
-		wg.Go(func() { opened[i], _ = openSession(ctx, t, "http://"+addr, "tok-a-0123456789abcdef") })
+		wg.Go(func() {
+			opened[i], _ = openSession(ctx, t, endpoint, aliceToken)
+			n := int32(len(liveSessions(server)))
+			for was := most.Load(); n > was && !most.CompareAndSwap(was, n); was = most.Load() {
+			}
+		})
 	}
 	wg.Wait()
-	connected := slices.DeleteFunc(opened, func(s *sdk.ClientSession) bool { return s == nil })
-	if len(connected) < maxSessions {
-		t.Fatalf("%d sessions connected, fewer than the cap of %d the newest ones keep", len(connected), maxSessions)
+	if n := most.Load(); n == 0 || n > maxSessions {
+		t.Errorf("a burst of %d held up to %d sessions, over the cap of %d", burst, n, maxSessions)
 	}
-
-	alive := answeringOnceCapped(ctx, connected)
-	if n := count(alive); n > maxSessions {
-		t.Errorf("%d of the %d sessions opened at once still answer, over the cap of %d", n, burst, maxSessions)
+	for range maxSessions {
+		session, err := openSession(ctx, t, endpoint, aliceToken)
+		if err != nil {
+			t.Fatalf("a session asked for after the burst is not opened: %v", err)
+		}
+		opened = append(opened, session)
+	}
+	newest := opened[burst:]
+	if alive := answeringOnceCapped(ctx, newest); count(alive) != maxSessions {
+		t.Errorf("%d of the newest %d sessions answer", count(alive), maxSessions)
+	}
+	if n := len(liveSessions(server)); n != maxSessions {
+		t.Errorf("%d sessions are open after a burst of %d, want the cap of %d", n, burst, maxSessions)
 	}
 }
 
