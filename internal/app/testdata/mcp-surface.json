@@ -883,7 +883,7 @@
   },
   {
     "name": "git_blame",
-    "description": "Who last touched each line of a file, and when\n\nOne row per line: who last changed it, when, and the commit. `from` and `limit` show a window of the lines, and the total is the file's length. Refuses a version of the file over 16 MiB, or a history over 64 MiB. It spends at most two seconds on history: a line not traced by then carries the commit it had reached, marked ^ as git marks a boundary, meaning the line is at least that old.\n\nSafety: read.",
+    "description": "Who last touched each line of a file, and when\n\nOne row per line: who last changed it, when, and the commit. `from` and `limit` show a window of the lines, and the total is the file's length. Refuses a version of the file over 16 MiB or half a million lines, or a history over 64 MiB. It spends at most two seconds on history: a line not traced by then carries the commit it had reached, marked ^ as git marks a boundary, meaning the line is at least that old.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
