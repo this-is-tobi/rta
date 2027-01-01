@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -42,8 +43,18 @@ func Execute(ctx context.Context, root *cobra.Command, version, commit string, u
 	if next := (*program)(nil); errors.As(err, &next) {
 		return err
 	}
-	if w := root.ErrOrStderr(); !RenderTopLevelError(w, root, err) {
-		renderUncoded(w, root, err)
+	say := func() {
+		if w := root.ErrOrStderr(); !RenderTopLevelError(w, root, err) {
+			renderUncoded(w, root, err)
+		}
+	}
+	// A server's standard error may be a pipe that is full and that nobody reads (mcp.Log),
+	// and one whose session failed stayed up for it. A pager holds its pipe as long as the
+	// person reads, so what any other command says is waited for.
+	if shutdownOwned.Load() && !stderrIsTerminal() {
+		shutdown.LastWords(say)
+	} else {
+		say()
 	}
 	return err
 }

@@ -94,7 +94,7 @@ func TestTheDoorbellRingsOnceForIdenticalCalls(t *testing.T) {
 func TestTheDoorbellNamesTheCommandAndNoRequestId(t *testing.T) {
 	out := recordingNotifier(t)
 	req := consent.Request{ID: "0a1b2c3d", Deadline: time.Now().Add(time.Minute)}
-	ringDoorbell(t.Context(), "note.rm", req)
+	Options{}.ringDoorbell(t.Context(), "note.rm", req)
 
 	shown := written(t, out)
 	if !strings.Contains(shown, "note.rm needs your answer · rta agent approve\n") {
@@ -109,9 +109,9 @@ func TestTheDoorbellNamesTheCommandAndNoRequestId(t *testing.T) {
 func TestTheDoorbellRingsAfterItFailed(t *testing.T) {
 	dir := notifier(t, `if [ ! -e "$dir/failed" ]; then : > "$dir/failed"; exit 1; fi; : > "$dir/rang"`+"\n")
 	req := consent.Request{ID: "0a1b2c3d", Deadline: time.Now().Add(time.Minute)}
-	ringDoorbell(t.Context(), "note.rm", req)
+	Options{}.ringDoorbell(t.Context(), "note.rm", req)
 	written(t, filepath.Join(dir, "failed"))
-	ringDoorbell(t.Context(), "note.rm", req)
+	Options{}.ringDoorbell(t.Context(), "note.rm", req)
 	written(t, filepath.Join(dir, "rang"))
 }
 
@@ -145,7 +145,7 @@ func TestTheDoorbellIsNotWaitedFor(t *testing.T) {
 	pid := hanging(t)
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
-	ringDoorbell(ctx, "note.rm", consent.Request{ID: "0a1b2c3d", Deadline: time.Now().Add(time.Minute)})
+	Options{}.ringDoorbell(ctx, "note.rm", consent.Request{ID: "0a1b2c3d", Deadline: time.Now().Add(time.Minute)})
 	if err := syscall.Kill(pid(), 0); err != nil {
 		t.Errorf("the notifier was gone when the bell returned (%v), so the call waited for it", err)
 	}

@@ -258,7 +258,7 @@ func (h *operatorHandler) call(w http.ResponseWriter, r *http.Request) {
 		called()
 	}
 	if rec != nil {
-		record(rec.Entry)
+		record(h.logf, rec.Entry)
 	}
 	// After the row and not in the verb: the look takes up to two seconds, and
 	// in the verb the row of a grant that stands came behind those of the calls

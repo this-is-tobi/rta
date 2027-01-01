@@ -363,6 +363,7 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 			// and a clean stop exits 0. No deadline of the command line's
 			// cuts that short (ownShutdown).
 			ownShutdown()
+			cmd.SetErr(mcp.Log(cmd.ErrOrStderr()))
 			// Required, not defaulted. Every MCP client on this machine reads
 			// the same grant file, so an unnamed server is one that shares
 			// every grant with every other client — and, worse, one nobody
@@ -738,6 +739,7 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 			opts := mcp.Options{
 				Agent:   agentName,
 				Session: sessionID,
+				Stderr:  cmd.ErrOrStderr(),
 				Connected: func(client string) {
 					wd, _ := os.Getwd()
 					if err := agentsession.Start(agentsession.Record{

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -168,6 +169,7 @@ func Serve(ctx context.Context, server *sdk.Server, ln net.Listener, opts Remote
 		// and a fixed write deadline would cut that off mid-flight whether
 		// or not anything is wrong — IdleTimeout already bounds a connection
 		// that stops making progress.
+		ErrorLog: errorLog(opts.Stderr),
 	}
 
 	// The observation listener's own timeouts are ordinary, unlike the MCP
@@ -181,6 +183,7 @@ func Serve(ctx context.Context, server *sdk.Server, ln net.Listener, opts Remote
 			ReadTimeout:       30 * time.Second,
 			WriteTimeout:      30 * time.Second,
 			IdleTimeout:       120 * time.Second,
+			ErrorLog:          errorLog(opts.Stderr),
 		}
 		go func() {
 			// Reported, never fatal. A dead observation listener is a pod that
@@ -231,6 +234,16 @@ func Serve(ctx context.Context, server *sdk.Server, ln net.Listener, opts Remote
 		}
 		return nil
 	}
+}
+
+// errorLog is where an http.Server says what went wrong with a connection, which is standard
+// error unless it is told: past the server's Log, and one line nobody reads there holds up
+// every connection that has something to say.
+func errorLog(stderr io.Writer) *log.Logger {
+	if stderr == nil {
+		stderr = io.Discard
+	}
+	return log.New(stderr, "rta: mcp http: ", 0)
 }
 
 // Compose tries each verifier in turn, succeeding on the first that accepts

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"fmt"
-	"os"
+	"io"
 	"slices"
 	"sort"
 	"strings"
@@ -65,6 +65,10 @@ type Options struct {
 	// presence" is a line somebody typed.
 	Session   string
 	Connected func(client string)
+
+	// Stderr is the server's log, as Log makes it: what it says there it says in the
+	// middle of a call. nil is standard error as it is, for a test.
+	Stderr io.Writer
 
 	// Consent turns on just-in-time consent: a call the grant
 	// gate refuses for want of a grant is parked, the operator is asked,
@@ -324,7 +328,7 @@ func (o Options) active() string {
 func (o Options) frozen(credential string) *lockdown.Lock {
 	l, alarm := o.locks.Check(o.Agent, credential)
 	if alarm != "" {
-		fmt.Fprintf(os.Stderr, "rta: %s\n", alarm)
+		o.logf("%s", alarm)
 	}
 	return l
 }
