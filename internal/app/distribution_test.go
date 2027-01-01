@@ -429,6 +429,31 @@ func commitIndexRepo(t *testing.T, dir string, manifests map[string]string) {
 	}
 }
 
+// The pin every command shows is the commit the index is at, and not the tag that was typed,
+// which its keeper can move.
+func TestAPinnedIndexIsShownAtItsWholeCommit(t *testing.T) {
+	run := session(t, registry.New())
+	repo := indexRepo(t, map[string]string{"pg": noBuildHerePG})
+	if out, err := gitIn(repo, "tag", "v1").CombinedOutput(); err != nil {
+		t.Fatalf("git tag: %v: %s", err, out)
+	}
+	head, err := gitIn(repo, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit := strings.TrimSpace(string(head))
+	for _, args := range [][]string{
+		{"plugin", "index", "add", "lab", repo, "--ref", "v1", "-o", "json"},
+		{"plugin", "index", "list", "-o", "json"},
+		{"plugin", "index", "update", "-o", "json"},
+	} {
+		out, errOut, err := run(args...)
+		if err != nil || !strings.Contains(out, commit) {
+			t.Errorf("%v printed %q %q, %v, want the commit %s in it", args, out, errOut, err, commit)
+		}
+	}
+}
+
 // `index update` said "updated" when it had pulled an index of which only some
 // manifests could be read: it refused the pull when none could, and was silent
 // when one could not, so a plugin the upstream had just moved past this rta

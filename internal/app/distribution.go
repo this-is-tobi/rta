@@ -1333,7 +1333,7 @@ func newPluginIndexCommand(opts *globalOpts) *cobra.Command {
 				{Key: "claims", Value: format.CountOf(len(listed), "plugin")},
 			}
 			if ref != "" {
-				pairs = append(pairs, view.Pair{Key: "pinned at", Value: ref + " — `index update` leaves it there"})
+				pairs = append(pairs, view.Pair{Key: "pinned at", Value: plugindist.IndexPin(cmd.Context(), ix) + " — `index update` leaves it there"})
 			}
 			for _, verr := range bad {
 				pairs = append(pairs, view.Pair{Key: "problem", Value: verr.Message})
@@ -1342,7 +1342,7 @@ func newPluginIndexCommand(opts *globalOpts) *cobra.Command {
 		},
 	}
 	add.Flags().StringVar(&ref, "ref", "",
-		"pin the index at this commit, tag or branch; absent, it follows its default branch and `index update` moves it")
+		"pin the index at this commit, or at the one this tag or branch names now; absent, it follows its default branch and `index update` moves it")
 	root.AddCommand(add)
 	root.AddCommand(&cobra.Command{
 		Use:         "list",
