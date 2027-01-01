@@ -560,7 +560,8 @@ func labFakeBy(t *testing.T, challenged func(*http.Request), call func(verb stri
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/challenge") {
 			challenged(r)
-			_, _ = io.WriteString(w, `{"nonce":"n"}`)
+			nonce, _ := operatorid.NewNonces(0).Issue()
+			_ = json.NewEncoder(w).Encode(map[string]string{"nonce": nonce})
 			return
 		}
 		var env operatorid.Envelope

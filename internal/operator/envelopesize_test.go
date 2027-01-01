@@ -1,7 +1,6 @@
 package operator
 
 import (
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -25,8 +24,7 @@ func TestACallTooLongForAServerIsNotSent(t *testing.T) {
 	sent := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/challenge") {
-			nonce, _ := NewNonces(0).Issue()
-			_ = json.NewEncoder(w).Encode(map[string]string{"nonce": nonce})
+			_, _ = io.WriteString(w, aChallenge(t))
 			return
 		}
 		sent++

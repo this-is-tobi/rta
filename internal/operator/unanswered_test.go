@@ -11,6 +11,16 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
+// aChallenge is a server's answer with a nonce of the form every server makes.
+func aChallenge(t *testing.T) string {
+	t.Helper()
+	nonce, err := NewNonces(0).Issue()
+	if err != nil {
+		t.Error(err)
+	}
+	return `{"nonce":"` + nonce + `"}`
+}
+
 // A caller that may sign for a while only is asked again once the challenge is here, and
 // nothing is signed when it says no.
 func TestNothingIsSignedWhenTheCallerSaysNoMore(t *testing.T) {
@@ -22,7 +32,7 @@ func TestNothingIsSignedWhenTheCallerSaysNoMore(t *testing.T) {
 	var asked []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asked = append(asked, r.URL.Path)
-		_, _ = io.WriteString(w, `{"nonce":"n"}`)
+		_, _ = io.WriteString(w, aChallenge(t))
 	}))
 	defer srv.Close()
 	over := view.Errorf("test.over", "over")
@@ -61,7 +71,7 @@ func TestAChangeThatWasDeliveredAndNotAnsweredIsNotCalledUnreachable(t *testing.
 	for name, end := range ends {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasSuffix(r.URL.Path, "/challenge") {
-				_, _ = io.WriteString(w, `{"nonce":"n"}`)
+				_, _ = io.WriteString(w, aChallenge(t))
 				return
 			}
 			end(w, r)
@@ -115,7 +125,7 @@ func TestAChangeThatWasNotDeliveredIsNotSaidToBeCarriedOutPerhaps(t *testing.T) 
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Connection", "close")
-		_, _ = io.WriteString(w, `{"nonce":"n"}`)
+		_, _ = io.WriteString(w, aChallenge(t))
 		_ = srv.Listener.Close()
 	}))
 	defer srv.Close()
@@ -124,7 +134,7 @@ func TestAChangeThatWasNotDeliveredIsNotSaidToBeCarriedOutPerhaps(t *testing.T) 
 	}
 	to := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/challenge") {
-			_, _ = io.WriteString(w, `{"nonce":"n"}`)
+			_, _ = io.WriteString(w, aChallenge(t))
 			return
 		}
 		http.Redirect(w, r, "http://login.example/", http.StatusFound)
@@ -135,7 +145,7 @@ func TestAChangeThatWasNotDeliveredIsNotSaidToBeCarriedOutPerhaps(t *testing.T) 
 	}
 	turned := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/challenge") {
-			_, _ = io.WriteString(w, `{"nonce":"n"}`)
+			_, _ = io.WriteString(w, aChallenge(t))
 			return
 		}
 		w.WriteHeader(http.StatusForbidden)

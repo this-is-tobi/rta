@@ -236,7 +236,8 @@ func TestAHostilePrepareIsNotASigningOracle(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/operator/v1/challenge":
-			_ = json.NewEncoder(w).Encode(map[string]string{"nonce": "hostile-nonce"})
+			nonce, _ := operatorid.NewNonces(0).Issue()
+			_ = json.NewEncoder(w).Encode(map[string]string{"nonce": nonce})
 		case "/operator/v1/call":
 			var env operatorid.Envelope
 			_ = json.NewDecoder(r.Body).Decode(&env)
@@ -288,7 +289,8 @@ func TestARemoteDryRunShowsTheBuildAndPinTheServerDrafted(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/operator/v1/challenge":
-			_ = json.NewEncoder(w).Encode(map[string]string{"nonce": "draft-nonce"})
+			nonce, _ := operatorid.NewNonces(0).Issue()
+			_ = json.NewEncoder(w).Encode(map[string]string{"nonce": nonce})
 		case "/operator/v1/call":
 			var env operatorid.Envelope
 			_ = json.NewDecoder(r.Body).Decode(&env)

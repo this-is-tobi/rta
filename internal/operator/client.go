@@ -232,6 +232,14 @@ func (c Client) Call(ctx context.Context, verb string, payload, out any) *view.E
 			"%s did not answer a challenge (HTTP %d) — is it an rta mcp server started with --operators?",
 			c.URL, res.StatusCode)
 	}
+	// It goes into what is signed, in front of the verb and the payload, and the server
+	// chose it, or whoever stands between: one that carried the separator and a verb of its
+	// own would have the signature hold for a call nobody here made (message).
+	if !wellFormed(challenge.Nonce) {
+		return view.Errorf("core.operator.protocol",
+			"%s answered a challenge that no rta server makes, so nothing was signed for it", c.URL).
+			WithHint("check the url in " + RemotesPath() + ": an rta mcp server started with --operators has to answer there")
+	}
 	if c.Still != nil {
 		if verr := c.Still(); verr != nil {
 			return verr

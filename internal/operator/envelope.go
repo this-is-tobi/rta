@@ -42,9 +42,10 @@ type Envelope struct {
 
 // message frames what an envelope signature covers. NUL separators are
 // unambiguous because no field to the left of one can contain NUL: the
-// server URL has been through url.Parse, the nonce is base64url from Issue,
-// and a verb is a dotted lowercase word — only the payload, which comes last
-// and needs no terminator, is free-form.
+// server URL has been through url.Parse, the nonce is base64url from Issue
+// and held to that on both ends (decodeNonce), and a verb is a dotted
+// lowercase word — only the payload, which comes last and needs no terminator,
+// is free-form.
 //
 // The server segment is the anti-relay binding, and its shape matters: the
 // *client* signs the URL it resolved from remotes.yaml, and the *server*
@@ -216,12 +217,31 @@ func (n *Nonces) tag(body []byte) []byte {
 	return mac.Sum(nil)
 }
 
+// decodeNonce is the bytes of a nonce of the one form Issue writes.
+//
+// By its length first, and not by what it decodes to alone: base64 passes over the line
+// breaks in what it is given.
+func decodeNonce(nonce string) ([]byte, bool) {
+	if len(nonce) != base64.RawURLEncoding.EncodedLen(nonceSize) {
+		return nil, false
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(nonce)
+	return raw, err == nil && len(raw) == nonceSize
+}
+
+// wellFormed is whether nonce can be one a server made, as far as anybody but that server
+// can tell.
+func wellFormed(nonce string) bool {
+	_, ok := decodeNonce(nonce)
+	return ok
+}
+
 // Fresh reports whether nonce is a challenge this store minted that has not
 // expired, and when it does. It reads nothing but the nonce, so it runs before
 // the signature check: an envelope a stranger made up costs a MAC.
 func (n *Nonces) Fresh(nonce string) (time.Time, bool) {
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(nonce)
-	if err != nil || len(raw) != nonceSize {
+	raw, ok := decodeNonce(nonce)
+	if !ok {
 		return time.Time{}, false
 	}
 	if !hmac.Equal(raw[8+nonceRandom:], n.tag(raw[:8+nonceRandom])) {
