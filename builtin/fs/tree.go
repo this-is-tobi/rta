@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/this-is-tobi/rta/builtin/internal/agenttime"
 	"github.com/this-is-tobi/rta/builtin/internal/levels"
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -404,8 +405,15 @@ func runHash(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	defer func() { _ = f.Close() }()
 
+	ctx, stop := agenttime.Within(ctx, req, agentTime)
+	defer stop()
 	h := newHash()
 	read, err := io.Copy(h, readerWithContext(ctx, f))
+	if err != nil && agenttime.Over(ctx) {
+		return nil, view.Errorf("fs.hash.timeout", "hashing %s takes longer than the %v one call spends on it: %s of %s read",
+			path, agentTime, humanBytes(read), humanBytes(info.Size())).
+			WithHint(plugin.AskOperator("fs hash") + " on it, which has no such limit").WithInput("path")
+	}
 	if err != nil {
 		return nil, view.Errorf("fs.hash.read", "reading %s: %v", path, err)
 	}
