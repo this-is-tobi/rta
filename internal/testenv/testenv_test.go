@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/aicli"
+	"github.com/this-is-tobi/rta/internal/gitenv"
 )
 
 func goEnv(t *testing.T, name string) string {
@@ -84,7 +85,7 @@ func TestIsolateLetsAFixtureRepositoryBeItsOwnWhereGitNamesAnother(t *testing.T)
 	}
 	// This test is run by hooks and by `git rebase --exec` too, with the variables it is
 	// about already set: put away before the first git, and put back when it is over.
-	for _, name := range gitRepositoryVariables {
+	for _, name := range gitenv.Elsewhere {
 		if value, set := os.LookupEnv(name); set {
 			t.Cleanup(func() { os.Setenv(name, value) })
 			os.Unsetenv(name)
@@ -96,13 +97,13 @@ func TestIsolateLetsAFixtureRepositoryBeItsOwnWhereGitNamesAnother(t *testing.T)
 	run(other, "commit", "--quiet", "--allow-empty", "-m", "the repository the tests are run from")
 	before := run(other, "rev-list", "--all", "--count")
 
-	for _, name := range gitRepositoryVariables {
+	for _, name := range gitenv.Elsewhere {
 		t.Setenv(name, filepath.Join(other, ".git"))
 	}
 	if err := Isolate(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range gitRepositoryVariables {
+	for _, name := range gitenv.Elsewhere {
 		if got, set := os.LookupEnv(name); set {
 			t.Errorf("%s = %q survived Isolate", name, got)
 		}
