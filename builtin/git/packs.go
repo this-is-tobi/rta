@@ -67,8 +67,8 @@ var errPackIndexes = fmt.Errorf("larger than the %s this reads of them", format.
 
 // packsReadable refuses a repository, which root holds, whose packs cannot be listed.
 //
-// Before go-git looks for an object in them. It says why of the first it is asked for alone,
-// and of every one after that it is not found, as though the repository had lost it.
+// Before an object is looked for in them: it is what is wrong with the repository, and not with
+// the first object that was asked for.
 func packsReadable(repo *git.Repository, root string) *view.Error {
 	store, ok := storageOf(repo)
 	if !ok {

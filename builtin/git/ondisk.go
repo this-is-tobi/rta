@@ -16,6 +16,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/cache"
 	"github.com/go-git/go-git/v5/plumbing/format/index"
+	"github.com/go-git/go-git/v5/plumbing/storer"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 	"github.com/go-git/go-git/v5/storage/filesystem/dotgit"
 	gogitbinary "github.com/go-git/go-git/v5/utils/binary"
@@ -34,7 +35,8 @@ import (
 // its status.
 type onDisk struct {
 	*filesystem.Storage
-	packs *packsSeen
+	objects *objectFiles
+	packs   *packsSeen
 	// tree is the working tree, nil for a bare repository (worktreeOf).
 	tree billy.Filesystem
 }
@@ -43,8 +45,10 @@ type onDisk struct {
 // directory is common: an untyped nil where it has none, which is how dotgit is told so, as
 // tree, its working tree, is for a bare one.
 func storageAt(dot, common, tree billy.Filesystem) onDisk {
-	s := onDisk{filesystem.NewStorageWithOptions(dotgit.NewRepositoryFilesystem(dot, common), cache.NewObjectLRUDefault(),
-		filesystem.Options{MaxOpenDescriptors: keptPacks, LargeObjectThreshold: maxTreeBytes}), &packsSeen{}, tree}
+	fs := dotgit.NewRepositoryFilesystem(dot, common)
+	// go-git's own storage reads no object here, and what it would hold them in stays empty.
+	s := onDisk{filesystem.NewStorage(fs, cache.NewObjectLRUDefault()),
+		&objectFiles{dot: dotgit.New(fs), held: cache.NewObjectLRUDefault()}, &packsSeen{}, tree}
 	s.packs.look(s.Filesystem())
 	return s
 }
@@ -71,32 +75,26 @@ const (
 	maxIndexPaths = 512 << 20
 )
 
-// EncodedObject is the object h, where it is not larger than this reads of its kind. A
-// file is for whoever reads it to bound, by what it is read for.
+// EncodedObject is the object h, where it is not larger than this reads of its kind
+// (objectFiles).
 func (s onDisk) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbing.EncodedObject, error) {
 	var o plumbing.EncodedObject
 	if err := s.find(func() (err error) {
-		o, err = s.Storage.EncodedObject(t, h)
+		o, err = s.objects.object(h)
 		return err
 	}); err != nil {
 		return nil, err
 	}
-	if _, read := o.(*plumbing.MemoryObject); !read {
-		o = unreadObject{o, s}
-	}
-	limit := int64(maxCommitBytes)
-	switch o.Type() {
-	case plumbing.CommitObject, plumbing.TagObject:
-	case plumbing.TreeObject:
-		limit = maxTreeBytes
-	default:
-		return o, nil
-	}
-	if o.Size() > limit {
-		return nil, fmt.Errorf("the %s %s is %s, larger than the %s this reads of one",
-			o.Type(), h, format.Bytes(o.Size()), format.Bytes(limit))
+	if t != plumbing.AnyObject && o.Type() != t {
+		return nil, plumbing.ErrObjectNotFound
 	}
 	return o, nil
+}
+
+// IterEncodedObjects refuses: nothing here goes through every object there is, and go-git's
+// own reads each to the end of its stream.
+func (s onDisk) IterEncodedObjects(plumbing.ObjectType) (storer.EncodedObjectIter, error) {
+	return nil, errors.ErrUnsupported
 }
 
 // Reference is the ref name, or why there is none where its file holds no commit (refsOf).
