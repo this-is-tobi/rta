@@ -403,7 +403,7 @@ Parameters:
 {{- end }}
 {{- end }}
 {{- with $s.extraArgs }}
-{{- toYaml . }}
+{{- toYaml . | nindent 0 }}
 {{- end }}
 {{- end -}}
 
