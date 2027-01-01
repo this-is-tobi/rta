@@ -15,10 +15,13 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -486,5 +489,90 @@ func TestInspectSaysWhatACertificateIsFor(t *testing.T) {
 				t.Errorf("%s: %s = %q, want %q", c.name, key, rows[key], c.want[key])
 			}
 		}
+	}
+}
+
+// leafNaming writes the certificate of a CA that is not in the file, which names
+// base as the place to fetch it from: what a verifier that completes a chain asks.
+func leafNaming(t *testing.T, base string) string {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Of its own in every run: an address that gave no certificate is not asked
+	// twice in a while.
+	serial, err := rand.Int(rand.Reader, big.NewInt(1<<62))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca := &x509.Certificate{Subject: pkix.Name{CommonName: "CA " + serial.String()}, IsCA: true, BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
+		SerialNumber: serial, Subject: pkix.Name{CommonName: "leaf.test"}, DNSNames: []string{"leaf.test"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(500 * time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IssuingCertificateURL: []string{base + "/" + serial.String()},
+	}, ca, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "leaf.pem")
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// An agent reads a certificate file with no grant, so the answer is made from the
+// file and this machine alone. The system's verifier on macOS completes a chain by
+// fetching the address the certificate names, which is any address its author chose.
+func TestACertificateFileAnAgentReadsReachesNoAddressItNames(t *testing.T) {
+	for name, run := range map[string]plugin.Handler{"inspect": runInspect, "chain": runChain, "pem": runPEM} {
+		t.Run(name, func(t *testing.T) {
+			var asked atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				asked.Add(1)
+				w.WriteHeader(http.StatusNotFound)
+			}))
+			defer srv.Close()
+			v, err := run(context.Background(), req(map[string]any{"target": leafNaming(t, srv.URL)}).WithSurface(plugin.SurfaceMCP))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := asked.Load(); n != 0 {
+				t.Errorf("%d requests to the address the certificate names", n)
+			}
+			if name != "inspect" {
+				return
+			}
+			if got := pairValue(v.(view.KeyValue), "chain"); got == "valid" || got == "" {
+				t.Errorf("chain = %q for a certificate nobody vouches for", got)
+			}
+		})
+	}
+}
+
+// The system's verifier takes no deadline, and asks the network: the call ends at
+// its own, and says that the chain was not judged and not that it is good or bad.
+func TestAVerdictThatDoesNotComeEndsWithTheCall(t *testing.T) {
+	never := make(chan struct{})
+	defer close(never)
+	silent := func() string {
+		select {
+		case <-never:
+		case <-time.After(5 * time.Second):
+		}
+		return "valid"
+	}
+	if got := inTime(context.Background(), time.Millisecond, silent); !strings.HasPrefix(got, "UNKNOWN: ") || !strings.Contains(got, "1ms") {
+		t.Errorf("a verifier that never answers: %q, want UNKNOWN and how long was waited", got)
+	}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := inTime(gone, time.Hour, silent); !strings.HasPrefix(got, "UNKNOWN: ") {
+		t.Errorf("a call given up: %q, want UNKNOWN", got)
+	}
+	if got := inTime(context.Background(), time.Hour, func() string { return "INVALID: why" }); got != "INVALID: why" {
+		t.Errorf("a verifier that answers: %q, want its verdict", got)
 	}
 }

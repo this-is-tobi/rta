@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"time"
 
 	"github.com/this-is-tobi/rta/builtin/internal/certname"
@@ -33,25 +34,34 @@ const DefaultWarnWithin = 30 * 24 * time.Hour
 // under, and deriving one from the file's path would fail every one of them
 // for a reason that has nothing to do with the certificate.
 func Chain(certs []*x509.Certificate, host string) string {
+	// DNSName is left empty rather than skipped for the host == "" case:
+	// x509.Verify only checks the hostname when DNSName is non-empty, so the
+	// two spellings are the same check.
+	if err := verify(certs, x509.VerifyOptions{DNSName: host}); err != nil {
+		return invalid(certs, err)
+	}
+	return ""
+}
+
+// errNone is a chain with nothing in it, which must not read as one that validates.
+var errNone = errors.New("no certificate presented")
+
+// verify checks the first of certs by opts, with the others as what may stand
+// between it and a root.
+func verify(certs []*x509.Certificate, opts x509.VerifyOptions) error {
 	// < 1 and not == 0: gosec's slice bounds check (G602) follows the tests'
 	// nil and empty chains in here, and it reads a minimum length from an
 	// inequality but nothing from the other branch of an equality, so == 0
 	// would have it report certs[0] and certs[1:] below as out of range.
 	if len(certs) < 1 {
-		return "no certificate presented"
+		return errNone
 	}
-	intermediates := x509.NewCertPool()
+	opts.Intermediates = x509.NewCertPool()
 	for _, c := range certs[1:] {
-		intermediates.AddCert(c)
+		opts.Intermediates.AddCert(c)
 	}
-	// DNSName is left empty rather than skipped for the host == "" case:
-	// x509.Verify only checks the hostname when DNSName is non-empty, so the
-	// two spellings are the same check.
-	opts := x509.VerifyOptions{Intermediates: intermediates, DNSName: host}
-	if _, err := certs[0].Verify(opts); err != nil {
-		return invalid(certs, err)
-	}
-	return ""
+	_, err := certs[0].Verify(opts)
+	return err
 }
 
 // invalid is the reason Chain gives for a chain the system refused, with the
