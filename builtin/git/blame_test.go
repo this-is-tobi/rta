@@ -127,6 +127,69 @@ func TestBlameRefusesAFileOverTheBound(t *testing.T) {
 	}
 }
 
+// A line costs the same few numbers to follow back whatever is on it, so a file and each
+// version of it is held to a number of them too, which its size says nothing of.
+func TestBlameRefusesAFileOfMoreLinesThanItFollows(t *testing.T) {
+	defer func(was int) { maxFileLines = was }(maxFileLines)
+	maxFileLines = 10
+	for name, c := range map[string]struct {
+		lines   []int
+		refused bool
+	}{
+		"as many as are followed": {[]int{10}, false},
+		"one more":                {[]int{11}, true},
+		"one more before HEAD":    {[]int{11, 1}, true},
+	} {
+		dir, repo := testRepo(t)
+		for i, n := range c.lines {
+			commitFile(t, repo, dir, "a.txt", strings.Repeat("\n", n), fmt.Sprint("version ", i))
+		}
+		_, err := runBlame(context.Background(), req(t, dir, map[string]any{"file": filepath.Join(dir, "a.txt")}))
+		if refused := errCode(err) == "git.blame.toolarge" && strings.Contains(err.Error(), "of 11 lines, more than the 10"); refused != c.refused || err != nil && !refused {
+			t.Errorf("%s: %v, want it refused: %v", name, err, c.refused)
+		}
+	}
+}
+
+// No more rows are made for an agent than could be sent to one, and no fewer, which would be
+// an answer cut with nobody told. The total is the file's in either case.
+func TestABlameMakesNoMoreRowsThanFitTheAnswer(t *testing.T) {
+	const budget = 8 << 10
+	dir, repo := testRepo(t)
+	commitFile(t, repo, dir, "a.txt", strings.Repeat("\n", 1000), "short lines")
+	file := filepath.Join(dir, "a.txt")
+	rows := func(values map[string]any, budget int) view.Table {
+		t.Helper()
+		values["file"] = file
+		tbl := table(t, runBlame, req(t, dir, values).WithAnswerBudget(budget))
+		if tbl.Total != 1000 {
+			t.Errorf("with %v the total is %d, want the file's 1000 lines", values, tbl.Total)
+		}
+		return tbl
+	}
+	if n := len(rows(map[string]any{}, 0).Rows); n != 1000 {
+		t.Errorf("a person is shown %d rows, want all of them", n)
+	}
+	cut := rows(map[string]any{}, budget)
+	m, err := view.ToMap(view.Dated(cut))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, err := view.Marshal(m["rows"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(cut.Rows); n > budget/blameRowBytes+1 || len(sent) <= budget {
+		t.Errorf("%d rows of %d bytes were made for an answer of %d, want just more than it holds", n, len(sent), budget)
+	}
+	if n := len(rows(map[string]any{"limit": 20}, budget).Rows); n != 20 {
+		t.Errorf("a limit of 20 gives %d rows", n)
+	}
+	if n := len(rows(map[string]any{"from": 991}, budget).Rows); n != 10 {
+		t.Errorf("from line 991 there are %d rows, want the last 10", n)
+	}
+}
+
 // The bound holds for the whole history a blame reads, not only for HEAD: a
 // version over it in an earlier commit was read whole, and so was every file
 // changed in the commit that added the blamed one, which go-git's blame diffs

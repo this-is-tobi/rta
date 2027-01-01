@@ -31,14 +31,14 @@ func blameCapability() plugin.Capability {
 		Description: "One row per line: who last changed it, when, and the commit that did — the " +
 			"structured equivalent of `git blame`. `from` and `limit` show a window of the lines, " +
 			"and the total is the file's length. Reads the file's history to answer, and refuses " +
-			"a version of it over 16 MiB, or a history of more than 64 MiB in all, rather than read " +
-			"it. It spends at most two seconds on that history: a line it has not traced by then " +
+			"a version of it over 16 MiB or half a million lines, or a history of more than 64 MiB in all, " +
+			"rather than read it. It spends at most two seconds on that history: a line it has not traced by then " +
 			"carries the commit it had reached, marked ^ as git marks a boundary, meaning the line " +
 			"is at least that old. In a shallow clone a line older than the clone carries the last " +
 			"commit it holds, and a warning says how many may be.",
 		Agent: "One row per line: who last changed it, when, and the commit. `from` and `limit` show a " +
 			"window of the lines, and the total is the file's length. Refuses a version of the file over " +
-			"16 MiB, or a history over 64 MiB. It spends at most two seconds on history: a line not traced " +
+			"16 MiB or half a million lines, or a history over 64 MiB. It spends at most two seconds on history: a line not traced " +
 			"by then carries the commit it had reached, marked ^ as git marks a boundary, meaning the line " +
 			"is at least that old.",
 		NoPreview: true,
@@ -152,6 +152,12 @@ func runBlame(ctx context.Context, req plugin.Request) (view.View, error) {
 	if limit := req.Int("limit"); limit > 0 {
 		last = min(total, first+limit)
 	}
+	// An agent is sent the rows that fit its answer, and told of the rest by the surface that
+	// cuts them. So no more are made than could fit: a row takes a few hundred bytes of memory
+	// whatever its line holds, and a file of short lines was millions of them.
+	if budget := req.AnswerBudget(); budget > 0 {
+		last = min(last, first+budget/blameRowBytes+1)
+	}
 	boundary, shallow := 0, 0
 	for i := first; i < last; i++ {
 		l := result.lines[i]
@@ -180,6 +186,10 @@ func runBlame(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	return t, nil
 }
+
+// blameRowBytes is less than any row of a blame takes in an answer: a number, a hash, a date
+// and what they stand between.
+const blameRowBytes = 40
 
 // boundedHistory is the object store a blame reads the repository through,
 // which holds what it reads of blobs to a budget.
@@ -229,6 +239,12 @@ var errPastDeadline = errors.New("the blame ran past its time")
 // git.diff shows each. A variable so a test can lower it.
 var maxBlameBytes int64 = 64 << 20
 
+// maxFileLines bounds the lines of the blamed file, and of each version of it: each is
+// followed back by a few numbers of its own, which a file of empty lines is a hundredth of.
+// The longest sources anybody blames, generated ones, are half of it. A variable so a
+// test can lower it.
+var maxFileLines = 500_000
+
 func (s *boundedHistory) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbing.EncodedObject, error) {
 	if t == plumbing.BlobObject {
 		if !s.deadline.IsZero() && time.Now().After(s.deadline) {
@@ -247,13 +263,17 @@ func (s *boundedHistory) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (
 }
 
 // historyTooLarge is a blob past the bound boundedHistory holds each one to,
-// or, with no size, a walk past its budget, worded to follow "blaming it
-// reads".
+// a version of more lines than are followed, or, with neither, a walk past its
+// budget, worded to follow "blaming it reads".
 type historyTooLarge struct {
-	size int64
+	size  int64
+	lines int
 }
 
 func (e *historyTooLarge) Error() string {
+	if e.lines > 0 {
+		return fmt.Sprintf("a version of it of %s, more than the %d this follows", format.CountOf(e.lines, "line"), maxFileLines)
+	}
 	if e.size == 0 {
 		return fmt.Sprintf("more than the %s one blame reads in all, from the versions of it and the "+
 			"files changed where it was added or renamed", format.Bytes(maxBlameBytes))
@@ -539,7 +559,11 @@ func versionIn(store storer.EncodedObjectStorer, commit *object.Commit, blob plu
 	if err != nil {
 		return "", lostAs(err, "its version in "+shortHash(commit.Hash), blob)
 	}
-	return blobContent(b)
+	content, err := blobContent(b)
+	if n := strings.Count(content, "\n"); n > maxFileLines {
+		return "", &historyTooLarge{lines: n}
+	}
+	return content, err
 }
 
 // parentVersions is each parent of o's commit that holds the file, in the
