@@ -142,7 +142,7 @@ func servedTimes(t *testing.T, n int, agent, capID string, records ...string) (r
 	t.Cleanup(func() { stop(); calls.Wait() })
 	answered := make(chan consent.Answer, n)
 	for range n {
-		p, err := consent.Ask(consent.Call{Cap: capID, Safety: "write", Scopes: records, Agent: agent, Args: args, Why: "no active grant"}, time.Minute)
+		p, err := consent.Ask(consent.Call{Cap: capID, Safety: "write", Scopes: records, Agent: agent, Args: args, Sent: args, Why: "no active grant"}, time.Minute)
 		if err != nil {
 			t.Fatal(err)
 		}

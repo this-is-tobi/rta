@@ -14,7 +14,7 @@ import (
 
 func parkGiven(t *testing.T, capID string, args map[string]any) consent.Request {
 	t.Helper()
-	p, err := consent.Ask(consent.Call{Cap: capID, Safety: "write", Agent: "claude", Args: args, Why: "no active grant"}, time.Minute)
+	p, err := consent.Ask(consent.Call{Cap: capID, Safety: "write", Agent: "claude", Args: args, Sent: args, Why: "no active grant"}, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}

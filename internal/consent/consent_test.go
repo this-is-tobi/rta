@@ -22,7 +22,7 @@ func isolate(t *testing.T) string {
 func aCall() Call {
 	return Call{
 		Cap: "kv.get", Safety: "write", Scopes: []string{"db-password"},
-		Args: map[string]any{"key": "db-password"}, Why: "no active grant for kv.get db-password",
+		Args: map[string]any{"key": "db-password"}, Sent: map[string]any{"key": "db-password"}, Why: "no active grant for kv.get db-password",
 	}
 }
 
@@ -258,7 +258,7 @@ func TestTheDigestCoversWhatIsBeingApproved(t *testing.T) {
 	// And the same call twice is the same digest, whatever the map order.
 	again := Call{
 		Cap: "kv.get", Safety: "write", Scopes: []string{"db-password"},
-		Args: map[string]any{"key": "db-password"}, Why: "different words entirely",
+		Args: map[string]any{"key": "db-password"}, Sent: map[string]any{"key": "db-password"}, Why: "different words entirely",
 	}
 	if again.Digest() != base.Digest() {
 		t.Fatal("the same call digests differently — the display text must not be part of the binding")

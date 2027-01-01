@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/checkout/remotes"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/consent"
+	"github.com/this-is-tobi/rta/internal/pathguard"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
@@ -325,6 +327,66 @@ func TestAPlaceInTheQueueTellsNothingOfAConnection(t *testing.T) {
 			second()
 		})
 	}
+}
+
+// Three calls that read the same to a person where the connection fills in, or a default is,
+// what one of them spells out. How many of them are asked about is told to their client.
+func TestHowManyOfTheCallsAreAskedAboutTellsNothingOfAConnection(t *testing.T) {
+	for name, guess := range map[string]map[string]any{
+		"of one that is there, what it sets":   {"profile": "work", "repo": "acme/payroll"},
+		"of one that is there, something else": {"profile": "work", "repo": "acme/other"},
+		"of one that is there, a default":      {"profile": "work", "limit": 20},
+		"of none, a default":                   {"profile": "wark", "limit": 20},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := forge(t, through("set:", "  repo: acme/payroll"), nil)
+			both := maps.Clone(guess)
+			both["id"], both["limit"] = 7, 20
+			if guess["limit"] != nil {
+				both["repo"] = ""
+			}
+			guess["id"] = 7
+			var answers []func() []string
+			for _, args := range []map[string]any{{"id": 7, "profile": guess["profile"]}, guess, both} {
+				answers = append(answers, identicalCallsOf(t, s, 1, "forge_pr", args))
+			}
+			for _, r := range asManyQuestions(t, 3) {
+				decideOn(t, r, false)
+			}
+			for _, answer := range answers {
+				answer()
+			}
+		})
+	}
+}
+
+// Nor of a path that the operator's configuration names, which is put in the call before it is
+// judged.
+func TestAPathThatIsLeftOutAndOneThatIsNamedAreTwoQuestions(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	root := t.TempDir()
+	guard, err := pathguard.New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, verr := guard.Check("dir", root)
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	reg := registryOf(t, plugin.Plugin{Name: "demo", Summary: "demo", Capabilities: []plugin.Capability{{
+		ID: "demo.write", Summary: "writes", Safety: plugin.Write,
+		Inputs: []plugin.Field{{Name: "dir", Type: plugin.Path, Config: "dir", Help: "where"}},
+		Run:    func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "written"}, nil },
+	}}})
+	s := connectWith(t, reg, Options{Consent: true, ConsentWait: 20 * time.Second, Paths: guard,
+		Config: func(string) map[string]any { return map[string]any{"dir": at} }})
+	leftOut := identicalCallsOf(t, s, 1, "demo_write", nil)
+	named := identicalCallsOf(t, s, 1, "demo_write", map[string]any{"dir": at})
+	for _, r := range asManyQuestions(t, 2) {
+		decideOn(t, r, false)
+	}
+	leftOut()
+	named()
 }
 
 // Whether a connection of that name exists is the operator's to know: the question about it

@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -489,6 +490,10 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 				delete(values, f.Name)
 			}
 		}
+		// As the client gave them, before a path is put in here as it was judged, one that
+		// the operator's configuration names among them: what tells two calls apart to
+		// their client is what it sent (askConsent).
+		sent := maps.Clone(values)
 		// What the gates below judge: the values the call will run with, as
 		// far as they are known before the gate — the caller's over the
 		// operator's config over the declared defaults, laid by Resolve
@@ -684,7 +689,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			release = func() {}
 			again := &gateAgain{c: c, values: gated, by: by, opts: opts, credential: credentialName(ctx)}
 			asked = opts.runsWith(connections, reg, c, profileName, values, gated)
-			allowed, decided := askConsent(ctx, c, opts, values, asked, profileName, by.Pin, verr, rec, again)
+			allowed, decided := askConsent(ctx, c, opts, sent, asked, profileName, by.Pin, verr, rec, again)
 			if again.let {
 				release, covering = again.release, again.covering
 			}
