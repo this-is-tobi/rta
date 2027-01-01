@@ -1183,7 +1183,7 @@ func newPluginDevCommand(reg *registry.Registry, version string, opts *globalOpt
 			root.SetOut(cmd.OutOrStdout())
 			root.SetErr(cmd.ErrOrStderr())
 			done := runningNested(root, rest)
-			err = root.ExecuteContext(cmd.Context())
+			err = runLine(cmd.Context(), root)
 			done()
 			return renderNested(cmd.ErrOrStderr(), root, rest, err)
 		},

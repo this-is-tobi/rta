@@ -918,6 +918,11 @@ func unknownWord(cmd *cobra.Command, arg string, rest []string, topic bool) erro
 	if _, isPlugin := pluginWordHint(commandsOf(cmd), arg); isPlugin && !cmd.HasParent() {
 		names = nil
 	}
+	// Not a guess, so a subject asked of `help` is told as well: somebody who read of
+	// pg on a page asks for its help before they have it.
+	if hint, known := pluginWordHint(commandsOf(cmd), arg); topic && known && !cmd.HasParent() {
+		return &view.Error{Code: CodeUsage, Message: msg, Hint: hint}
+	}
 	if len(names) == 0 && (topic || len(guess.commands) > 0) {
 		return &view.Error{Code: CodeUsage, Message: msg, Hint: unknownHint(guess, arg, rest, topic)}
 	}

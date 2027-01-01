@@ -355,7 +355,8 @@ func oppositeFlagHint(cmd *cobra.Command, typed string) string {
 // it would otherwise have hidden. cobra parses a group's flags before it checks
 // what is typed after the group, so `rta allow pg --ttl 1h` answered `unknown
 // flag: --ttl` about a command that was never found: the flag was the symptom,
-// and the word before it the mistake. nil when there is no such word, and for a
+// and the word before it the mistake. `--help` hid it as well, behind the help of
+// the group (runLine). nil when there is no such word, and for a
 // group that takes a name (`rta lock claude --ttl 30m`), where the word is not a
 // mistake.
 func unknownBeforeFlag(cmd *cobra.Command) error {

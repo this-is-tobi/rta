@@ -83,7 +83,10 @@ func helpWidth() int {
 // helpFunc is the help function of the whole tree. It closes over the global
 // options because --no-color is a flag of the help being asked for.
 func helpFunc(opts *globalOpts) func(*cobra.Command, []string) {
-	return func(cmd *cobra.Command, _ []string) {
+	return func(cmd *cobra.Command, line []string) {
+		if refuseHelp(cmd, line) {
+			return
+		}
 		profile := colorprofile.Unknown
 		if opts.noColor {
 			profile = colorprofile.NoTTY
