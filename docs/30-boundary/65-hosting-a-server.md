@@ -48,6 +48,8 @@ All credentials together have 192 requests under way at most, each open stream b
 
 [TLS](../95-reference/10-glossary.md#acronyms) is not this process's job. Bind to a private address and put a reverse proxy, ingress or service mesh in front of it for termination. A bind that other machines can reach — `0.0.0.0`, `:8443`, an interface address — is announced at startup, because on that transport the token is the whole credential and it crosses the wire as it is.
 
+With the proxy on the same machine and rta on `127.0.0.1`, a request has to name this server: `localhost` or a loopback address, or the host of `--oidc-resource` or `--operators-url`, whatever the port. Any other `Host` is answered 403, the operator channel included, and the log names it. A page open in a browser on that machine can have its own name resolve to `127.0.0.1`, and the name is what tells it from your proxy. So a proxy can hand on the name clients asked for where one of those two flags says it, and has to send the address it connects to where neither does, which is what nginx does unless told otherwise.
+
 Every request's verified identity is recorded a third way, beside `--as` and the client's own self-report: `rta agent log` shows which credential actually authenticated each call — a token's label, an [OIDC](../95-reference/10-glossary.md#acronyms) subject — so more than one credential valid for an instance stays distinguishable instead of collapsing into one indistinguishable principal. A call that waits for an answer names its credential too, in `rta agent pending` and on the page and the question you answer.
 
 ## Probes and counters, on a second listener

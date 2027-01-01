@@ -116,8 +116,9 @@ const maxRequestBody = 4 << 20
 //
 // Bearer authentication wraps the whole protocol handler, and cross-origin
 // protection wraps that: a browser page cannot drive this endpoint against
-// its holder's wishes just because it can reach the address, and neither
-// check is optional or bypassable by a flag. Beside the wall there is only
+// its holder's wishes just because it can reach the address, nor by taking a
+// name that resolves to it (onlyItsHosts), and no check is optional or
+// bypassable by a flag. Beside the wall there is only
 // what RemoteOptions asks for by name, the operator channel and the resource
 // metadata — see ObserveListener there for why nothing else is.
 func Serve(ctx context.Context, server *sdk.Server, ln net.Listener, opts RemoteOptions) error {
@@ -133,7 +134,11 @@ func Serve(ctx context.Context, server *sdk.Server, ln net.Listener, opts Remote
 		grace = defaultShutdownGrace
 	}
 	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server },
-		&sdk.StreamableHTTPOptions{MaxRequestBodyBytes: maxRequestBody})
+		&sdk.StreamableHTTPOptions{
+			MaxRequestBodyBytes: maxRequestBody,
+			// onlyItsHosts is that check, for everything on this listener.
+			DisableLocalhostProtection: true,
+		})
 	verifier := slowFailures(opts.Verifier, newBackoff(bearerFree, bearerWindow, bearerStep, bearerMax))
 	wall := &auth.RequireBearerTokenOptions{
 		// Static tokens have no per-token expiry of their own — they are
@@ -165,6 +170,14 @@ func Serve(ctx context.Context, server *sdk.Server, ln net.Listener, opts Remote
 	// The deprecated StreamableHTTPOptions.CrossOriginProtection field is
 	// left unset on purpose; this is the SDK's own documented replacement.
 	protected := http.NewCrossOriginProtection().Handler(root)
+	var public []string
+	if opts.Resource != nil {
+		public = append(public, opts.Resource.url)
+	}
+	if channel, ok := opts.Operator.(operatorChannel); ok {
+		public = append(public, channel.url)
+	}
+	protected = onlyItsHosts(protected, opts.Stderr, public...)
 
 	httpServer := newHTTPServer(protected, conns, opts.Stderr)
 
