@@ -56,6 +56,23 @@ func (c *byHand) post(ctx context.Context, body string) (*http.Response, error) 
 	return authedClient(c.token).Do(req)
 }
 
+// said is what a request is answered, which has to come while other calls are under way.
+func (c *byHand) said(t *testing.T, body string) string {
+	t.Helper()
+	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	res, err := c.post(ctx, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	all, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(all)
+}
+
 func openingOf(revision string) string {
 	return fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":%q,"capabilities":{},`+
 		`"clientInfo":{"name":"by-hand","version":"0"}}}`, revision)

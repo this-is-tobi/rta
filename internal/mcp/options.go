@@ -50,6 +50,9 @@ type Options struct {
 	// pace holds a caller whose calls keep succeeding to a rate the record can
 	// keep up with — see pacer. Set by NewServer unless a test supplied one.
 	pace *pacer
+	// underway bounds what one caller has under way — see underway. Set by NewServer unless a
+	// test supplied one.
+	underway *underway
 	// ended remembers the grants this server has run calls on, to word a
 	// refusal for one that has run out — see endedGrants. Set by NewServer.
 	ended *endedGrants

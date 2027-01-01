@@ -92,6 +92,9 @@ func NewServer(reg *registry.Registry, version string, opts Options) *sdk.Server
 	if opts.pace == nil {
 		opts.pace = newPacer(openBurst, openRate, openQueue)
 	}
+	if opts.underway == nil {
+		opts.underway = newUnderway(mostUnderway, mostUnderwayBytes)
+	}
 	opts.ended = &endedGrants{}
 	opts.read = &lastRead{}
 	offered := opts.Offered(reg)
@@ -139,12 +142,13 @@ func NewServer(reg *registry.Registry, version string, opts Options) *sdk.Server
 		},
 	})
 
-	known := map[string]bool{}
+	known, ids := map[string]bool{}, map[string]string{}
 	for _, c := range offered {
 		server.AddTool(toolDef(c, opts), handler(c, opts, reg))
-		known[plugin.ToolName(c.ID)] = true
+		known[plugin.ToolName(c.ID)], ids[plugin.ToolName(c.ID)] = true, c.ID
 	}
-	server.AddReceivingMiddleware(meetCallers(meet), recordUnknownTools(known, opts), followProfiles(server, reg, opts, offered))
+	// The bound first: what is past it is refused before anything is done for it.
+	server.AddReceivingMiddleware(boundCalls(ids, opts), meetCallers(meet), recordUnknownTools(known, opts), followProfiles(server, reg, opts, offered))
 	return server
 }
 

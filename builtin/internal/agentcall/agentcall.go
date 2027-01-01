@@ -101,6 +101,8 @@ func RefusalWords(code string) string {
 		return "cancelled"
 	case "core.mcp.panic":
 		return "crashed"
+	case "core.mcp.underway":
+		return "too many under way"
 	case "core.mcp.refusals":
 		// One row for many calls, each refused for a reason of its own.
 		return "many at once"
