@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/this-is-tobi/rta/builtin/internal/agenttime"
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/pathguard"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -228,6 +229,8 @@ func runUsage(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	defer func() { _ = dir.Close() }()
 
+	ctx, stop := agenttime.Within(ctx, req, agentTime)
+	defer stop()
 	s := newScanner(dir, req.Int("depth"), req.Bool("apparent"))
 	items, readErr := dir.ReadDir()
 	if readErr != nil {
@@ -267,6 +270,11 @@ func runUsage(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		total += e.size
 		entries = append(entries, e)
+	}
+	if agenttime.Over(ctx) {
+		return nil, view.Errorf("fs.usage.timeout", "measuring %s takes longer than the %v one call spends on it", path, agentTime).
+			WithHint("name a directory below it, or set " + req.Surface().InputName("depth") + " to measure fewer levels").
+			WithInput("path")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, view.Errorf("fs.usage.cancelled", "scan of %s was interrupted", path)

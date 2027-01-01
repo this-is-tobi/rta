@@ -21,6 +21,7 @@ package fs
 import (
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/agenttime"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -48,6 +49,10 @@ func asksAccess(source plugin.ActionSource, section string) plugin.Action {
 // and at the pace a read of this machine gets, every five seconds, that is a
 // core kept busy to say what changes by the hour.
 const usageRefresh = 5 * time.Minute
+
+// agentTime is how long a hash or a scan that an agent asked for goes on. A variable so a
+// test can lower it.
+var agentTime = agenttime.Limit
 
 // Plugin returns the fs plugin declaration.
 func Plugin() plugin.Plugin {
