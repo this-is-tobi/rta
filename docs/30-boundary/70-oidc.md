@@ -57,7 +57,7 @@ The discovered document's own `issuer` field must equal what you passed. A trail
 
 **The issuer must be `https://`**, or `http://` for a loopback address only — discovery and the key set are fetched from wherever it points, so plain http anywhere else is refused: `--oidc-issuer %q must be https — plain http is only accepted for a loopback address`.
 
-**Signing keys are fetched lazily and re-fetched on an unknown `kid`.** There is no polling interval; the first fetch happens on the first token. A key rotation is picked up on the first token signed by the new key, so rotation needs no restart.
+**Signing keys are fetched lazily, and again once they are an hour old or a token names an unknown `kid`.** There is no polling: the first fetch happens on the first token, and each later one on the token that needs it. A key rotation is picked up on the first token signed by the new key, so rotation needs no restart. A key your provider withdraws, because it leaked, is refused within the hour, or from the first token after that on a server nobody was using. If the provider cannot be reached then, or takes more than 2 seconds to answer, rta goes on with the keys it has until they are a day old, and asks again every 5 minutes; after that it refuses every token until the provider answers. To have a withdrawn key refused at once, restart the server.
 
 **Accepted algorithms** are your provider's advertised `id_token_signing_alg_values_supported` intersected with RS256/384/512, ES256/384/512, PS256/384/512 and EdDSA. `none` and HMAC algorithms are not in that set, and the token's own `alg` header never widens it.
 

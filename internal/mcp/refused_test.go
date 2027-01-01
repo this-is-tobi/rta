@@ -20,8 +20,8 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// clock is a time that passes when a test says so.
-type clock struct {
+// handClock is a time that passes when a test says so.
+type handClock struct {
 	mu    sync.Mutex
 	at    time.Time
 	turns []turn
@@ -33,11 +33,11 @@ type turn struct {
 	ch chan time.Time
 }
 
-func newClock() *clock { return &clock{at: time.Unix(1000, 0)} }
+func newClock() *handClock { return &handClock{at: time.Unix(1000, 0)} }
 
-func (c *clock) now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.at }
+func (c *handClock) now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.at }
 
-func (c *clock) after(d time.Duration) <-chan time.Time {
+func (c *handClock) after(d time.Duration) <-chan time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	t := turn{c.at.Add(d), make(chan time.Time, 1)}
@@ -46,10 +46,10 @@ func (c *clock) after(d time.Duration) <-chan time.Time {
 	return t.ch
 }
 
-func (c *clock) waits() int { c.mu.Lock(); defer c.mu.Unlock(); return c.asked }
+func (c *handClock) waits() int { c.mu.Lock(); defer c.mu.Unlock(); return c.asked }
 
 // next passes the time until the next turn, and says how long that was.
-func (c *clock) next() time.Duration {
+func (c *handClock) next() time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	slices.SortFunc(c.turns, func(a, b turn) int { return a.at.Compare(b.at) })
@@ -65,19 +65,19 @@ func (c *clock) next() time.Duration {
 // then twice that, and four at most.
 type inLine struct {
 	*refusedRows
-	*clock
+	*handClock
 	mu       sync.Mutex
 	rows     []agentlog.Entry
 	answered atomic.Int64
 }
 
 func newInLine() *inLine {
-	l := &inLine{clock: newClock()}
+	l := &inLine{handClock: newClock()}
 	slow := newBackoff(2, time.Minute, time.Second, 4*time.Second)
-	slow.now = l.clock.now
+	slow.now = l.handClock.now
 	l.refusedRows = newRefusedRows(Options{refusals: slow}, nil, nil)
 	l.tools = map[string]bool{"kv.get": true, "kv.rm": true, "fs.read": false}
-	l.refusedRows.now, l.refusedRows.after = l.clock.now, l.clock.after
+	l.refusedRows.now, l.refusedRows.after = l.handClock.now, l.handClock.after
 	l.write = func(e agentlog.Entry) { l.mu.Lock(); defer l.mu.Unlock(); l.rows = append(l.rows, e) }
 	return l
 }
@@ -174,8 +174,8 @@ func TestTheRefusalsPastTheLineAreCountedWhileTheyGoOn(t *testing.T) {
 }
 
 func (l *inLine) turnsLeft() int {
-	l.clock.mu.Lock()
-	defer l.clock.mu.Unlock()
+	l.handClock.mu.Lock()
+	defer l.handClock.mu.Unlock()
 	return len(l.turns)
 }
 
