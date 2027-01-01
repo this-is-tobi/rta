@@ -54,6 +54,10 @@ servers:
     roots:
     - "/tmp/bob"
     - "/tmp/shared"
+    # After the arguments the chart writes itself, in the same list.
+    extraArgs:
+    - "--max-result"
+    - "32"
     auth:
       tokens:
         enabled: true
