@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/aicli"
+	"github.com/this-is-tobi/rta/internal/gitenv"
 )
 
 // Isolate points HOME, every XDG directory, RTA_CONFIG and RTA_DATA_DIR at an empty
@@ -46,8 +47,8 @@ import (
 // runs `git -C <temporary directory> commit` acts on that repository and not on its own:
 // the plugin distribution tests committed their fixtures into the branch being rebased,
 // and a `git init` among them flipped core.bare of the shared repository. The variables
-// that name a repository are dropped, so that a fixture is made in the directory the test
-// names.
+// that name a repository are dropped (gitenv.Elsewhere), so that a fixture is made in the
+// directory the test names.
 //
 // **So is the terminal they are run from.** rta draws its tables and trees in ASCII
 // under TERM=dumb, TERM=linux or a locale that is not UTF-8 (charset.ASCIIOnly), and a bare
@@ -65,7 +66,7 @@ func Isolate(dir string) error {
 	if err := pinGoToolchain(); err != nil {
 		return err
 	}
-	for _, name := range slices.Concat(gitRepositoryVariables, terminalVariables, agentCLIVariables()) {
+	for _, name := range slices.Concat(gitenv.Elsewhere, terminalVariables, agentCLIVariables()) {
 		if err := os.Unsetenv(name); err != nil {
 			return err
 		}
@@ -101,13 +102,6 @@ func turnGoTelemetryOff() {
 		return
 	}
 	_ = exec.CommandContext(context.Background(), goBin, "telemetry", "off").Run()
-}
-
-// gitRepositoryVariables are the variables that make git act on a repository other than
-// the one in the directory it is run in.
-var gitRepositoryVariables = []string{
-	"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX",
 }
 
 // terminalVariables are the variables rta reads to decide what the terminal can draw.

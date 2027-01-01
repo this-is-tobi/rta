@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/this-is-tobi/rta/internal/atomicfile"
+	"github.com/this-is-tobi/rta/internal/gitenv"
 	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/shutdown"
@@ -89,9 +90,26 @@ var gitHardening = []string{
 // gitHardening: append would write into gitHardening's own backing array the
 // moment it had spare capacity, and every later call would inherit whatever
 // the last one passed.
+//
+// The environment is the operator's, less what would have git act on another
+// repository or take another word than gitHardening's (gitenv.Elsewhere): a
+// git hook runs with GIT_DIR naming the project, and it goes before -C.
+//
+// GIT_CEILING_DIRECTORIES does the same for what is around the index. git
+// looks for a repository in the directory it is given and then in each one
+// above, so a directory placed among the indexes by hand, under a home that
+// is itself a repository, was answered for by the home, and updated it. git
+// stops below the directory named here, and looks in the index's own alone.
+// It passes over one that is not written from the root, and RTA_DATA_DIR may
+// be.
 func gitCommand(ctx context.Context, args ...string) *exec.Cmd {
-	return exec.CommandContext(ctx, gitBin,
+	cmd := exec.CommandContext(ctx, gitBin,
 		append(append([]string{}, gitHardening...), args...)...)
+	cmd.Env = gitenv.Without(os.Environ())
+	if around, err := filepath.Abs(indexesDir()); err == nil {
+		cmd.Env = append(cmd.Env, "GIT_CEILING_DIRECTORIES="+around)
+	}
+	return cmd
 }
 
 // gitHint renders the command rta actually ran, hardening included. A hint
@@ -670,9 +688,10 @@ func PreviewUpdateIndex(ctx context.Context, name string) *view.Error {
 
 // IndexPin is the ref an index was attached at with AddIndexAt, and "" for
 // one that follows its default branch. Read from the clone's own config,
-// where the attach recorded it.
+// where the attach recorded it, and --local for IndexOrigin's reason: the
+// same key in a ~/.gitconfig would pin every index there is.
 func IndexPin(ctx context.Context, ix Index) string {
-	out, err := gitCommand(ctx, "-C", ix.Dir, "config", "--get", "rta.pin").Output()
+	out, err := gitCommand(ctx, "-C", ix.Dir, "config", "--local", "--get", "rta.pin").Output()
 	if err != nil {
 		return ""
 	}
