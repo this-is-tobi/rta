@@ -31,6 +31,10 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == ConfineCommand {
 		ConfineMain(os.Args[2:])
 	}
+	// And the rta of the tests of what one shows of how it was started.
+	if os.Getenv(startedRole) != "" {
+		startedMain()
+	}
 	dir, err := os.MkdirTemp("", "rta-pluginhost-tests")
 	if err != nil {
 		panic(err)

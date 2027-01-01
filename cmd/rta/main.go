@@ -112,6 +112,10 @@ func main() {
 		pluginhost.ConfineMain(os.Args[2:])
 	}
 
+	// Before anything is started, and the filter of a plugin's environment rests on
+	// it: what rta was given is otherwise one system call away from every program.
+	pluginhost.BlankStartEnvironment()
+
 	// Before anything reads a secret into this address space. Confinement
 	// documented this in two places and it was implemented in none, which is
 	// the worst shape a security claim can have.

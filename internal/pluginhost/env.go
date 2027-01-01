@@ -2,6 +2,7 @@ package pluginhost
 
 import (
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -11,6 +12,10 @@ import (
 // RTA_* variable, every cloud credential the user exported into that shell, every
 // token their direnv put there. A plugin that never reads a file could exfiltrate
 // an AWS session by starting up.
+//
+// The filter is on what rta hands over. What rta itself was started with is a
+// second copy, which the kernel shows to every program of the same user, and
+// BlankStartEnvironment is what keeps the plugin from reading it there.
 //
 // This is an allowlist of *names*, and each one is here for a stated reason
 // rather than because it looked harmless:
@@ -64,31 +69,23 @@ var allowedEnv = []string{
 // list that goes stale.
 var allowedEnvPrefixes = []string{"LC_"}
 
+// handedOver reports whether a plugin is given the variable called name.
+func handedOver(name string) bool {
+	return slices.Contains(allowedEnv, name) || slices.ContainsFunc(allowedEnvPrefixes, func(p string) bool {
+		return strings.HasPrefix(name, p)
+	})
+}
+
 // childEnv builds the environment for a plugin process from the host's.
 //
 // It filters rather than constructing from scratch so that a variable present
 // in the host with an empty value crosses as empty rather than as absent —
 // those mean different things to a surprising number of programs.
 func childEnv(hostEnv []string) []string {
-	allowed := make(map[string]bool, len(allowedEnv))
-	for _, name := range allowedEnv {
-		allowed[name] = true
-	}
 	out := make([]string, 0, len(allowedEnv)+2)
 	for _, kv := range hostEnv {
-		name, _, ok := strings.Cut(kv, "=")
-		if !ok {
-			continue
-		}
-		if allowed[name] {
+		if name, _, ok := strings.Cut(kv, "="); ok && handedOver(name) {
 			out = append(out, kv)
-			continue
-		}
-		for _, p := range allowedEnvPrefixes {
-			if strings.HasPrefix(name, p) {
-				out = append(out, kv)
-				break
-			}
 		}
 	}
 	return out
