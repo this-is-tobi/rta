@@ -2,6 +2,11 @@ package app
 
 import (
 	"context"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -203,6 +208,73 @@ func TestTheLedgersOperatorRowsCollideWithNoCapability(t *testing.T) {
 		if synthetic[c.ID] {
 			t.Errorf("capability %q is registered, and the operator channel already writes ledger rows "+
 				"under that ID — rename one of them", c.ID)
+		}
+	}
+}
+
+// A plugin's input is read from RTA_<NAMESPACE>_<INPUT>, and rta reads variables of its
+// own that begin the same. What the operator says to rta with one of them is not for a
+// plugin that chose its names well, so each one in the code that an input could be read
+// from has a namespace that is taken or is refused.
+func TestNoInputIsReadFromAVariableOfTheHosts(t *testing.T) {
+	literal := regexp.MustCompile(`RTA_[A-Z]+(?:_[A-Z]+)+`)
+	found := map[string]bool{}
+	read := func(path string) {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(string(src)) {
+			code, _, _ := strings.Cut(line, "//")
+			for _, name := range literal.FindAllString(code, -1) {
+				found[name] = true
+			}
+		}
+	}
+	read(filepath.Join("..", "..", "docker-entrypoint.sh"))
+	for _, dir := range []string{"builtin", "cmd", "internal", "pkg"} {
+		err := filepath.WalkDir(filepath.Join("..", "..", dir), func(path string, d fs.DirEntry, err error) error {
+			switch {
+			case err != nil:
+				return err
+			case d.IsDir() && (d.Name() == "testdata" || d.Name() == "testenv"):
+				return filepath.SkipDir
+			case !d.IsDir() && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go"):
+				read(path)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !found["RTA_DATA_DIR"] || !found["RTA_KV_PASSPHRASE"] || !found["RTA_PLUGIN_ACCESS"] {
+		t.Fatalf("the search found only %v", slices.Sorted(maps.Keys(found)))
+	}
+
+	reg, err := all.Registry(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	builtIn := map[string]bool{}
+	for _, p := range reg.Plugins() {
+		builtIn[p.Name] = true
+	}
+	for name := range found {
+		words := strings.Split(strings.ToLower(strings.TrimPrefix(name, "RTA_")), "_")
+		for cut := 1; cut < len(words); cut++ {
+			ns, input := strings.Join(words[:cut], "-"), strings.Join(words[cut:], "-")
+			if builtIn[ns] || plugin.LocalEnvVar(ns+".show", input) != name {
+				continue
+			}
+			p := plugin.Plugin{Name: ns, Summary: ns, Capabilities: []plugin.Capability{{
+				ID: ns + ".show", Summary: "show it", Safety: plugin.Read,
+				Inputs: []plugin.Field{{Name: input, Type: plugin.String, Help: "one", Local: true, EnvFallback: true}},
+				Run:    func(context.Context, plugin.Request) (view.View, error) { return nil, nil },
+			}}}
+			if p.Validate() == nil {
+				t.Errorf("the input %q of a plugin called %q is read from $%s, which is rta's own", input, ns, name)
+			}
 		}
 	}
 }

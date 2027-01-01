@@ -2,6 +2,8 @@ package plugin
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -108,10 +110,66 @@ func TestLocalEnvVarNaming(t *testing.T) {
 		{"kv.get", "passphrase", "RTA_KV_PASSPHRASE"}, // the name kv already uses
 		{"kv.get", "identity", "RTA_KV_IDENTITY"},
 		{"pg.table.list", "ssl-mode", "RTA_PG_SSL_MODE"},
+		{"vault.status", "secret-id", "RTA_VAULT_SECRET_ID"},
+		{"vault-secret.list", "id", "RTA_VAULT__SECRET_ID"},
 	} {
 		if got := LocalEnvVar(tc.capID, tc.input); got != tc.want {
 			t.Errorf("LocalEnvVar(%q, %q) = %q, want %q", tc.capID, tc.input, got, tc.want)
 		}
+	}
+}
+
+// Two plugins never read one variable, and none reads the one of a profile's
+// connection: over every name a plugin, an input and a profile may have, as long as
+// five characters can show where one ends.
+func TestAVariableBelongsToOneInputOfOnePlugin(t *testing.T) {
+	var names, profiles []string
+	longest := []string{""}
+	for range 5 {
+		var longer []string
+		for _, n := range longest {
+			for _, c := range "a1-_" {
+				longer = append(longer, n+string(c))
+			}
+		}
+		for _, n := range longer {
+			if nameRe.MatchString(n) != fieldRe.MatchString(n) {
+				t.Fatalf("%q is a name of a plugin or of an input, and not of both", n)
+			}
+			if nameRe.MatchString(n) {
+				names = append(names, n)
+			}
+			// What internal/config holds a profile to.
+			if strings.Trim(n, "a1-") == "" && n[0] != '-' {
+				profiles = append(profiles, n)
+			}
+		}
+		longest = longer
+	}
+	plugins := slices.Clone(names)
+	for _, n := range names {
+		plugins = append(plugins, "profile-"+n)
+	}
+
+	of := map[string]string{}
+	for _, ns := range plugins {
+		for _, input := range names {
+			name, whose := LocalEnvVar(ns+".show", input), ns+" "+input
+			if other, taken := of[name]; taken {
+				t.Fatalf("$%s is read for %q and for %q", name, other, whose)
+			}
+			of[name] = whose
+		}
+	}
+	for _, p := range profiles {
+		for _, input := range names {
+			if other, taken := of[ProfileEnvVar(p, input)]; taken {
+				t.Fatalf("$%s is the %q of the profile %q, and is read for %q", ProfileEnvVar(p, input), input, p, other)
+			}
+		}
+	}
+	if len(of) < 20000 || len(profiles) < 200 {
+		t.Errorf("only %d variables of plugins and %d profiles were held against one another", len(of), len(profiles))
 	}
 }
 

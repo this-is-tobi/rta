@@ -547,6 +547,10 @@ func (c Capability) validate(ns string) error {
 				"EnvFallback only changes how a Local field resolves, and a non-Local field is already "+
 				"reachable from a caller directly", c.ID, f.Name)
 		}
+		if name := LocalEnvVar(c.ID, f.Name); f.EnvFallback && slices.Contains(ownVariables, name) {
+			return fmt.Errorf("capability %q: input %q would be read from $%s, which tells rta itself something; "+
+				"name the input otherwise", c.ID, f.Name, name)
+		}
 		// Live is the deliberate-press completion channel (Field.Live), and
 		// these rules keep it coherent: it marks a Suggest, so one must
 		// exist; a closed set is already the whole answer (Options wins over
@@ -1291,6 +1295,12 @@ var reservedNamespaces = map[string]string{
 		"write where a connection goes and which stored entry fills its credential",
 	"use": "selects which configured connection this machine's commands run against",
 }
+
+// ownVariables are the variables the host and its container's entrypoint read for
+// themselves and whose names an input could be given too (LocalEnvVar), for want of a
+// command of rta's that holds the namespace. What the operator says to rta with one is
+// not said to a plugin. TestNoInputIsReadFromAVariableOfTheHosts finds one that is missing.
+var ownVariables = []string{"RTA_ALLOW_PLUGINS", "RTA_DATA_DIR", "RTA_SYSTEM_DIR"}
 
 // ReservedNamespaces lists the names rta's own commands hold, sorted. Exported
 // for the same reason as ReservedInputs: the command tree lives in
