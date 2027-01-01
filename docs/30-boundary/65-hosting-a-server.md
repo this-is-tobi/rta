@@ -28,6 +28,22 @@ A rejected token is answered slower from the same address after five failures in
 
 A credential holds at most 16 sessions open at once, and opening one more closes its oldest. A session costs memory until its client ends it, and opening one is a single request, so 5000 of them on one valid token held memory that nothing gave back. One credential's sessions are never closed for another's. A client whose session was closed is answered 404, and opens a new one as the protocol asks.
 
+**What somebody with no credential can take up is bounded.** Anybody who reaches the address can open a connection, and what it sends is held until the request is whole:
+
+| Limit | `--http` | `--observe` |
+| ----- | -------- | ----------- |
+| connections open at once | 256 | 64 |
+| headers of a request | 32 KiB, which a token that lists hundreds of groups still fits | 32 KiB |
+| a call to [the operator channel](./66-operators.md), read before its signature is checked | 64 KiB | — |
+| headers to arrive | 10 seconds | 10 seconds |
+| a whole request to arrive | 30 seconds | 30 seconds |
+| an answer to be read | 30 seconds until the token is accepted, and then for as long as the stream lasts | 30 seconds |
+| a connection with nothing on it | 120 seconds | 120 seconds |
+
+Past the last connection there is room for, one is closed and the new one is let in, so neither strangers nor a client that keeps the listener full keep you out. The one closed is the oldest that nobody ever signed in on, from the address that holds the most of them (an IPv6 address counts as its /64 network). Where those are 64 or fewer, 16 on `--observe`, it is an idle one that somebody signed in on, of the credential that has the most of those, and the one that has been idle the longest. A connection that is answering somebody who signed in is never the one. What these limits do not stop is a flood that comes from the address you come from, behind one proxy say, or from hundreds of them: as many new connections as there are places for strangers, in the time yours takes to sign in, close it too, and that is for the proxy or the firewall in front.
+
+All credentials together have 192 requests under way at most, each open stream being one, so an operator can always connect to lock one. One credential has as many as it leaves for the others, 64 at most: two that take all they can have 64 each, a third 32 and a fourth 16. It is answered 429 past that, and 503 where all 192 are taken: wait for an answer, or end a session, and send it again.
+
 `--http` refuses to start with neither configured. `--consent` over `--http` additionally requires `--operators` — a parked call waits for a person, enrolled operators answering over [the operator channel](./66-operators.md) are the only people positioned to be that person, and a control nobody can exercise must not be allowed to pretend it works.
 
 [TLS](../95-reference/10-glossary.md#acronyms) is not this process's job. Bind to a private address and put a reverse proxy, ingress or service mesh in front of it for termination. A bind that other machines can reach — `0.0.0.0`, `:8443`, an interface address — is announced at startup, because on that transport the token is the whole credential and it crosses the wire as it is.

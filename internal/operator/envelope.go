@@ -19,6 +19,14 @@ import (
 // the envelope's framing cannot be replayed against an older reader.
 const signContext = "rta.operator.v1\x00"
 
+// MaxEnvelope is the longest envelope a server reads and a client sends. It is
+// read before the signature in it is checked, from whoever reaches the address,
+// so it is what a stranger may have the server hold. The longest a call has use
+// for is a grant on its way to be issued: a few names and digests, a note
+// somebody typed, and the one record it is for, which at its longest is a path,
+// 4 KiB or six times that once every byte of it is escaped.
+const MaxEnvelope = 64 << 10
+
 // Envelope is one signed operator request: who claims to be asking, the
 // server-issued nonce that makes it single-use, the verb, and the verb's
 // payload as the exact bytes the signature covers. Payload is a RawMessage

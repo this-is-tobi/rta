@@ -103,7 +103,8 @@ func NewObserveHandler(cfg ObserveConfig) http.Handler {
 	mux.HandleFunc("GET /healthz", ready)
 
 	if cfg.Metrics != nil && cfg.Verifier != nil {
-		metrics := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		metrics := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer keepConn(r.Context(), credentialOf(r))()
 			body, err := cfg.Metrics()
 			if err != nil {
 				http.Error(w, "the record could not be read", http.StatusInternalServerError)

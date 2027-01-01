@@ -145,7 +145,8 @@ func Serve(ctx context.Context, server *sdk.Server, ln net.Listener, opts Remote
 	if opts.Resource != nil {
 		wall.ResourceMetadataURL = opts.Resource.metadataURL
 	}
-	authed := auth.RequireBearerToken(verifier, wall)(limitSessions(server, handler))
+	conns := limitConns(ln, maxConns)
+	authed := auth.RequireBearerToken(verifier, wall)(conns.serve(limitSessions(server, handler)))
 	root := authed
 	if opts.Operator != nil || opts.Resource != nil {
 		mux := http.NewServeMux()
@@ -164,38 +165,20 @@ func Serve(ctx context.Context, server *sdk.Server, ln net.Listener, opts Remote
 	// left unset on purpose; this is the SDK's own documented replacement.
 	protected := http.NewCrossOriginProtection().Handler(root)
 
-	httpServer := &http.Server{
-		Handler:           protected,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		IdleTimeout:       120 * time.Second,
-		// WriteTimeout is deliberately unset. The streamable transport can
-		// hold a response open for a long tool call or a subscribed stream,
-		// and a fixed write deadline would cut that off mid-flight whether
-		// or not anything is wrong — IdleTimeout already bounds a connection
-		// that stops making progress.
-		ErrorLog: errorLog(opts.Stderr),
-	}
+	httpServer := newHTTPServer(protected, conns, opts.Stderr)
 
-	// The observation listener's own timeouts are ordinary, unlike the MCP
-	// one's: nothing here streams, so a write deadline is a straightforward
-	// guard rather than something that would cut a long tool call in half.
+	// A limit of its own, so that whoever fills one listener does not fill the
+	// other: a probe that got no answer has the pod restarted.
 	var observeServer *http.Server
 	if opts.ObserveListener != nil && opts.ObserveHandler != nil {
-		observeServer = &http.Server{
-			Handler:           opts.ObserveHandler,
-			ReadHeaderTimeout: 10 * time.Second,
-			ReadTimeout:       30 * time.Second,
-			WriteTimeout:      30 * time.Second,
-			IdleTimeout:       120 * time.Second,
-			ErrorLog:          errorLog(opts.Stderr),
-		}
+		observed := limitConns(opts.ObserveListener, maxObserveConns)
+		observeServer = newHTTPServer(opts.ObserveHandler, observed, opts.Stderr)
 		go func() {
 			// Reported, never fatal. A dead observation listener is a pod that
 			// stops answering probes and gets restarted on its own schedule —
 			// which is the orchestrator's decision to make. Taking the MCP
 			// server down here would turn a monitoring fault into an outage.
-			if err := observeServer.Serve(opts.ObserveListener); err != nil &&
+			if err := observeServer.Serve(observed); err != nil &&
 				!errors.Is(err, http.ErrServerClosed) && opts.Stderr != nil {
 				fmt.Fprintf(opts.Stderr, "rta: observation listener stopped: %v\n", err)
 			}
@@ -203,7 +186,7 @@ func Serve(ctx context.Context, server *sdk.Server, ln net.Listener, opts Remote
 	}
 
 	errCh := make(chan error, 1)
-	go func() { errCh <- httpServer.Serve(ln) }()
+	go func() { errCh <- httpServer.Serve(conns) }()
 
 	if observeServer != nil {
 		defer func() {
