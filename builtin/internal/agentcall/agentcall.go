@@ -91,6 +91,8 @@ func RefusalWords(code string) string {
 		return "no grant"
 	case "core.grant.rate":
 		return "grant paced out"
+	case "core.grant.withdrawn":
+		return "grant ended before it ran"
 	case "core.mcp.badargs":
 		return "bad argument"
 	case "core.mcp.unknown":

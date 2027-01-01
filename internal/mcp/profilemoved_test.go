@@ -74,7 +74,7 @@ func TestAnApprovalIsForTheConnectionItWasAskedAbout(t *testing.T) {
 }
 
 // A profile left as it was is not a moved one: the approved call runs, once,
-// and reads the file once before it parks and once after the answer.
+// and reads the file once before it parks, once after the answer and once as it starts.
 func TestAnApprovalForAnUnchangedConnectionRuns(t *testing.T) {
 	var reads atomic.Int32
 	f := newProfileFixture(t, twoProfiles, func(o *Options) {
@@ -95,17 +95,18 @@ func TestAnApprovalForAnUnchangedConnectionRuns(t *testing.T) {
 	if *f.sawHost != "staging.internal" {
 		t.Errorf("host = %q, want staging's", *f.sawHost)
 	}
-	if n := reads.Load(); n != 2 {
-		t.Errorf("the call read the config %d times, want 2: once before it parked and once after the answer", n)
+	if n := reads.Load(); n != 3 {
+		t.Errorf("the call read the config %d times, want 3: before it parked, after the answer and as it started", n)
 	}
 }
 
 // The gate's pin and the connection the call is filled from were two reads of
 // the file, so an edit landing between them — an agent with a shell flipping
 // a host in a loop is enough — let a grant pinned to staging's connection run
-// a call on whatever staging named a moment later. One read per call means
-// whichever moment the edit lands at, the call either runs on the connection
-// its pin was judged against or is refused for the mismatch.
+// a call on whatever staging named a moment later. One read per call decides and
+// fills, and the one as it starts only compares, so whichever moment the edit
+// lands at, the call either runs on the connection its pin was judged against or
+// is refused for the mismatch.
 func TestAGrantedCallRunsOnTheConnectionItsPinWasJudgedAgainst(t *testing.T) {
 	moved, err := config.Parse([]byte(stagingMoved))
 	if err != nil {
@@ -140,10 +141,10 @@ func TestAGrantedCallRunsOnTheConnectionItsPinWasJudgedAgainst(t *testing.T) {
 		case "staging.internal":
 			ran++
 		case "":
-			assertCode(t, res, "core.grant.required")
+			assertCode(t, res, []string{"core.grant.required", "core.profile.moved"}[at])
 		}
-		if n := reads.Load(); n != 1 {
-			t.Errorf("with the edit after read %d, the call read the config %d times, want 1", at, n)
+		if n := reads.Load(); n != 1+min(at, 1) {
+			t.Errorf("with the edit after read %d, the call read the config %d times", at, n)
 		}
 	}
 	if ran == 0 {
