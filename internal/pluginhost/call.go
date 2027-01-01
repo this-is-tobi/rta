@@ -3,6 +3,7 @@ package pluginhost
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -159,6 +160,27 @@ func notText(inputs []plugin.Field, req plugin.Request) *view.Error {
 				WithHint("encode it before it is given, " + req.Surface().CapabilityName("codec.b64") + " for one").
 				WithInput(f.Name)
 		}
+	}
+	return nil
+}
+
+// ownConnection refuses a file that is descriptor 3 of whoever opens it. In a plugin that is
+// its connection to rta (frames.Pair), where a read waits for the rta that waits for the
+// plugin. ksh writes the first <(command) of a line as that one.
+func ownConnection(inputs []plugin.Field, req plugin.Request) *view.Error {
+	values := req.Values()
+	for _, f := range inputs {
+		named, _ := values[f.Name].(string)
+		if f.Type != plugin.Path || named == "" {
+			continue
+		}
+		if path := filepath.Clean(named); path != "/dev/fd/3" && path != "/proc/self/fd/3" {
+			continue
+		}
+		return view.Errorf("core.input.descriptor", "%s names %s, which in a plugin is its own connection to rta",
+			req.Surface().FieldName(f), named).
+			WithHint("hand it over as another one, `/dev/fd/4` with `4<file` at the end of the line, or name a file").
+			WithInput(f.Name)
 	}
 	return nil
 }
