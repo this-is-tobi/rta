@@ -430,10 +430,17 @@ func TestValidateFailures(t *testing.T) {
 				{Name: "target", Type: String, Config: strings.Repeat("a", maxIdentifier+1)},
 			}
 		}, "characters, want at most"},
-		// Unlike capability count (see text.go's own comment on why that is
-		// deliberately not bounded here), one capability's own input list
-		// and one field's own enum have no downstream mechanism that
-		// absorbs an unbounded count the way many capabilities does.
+		// A plugin's own list is bounded against a declaration built to be large.
+		// One capability's input list and one field's enum are held far closer:
+		// nothing downstream absorbs their count, as the MCP bridge does a plugin
+		// of many capabilities.
+		{"too many capabilities", func(p *Plugin) {
+			for i := len(p.Capabilities); i <= MaxCapabilities; i++ {
+				c := p.Capabilities[0]
+				c.ID = fmt.Sprintf("%s.c%d", p.Name, i)
+				p.Capabilities = append(p.Capabilities, c)
+			}
+		}, "declares 1001 capabilities"},
 		{"too many inputs", func(p *Plugin) {
 			inputs := make([]Field, maxInputs+1)
 			for i := range inputs {

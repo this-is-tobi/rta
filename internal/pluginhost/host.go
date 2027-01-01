@@ -727,6 +727,9 @@ func (c *Client) declaration(ctx context.Context, within time.Duration) (*rtav1.
 // exactly the same decode, attach and validate — the alternative being two paths
 // that agree until one of them is changed.
 func (c *Client) adopt(raw *rtav1.Plugin) error {
+	if err := counted(raw); err != nil {
+		return fmt.Errorf("plugin %s %w", c.Identity.Path, err)
+	}
 	decl, unknown := wire.PluginFromProto(raw)
 
 	caps := raw.GetCapabilities()

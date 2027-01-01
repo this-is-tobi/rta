@@ -57,11 +57,18 @@ var (
 // on a declaration built to be pathological rather than typed by hand.
 const maxIdentifier = 64
 
+// MaxCapabilities bounds how many capabilities a plugin declares. It is no
+// judgement on a large one: the largest in use has under thirty, and what many
+// of them cost a model is answered downstream, in the MCP bridge (text.go). It
+// is there because the host reads a declaration before anybody has decided to
+// trust it, and an empty capability is two bytes of one. Exported for the host,
+// which counts before it decodes.
+const MaxCapabilities = 1000
+
 // maxInputs and maxOptions bound one capability's own input list and one
-// field's own enum, unlike the deliberate absence of a cap on how many
-// capabilities a plugin may declare (see text.go's own comment on that: the
-// fix for volume there is downstream, in the MCP bridge). Neither of those
-// has the same escape hatch. A single tool's own JSON Schema is one object,
+// field's own enum, and far closer than MaxCapabilities does a plugin's. What
+// many capabilities cost is answered downstream, and neither of these has the
+// same escape hatch. A single tool's own JSON Schema is one object,
 // not a list the bridge can reorder or paginate across, so a capability
 // with thousands of inputs or a field with thousands of options has no
 // place downstream to absorb the cost the way many capabilities does.
@@ -88,10 +95,11 @@ const maxTitle = 24
 // built to be large.
 const maxRenamed = 256
 
-// maxPrograms bounds Plugin.Runs. The plugins that shell out run one to
+// MaxPrograms bounds Plugin.Runs. The plugins that shell out run one to
 // three programs; a declaration listing more is describing a toolbox, not
-// what it needs, and every surface prints the list whole.
-const maxPrograms = 16
+// what it needs, and every surface prints the list whole. Exported for the same
+// reason as MaxCapabilities.
+const MaxPrograms = 16
 
 // FieldTypes returns every type an input may declare, in the order the
 // rejection message lists them.
@@ -145,6 +153,9 @@ func (p Plugin) Validate() error {
 	if len(p.Capabilities) == 0 {
 		return fmt.Errorf("plugin %q declares no capabilities", p.Name)
 	}
+	if len(p.Capabilities) > MaxCapabilities {
+		return fmt.Errorf("plugin %q declares %d capabilities, want at most %d", p.Name, len(p.Capabilities), MaxCapabilities)
+	}
 	// Name is already constrained to [a-z0-9-] by nameRe; the prose is not.
 	if err := checkLine(fmt.Sprintf("plugin %q summary", p.Name), p.Summary, maxSummary); err != nil {
 		return err
@@ -176,8 +187,8 @@ func (p Plugin) Validate() error {
 	// Runs is printed as a sentence on every surface that reads it, so each
 	// entry is held to what that sentence claims: a name $PATH can find, said
 	// once, and a setting the operator alone controls.
-	if len(p.Runs) > maxPrograms {
-		return fmt.Errorf("plugin %q: runs %d programs, want at most %d", p.Name, len(p.Runs), maxPrograms)
+	if len(p.Runs) > MaxPrograms {
+		return fmt.Errorf("plugin %q: runs %d programs, want at most %d", p.Name, len(p.Runs), MaxPrograms)
 	}
 	ran := map[string]bool{}
 	for _, r := range p.Runs {

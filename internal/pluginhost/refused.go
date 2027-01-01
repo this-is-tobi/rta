@@ -8,7 +8,27 @@ import (
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
+	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
 )
+
+// counted refuses a declaration that lists more than a plugin may, by its length and
+// before anything of it is decoded.
+//
+// Validation says the same later and too late: a declaration of half a megabyte holds a
+// quarter of a million empty capabilities, each becomes one of hundreds of bytes with
+// handlers of its own, and what is read across two lists costs their product. Nobody has
+// approved the plugin yet, and neither its time limit nor a ^C reaches what rta does
+// with an answer it has. Under these two nothing else that a declaration repeats is read
+// more than a bounded number of times, whatever its length.
+func counted(raw *rtav1.Plugin) error {
+	if n := len(raw.GetCapabilities()); n > plugin.MaxCapabilities {
+		return fmt.Errorf("declares %d capabilities, and rta takes at most %d", n, plugin.MaxCapabilities)
+	}
+	if n := len(raw.GetRuns()); n > plugin.MaxPrograms {
+		return fmt.Errorf("declares %d programs it runs, and rta takes at most %d", n, plugin.MaxPrograms)
+	}
+	return nil
+}
 
 // split is a declaration as this rta can use it, and the capabilities of it
 // that this rta will not run: those unknown names something of, by ID
@@ -45,11 +65,16 @@ func split(decl plugin.Plugin, unknown map[string][]string) (plugin.Plugin, []re
 		})
 	}
 	decl.Capabilities = kept
+	// No setting is the one every plugin has: a program nothing renames.
+	settings := map[string]bool{"": true}
+	for _, c := range kept {
+		for _, f := range c.Inputs {
+			settings[f.Config] = true
+		}
+	}
 	var runs, refusedRuns []plugin.Program
 	for _, r := range decl.Runs {
-		if r.Setting == "" || slices.ContainsFunc(kept, func(c plugin.Capability) bool {
-			return slices.ContainsFunc(c.Inputs, func(f plugin.Field) bool { return f.Config == r.Setting })
-		}) {
+		if settings[r.Setting] {
 			runs = append(runs, r)
 		} else {
 			refusedRuns = append(refusedRuns, r)

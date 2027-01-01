@@ -47,6 +47,7 @@ rta asks, and you answer with the same number and with the kind of the request p
 |---|---|
 | The first answer, from the start of the process | 5 seconds |
 | `DescribeResponse` | 512 KiB |
+| Capabilities in it, and programs | 1000, and 16 |
 | `PrefillResponse`, `SuggestResponse` | 16 MiB |
 | `CallResponse` to an agent | 8 MiB, or what the operator said with `rta mcp serve --max-result` |
 | `CallResponse` to a person | 2 GiB |
@@ -54,7 +55,7 @@ rta asks, and you answer with the same number and with the kind of the request p
 | A request, which carries what somebody piped in | 68 MiB |
 | Calls you were told to stop and have not answered | 1000 |
 
-An answer over its limit fails that call and says how large it was. An answer to a call nobody made, a second answer to one, one of the wrong kind, or an open descriptor sent beside the bytes ends the connection and the process with it, since nothing after it can be trusted to be what it says. So does the last limit of the table. The next call starts a new process.
+An answer over its limit fails that call and says how large it was, or how many it lists. An answer to a call nobody made, a second answer to one, one of the wrong kind, or an open descriptor sent beside the bytes ends the connection and the process with it, since nothing after it can be trusted to be what it says. So does the last limit of the table. The next call starts a new process.
 
 ## What to declare
 
