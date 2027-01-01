@@ -534,7 +534,7 @@ func promisors(files []scopedConfig, own *gitconfig.Config) []string {
 	slices.Sort(remotes)
 	remotes = slices.Compact(remotes)
 	for i, name := range remotes {
-		if remotes[i] = maskURLCredentials(name); name == "" {
+		if remotes[i] = maskCredentials(name); name == "" {
 			remotes[i] = `""`
 		}
 	}

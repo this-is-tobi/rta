@@ -122,14 +122,14 @@ func Counted(name string) bool {
 // Param reports whether a URL query parameter named name carries a
 // credential: one named as such a header is (`?api_key=…`,
 // `?access_token=…`), or a word too short to look for inside other names:
-// `sig`, the signature of a shared-access URL, `pwd` and `jwt`, and what a
-// password's field is called by itself, `pass` for one.
+// `sig`, the signature of a shared-access URL, `pwd`, `jwt` and `pat`, and what
+// a password's field is called by itself, `pass` for one.
 func Param(name string) bool {
 	folded := fold(name)
 	return slices.Contains(shortParams, folded) || slices.Contains(shortFields, folded) || Header(name)
 }
 
-var shortParams = []string{"sig", "pwd", "jwt"}
+var shortParams = []string{"sig", "pwd", "jwt", "pat"}
 
 // placeSuffixes end a variable's name that holds where a credential is kept, how
 // it is given, how long one lasts, what it is for, or who someone is, and not a

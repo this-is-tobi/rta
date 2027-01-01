@@ -712,7 +712,7 @@ func TestAHasconfigConditionInTheRepositoryMatchesItsOwnRemotesOverMCP(t *testin
 		}
 		// The pattern itself is a row of git.config's, its credential masked.
 		got := strings.ReplaceAll(answersOf(t, mcpReq(t, dir, dir)), c.pattern, "<pattern>")
-		got = strings.ReplaceAll(got, maskURLCredentials(c.pattern), "<pattern>")
+		got = strings.ReplaceAll(got, maskAddress(c.pattern), "<pattern>")
 		if unmatched == "" {
 			unmatched = got
 			if row := rowFor(t, table(t, runHooks, mcpReq(t, dir, dir)), "Name", "pre-commit"); row[2] != "team-hooks/pre-commit" {

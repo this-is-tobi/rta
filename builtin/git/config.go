@@ -690,12 +690,12 @@ func addCommandKey(cfg *configSource, key, value string, none bool) error {
 	first, last := strings.IndexByte(key, '.'), strings.LastIndexByte(key, '.')
 	switch {
 	case last <= 0:
-		return fmt.Errorf("%q has no section", maskURLCredentials(key))
+		return fmt.Errorf("%q has no section", maskCredentials(key))
 	case last == len(key)-1:
-		return fmt.Errorf("%q has no name after its section", maskURLCredentials(key))
+		return fmt.Errorf("%q has no name after its section", maskCredentials(key))
 	case first > 0 && !keyWord(key[:first]) || !keyWord(key[last+1:]) || !isLetter(key[last+1]) ||
 		strings.IndexByte(key[first:last], '\n') >= 0:
-		return fmt.Errorf("%q is not a key git reads", maskURLCredentials(key))
+		return fmt.Errorf("%q is not a key git reads", maskCredentials(key))
 	}
 	line := configLine{section: key[:first], name: key[last+1:], value: value, none: none}
 	if first != last {
@@ -897,7 +897,7 @@ func addConfigRows(t *view.Table, scope, origin string, cfg *gitconfig.Config) {
 				// credential hides: `url.https://tok@host/.insteadOf` carries
 				// it in the *name*, not the value.
 				key := s.Name + "." + sub.Name + "." + o.Key
-				t.Rows = append(t.Rows, []string{scope, maskURLCredentials(key), maskConfigValue(key, o.Value), origin})
+				t.Rows = append(t.Rows, []string{scope, maskKey(key), maskConfigValue(key, o.Value), origin})
 			}
 		}
 	}
@@ -969,54 +969,22 @@ func maskConfigValue(key, value string) string {
 	if secretKey(key) {
 		return view.Mask
 	}
-	return maskURLCredentials(value)
+	name := strings.ToLower(key[strings.LastIndexByte(key, '.')+1:])
+	switch public, is := strings.CutPrefix(value, publicKey); {
+	case is:
+		return publicKey + maskCredentials(public)
+	case name == "username" && isToken(value):
+		return view.Mask
+	case slices.Contains(addressKeys, name):
+		return maskAddress(value)
+	}
+	return maskCredentials(value)
 }
 
-// maskURLCredentials replaces the password in any URL carrying userinfo.
-//
-// **This is the syntactically certain half.** `scheme://user:secret@host` has
-// exactly one reading, so masking it needs no guess about what a key means —
-// and it is the shape git's own documented credential patterns take, in
-// `url.<base>.insteadOf` (where it lives in the key) and in remote URLs
-// (where it lives in the value).
-//
-// The username survives: it is identity rather than secret, it is what makes
-// the row worth reading at all, and GitLab's own pattern puts the constant
-// "oauth2" there.
-func maskURLCredentials(s string) string {
-	out := s
-	for _, m := range urlUserinfo.FindAllStringSubmatch(s, -1) {
-		out = strings.Replace(out, m[0], m[1]+m[2]+":"+view.Mask+"@", 1)
-	}
-	// A second, independent pass for the colon-free spelling: GitHub's own
-	// documented form for a PAT in a remote URL is `https://<token>@host/...`
-	// — no colon, so urlUserinfo's pattern never matches it, and the token
-	// reached an MCP agent in the clear. There is no way to tell that spelling
-	// apart from an ordinary bare username from the string alone, so — the
-	// same trade textclean.Userinfo takes for a proxy URL — the whole userinfo
-	// is masked rather than guessed at: `https://alice@github.com/...` shows
-	// a masked username too. Runs after urlUserinfo on purpose, over its
-	// output: anything that pass already replaced now carries the colon this
-	// pattern requires to be absent, so it is not masked a second time.
-	for _, m := range urlBareUserinfo.FindAllStringSubmatch(out, -1) {
-		out = strings.Replace(out, m[0], m[1]+view.Mask+"@", 1)
-	}
-	return out
-}
+// addressKeys are the names of the keys whose value is the address of a repository, or what
+// one begins with.
+var addressKeys = []string{"url", "pushurl", "insteadof", "pushinsteadof"}
 
-// urlUserinfo matches scheme://user:password@ — the password group is what
-// gets replaced. Deliberately requires the colon: `ssh://git@host` names a
-// user and no secret, and masking it would hide something that is not one.
-var urlUserinfo = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^/:@\s]+):[^@/\s]+@`)
-
-// urlBareUserinfo matches http(s)://user@ with no colon at all — GitHub's
-// PAT-as-username spelling, and an ordinary bare username the same shape.
-// Restricted to http(s), unlike urlUserinfo above: ssh://git@host names the
-// conventional SSH user and no secret, and the SCP-like git@host:path form
-// has no "://" for this pattern to anchor on in the first place — both are
-// left alone, same as urlUserinfo already leaves them. In any case, as
-// urlUserinfo's scheme already was: a scheme is case-insensitive, git
-// matches a credential.<url> key so, and an HTTPS:// remote works on a
-// case-insensitive disk, so the lowercase-only pattern printed the token of
-// every other spelling whole.
-var urlBareUserinfo = regexp.MustCompile(`(?i)(https?://)([^/:@\s]+)@`)
+// publicKey opens a public key written into user.signingKey itself. To whatever reads a
+// header's name it is one named for a key.
+const publicKey = "key::"

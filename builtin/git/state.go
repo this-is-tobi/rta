@@ -343,6 +343,9 @@ func (u upstream) configured() bool { return u.remote != "" && u.merge != "" }
 // main` sets it, and the branch then tracks the ref it merges here, named as
 // that ref's own short name: git counts feature against main. This looked for
 // a remote named "." and said "./main" was gone.
+//
+// The name is for showing, and comes out of the config as it was written there, so it is
+// masked as the rest of it is (maskCredentials).
 func (u upstream) tracked() (name string, ref plumbing.ReferenceName) {
 	merge := plumbing.ReferenceName(u.merge)
 	if u.remote != "." {
@@ -351,12 +354,12 @@ func (u upstream) tracked() (name string, ref plumbing.ReferenceName) {
 			return "", ""
 		}
 		ref = plumbing.ReferenceName(dst)
-		return ref.Short(), ref
+		return maskCredentials(ref.Short()), ref
 	}
 	if !strings.HasPrefix(u.merge, "refs/") {
 		merge = plumbing.NewBranchReferenceName(u.merge)
 	}
-	return merge.Short(), merge
+	return maskCredentials(merge.Short()), merge
 }
 
 // trackingRef is where a fetch through refspecs, a remote's fetch refspecs,
