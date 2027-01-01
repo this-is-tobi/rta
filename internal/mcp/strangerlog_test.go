@@ -17,8 +17,8 @@ import (
 // far less than what such a caller can send.
 const longestLine = 1536
 
-// longWord is a long word of a byte that quoting spells in four.
-var longWord = strings.Repeat("\x7f", 100_000)
+// longWord is a long word of a byte that quoting spells in four, and not too long to be read.
+var longWord = strings.Repeat("\x7f", operator.MaxEnvelope/2)
 
 // The operator channel answers anybody, so what a caller sends of itself is cut
 // before it is quoted into the log: a line for each refusal, never a megabyte.

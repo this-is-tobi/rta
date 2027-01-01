@@ -7,7 +7,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -72,10 +71,7 @@ func limitSessions(server *sdk.Server, next http.Handler) http.Handler {
 		if id == "" {
 			return
 		}
-		var who string
-		if info := auth.TokenInfoFromContext(req.Context()); info != nil {
-			who = info.UserID
-		}
+		who := credentialOf(req)
 		mu.Lock()
 		live := map[string]*sdk.ServerSession{}
 		for ss := range server.Sessions() {

@@ -241,6 +241,12 @@ func (c Client) Call(ctx context.Context, verb string, payload, out any) *view.E
 	if err != nil {
 		return view.Errorf("core.operator.encode", "encoding the envelope: %v", err)
 	}
+	// Said here, where it can be: the server reads no further than this, and has
+	// only its one refusal for a call it could not check.
+	if len(body) > MaxEnvelope {
+		return view.Errorf("core.operator.size", "this %s is %d KiB, and a server reads %d KiB of a call at most",
+			verb, len(body)>>10, MaxEnvelope>>10).WithHint("shorten what it carries: the note, or the record it names")
+	}
 	// Whether a connection to the server was had for it, which nothing that is sent goes
 	// ahead of: after that nobody here can say that the call was not carried out.
 	var sent atomic.Bool

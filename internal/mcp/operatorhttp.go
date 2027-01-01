@@ -112,12 +112,6 @@ type OperatorConfig struct {
 	Consent bool
 }
 
-// maxEnvelopeBytes bounds a /call body. An envelope is a signature around a
-// small JSON payload — the largest legitimate one is far under this — and
-// the route is reachable unauthenticated, so the bound is what keeps a
-// hostile body from being a memory bill.
-const maxEnvelopeBytes = 1 << 20
-
 // NewOperatorHandler builds the channel's handler, to be mounted by Serve
 // under /operator/v1/. Patterns carry the full path because the mount does
 // not strip the prefix.
@@ -212,7 +206,7 @@ func (h *operatorHandler) challenge(w http.ResponseWriter, _ *http.Request) {
 
 func (h *operatorHandler) call(w http.ResponseWriter, r *http.Request) {
 	var env operator.Envelope
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxEnvelopeBytes))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, operator.MaxEnvelope))
 	if err != nil {
 		h.refuse(w, fmt.Sprintf("reading the body: %v", err))
 		return
@@ -242,6 +236,8 @@ func (h *operatorHandler) call(w http.ResponseWriter, r *http.Request) {
 			id.Label, env.Fingerprint, quoted(env.Verb, maxClaim)))
 		return
 	}
+	// From here it is somebody, whose answer is not cut off to make room.
+	defer keepConn(r.Context(), "operator "+id.Label)()
 	called := func() { h.logf("%s (%s) called %s", id.Label, env.Fingerprint, quoted(env.Verb, maxClaim)) }
 	goesOn := h.goesOn(env.Fingerprint, env.Verb)
 	if !goesOn {
