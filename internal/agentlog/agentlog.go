@@ -149,7 +149,7 @@ const (
 // per process contending for the file.
 var appendMu sync.Mutex
 
-// missed counts records this process could not write.
+// missed counts the calls this process could not write down.
 //
 // A dropped append leaves no gap to find: sequence numbers come from the
 // last entry actually written, so the record simply closes over the
@@ -386,6 +386,11 @@ type Entry struct {
 	Note string `json:"note,omitempty"`
 	// Millis is how long the handler took, absent for calls that never ran.
 	Millis int64 `json:"ms,omitempty"`
+	// Calls is how many calls this entry speaks for, where that is more than
+	// one: refused calls of one caller that came faster than each is written
+	// down. Zero is one call. Sealed with the rest, and what Append adds to the
+	// count of the missing where the entry is one of them.
+	Calls int `json:"calls,omitempty"`
 	// Missed counts the calls immediately before this one that rta could not
 	// write down. It is inside the seal like everything else, so a record
 	// admitting a gap is a record that admits it verifiably.
@@ -754,7 +759,7 @@ func Append(e Entry) (err error) {
 	// including the ones that fail before the lock is even taken.
 	defer func() {
 		if err != nil {
-			missed.Add(1)
+			missed.Add(int64(max(1, e.Calls)))
 		}
 	}()
 	appendMu.Lock()

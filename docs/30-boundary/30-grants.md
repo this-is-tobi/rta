@@ -66,6 +66,7 @@ Two of the lines are warnings:
 **A number that would not issue the grant the call lacked is refused**, with what to do instead:
 
 - **The call wanted no grant.** It ran, failed on its own, or was refused by a [lock](./45-stop-an-agent-now.md), a rate, a path outside the roots, a bad argument or a tool rta does not offer. Nor is a call you declined allowed by its number: a no is taken back by typing the grant.
+- **The row is of several calls.** A caller that is refused [many times at once](./40-audit-trail.md) has one row for the calls that got none of their own, and it does not hold what each of them named.
 - **The record does not hold the whole name.** A credential in it is masked, or it was too long to keep. The refusal gives the command, with the record left for you to write.
 - **It names a folder.** `prod/` covers every key under it, and the agent chose the slash. The refusal gives the command that grants the folder, if that is what you mean.
 - **The record does not verify.** Whatever could write to the file could have written the call, so nothing is issued until [the chain](./40-audit-trail.md#the-chain) is whole.

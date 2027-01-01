@@ -48,6 +48,11 @@ type RemoteOptions struct {
 	// Production callers have no reason to set this; it exists so a test can
 	// exercise the forced-close path without waiting out ten real seconds.
 	ShutdownGrace time.Duration
+	// Stop ends the context that is Options.Shutdown, and is called where the listener
+	// breaks: the process ends then as it does when it is asked to, and what is under way
+	// goes by that context alone, a refused call whose row waits for its turn included. nil
+	// leaves what is not over within the grace out of the record.
+	Stop func()
 	// Operator, when non-nil, mounts the operator channel (NewOperatorHandler)
 	// under /operator/v1 beside the MCP handler. It sits outside the bearer
 	// wall on purpose — its authentication is the envelope signature, and an
@@ -215,6 +220,12 @@ func Serve(ctx context.Context, server *sdk.Server, ln net.Listener, opts Remote
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}
+		if opts.Stop != nil {
+			opts.Stop()
+		}
+		over, cancel := context.WithTimeout(context.Background(), grace)
+		defer cancel()
+		endSessions(over, server)
 		return err
 	case <-ctx.Done():
 		// Asked to stop is not a failure to report, whether every connection
@@ -232,7 +243,29 @@ func Serve(ctx context.Context, server *sdk.Server, ln net.Listener, opts Remote
 			}
 			_ = httpServer.Close()
 		}
+		// What was drained is connections. A call goes on without the one it came on, and the
+		// row of a refused one may still wait for its turn (refusedRows): the process ends once
+		// this has returned, and would leave them out of the record.
+		endSessions(shutdownCtx, server)
 		return nil
+	}
+}
+
+// endSessions ends the sessions of server, and returns once their calls are over and have their
+// rows, or ctx is.
+func endSessions(ctx context.Context, server *sdk.Server) {
+	over := make(chan struct{})
+	go func() {
+		defer close(over)
+		var all sync.WaitGroup
+		for s := range server.Sessions() {
+			all.Go(func() { _ = s.Close() })
+		}
+		all.Wait()
+	}()
+	select {
+	case <-over:
+	case <-ctx.Done():
 	}
 }
 

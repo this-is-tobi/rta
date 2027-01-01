@@ -56,6 +56,8 @@ type row struct {
 	agentlog.Entry
 	takes plugin.Capability
 	holds map[string]any
+	// at is when it is written, for a call that is refused.
+	at rowPlace
 }
 
 // sent tells the row what the call holds: the arguments it was sent with, or will run with.
@@ -583,7 +585,7 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 		// refusals with no stable name at all — one bare prose, one wearing
 		// core.grant.required, the code of the question rather than of what
 		// became of it.
-		rec.Outcome, rec.Auth = agentlog.Refused, agentlog.Denied
+		rec.Outcome, rec.Auth, rec.at = agentlog.Refused, agentlog.Denied, opts.refused.answered(id)
 		rec.Code, rec.Reason = "core.consent.declined", "the operator declined it"
 		// The decision, not the question: the agent used to get the
 		// pre-consent refusal back — core.grant.required with the exact

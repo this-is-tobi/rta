@@ -245,6 +245,9 @@ func notWanting(sf plugin.Surface, e agentlog.Entry) *view.Error {
 		return no("ran", "ran, so no grant was missing", "")
 	case e.Outcome != agentlog.Refused:
 		return no("ran", "was let through and failed on its own, so no grant was missing", "")
+	case e.Calls > 1:
+		return no("several", fmt.Sprintf("counts %d refused calls, and a grant is taken from the row of one", e.Calls),
+			sf.CapabilityWith("agent.log", "refused")+" lists the calls that have a row of their own; give the number of one of them, or name the tool to allow")
 	case e.Auth == agentlog.Denied || code == "core.consent.declined":
 		return no("declined", "was put to you and declined, and a number is not how a no is taken back",
 			"to allow it after all: `"+typed(sf, Asked{Cap: e.Cap, Profile: e.Profile, Agent: e.Agent}, recordOrNone(e), Terms{})+"`")

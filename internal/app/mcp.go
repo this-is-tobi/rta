@@ -736,6 +736,8 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 			// over HTTP days later, and by then the guard may be another one.
 			var plugins map[string]string
 			var startedUnder string
+			serving, stopServing := context.WithCancel(cmd.Context())
+			defer stopServing()
 			opts := mcp.Options{
 				Agent:   agentName,
 				Session: sessionID,
@@ -787,8 +789,8 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 				Remote:    httpAddr != "",
 				Areas:     areas,
 				// A signal cancels the calls in flight, which the SDK leaves
-				// running (Options.Shutdown).
-				Shutdown: cmd.Context(),
+				// running (Options.Shutdown), and so does a listener that breaks.
+				Shutdown: serving,
 			}
 			// A machine that requires a repository policy and finds none
 			// refuses grants already (grant.Ceiling fails closed); the read
@@ -894,6 +896,7 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 				err = mcp.Serve(cmd.Context(), server, ln, mcp.RemoteOptions{
 					Verifier: verifier, Stderr: cmd.ErrOrStderr(),
 					Operator:        operatorHandler,
+					Stop:            stopServing,
 					Resource:        resource,
 					ObserveListener: observeLn,
 					ObserveHandler:  observeHandler,

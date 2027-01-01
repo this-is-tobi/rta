@@ -762,6 +762,32 @@ func TestARecordThatLostSomethingSaysSo(t *testing.T) {
 	}
 }
 
+// An entry that speaks for several calls is that many of the missing where it is lost.
+func TestACountThatIsLostIsMissedAsWhatItCounts(t *testing.T) {
+	isolate(t)
+	if err := os.Mkdir(Path(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []Entry{{Cap: "kv.get", Outcome: Refused, Calls: 40}, {Cap: "kv.get", Outcome: Refused}} {
+		if err := Append(e); err == nil {
+			t.Fatal("an append into a directory succeeded")
+		}
+	}
+	if err := os.Remove(Path()); err != nil {
+		t.Fatal(err)
+	}
+	if err := Append(Entry{Cap: "kv.get", Outcome: Refused, Calls: 7}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Read(0)
+	if err != nil || len(got) != 1 || got[0].Missed != 41 || got[0].Calls != 7 {
+		t.Errorf("the entry after them is %+v (%v), want 41 missed before it", got, err)
+	}
+	if rep, err := Verify(); err != nil || rep.Broken != 0 || rep.Missed != 41 {
+		t.Errorf("the record verifies as %+v (%v)", rep, err)
+	}
+}
+
 func seqs(es []Entry) []int64 {
 	out := make([]int64, len(es))
 	for i, e := range es {
