@@ -422,10 +422,11 @@ func maskedValue(v any) any {
 // connection the gate saw, and the caller holds an approval to it.
 //
 // values is what the call runs with (runsWith), which is shown, less what is masked. With
-// sent, which is what its client gave, it tells this call from another one
-// (consent.Call.Runs). Without that a client could try what a connection sets: a call that
-// leaves an input out and one that guesses it took one place of the queue when it was right,
-// and two when it was wrong or there is no such connection.
+// sent, which is what its client gave and nothing that was filled in since, it tells this call
+// from another one (consent.Call.Runs). Without that a client could try what a connection
+// sets: a call that leaves an input out and one that guesses it took one place of the queue
+// when it was right, and two when it was wrong or there is no such connection. How many were
+// sent alike, and how large a call may be, go by sent alone for the same reason.
 //
 // again is that gate, for the call to be let through by a grant issued while it waits.
 // again.let says that one did, and the record then says which grant and names nobody.
@@ -471,6 +472,7 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 		Agent:      opts.Agent,
 		Credential: credentialName(ctx),
 		Args:       shown,
+		Sent:       auditArgs(c, sent),
 		Masked:     maskedArgs(values, shown),
 		Runs:       []any{sent, values},
 		Why:        rec.kept(verr.Message),

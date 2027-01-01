@@ -136,6 +136,7 @@ func TestARefusalSaysWhatTheGrantsThatStandLetOn(t *testing.T) {
 						if len(call.Scopes) > 0 {
 							call.Args["key"] = call.Scopes[0]
 						}
+						call.Sent = call.Args
 						request, _ := servedTimes(t, call, waits.times)
 						if waits.times > 1 {
 							request += fmt.Sprintf(", %d identical calls", waits.times)

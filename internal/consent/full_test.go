@@ -44,7 +44,7 @@ func TestAFullQueueRefusesWithoutItsLock(t *testing.T) {
 			c.Agent = "one"
 			return c
 		}, ErrTooManyOfOne},
-		"every place of what reads the same": {MaxAlike, func(next func() Call) Call { return maskedCall(next().Scopes[0]) }, ErrAlike},
+		"every place of what was sent alike": {MaxAlike, func(next func() Call) Call { return maskedCall(next().Scopes[0]) }, ErrAlike},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -123,7 +123,7 @@ func TestACallThatWouldJoinIsNotRefusedForAFullQueue(t *testing.T) {
 			t.Fatalf("answered %+v, %v, want a place on question %s", got.p, got.err, first.Request.ID)
 		}
 		// Nor one that looked for it before it was parked, and at the queue after.
-		if err := full(c, c.Digest(), first.question.slot); err != nil {
+		if err := full(c, first.question.slot); err != nil {
 			t.Errorf("of a question that it can join by now it says %v", err)
 		}
 		got.p.Close()
@@ -180,6 +180,7 @@ func TestACallTooLargeToShowIsRefusedWithoutTheLock(t *testing.T) {
 		sized := func(n int) Call {
 			c := aCall()
 			c.Why, c.Args = "", map[string]any{"key": strings.Repeat("k", n)}
+			c.Sent = map[string]any{"key": n}
 			return c
 		}
 		path := requestPath(ask(t, sized(0), time.Minute).Request.ID)

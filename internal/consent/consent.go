@@ -124,7 +124,8 @@ const (
 	// server that runs under that name: both are the operator's words for it and
 	// neither is the caller's to choose.
 	MaxEach = 6
-	// MaxAlike is how many questions may wait that read the same, word for word.
+	// MaxAlike is how many questions may wait about calls that were sent alike, less
+	// what is masked.
 	//
 	// Two calls that differ in what is masked, a token or a password, are two
 	// questions (Call.Runs) and one line twice on the screen: there is nothing to
@@ -132,16 +133,23 @@ const (
 	// differently. More than one, because a call sent again after what it would do
 	// has changed reads the same too, and the question about it as it is now must
 	// not be kept out by the one before.
+	//
+	// **Of what the client sent, and never of what the question shows** (Call.Sent). A
+	// question shows what the operator's connection fills in as well, and the client is
+	// told whether its call was asked about: counted by that, two calls it had spelled
+	// differently came to one or to two by what the connection sets, and by whether there
+	// is one of that name, which is not its to know before somebody has said yes. So calls
+	// that spell out what another leaves out can read the same to a person, up to MaxEach.
 	MaxAlike = 2
 )
 
 // ErrTooMany means the queue of unanswered questions is full, ErrTooManyOfOne that this
-// client has as many in it as one may, and ErrAlike that as many as may be read the same as
-// the one that was to be asked. Each reads as the reason a call was not put to anybody.
+// client has as many in it as one may, and ErrAlike that as many as may be were sent as
+// the one that was to be asked was. Each reads as the reason a call was not put to anybody.
 var (
 	ErrTooMany      = fmt.Errorf("%d calls are already waiting for an answer, which is as many as may", MaxParked)
 	ErrTooManyOfOne = fmt.Errorf("%d calls of this agent are already waiting for an answer, and the other places are kept for other agents", MaxEach)
-	ErrAlike        = fmt.Errorf("%d calls that read the same as this one are already waiting for an answer", MaxAlike)
+	ErrAlike        = fmt.Errorf("%d calls sent as this one was, less what is masked, are already waiting for an answer", MaxAlike)
 )
 
 // Dir is where requests and decisions live.
@@ -177,6 +185,10 @@ type Request struct {
 	Args       callargs.Args `json:"args,omitempty"`
 	// Masked names the arguments that Args does not hold whole, in order.
 	Masked []string `json:"masked,omitempty"`
+	// Sent is what calls that were sent alike have in common (Call.alike). It is there for
+	// the servers that count them in one queue, and is no part of the call: rewritten, it
+	// changes what is counted and nothing of what runs.
+	Sent string `json:"sent,omitempty"`
 	// Preview is what the capability said it would do, from its own
 	// --dry-run, so the operator approves an outcome rather than an
 	// intention. Display like everything else here: it is the most
@@ -259,6 +271,9 @@ type Call struct {
 	Agent      string
 	Credential string
 	Args       map[string]any
+	// Sent is the arguments as the client gave them, masked as Args is, with nothing in them
+	// that was filled in for it.
+	Sent map[string]any
 	// Masked is Request.Masked.
 	Masked  []string
 	Why     string
@@ -527,6 +542,20 @@ func (c Call) slot(digest string) string {
 	return Dir() + "\x00" + digest + string(told[:])
 }
 
+// alike is the same for two calls that one client sent alike, and says nothing of what the
+// operator's configuration or connection makes of them.
+//
+// What is masked is not told apart in it, so it is no help to whoever would try passwords
+// against the file it is written to.
+func (c Call) alike() string { return c.asSent().Digest() }
+
+// asSent is c as far as its client made it, with the records it is on, which are among what was
+// sent or stand in the configuration, and in which no connection has a say
+// (plugin.ProfileFillable).
+func (c Call) asSent() Call {
+	return Call{Cap: c.Cap, Scopes: c.Scopes, Profile: c.Profile, Agent: c.Agent, Credential: c.Credential, Args: c.Sent}
+}
+
 // wait adds a call to the ones waiting on q.
 func (q *question) wait(joined bool) *Parked {
 	p := &Parked{Request: q.request, Joined: joined, question: q}
@@ -595,7 +624,10 @@ func Ask(c Call, wait time.Duration) (*Parked, error) {
 	if p := join(slot); p != nil {
 		return p, nil
 	}
-	if err := full(c, digest, slot); err != nil {
+	if err := tooBig(c); err != nil {
+		return nil, err
+	}
+	if err := full(c, slot); err != nil {
 		return nil, err
 	}
 	// Nor is the lock taken for what will not fit. Of a question asked now and under an id of its
@@ -641,7 +673,7 @@ func Ask(c Call, wait time.Duration) (*Parked, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := room(waiting, c, digest); err != nil {
+	if err := room(waiting, c); err != nil {
 		return nil, err
 	}
 	if id, err = freshID(); err != nil {
@@ -668,7 +700,7 @@ func (c Call) request(id, digest string, wait time.Duration) Request {
 	return Request{
 		ID: id, Digest: digest, Cap: c.Cap, Safety: c.Safety,
 		Scopes: c.Scopes, Profile: c.Profile, Pin: c.Pin, Agent: c.Agent, Credential: c.Credential, Args: c.Args, Masked: c.Masked, Why: c.Why,
-		Preview: c.Preview,
+		Sent: c.alike(), Preview: c.Preview,
 		AskedAt: now.UTC().Truncate(time.Second),
 		// Truncated too, so the deadline an operator reads and the one this
 		// process enforces are the same second.
@@ -676,7 +708,7 @@ func (c Call) request(id, digest string, wait time.Duration) Request {
 	}
 }
 
-// full is why there is no place for c, whose digest and slot are given, as far as the queue can be
+// full is why there is no place for c, whose slot is given, as far as the queue can be
 // read without its lock, and nil where that is not sure: the look under the lock is the one that
 // decides.
 //
@@ -691,12 +723,12 @@ func (c Call) request(id, digest string, wait time.Duration) Request {
 // by one that is gone, and an agent that sent the call of one was let through to the lock each time.
 //
 // Nothing is swept nor written: a call that is refused leaves the queue as it was.
-func full(c Call, digest, slot string) error {
+func full(c Call, slot string) error {
 	q, err := scan(func(...string) {})
 	if err != nil || slices.ContainsFunc(q.Waiting, func(r Request) bool { return joinable(r.ID, slot) }) {
 		return nil //nolint:nilerr // a queue that cannot be read is for the look under the lock to report
 	}
-	return room(q.Waiting, c, digest)
+	return room(q.Waiting, c)
 }
 
 // willPark says that this process is writing the question id for slot, until done.
@@ -720,9 +752,10 @@ func joinable(id, slot string) bool {
 	return writing[slot] == id || q != nil && q.request.ID == id
 }
 
-// room is why no place of the queue is left for c, whose digest is given, beside the
-// questions that wait, and nil where there is one.
-func room(waiting []Request, c Call, digest string) error {
+// room is why no place of the queue is left for c beside the questions that wait, and nil
+// where there is one.
+func room(waiting []Request, c Call) error {
+	sent := c.alike()
 	live, own, alike := 0, 0, 0
 	for _, r := range waiting {
 		if !time.Now().Before(r.Deadline) {
@@ -732,7 +765,7 @@ func room(waiting []Request, c Call, digest string) error {
 		if r.Agent == c.Agent && r.Credential == c.Credential {
 			own++
 		}
-		if r.Digest == digest {
+		if r.Sent == sent {
 			alike++
 		}
 	}
@@ -749,6 +782,28 @@ func room(waiting []Request, c Call, digest string) error {
 
 // ErrTooBig means the call cannot be described inside one request file.
 var ErrTooBig = errors.New("the call is too large to park")
+
+// maxSent is how much of a request file what the client sent may take. The other half is for
+// what the operator's connection fills in.
+const maxSent = maxRequest / 2
+
+// tooBig is why c cannot be asked about for the size of what its client sent, and nil where it
+// can.
+//
+// **Measured before anything that was filled in.** The client is told whether its call was
+// asked about, so a bound on the whole told one that padded its arguments up to it whether a
+// connection of that name fills anything in, and how long it is. What fit refuses past this is
+// left to a connection that fills in a hundred kilobytes.
+func tooBig(c Call) error {
+	body, err := json.MarshalIndent(c.asSent().request("", "", 0), "", "  ")
+	if err != nil {
+		return err
+	}
+	if len(body) > maxSent {
+		return fmt.Errorf("%w: %d bytes of arguments is more than a person can be shown", ErrTooBig, len(body))
+	}
+	return nil
+}
 
 // fit encodes the request, keeping it inside what the reader will accept.
 //
