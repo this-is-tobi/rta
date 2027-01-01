@@ -75,7 +75,7 @@ func runRemotes(ctx context.Context, req plugin.Request) (view.View, error) {
 			urls = []setURL{{origin: r.origin}}
 		}
 		for i, u := range urls {
-			t.Add(view.Plain(maskURLCredentials(r.name)), view.Plain(maskURLCredentials(u.url)), view.Plain(r.use(i)),
+			t.Add(view.Plain(maskCredentials(r.name)), view.Plain(maskAddress(u.url)), view.Plain(r.use(i)),
 				view.Count(known[r.name]), view.Plain(u.origin))
 		}
 	}
@@ -296,7 +296,7 @@ func remoteConfigRefusal(pieces []scopedConfig) error {
 		if len(keys) > 0 {
 			slices.Sort(keys)
 			return fmt.Errorf("%s sets %s with no value, which git refuses to run with (missing value for '%s')",
-				p.place(), keys[0], keys[0])
+				p.place(), maskKey(keys[0]), maskKey(keys[0]))
 		}
 		if !p.config.Raw.HasSection("remote") {
 			continue
@@ -307,11 +307,11 @@ func remoteConfigRefusal(pieces []scopedConfig) error {
 				if _, valid := readRefspec(o.Value, o.IsKey("fetch")); (o.IsKey("fetch") || o.IsKey("push")) &&
 					!valid {
 					return fmt.Errorf("%s sets %s to %q, which git refuses to run with (invalid refspec)",
-						p.place(), key, o.Value)
+						p.place(), maskKey(key), maskCredentials(o.Value))
 				}
 				if slices.Contains(remoteBooleans, strings.ToLower(o.Key)) && !isGitBool(o.Value) {
 					return fmt.Errorf("%s sets %s to %q, which git refuses to run with (bad boolean config value)",
-						p.place(), key, o.Value)
+						p.place(), maskKey(key), maskCredentials(o.Value))
 				}
 			}
 		}

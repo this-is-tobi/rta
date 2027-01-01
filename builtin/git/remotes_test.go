@@ -281,3 +281,40 @@ func TestARemoteAnUnfollowedIncludeSetsIsSaidToBeMissing(t *testing.T) {
 		t.Errorf("at a terminal, git.remotes warnings = %+v, want the include this cannot decide said", cli.Warnings)
 	}
 }
+
+// A remote is shown without what signs in to it wherever its address carries that, and so is a
+// line of its config that git refuses, which quotes what was written there.
+func TestARemoteIsShownWithoutWhatSignsInToIt(t *testing.T) {
+	webhook := "https://hooks.slack.com/services/T0AAAAAAA/B0AAAAAAA/"
+	for name, c := range map[string]struct{ url, want string }{
+		"a token in the query": {"https://git.example.com/a/b.git?private_token=" + token("glpat-"), "https://git.example.com/a/b.git?private_token=" + view.Mask},
+		"ssh's short form":     {"deploy:planted-password@git.example.com:a/b.git", "deploy:" + view.Mask + "@git.example.com:a/b.git"},
+		"a URL":                {"https://bob:planted-password@git.example.com/a/b.git", "https://bob:" + view.Mask + "@git.example.com/a/b.git"},
+		"a webhook":            {webhook + strings.Repeat("a1", 12), "https://hooks.slack.com/services/" + view.Mask},
+		"an ordinary one":      {"git@git.example.com:a/b.git", "git@git.example.com:a/b.git"},
+	} {
+		dir, repo := testRepo(t)
+		if _, err := repo.CreateRemote(&config.RemoteConfig{Name: "origin", URLs: []string{c.url}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := table(t, runRemotes, req(t, dir, nil)).Rows[0][1]; got != c.want {
+			t.Errorf("%s is shown as %q, want %q", name, got, c.want)
+		}
+		byGit(t, dir, "config", "remote.origin.prune", c.url)
+		if _, err := runRemotes(context.Background(), req(t, dir, nil)); err == nil || c.url != c.want && strings.Contains(err.Error(), c.url) {
+			t.Errorf("%s where git takes yes or no: %v", name, err)
+		}
+		byGit(t, dir, "config", "--unset", "remote.origin.prune")
+		byGit(t, dir, "config", "remote."+c.url+".prune", "maybe")
+		if _, err := runRemotes(context.Background(), req(t, dir, nil)); err == nil || c.url != c.want && strings.Contains(err.Error(), c.url) {
+			t.Errorf("%s as the name of a remote: %v", name, err)
+		}
+		byGit(t, dir, "config", "--unset", "remote."+c.url+".prune")
+		byGit(t, dir, "config", "remote."+c.url+".url", "https://git.example.com/other.git")
+		for _, row := range table(t, runRemotes, req(t, dir, nil)).Rows {
+			if c.url != c.want && strings.Contains(row[0], c.url) {
+				t.Errorf("%s as the name of a remote is shown as %q", name, row[0])
+			}
+		}
+	}
+}

@@ -748,7 +748,7 @@ func (r *configReading) collect(f scopedConfig, l configLine, forbid bool) error
 	}
 	url := l.value
 	if r.req.Surface() == plugin.SurfaceMCP && f.scope != "local" && f.scope != "worktree" {
-		url = maskURLCredentials(url)
+		url = maskAddress(url)
 	}
 	r.collected = append(r.collected, url)
 	return nil

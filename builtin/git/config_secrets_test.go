@@ -18,6 +18,9 @@ import (
 // DevOps publishes `http.<url>.extraHeader`, and `github.token` is what the
 // GitHub CLI and hub have both written for years.
 
+// token is one of the shape that prefix gives it, and nobody's.
+func token(prefix string) string { return prefix + strings.Repeat("a1B2", 9) }
+
 func TestCredentialsInConfigAreMasked(t *testing.T) {
 	for _, tc := range []struct {
 		name, key, value string
@@ -98,10 +101,94 @@ func TestCredentialsInConfigAreMasked(t *testing.T) {
 			value:    "https://ghp_REALLYSECRETTOKEN@github.com/owner/repo.git",
 			wantGone: "ghp_REALLYSECRETTOKEN",
 		},
+		{
+			name:     "a token in the query of a remote",
+			key:      "remote.origin.url",
+			value:    "https://git.example.com/a/b.git?private_token=" + token("glpat-"),
+			wantGone: token("glpat-"),
+		},
+		{
+			name:     "a password in ssh's short form",
+			key:      "remote.origin.url",
+			value:    "deploy:planted-password@git.example.com:a/b.git",
+			wantGone: "planted-password",
+		},
+		{
+			name:     "one with a / and an @ in it",
+			key:      "remote.origin.pushurl",
+			value:    "deploy:pl@nted/password@git.example.com:a/b.git",
+			wantGone: "nted",
+		},
+		{
+			name:     "a password with a / in it in a URL",
+			key:      "remote.origin.url",
+			value:    "https://bob:planted/password@git.example.com/a/b.git",
+			wantGone: "planted",
+		},
+		{
+			name:     "a proxy with no scheme",
+			key:      "http.proxy",
+			value:    "bob:planted-password@proxy.corp:3128",
+			wantGone: "planted-password",
+		},
+		{
+			name:     "a proxy with no scheme and no port",
+			key:      "http.proxy",
+			value:    "bob:planted-password@proxy.corp",
+			wantGone: "planted-password",
+		},
+		{
+			name:     "the address of a webhook",
+			key:      "hooks.post",
+			value:    "https://hooks.slack.com/services/T0AAAAAAA/B0AAAAAAA/" + strings.Repeat("a1", 12),
+			wantGone: strings.Repeat("a1", 12),
+		},
+		{
+			name:     "a header in an alias",
+			key:      "alias.p",
+			value:    "!curl -H 'Authorization: Bearer " + token("planted") + "' https://api.example.com/x",
+			wantGone: token("planted"),
+		},
+		{
+			name:     "the short form in an alias",
+			key:      "alias.up",
+			value:    "!git push deploy:planted-password@git.example.com:a/b.git main",
+			wantGone: "planted-password",
+		},
+		{
+			name:     "a token under a name that says nothing",
+			key:      "forge.pat",
+			value:    token("ghp_"),
+			wantGone: token("ghp_"),
+		},
+		{
+			name:     "a password in the command of a credential helper",
+			key:      "credential.helper",
+			value:    "!f() { echo username=bob; echo password=planted-password; }; f",
+			wantGone: "planted-password",
+		},
+		{
+			name:     "a token in the address a key is for",
+			key:      "http.https://git.example.com/?private_token=" + token("glpat-") + ".sslVerify",
+			value:    "false",
+			wantGone: token("glpat-"),
+		},
+		{
+			name:     "a token in the address a condition is about",
+			key:      "includeIf.hasconfig:remote.*.url:https://" + token("ghp_") + "@github.com/**.path",
+			value:    "~/work.gitconfig",
+			wantGone: token("ghp_"),
+		},
+		{
+			name:     "a token where a public key goes",
+			key:      "user.signingKey",
+			value:    "key::" + token("ghp_"),
+			wantGone: token("ghp_"),
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := maskConfigValue(tc.key, tc.value)
-			shown := maskURLCredentials(tc.key) + " = " + got
+			shown := maskKey(tc.key) + " = " + got
 			if strings.Contains(shown, tc.wantGone) {
 				t.Fatalf("the secret survived: %s", shown)
 			}
@@ -129,9 +216,55 @@ func TestMaskingLeavesOrdinaryConfigAlone(t *testing.T) {
 		{"core.askPass", "/usr/libexec/ssh-askpass"},
 		{"user.signingKey", "3AA5C34371567BD2"},
 		{"http.sslKey", "/etc/ssl/client.key"},
+		{"user.signingKey", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ1V5m7x0mZ8r6cQ someone@example.com"},
+		{"user.signingKey", "key::ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ1V5m7x0mZ8r6cQ"},
+		{"gpg.ssh.allowedSignersFile", "~/.config/git/allowed_signers"},
+		{"gpg.ssh.defaultKeyCommand", "ssh-add -L"},
+		{"remote.origin.url", "https://git.example.com:8443/team/repo.git"},
+		{"remote.origin.url", "https://git.example.com:8443/@scope/repo.git"},
+		{"remote.origin.url", "ssh://git@git.example.com:2222/~bob/repo.git"},
+		{"remote.origin.url", "git@github.com:owner/repo@v2.git"},
+		{"remote.origin.url", "org-1234@github.com:owner/repo.git"},
+		{"remote.origin.url", "github.com:owner/repo.git"},
+		{"remote.origin.url", "../shared/repo.git"},
+		{"remote.origin.url", "file:///srv/git/repo.git"},
+		{"remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"},
+		{"remote.origin.fetch", "+refs/heads/npm/@types/node:refs/remotes/origin/npm/@types/node"},
+		{"remote.origin.push", "refs/heads/bob@work:refs/heads/main"},
+		{"branch.npm/@types/node-20.merge", "refs/heads/npm/@types/node-20"},
+		{"branch.fix/login@2.remote", "origin"},
+		{"branch.token-refresh.merge", "refs/heads/token-refresh"},
+		{"url.git@github.com:.insteadOf", "https://github.com/"},
+		{"url.ssh://git@github.com/.pushInsteadOf", "gh:"},
+		{"http.https://git.example.com.proxy", "http://proxy.corp:3128"},
+		{"http.extraProxy", "socks5h://127.0.0.1:1080"},
+		{"http.postBuffer", "524288000"},
+		{"http.cookieFile", "~/.gitcookies"},
+		{"credential.https://git.example.com.username", "bob"},
+		{"credential.helper", "cache --timeout=3600"},
+		{"credential.helper", "!gh auth git-credential"},
+		{"credential.helper", "!aws --profile deploy codecommit credential-helper $@"},
+		{"core.sshCommand", "ssh -i ~/.ssh/deploy_key -p 2222 -o IdentitiesOnly=yes"},
+		{"core.pager", "less -FRX"},
+		{"core.editor", "code --wait"},
+		{"alias.lg", "log --graph --pretty=format:'%C(yellow)%h%Creset %an <%ae> %s' --all"},
+		{"alias.who", "!git shortlog -sne | sort -rn"},
+		{"alias.up", "!git fetch && git rebase --autostash @{u}"},
+		{"alias.tunnel", "!ssh -N -L 8080:localhost:80 bob@build.example.com"},
+		{"alias.copy", "!scp bob@build.example.com:dist.tar.gz ."},
+		{"alias.in", "!docker run --rm -v $PWD:/src -p 8080:80 alpine:3.20@sha256:" + strings.Repeat("0a", 32) + " sh"},
+		{"alias.tool", "!npx --yes npm:left-pad@1.3.0"},
+		{"filter.lfs.process", "git-lfs filter-process"},
+		{"diff.pdf.textconv", "pdftotext -layout"},
+		{"includeIf.hasconfig:remote.*.url:git@git.example.com:team/**.path", "~/work.gitconfig"},
+		{"sendemail.smtpServer", "smtp.example.com"},
+		{"sendemail.smtpUser", "bob@example.com"},
 	} {
 		if got := maskConfigValue(tc.key, tc.value); got != tc.value {
 			t.Errorf("%s: %q became %q", tc.key, tc.value, got)
+		}
+		if got := maskKey(tc.key); got != tc.key {
+			t.Errorf("the key %q became %q", tc.key, got)
 		}
 	}
 }
@@ -140,7 +273,7 @@ func TestTheUsernameSurvivesMaskingButThePasswordDoesNot(t *testing.T) {
 	// Naming who the credential belongs to is what makes the row worth
 	// reading — and GitLab's pattern puts the constant "oauth2" there, so a
 	// row that masked it would say nothing at all.
-	got := maskURLCredentials("https://oauth2:glpat-abc@gitlab.com/")
+	got := maskCredentials("https://oauth2:glpat-abc@gitlab.com/")
 	if !strings.Contains(got, "oauth2") {
 		t.Errorf("the username was masked too: %s", got)
 	}
@@ -166,7 +299,7 @@ func TestBareUserinfoIsMaskedForHTTPSOnly(t *testing.T) {
 		"HTTPS://ghp_abc123@github.com/owner/repo.git",
 		"Http://ghp_abc123@github.com/owner/repo.git",
 	} {
-		if got := maskURLCredentials(url); strings.Contains(got, "ghp_abc123") {
+		if got := maskCredentials(url); strings.Contains(got, "ghp_abc123") {
 			t.Errorf("the bare-userinfo token survived: %s", got)
 		} else if !strings.Contains(got, view.Mask) {
 			t.Errorf("nothing was masked, so nothing tells the reader something is hidden: %s", got)
@@ -177,7 +310,7 @@ func TestBareUserinfoIsMaskedForHTTPSOnly(t *testing.T) {
 		"ssh://git@git.internal/team/repo.git",
 		"git@github.com:owner/repo.git",
 	} {
-		if got := maskURLCredentials(unchanged); got != unchanged {
+		if got := maskCredentials(unchanged); got != unchanged {
 			t.Errorf("%q became %q — a plain SSH user is not a secret", unchanged, got)
 		}
 	}
