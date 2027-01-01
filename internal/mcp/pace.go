@@ -34,9 +34,10 @@ import (
 // second. Waiting first holds both. The calls past queue wait for a place
 // before they take a token, which is what keeps a flood from owing more than
 // queue/rate seconds and then being let through all together: the debt is
-// real, repaid at the rate, and bounded by how many may be in it. A call that
-// is given up on while it waits (its client went away, the server is stopping)
-// has not run and is not a row of its own beyond the refusal that says so.
+// real, repaid at the rate, and bounded by how many may be in it. How many
+// wait for a place, with what they were sent, is bounded as they arrive
+// (underway). A call that is given up on while it waits (its client went away,
+// the server is stopping) has not run and is not a row of its own beyond the refusal that says so.
 //
 // Keyed as refusals are: the credential over HTTP, the server's own session
 // over stdio.

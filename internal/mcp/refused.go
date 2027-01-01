@@ -64,7 +64,7 @@ const (
 	// rowInTurn is after the ones before it, by itself where there is a place left.
 	rowInTurn rowPlace = iota
 	// rowCounted is in turn too, and never by itself where others wait to be counted: for a
-	// refusal that says nothing which another row does not.
+	// refusal that says nothing which another row does not, as one for how many there are.
 	rowCounted
 	// rowAtOnce waits for nothing.
 	rowAtOnce
