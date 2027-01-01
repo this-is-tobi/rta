@@ -99,6 +99,7 @@ func NewServer(reg *registry.Registry, version string, opts Options) *sdk.Server
 	for _, c := range offered {
 		opts.tools[c.ID] = true
 	}
+	opts.refused = newRefusedRows(opts, offered, reg.Capabilities())
 	// Once for the server, whichever way a client is first known: what Connected
 	// does is a write, and a call is no place for one more.
 	var met sync.Once
@@ -168,7 +169,8 @@ func meetCallers(meet func(client *sdk.Implementation)) sdk.Middleware {
 // grant_allow or kv_rm on a server that did not expose them left no trace,
 // and those are exactly the calls an operator grepping outcome=refused is
 // looking for. The name is bounded and cleaned like a client's own name,
-// because it is the caller's to choose.
+// because it is the caller's to choose. The row is written as that of any refused call is
+// (refusedRows).
 //
 // The answer names the nearest tool this server offers, when one is close
 // enough to be a slip of the keyboard (`kv_gett`, `pg_schema` for
@@ -202,10 +204,9 @@ func recordUnknownTools(known map[string]bool, opts Options) sdk.Middleware {
 					rec := agentlog.Entry{
 						Cap: name, Tool: name, Outcome: agentlog.Refused, Auth: agentlog.Blocked,
 						Agent: opts.Agent, Client: clientName(r), Credential: credentialName(ctx),
-						Session: opts.Session, Code: "core.mcp.unknown", Reason: "no such tool on this server",
+						Session: opts.Session, Code: unknownTool, Reason: "no such tool on this server",
 					}
-					record(opts.logf, rec)
-					opts.refusals.hold(ctx, refusalKey(ctx, opts))
+					opts.recordRefused(ctx, rec, rowInTurn)
 					// The bounded name, not the raw one: the work of finding the
 					// nearest is the product of two lengths, and the caller
 					// chooses this one.
@@ -221,6 +222,9 @@ func recordUnknownTools(known map[string]bool, opts Options) sdk.Middleware {
 		}
 	}
 }
+
+// unknownTool is the code of a call to a tool that is not offered.
+const unknownTool = "core.mcp.unknown"
 
 // nearestTool is the tool among offered that a name nobody offers was most
 // likely meant to be, or "" when none is close enough to say so with the
@@ -311,12 +315,17 @@ func handler(c plugin.Capability, opts Options, reg *registry.Registry) sdk.Tool
 				refusedBy(&rec, verr)
 				res, err = errResult(verr), nil
 			}
-			record(opts.logf, rec.Entry)
-			// After the row is written, never before: a caller that hangs up
-			// during the wait still left its trace.
+			// Before the call is answered in every case, and a refusal only once it has
+			// waited (refusedRows): a caller that hangs up meanwhile leaves its trace.
 			if rec.Outcome == agentlog.Refused {
-				opts.refusals.hold(ctx, refusalKey(ctx, opts))
+				if rec.Auth == agentlog.Live {
+					// It had the approval, which one call has.
+					rec.at = rowAtOnce
+				}
+				opts.recordRefused(ctx, rec.Entry, rec.at)
+				return
 			}
+			record(opts.logf, rec.Entry)
 		}()
 		res, err = call(ctx, c, opts, reg, req, &rec)
 		if rec.Outcome == agentlog.Failed && cancelledByClient(ctx, opts) {

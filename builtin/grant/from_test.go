@@ -484,13 +484,15 @@ func TestOnlyACallAGrantWouldHaveAnsweredIsTaken(t *testing.T) {
 		call       agentlog.Entry
 		code, says string
 	}{
-		"it ran":            {agentlog.Entry{Records: []string{"db"}, Outcome: agentlog.Ran, Auth: agentlog.Standing}, "grant.from.ran", "ran, so no grant was missing"},
-		"it failed":         {agentlog.Entry{Records: []string{"db"}, Outcome: agentlog.Failed, Auth: agentlog.Standing, Code: "kv.gone"}, "grant.from.ran", "failed on its own"},
-		"it was declined":   {agentlog.Entry{Records: []string{"db"}, Outcome: agentlog.Refused, Auth: agentlog.Denied, Code: "core.consent.declined"}, "grant.from.declined", "declined"},
-		"an operator's":     {agentlog.Entry{Cap: "grant.allow", Outcome: agentlog.Refused, Auth: agentlog.Operator, Code: "core.grant.required"}, "grant.from.operator", "operator channel"},
-		"its own refusal":   {agentlog.Entry{Records: []string{"db"}, Outcome: agentlog.Refused, Auth: agentlog.Standing, Code: "core.grant.required"}, "grant.from.refused", "by the capability itself"},
-		"a lock":            {blocked("core.lock.agent"), "grant.from.locked", "refused by a lock"},
-		"a pace":            {blocked("core.grant.rate"), "grant.from.paced", "all it may for a while"},
+		"it ran":          {agentlog.Entry{Records: []string{"db"}, Outcome: agentlog.Ran, Auth: agentlog.Standing}, "grant.from.ran", "ran, so no grant was missing"},
+		"it failed":       {agentlog.Entry{Records: []string{"db"}, Outcome: agentlog.Failed, Auth: agentlog.Standing, Code: "kv.gone"}, "grant.from.ran", "failed on its own"},
+		"it was declined": {agentlog.Entry{Records: []string{"db"}, Outcome: agentlog.Refused, Auth: agentlog.Denied, Code: "core.consent.declined"}, "grant.from.declined", "declined"},
+		"an operator's":   {agentlog.Entry{Cap: "grant.allow", Outcome: agentlog.Refused, Auth: agentlog.Operator, Code: "core.grant.required"}, "grant.from.operator", "operator channel"},
+		"its own refusal": {agentlog.Entry{Records: []string{"db"}, Outcome: agentlog.Refused, Auth: agentlog.Standing, Code: "core.grant.required"}, "grant.from.refused", "by the capability itself"},
+		"a lock":          {blocked("core.lock.agent"), "grant.from.locked", "refused by a lock"},
+		"a pace":          {blocked("core.grant.rate"), "grant.from.paced", "all it may for a while"},
+		"a count of calls": {agentlog.Entry{Cap: "kv.get", Calls: 30, Outcome: agentlog.Refused, Auth: agentlog.Blocked, Code: "core.mcp.refusals"},
+			"grant.from.several", "counts 30 refused calls"},
 		"a malformed call":  {blocked("core.mcp.badargs"), "grant.from.malformed", "something it does not take"},
 		"an unknown tool":   {blocked("core.mcp.unknown"), "grant.from.unknown", "a tool rta does not offer"},
 		"a path outside":    {blocked("core.mcp.path.outside"), "grant.from.refused", "outside the folders"},

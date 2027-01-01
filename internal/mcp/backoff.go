@@ -18,6 +18,7 @@ import (
 // retention counts: at a few hundred bytes each, an agent looping on a tool
 // that refuses it can push the whole 64 MB of real history out of retention
 // in minutes, and the retired anchors would be all that was left saying so.
+// So the row waits as well as the answer (refusedRows).
 // And a rejected bearer token costs one constant-time compare, cheap enough
 // that the 16-character floor was the only thing between a listener on the
 // network and a guess a second forever.
@@ -28,7 +29,7 @@ import (
 // a token. Past that, each further failure waits step, then twice that, up
 // to max, and a window with no failures forgets the caller. A caller that
 // reads its refusals never meets the delay; a loop meets a wall that grows,
-// which turns minutes of churn into weeks and a guess a second into one
+// which turns minutes of churn into days and a guess a second into one
 // every two.
 //
 // Keyed by what the caller cannot change cheaply: the credential on the HTTP

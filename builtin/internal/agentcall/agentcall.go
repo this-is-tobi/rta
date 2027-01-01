@@ -101,6 +101,9 @@ func RefusalWords(code string) string {
 		return "cancelled"
 	case "core.mcp.panic":
 		return "crashed"
+	case "core.mcp.refusals":
+		// One row for many calls, each refused for a reason of its own.
+		return "many at once"
 	case "core.consent.declined":
 		return "you declined"
 	case "core.consent.spent":
