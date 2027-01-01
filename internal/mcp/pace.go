@@ -45,6 +45,7 @@ type pacer struct {
 	rate  float64
 	queue int
 	now   func() time.Time
+	after func(time.Duration) <-chan time.Time
 
 	mu      sync.Mutex
 	buckets map[string]*bucket
@@ -71,7 +72,7 @@ const (
 )
 
 func newPacer(burst int, rate float64, queue int) *pacer {
-	return &pacer{burst: float64(burst), rate: rate, queue: queue, now: time.Now, buckets: map[string]*bucket{}}
+	return &pacer{burst: float64(burst), rate: rate, queue: queue, now: time.Now, after: time.After, buckets: map[string]*bucket{}}
 }
 
 // bucketFor is the caller's bucket, a full one for a caller not seen, or nil
@@ -127,31 +128,35 @@ func (p *pacer) prune(now time.Time) {
 }
 
 // wait takes a token for key and waits out what it owes, and says why not when
-// the caller goes away first.
-func (p *pacer) wait(ctx context.Context, key string) error {
+// the caller goes away first. held says that it waited at all, for whoever decided
+// something before that can be undone meanwhile.
+func (p *pacer) wait(ctx context.Context, key string) (held bool, err error) {
 	if p == nil {
-		return nil
+		return false, nil
 	}
 	b := p.bucketFor(key)
 	if b == nil {
-		return nil
+		return false, nil
 	}
 	select {
 	case b.waiting <- struct{}{}:
-		defer func() { <-b.waiting }()
-	case <-ctx.Done():
-		return ctx.Err()
+	default:
+		held = true
+		select {
+		case b.waiting <- struct{}{}:
+		case <-ctx.Done():
+			return held, ctx.Err()
+		}
 	}
+	defer func() { <-b.waiting }()
 	d := p.take(b)
 	if d <= 0 {
-		return nil
+		return held, nil
 	}
-	t := time.NewTimer(d)
-	defer t.Stop()
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
+		return true, ctx.Err()
+	case <-p.after(d):
+		return true, nil
 	}
 }

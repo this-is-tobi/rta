@@ -59,7 +59,7 @@ func TestAPacerForgetsACallerWhoseBucketRefilled(t *testing.T) {
 
 func TestANilPacerHoldsNothing(t *testing.T) {
 	var p *pacer
-	if err := p.wait(context.Background(), "a"); err != nil {
+	if _, err := p.wait(context.Background(), "a"); err != nil {
 		t.Fatalf("a nil pacer held a call: %v", err)
 	}
 }
@@ -68,13 +68,13 @@ func TestANilPacerHoldsNothing(t *testing.T) {
 // holding the place it was waiting in.
 func TestACallThatIsGivenUpOnWhileItWaitsDoesNotRun(t *testing.T) {
 	p := newPacer(1, 0.5, 4)
-	if err := p.wait(context.Background(), "a"); err != nil {
+	if _, err := p.wait(context.Background(), "a"); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	started := time.Now()
-	if err := p.wait(ctx, "a"); err == nil {
+	if _, err := p.wait(ctx, "a"); err == nil {
 		t.Fatal("a call that owed two seconds returned before its caller gave up")
 	}
 	if took := time.Since(started); took > time.Second {
@@ -100,7 +100,7 @@ func TestCallsSentWithoutWaitingForRepliesAreHeldToTheRateToo(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_ = p.wait(context.Background(), "a")
+			_, _ = p.wait(context.Background(), "a")
 		}()
 	}
 	wg.Wait()

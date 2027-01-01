@@ -797,11 +797,21 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			// row. Held before it runs and not after its row, so that a caller
 			// sending its calls without waiting for the replies is held to the
 			// same rate as one that waits (pacer).
-			if err := opts.pace.wait(ctx, refusalKey(ctx, opts)); err != nil {
+			held, err := opts.pace.wait(ctx, refusalKey(ctx, opts))
+			if err != nil {
 				verr := view.Errorf("core.mcp.cancelled",
 					"%s was not run: the caller went away while it waited its turn", plugin.ToolName(c.ID))
 				refusedBy(rec, verr)
 				return errResult(verr), nil
+			}
+			if held {
+				// The first profile of this plugin can have been written in that time, and
+				// from then on no call reaches the connection that has no name (takeProfile).
+				now, known := opts.profileSet()
+				if _, verr := takeProfile(c, map[string]any{}, now, known); verr != nil {
+					refusedBy(rec, verr)
+					return errResult(verr), nil
+				}
 			}
 			rec.Auth = agentlog.Open
 		}
@@ -1009,6 +1019,58 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			if rec.Auth == agentlog.Live {
 				noted(rec, "the approval was used by this call, and nothing ran on it")
 			}
+			return errResult(verr), nil
+		}
+		// The last thing asked before the call runs, whichever way it came here: what stops
+		// an agent stops its calls that were on their way too. A call that needs no grant may
+		// have waited for its turn, and one through a connection for a store, a forward or a
+		// program that gives it its login, each of which can take a minute. Somebody who locks
+		// an agent, takes its grants back or aims a profile elsewhere in that time is told that
+		// it is done, and the end somebody gave a grant is its end.
+		//
+		// An approval has none: it was of this one call. What takes it back is a lock, the
+		// connection it was about being there no more, and a switch to another environment, which
+		// is what keeps every agent out of this one whatever was said before it (askConsent).
+		verr = nil
+		if l := opts.frozen(credentialName(ctx)); l != nil {
+			verr = lockdown.Refusal(l)
+		} else if profileName != "" {
+			now, _ := opts.profileSet()
+			by.Active = opts.active()
+			switch {
+			case profile.ConnStampFor(now, profileName, grant.Namespace(c.ID)) != by.Pin:
+				verr = view.Errorf("core.profile.moved",
+					"%s was not run: the connection it names changed before it started", plugin.ToolName(c.ID)).
+					WithHint("call it again, and it is decided about the connection as it is now")
+			case rec.Auth == agentlog.Live && !grant.InsideActive(profileName, by.Active):
+				verr = view.Errorf("core.consent.moved",
+					"%s was not run: what the operator approved changed before it started", plugin.ToolName(c.ID)).
+					WithHint("ask the operator whether it may still run")
+			case grant.Withdrawn(covering, by):
+				verr = view.Errorf("core.grant.withdrawn",
+					"%s was not run: the grant that let it through was taken back, or came to its end, before it started",
+					plugin.ToolName(c.ID)).
+					WithHint("ask the operator whether it may still run")
+			}
+		}
+		if verr != nil {
+			release()
+			// In the operator's row and not in what the agent is told, as where the gate refuses
+			// for a switch.
+			switch {
+			case grant.InsideActive(profileName, by.Active):
+			case by.Active == profile.Unverified:
+				noted(rec, "the file that says which environment is on stopped verifying before it started, "+
+					"so no profile is usable — `rta doctor`, then `rta use`")
+			default:
+				noted(rec, "another environment was switched on before it started")
+			}
+			if rec.Auth == agentlog.Live {
+				noted(rec, "the approval was used by this call, and nothing ran on it")
+			} else {
+				rec.Auth = agentlog.Blocked
+			}
+			refusedBy(rec, verr)
 			return errResult(verr), nil
 		}
 		started := time.Now()
