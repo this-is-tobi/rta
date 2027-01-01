@@ -644,68 +644,86 @@ const (
 	modeKeys       keyMode = "keys"
 )
 
-// currentMode reports how the store on disk is locked right now.
-func currentMode() (keyMode, []string, *view.Error) {
+// currentMode reports how the store on disk is locked right now, and for one locked to
+// keys, the keys kv.recipients lists.
+//
+// **The store says which, and not the file beside it.** kv.recipients is plaintext that
+// anyone who can write the data directory can write without holding a key, and it used
+// to decide. So a list laid beside a store that a passphrase locks made it a store of
+// keys: the next write with the passphrase at hand encrypted every secret to the keys of
+// whoever wrote the list, and locked the owner out. And a re-key cut off between its two
+// files left a store of keys with no list, which was taken for a passphrase's and opened
+// for nobody. A list beside a passphrase's store is a file rta did not write, and nothing
+// reads a key from it.
+//
+// The list decides only where the store says nothing: there is none yet, and writeKeys
+// refuses a list that was there first.
+func currentMode() (keyMode, []string, *view.Error) { return modeOf(storeLock()) }
+
+// modeOf is currentMode for a store that is locked as locked says. Whoever has opened the
+// store asks it with the lock of the bytes they opened (store.lock): deriving the key of a
+// passphrase takes long enough for another file to be put there, and a question to the
+// disk afterwards was answered by that one.
+func modeOf(locked keyMode) (keyMode, []string, *view.Error) {
+	if locked == modePassphrase {
+		return modePassphrase, nil, nil
+	}
 	specs, verr := loadRecipients()
 	if verr != nil {
 		return "", nil, verr
 	}
-	if len(specs) > 0 {
+	if locked == modeKeys || len(specs) > 0 {
 		return modeKeys, specs, nil
 	}
 	return modePassphrase, nil, nil
 }
 
-// readKeys resolves what can decrypt the store as it stands *right now*.
+// The first lines of an age file: what it is, and how the first of its readers opens it.
+// A passphrase is always the only one.
+const (
+	ageFile           = "age-encryption.org/v1\n"
+	agePassphraseFile = ageFile + "-> scrypt "
+)
+
+// storeLock is lockOf the store as it is on disk, "" when there is none.
+func storeLock() keyMode {
+	f, err := atomicfile.Open(storePath())
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	head := make([]byte, len(agePassphraseFile))
+	n, _ := io.ReadFull(f, head)
+	return lockOf(head[:n])
+}
+
+// lockOf is how the header that the bytes of a store begin with says it is locked, "" for
+// what is no age file. The header is sealed with the key it wraps, so a changed one opens
+// for nobody, and one that was opened said the truth.
+func lockOf(data []byte) keyMode {
+	switch {
+	case bytes.HasPrefix(data, []byte(agePassphraseFile)):
+		return modePassphrase
+	case bytes.HasPrefix(data, []byte(ageFile)):
+		return modeKeys
+	}
+	return ""
+}
+
+// readKeys resolves what can decrypt a store that is locked as locked says.
 //
-// The recipients file decides, not the flags: during a migration to key mode
+// The store decides (modeOf), not the flags: during a migration to key mode
 // the caller supplies both a passphrase and an identity, and the store on
 // disk is still the passphrase-encrypted one. Choosing on the presence of
 // --identity would try the new key against the old file and fail.
-//
-// ciphertext is the store's own bytes, needed for the one case below where
-// what to trust cannot be decided from currentMode's say-so alone.
-func readKeys(ctx context.Context, req plugin.Request, ciphertext []byte) ([]age.Identity, *view.Error) {
-	mode, specs, verr := currentMode()
+func readKeys(req plugin.Request, locked keyMode) ([]age.Identity, *view.Error) {
+	mode, specs, verr := modeOf(locked)
 	if verr != nil {
 		return nil, verr
 	}
 	if mode == modeKeys {
 		path := identityPath(req)
 		if path == "" {
-			// currentMode decided this from kv.recipients, which is exactly
-			// as writable as the rest of this file's own comments already
-			// say it is: by anyone who can write to the data directory
-			// without ever holding a key or a passphrase. Every other
-			// attack that capability enables here is about widening who
-			// can read the store; refusing outright at this point would
-			// let it do the opposite — deny the legitimate passphrase
-			// holder, on an unchanged, still passphrase-encrypted store,
-			// with the officially-hinted recovery (`kv rekey`) blocked by
-			// this identical check before its own logic ever runs.
-			//
-			// An explicit passphrase the caller supplied gets a real trial
-			// against the actual ciphertext before refusing — not merely
-			// constructed and trusted, which would accept literally any
-			// string: a scrypt identity always builds successfully
-			// regardless of whether the passphrase is right, so that check
-			// alone would silently turn "wrong passphrase against a
-			// genuinely key-mode store" into the same misleading answer
-			// this fix exists to avoid, just in the other direction. Only a
-			// passphrase that actually opens *this* ciphertext, right now,
-			// is trusted instead of what kv.recipients claims; anything
-			// else — including an ordinary wrong passphrase after a real
-			// rekey — falls through to the refusal below exactly as before.
-			if passphrase := lookupPassphrase(req); passphrase != "" {
-				if id, err := age.NewScryptIdentity(passphrase); err == nil {
-					if _, decErr := decrypt(ctx, ciphertext, id); decErr == nil {
-						return []age.Identity{id}, nil
-					}
-					if ctx.Err() != nil {
-						return nil, ended("opened")
-					}
-				}
-			}
 			return nil, identityRequired(req.Surface(), specs)
 		}
 		// The passphrase is optional here: it only matters if the key file
@@ -733,7 +751,7 @@ func readKeys(ctx context.Context, req plugin.Request, ciphertext []byte) ([]age
 
 // writeKeys resolves what the store should be encrypted to after this write.
 //
-// The recipients file decides, not the flags. An ordinary write re-encrypts to
+// The store decides (modeOf), not the flags. An ordinary write re-encrypts to
 // exactly the keys already recorded, so `kv set` cannot change who can read
 // the store — not even by naming a different identity, which used to quietly
 // add that key to the readers. Changing the lock is `kv rekey`, and it is
@@ -744,13 +762,14 @@ func readKeys(ctx context.Context, req plugin.Request, ciphertext []byte) ([]age
 // and asking them for a passphrase in reply asks for the very thing they were
 // avoiding.
 //
-// embedded is the store's own record of who it was last encrypted to
-// (store.Recipients, from the ciphertext just decrypted) — the one thing
-// this function trusts more than kv.recipients itself. current is the
+// s is the store as it was read: how it was locked ("" for the first write) and its own
+// record of who it was last encrypted to, both from the ciphertext just decrypted — the
+// one thing this function trusts more than the files as they are by now. current is the
 // canonical set this write commits to, for the caller to embed back into
 // the store it is about to write, so the next write has something to check.
-func writeKeys(req plugin.Request, embedded []string) (recipients []age.Recipient, specs, current []string, verr *view.Error) {
-	mode, stored, verr := currentMode()
+func writeKeys(req plugin.Request, s store) (recipients []age.Recipient, specs, current []string, verr *view.Error) {
+	first := s.lock == ""
+	mode, stored, verr := modeOf(s.lock)
 	if verr != nil {
 		return nil, nil, nil, verr
 	}
@@ -762,14 +781,14 @@ func writeKeys(req plugin.Request, embedded []string) (recipients []age.Recipien
 		// exists exactly one way — somebody wrote the file directly.
 		//
 		// It mattered because the mismatch guard below cannot fire on a first
-		// write: there is no ciphertext yet, so `embedded` is nil and there is
+		// write: there is no ciphertext yet, so it holds no record and there is
 		// nothing to compare. An operator who had never run `kv init` — the
 		// path kv's own doc calls the one that needs no setup — would have
 		// their first `kv set` create a store encrypted to a planted key and
 		// to nothing else, locking them out of their own secret while handing
 		// it to whoever planted it. Refusing costs a legitimate operator
 		// nothing, because no legitimate operator is ever in this state.
-		if !fileExists(storePath()) {
+		if first {
 			return nil, nil, nil, view.Errorf("kv.recipients.orphan",
 				"%s lists keys but there is no store for them to unlock", recipientsPath()).
 				WithHint("rta never writes that file on its own — it is written with the store, " +
@@ -780,17 +799,16 @@ func writeKeys(req plugin.Request, embedded []string) (recipients []age.Recipien
 		// "who can read this?" without unlocking anything — which also means
 		// it is a file with no cryptographic tie to the store at all,
 		// writable by anyone who can write to the data directory without
-		// ever holding a key. embedded required a successful decrypt to
-		// produce; kv.recipients did not. Trusting the file over the
+		// ever holding a key. The store's own record required a successful
+		// decrypt to produce; kv.recipients did not. Trusting the file over the
 		// ciphertext's own record is how a plaintext edit — no key, no
 		// decrypt, nothing an audit of "who can open this" would catch —
 		// turned an ordinary `kv set` into re-encrypting every existing
 		// secret to an attacker's key, silently, on a write that named none
-		// of them. embedded is empty for a store written before this field
-		// existed: nothing to check yet, and this write starts the record.
-		if embedded != nil && !slices.Equal(stored, embedded) {
-			return nil, nil, nil, view.Errorf("kv.recipients.mismatch",
-				"kv.recipients does not match who the store is actually encrypted to").
+		// of them. A store written before there was a record has nothing to
+		// check the list against, so there the list is not believed either.
+		if !s.vouchesFor(stored) {
+			return nil, nil, nil, view.Errorf("kv.recipients.mismatch", "%s", unprovenList(s)).
 				WithHint("it may have been edited by hand or by something other than kv.rekey — compare " +
 					req.Surface().CapabilityName("kv.recipients") + " against what you expect, and name the set " +
 					"outright before writing again — " + rekeyOnly(req.Surface(), "the ones it should be"))
@@ -800,18 +818,21 @@ func writeKeys(req plugin.Request, embedded []string) (recipients []age.Recipien
 	}
 
 	identity := identityPath(req)
-	if !fileExists(storePath()) {
+	if first {
 		if verr := notOthersKey(req, identity); verr != nil {
 			return nil, nil, nil, verr
 		}
 	}
-	if identity == "" && !fileExists(storePath()) && askWhoReads(req) {
+	if identity == "" && first && askWhoReads(req) {
+		if verr := s.overwritten(req.Surface()); verr != nil {
+			return nil, nil, nil, verr
+		}
 		if _, verr := generateIdentity(req.Surface(), defaultIdentity()); verr != nil {
 			return nil, nil, nil, verr
 		}
 		identity = defaultIdentity()
 	}
-	if identity == "" || fileExists(storePath()) {
+	if identity == "" || !first {
 		passphrase, verr := resolvePassphrase(req)
 		if verr != nil {
 			return nil, nil, nil, verr
@@ -851,6 +872,21 @@ func writeKeys(req plugin.Request, embedded []string) (recipients []age.Recipien
 	}
 	recipients, verr = recipientsFor(want)
 	return recipients, want, want, verr
+}
+
+// vouchesFor is whether stored, the keys of kv.recipients, are the readers that s itself
+// says it has. None and none agree for a passphrase's store alone: one of keys that has
+// neither a record nor a list has readers that nobody has named.
+func (s store) vouchesFor(stored []string) bool {
+	return s.lock == modePassphrase || len(s.Recipients) > 0 && slices.Equal(stored, s.Recipients)
+}
+
+// unprovenList says why the keys of kv.recipients are not taken for the readers of s.
+func unprovenList(s store) string {
+	if len(s.Recipients) == 0 {
+		return "the store holds no record of who it is encrypted to, so kv.recipients cannot be checked"
+	}
+	return "kv.recipients does not match who the store is actually encrypted to"
 }
 
 // notOthersKey refuses to lock a store not made yet to a key that rta found and other
@@ -978,7 +1014,7 @@ func nameIdentity(sf plugin.Surface, specs []string, how string) string {
 	if sf == plugin.SurfaceMCP {
 		return "ask the operator to set " + identityEnv + " in the environment rta mcp serve runs in"
 	}
-	if !lockedToAgeKey(specs) {
+	if len(specs) > 0 && !lockedToAgeKey(specs) {
 		return how + " your private key, e.g. ~/.ssh/id_ed25519"
 	}
 	return how + " the private key of one of its recipients — " + generatedKeyNote()

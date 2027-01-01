@@ -108,6 +108,20 @@ func TestAnUpgradingWriteBacksUpTheOriginalCiphertextFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// One that was replaced while it was open is refused, and is not what the one backup is of.
+	swapped := &swapsOnceOpened{Context: context.Background(), swap: func() {
+		if err := os.WriteFile(storePath(), []byte("half a copy"), 0o600); err != nil {
+			t.Error(err)
+		}
+	}}
+	_, err = runSet(swapped, cliReq(map[string]any{"key": "other", "value": "x"}))
+	if ve := view.AsError(err, "z"); ve.Code != "kv.store.changed" {
+		t.Errorf("a write over another file: %+v, want kv.store.changed", ve)
+	}
+	if err := os.WriteFile(storePath(), ciphertext, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	if _, err := runSet(context.Background(), cliReq(map[string]any{"key": "other", "value": "x"})); err != nil {
 		t.Fatalf("upgrading write: %v", err)
 	}

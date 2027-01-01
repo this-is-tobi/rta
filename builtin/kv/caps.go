@@ -1172,6 +1172,19 @@ func runInit(ctx context.Context, req plugin.Request) (view.View, error) {
 				" names one already held, e.g. ~/.ssh/id_ed25519 — or skip init: " + NoStoreNext(sf, plugin.Placeholder("key")))
 	}
 
+	// A store that another rta made since it was looked for is not this one's to replace, nor
+	// a key to be made for.
+	if !req.DryRun {
+		unlock, verr := lockStore()
+		if verr != nil {
+			return nil, verr
+		}
+		defer unlock()
+		if verr := (store{}).overwritten(sf); verr != nil {
+			return nil, verr
+		}
+	}
+
 	var generated string
 	if generate {
 		if identity != "" {
@@ -1260,7 +1273,7 @@ func runRekey(ctx context.Context, req plugin.Request) (view.View, error) {
 	if verr != nil {
 		return nil, verr
 	}
-	_, stored, verr := currentMode()
+	_, stored, verr := modeOf(s.lock)
 	if verr != nil {
 		return nil, verr
 	}
@@ -1281,10 +1294,9 @@ func runRekey(ctx context.Context, req plugin.Request) (view.View, error) {
 	// command line, so nothing untrusted reaches the new recipients. That is
 	// what the mismatch hint tells people to run, here and in writeKeys, and
 	// refusing it would leave a tampered file unfixable.
-	if !only && s.Recipients != nil && !slices.Equal(stored, s.Recipients) {
+	if !only && !s.vouchesFor(stored) {
 		return nil, view.Errorf("kv.recipients.mismatch",
-			"kv.recipients does not match who the store is actually encrypted to, "+
-				"so it cannot be the set this re-key builds on").
+			"%s, so it cannot be the set this re-key builds on", unprovenList(s)).
 			WithHint("something other than kv.rekey edited it — compare " + sf.CapabilityName("kv.recipients") +
 				" against what you expect, then name the set you want outright — " +
 				rekeyOnly(sf, "each key that should read it"))
@@ -1325,15 +1337,24 @@ func runRekey(ctx context.Context, req plugin.Request) (view.View, error) {
 	if generate && defaultIdentity() == "" {
 		return nil, noKeyPlace()
 	}
-	if req.DryRun {
-		return view.Text{Body: rekeyPreview(generate, only, want, stored)}, nil
+	// Who loses the store by this: the passphrase, whatever a store of its own is re-keyed
+	// to, or the readers the store itself says it has. The list beside it says who they are
+	// only for a store with no record, and may be missing.
+	passphraseLock, readers := s.lock == modePassphrase, s.Recipients
+	if readers == nil {
+		readers = stored
 	}
-	// A store with no recipients is the passphrase's: whatever it is re-keyed
-	// to, the passphrase stops being one of the ways in.
-	passphraseLock := len(stored) == 0
+	if req.DryRun {
+		return view.Text{Body: rekeyPreview(generate, only, want, readers, passphraseLock)}, nil
+	}
 
 	var generated string
 	if generate {
+		// Before the key is made, as wherever one is: a refused write would leave one that
+		// opens nothing and is in the way of the next try.
+		if verr := s.overwritten(sf); verr != nil {
+			return nil, verr
+		}
 		generated = defaultIdentity()
 		spec, verr := generateIdentity(sf, generated)
 		if verr != nil {
@@ -1358,7 +1379,7 @@ func runRekey(ctx context.Context, req plugin.Request) (view.View, error) {
 	// answer would fail on its next use, and that is not a wrong-passphrase
 	// message an operator should have to decode after a rekey they asked for.
 	forgetSession()
-	return plan.receipt(sf, "", rekeySummary(sf, generated, want, stored, passphraseLock)), nil
+	return plan.receipt(sf, "", rekeySummary(sf, generated, want, readers, passphraseLock)), nil
 }
 
 // dropped returns the recipients in stored that the new set leaves out.
@@ -1372,12 +1393,12 @@ func dropped(want, stored []string) []string {
 	return out
 }
 
-func rekeyPreview(generate, only bool, want, stored []string) string {
+func rekeyPreview(generate, only bool, want, stored []string, passphraseLock bool) string {
 	body := "would re-encrypt the store to " + format.CountOf(len(want)+boolToInt(generate), "key")
 	if generate {
 		body += "\ngenerating a key at " + defaultIdentity()
 	}
-	if len(stored) == 0 {
+	if passphraseLock {
 		body += "\nthe passphrase would no longer open the store"
 		if generate {
 			body += " — the key would, and anything running as you can read the key file"
@@ -1510,8 +1531,11 @@ func readStoreFacts(req plugin.Request) (storeFacts, *view.Error) {
 	}
 	locked := view.Pair{Key: "locked with", Value: "a passphrase"}
 	if mode == modeKeys {
-		locked = view.Pair{Key: "locked to",
-			Value: format.CountOf(len(specs), "key") + " — see " + req.Surface().CapabilityName("kv.recipients")}
+		keys := format.CountOf(len(specs), "key")
+		if len(specs) == 0 {
+			keys = "keys, and the file that lists them is missing"
+		}
+		locked = view.Pair{Key: "locked to", Value: keys + " — see " + req.Surface().CapabilityName("kv.recipients")}
 	}
 	facts := storeFacts{where: where, locked: locked, mode: mode, size: info.Size(), changed: info.ModTime()}
 	if mode == modeKeys {
@@ -1614,12 +1638,20 @@ func runRecipients(_ context.Context, req plugin.Request) (view.View, error) {
 			[2]string{setCall(sf), "a passphrase or a key file, as you choose when it asks"})
 		return t, nil
 	}
-	specs, verr := loadRecipients()
+	mode, specs, verr := currentMode()
 	if verr != nil {
 		return nil, verr
 	}
-	if len(specs) == 0 {
-		t.Empty = "The store is encrypted with a passphrase, not keys.\n\n" +
+	if mode == modeKeys && len(specs) == 0 {
+		t.Empty = "The store is locked to keys, and " + recipientsPath() + ", which lists them, is not there.\n\n" +
+			"A re-key that was cut short leaves it so, and a copy put back without that file.\n" +
+			"A key that opens the store still does. Name every key that should, and the list is written again:\n" +
+			"  " + operatorsCall(sf, "kv.rekey", plugin.Arg{Name: "only", Value: true},
+			plugin.Arg{Name: "recipient", Value: ownKey}) + "\n"
+		return t, nil
+	}
+	if mode == modePassphrase {
+		t.Empty = "The store is encrypted with a passphrase, not keys.\n\n" + strayList() +
 			// The private key path, not its .pub: --recipient reads either,
 			// but only the private file also proves you hold it — which is
 			// what the switch below needs, and a public key alone cannot show.
@@ -1646,6 +1678,18 @@ func runRecipients(_ context.Context, req plugin.Request) (view.View, error) {
 	}
 	t.Total = len(t.Rows)
 	return t, nil
+}
+
+// strayList is what is said of a kv.recipients beside a store that a passphrase locks: it
+// opens nothing and nothing reads it. An older copy of the store put back leaves it so, and
+// so does somebody who tries to be one of its readers.
+func strayList() string {
+	if specs, verr := loadRecipients(); verr == nil && len(specs) == 0 {
+		return ""
+	}
+	return recipientsPath() + " lists keys all the same. They cannot open this store, and nothing reads that list:\n" +
+		"it is left over if you put back a copy from before the store was locked to keys. If you did not,\n" +
+		"find out what wrote it, since it can write the directory your store is in. Either way, delete the file.\n\n"
 }
 
 // suggestKeys completes a key name from the store — but only when the store

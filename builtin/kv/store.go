@@ -116,9 +116,9 @@ type store struct {
 	// the data directory without ever holding a key. This copy is what an
 	// ordinary write checks kv.recipients against before trusting it:
 	// producing THIS value required successfully decrypting the store,
-	// which only someone holding a real key can do. Empty on a store
-	// written before this field existed — nothing to check yet, and the
-	// next ordinary write starts one.
+	// which only someone holding a real key can do. Empty on a store that a
+	// passphrase locks, and on one of keys written before this field existed,
+	// whose list nothing vouches for: kv rekey --only starts its record.
 	Recipients []string `json:"recipients,omitempty"`
 	// Removed is what `kv rm` set aside: one entry per name, whole, until
 	// `kv restore` brings it back or `kv rm --purge` destroys it. Beside
@@ -132,6 +132,8 @@ type store struct {
 
 	// digest is digestOf the file this was read from, "" for a store not on disk.
 	digest string
+	// lock is lockOf the same bytes, and "" for a store not on disk.
+	lock keyMode
 	// exposing is the entries this call exposes, which the copy cannot name yet
 	// (settleExposed).
 	exposing map[string]bool
@@ -189,8 +191,8 @@ func lockPath() string { return filepath.Join(itemstore.DataDir(), "kv.lock") }
 // under the lock asks nothing; it is also what checks it.
 func lockToWrite(ctx context.Context, req plugin.Request) (release func(), verr *view.Error) {
 	if canUnlock(req) {
-		if data, err := atomicfile.ReadFile(storePath()); err == nil {
-			if _, verr := readKeys(ctx, req, data); verr != nil {
+		if fileExists(storePath()) {
+			if _, verr := readKeys(req, storeLock()); verr != nil {
 				return nil, verr
 			}
 		}
@@ -609,7 +611,8 @@ func open(ctx context.Context, req plugin.Request, endSessionOnWrongKey bool) (s
 	if err != nil {
 		return store{}, view.Errorf("kv.store.unreadable", "reading %s: %v", storePath(), err)
 	}
-	identities, verr := readKeys(ctx, req, data)
+	locked := lockOf(data)
+	identities, verr := readKeys(req, locked)
 	if verr != nil {
 		return store{}, verr
 	}
@@ -634,7 +637,7 @@ func open(ctx context.Context, req plugin.Request, endSessionOnWrongKey bool) (s
 	if s.Entries == nil {
 		s.Entries = map[string]entry{}
 	}
-	s.digest = digestOf(data)
+	s.digest, s.lock = digestOf(data), locked
 	// A passphrase that just opened the store, typed into the TUI's masked
 	// form, starts the store session (session.go). Only the TUI, only a
 	// passphrase — an identity-mode open is the key file's business — and
@@ -679,7 +682,7 @@ func wrongKey(req plugin.Request, endSession bool) *view.Error {
 // leave a half-written store behind. The plan is what became of the exposed
 // copy, for the receipt (copyPlan.receipt).
 func save(ctx context.Context, req plugin.Request, s store) (copyPlan, *view.Error) {
-	recipients, specs, current, verr := writeKeys(req, s.Recipients)
+	recipients, specs, current, verr := writeKeys(req, s)
 	if verr != nil {
 		return copyPlan{}, verr
 	}
@@ -705,6 +708,10 @@ func saveTo(ctx context.Context, sf plugin.Surface, s store, recipients []age.Re
 	// also what makes this write the point of no return for a store whose
 	// format was inferred, so the original is kept aside first.
 	if needsBackup(s.Version) {
+		// There is one such backup, so it is of the file that was read and of no other.
+		if verr := s.overwritten(sf); verr != nil {
+			return copyPlan{}, verr
+		}
 		backupUnstamped()
 	}
 	s.Version = storeVersion
@@ -726,6 +733,9 @@ func saveTo(ctx context.Context, sf plugin.Surface, s store, recipients []age.Re
 	}
 	if err := w.Close(); err != nil {
 		return copyPlan{}, view.Errorf("kv.store.encrypt", "finalizing store: %v", err)
+	}
+	if verr := s.overwritten(sf); verr != nil {
+		return copyPlan{}, verr
 	}
 	if verr := writeAtomic(buf.Bytes()); verr != nil {
 		return copyPlan{}, verr
@@ -750,6 +760,19 @@ func saveTo(ctx context.Context, sf plugin.Surface, s store, recipients []age.Re
 		}
 	}
 	return plan, nil
+}
+
+// overwritten refuses a write over a file that is not the one s was read from. Every rta waits
+// for the store's lock, so something else put it there: a copy restored, a folder synced, or
+// somebody who can write the directory. What it holds would be lost under the write.
+func (s store) overwritten(sf plugin.Surface) *view.Error {
+	if storeDigest() == s.digest {
+		return nil
+	}
+	return view.Errorf("kv.store.changed",
+		"something other than rta wrote %s while this had it open, so nothing was written", storePath()).
+		WithHint("look at " + sf.CapabilityName("kv.status") + " and " + sf.CapabilityName("kv.recipients") +
+			", and do it again if the store is the one you expect")
 }
 
 func writeAtomic(data []byte) *view.Error {

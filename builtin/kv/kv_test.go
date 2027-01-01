@@ -2202,45 +2202,52 @@ func TestRecipientsMismatchIsResolvedByRekey(t *testing.T) {
 	}
 }
 
-// A store written before this field existed has nothing to check against —
-// the first write after upgrading must not refuse just because there is no
-// history yet, and it has to start keeping one.
-func TestNoEmbeddedRecipientsIsNotTreatedAsAMismatch(t *testing.T) {
+// A store of keys written before there was a record inside has nothing that vouches for the
+// list beside it, and anyone who can write the directory can add a key to that. So the list
+// is not taken for the readers: whoever holds a key names them once, which starts the record.
+func TestAStoreWithNoRecordDoesNotBelieveTheList(t *testing.T) {
 	setupWithConfig(t)
 	victim, _ := writeSSHKeypair(t, t.TempDir(), "victim")
 	text(t, runInit, map[string]any{"identity": victim}, false)
+	with := func(values map[string]any) plugin.Request {
+		values["identity"] = victim
+		return req(values, false)
+	}
 
-	// Simulate a pre-fix store: strip the embedded record a real write would
-	// have left, the same shape as ciphertext from before this field existed.
-	s, verr := load(context.Background(), req(map[string]any{"identity": victim}, false))
+	// The shape of an older store: the record a write leaves is taken out.
+	s, verr := load(context.Background(), with(map[string]any{}))
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	recipients, _, _, verr := writeKeys(with(map[string]any{}), s)
 	if verr != nil {
 		t.Fatal(verr)
 	}
 	s.Recipients = nil
-	recipients, _, _, verr := writeKeys(req(map[string]any{"identity": victim}, false), nil)
-	if verr != nil {
-		t.Fatal(verr)
-	}
 	if _, verr := saveTo(context.Background(), plugin.SurfaceCLI, s, recipients, nil); verr != nil {
 		t.Fatal(verr)
 	}
 
-	if _, err := runSet(context.Background(), req(map[string]any{
-		"key": "k", "value": "v", "identity": victim,
-	}, false)); err != nil {
-		t.Fatalf("a legacy store with no embedded record was refused instead of migrated: %v", err)
+	_, other := ageKey(t, t.TempDir(), "other")
+	for name, run := range map[string]func() error{
+		"set": func() error {
+			_, err := runSet(context.Background(), with(map[string]any{"key": "k", "value": "v"}))
+			return err
+		},
+		"rekey that adds": func() error {
+			_, err := runRekey(context.Background(), with(map[string]any{"recipient": []string{other}}))
+			return err
+		},
+	} {
+		if ve := view.AsError(run(), "z"); ve.Code != "kv.recipients.mismatch" || !strings.Contains(ve.Message, "no record") {
+			t.Errorf("%s: %+v, want it refused for want of a record", name, ve)
+		}
 	}
-
-	// And now that the first write has embedded a record, it is enforced.
-	specs, _ := loadRecipients()
-	if verr := saveRecipients(append(specs, "ssh-ed25519 AAAAforged forged")); verr != nil {
-		t.Fatal(verr)
+	if _, err := runRekey(context.Background(), with(map[string]any{"only": true, "recipient": []string{victim}})); err != nil {
+		t.Fatalf("naming the readers outright: %v", err)
 	}
-	_, err := runSet(context.Background(), req(map[string]any{
-		"key": "k2", "value": "v", "identity": victim,
-	}, false))
-	if ve := view.AsError(err, "z"); ve.Code != "kv.recipients.mismatch" {
-		t.Errorf("migration did not start enforcing on the next write: %+v", ve)
+	if _, err := runSet(context.Background(), with(map[string]any{"key": "k", "value": "v"})); err != nil {
+		t.Errorf("a write once there is a record: %v", err)
 	}
 }
 
