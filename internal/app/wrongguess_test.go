@@ -420,3 +420,72 @@ func TestTheWordsForTheTimeFindTimeAt(t *testing.T) {
 		}
 	}
 }
+
+// A slip for a plugin that is not installed is asked about like a slip for a command, in
+// the one question, with what gets it: it was told that `rta --help` lists the commands,
+// where the plugin is not, or offered a command that shares some letters.
+func TestASlipForAPluginThatIsNotHereIsToldOfThePlugin(t *testing.T) {
+	const redis = "redis is a first-party plugin — `rta plugin install redis` installs it"
+	for line, want := range map[string]string{
+		"redsi":          "did you mean redis? " + redis,
+		"redsi key list": "did you mean redis? " + redis,
+		"help redsi":     "did you mean redis? " + redis,
+		"postgress":      "did you mean pg? pg is a first-party plugin — `rta plugin install pg` installs it",
+		"valt":           "did you mean vault? vault is a first-party plugin — `rta plugin install vault` installs it",
+		"kub":            "did you mean kube? kube is a first-party plugin — `rta plugin install kube` installs it",
+		"postg":          "did you mean `rta http post` or pg? pg is a first-party plugin — `rta plugin install pg` installs it",
+		"mongo":          "",
+		"help mongo":     "`rta explain` finds a capability by word — documentation: " + docsURL,
+		"sys redsi":      "",
+		"mssql":          "",
+		"kv redsi":       "",
+	} {
+		ve := hintFor(t, strings.Fields(line)...)
+		if want == "" {
+			if strings.Contains(ve.Hint, "plugin") {
+				t.Errorf("`rta %s` was told %q", line, ve.Hint)
+			}
+			continue
+		}
+		if ve.Hint != want {
+			t.Errorf("`rta %s` was told %q, want %q", line, ve.Hint, want)
+		}
+	}
+}
+
+// The full name of a service is its plugin's whatever else it is a keyword of: `kubernetes`
+// was answered with the audit of its releases and nothing more.
+func TestTheFullNameOfAServiceIsToldOfThePluginBesideACommand(t *testing.T) {
+	const kube = "kubernetes is the first-party plugin kube — `rta plugin install kube` installs it"
+	for _, line := range []string{"kubernetes", "kubernetes pod list", "help kubernetes"} {
+		ve := hintFor(t, strings.Fields(line)...)
+		if !strings.Contains(ve.Hint, "`rta audit kube eol") || !strings.Contains(ve.Hint, kube) {
+			t.Errorf("`rta %s` was told %q, which has to name both readings", line, ve.Hint)
+		}
+	}
+}
+
+// The same slip where a capability is named, and nothing about a plugin for a slip in the
+// rest of an ID.
+func TestASlipInAnIDIsToldOfThePlugin(t *testing.T) {
+	reg, err := NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const kube = "kube is a first-party plugin — `rta plugin install kube` installs it"
+	for id, want := range map[string]string{
+		"kub":            " or kube? " + kube,
+		"redsi.key.list": "redis? redis is a first-party plugin — `rta plugin install redis` installs it",
+		"valt":           "did you mean vault? vault is a first-party plugin",
+	} {
+		hint := capabilityNotFound(reg, id).Hint
+		if !strings.Contains(hint, want) || strings.Count(hint, "did you mean") != 1 {
+			t.Errorf("`rta explain %s` was told %q, want %q", id, hint, want)
+		}
+	}
+	for _, id := range []string{"kv.gett", "nte.list", "mongo.find"} {
+		if hint := capabilityNotFound(reg, id).Hint; strings.Contains(hint, "plugin") {
+			t.Errorf("`rta explain %s` was told %q", id, hint)
+		}
+	}
+}

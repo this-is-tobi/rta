@@ -615,11 +615,18 @@ func (m Model) searchHint() string {
 		return hint
 	}
 	caps := m.reg.Capabilities()
-	hint, _ := plugindist.WordHint(word, func(namespace string) bool {
+	loaded := func(namespace string) bool {
 		return slices.ContainsFunc(caps, func(c plugin.Capability) bool {
 			return plugin.Namespace(c.ID) == namespace
 		})
-	}, m.untrusted, m.failed)
+	}
+	if hint, ok := plugindist.WordHint(word, loaded, m.untrusted, m.failed); ok {
+		return hint
+	}
+	// The name is half typed for as long as it is being typed. No "did you mean" in
+	// front, as the command line has: this is a line of results, each of them a guess,
+	// and the command has to fit in a window of 80 columns.
+	_, hint, _ := plugindist.WordGuess(word, loaded, m.untrusted, m.failed)
 	return hint
 }
 

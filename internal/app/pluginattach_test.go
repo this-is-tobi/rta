@@ -12,6 +12,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -358,5 +359,44 @@ func TestAnIndexAheadOfThisRtaDoesNotEarnTheFirstPartyOffer(t *testing.T) {
 	}
 	if slices.Contains(notFoundCodes, plugindist.CodeAPIVersion) {
 		t.Errorf("%s is among the not-found codes", plugindist.CodeAPIVersion)
+	}
+}
+
+// `plugin install kub` was told to attach an index, and with it attached that no index
+// carries kub: the name it goes by is the answer in both.
+func TestASlipInAnInstallIsAnsweredWithTheNameItWasMeantFor(t *testing.T) {
+	s := newOfferSession(t)
+	s.terminal, s.answer = true, true
+	const want = "did you mean kube? kube is a first-party plugin — `rta plugin install kube` installs it"
+	for range 2 {
+		_, _, err := s.run("plugin", "install", "kub")
+		var verr *view.Error
+		if !errors.As(err, &verr) || verr.Hint != want {
+			t.Fatalf("err = %#v, want the hint %q", err, want)
+		}
+		if len(s.asked) != 0 {
+			t.Errorf("asked %v about a name no index can carry", s.asked)
+		}
+		dir := filepath.Join(paths.Indexes(), "community", "index")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, err := s.run("plugin", "install", "mongo")
+	if err == nil || strings.Contains(coded(t, err).Hint, "did you mean") {
+		t.Errorf("err = %#v, want no guess for a service rta has no plugin of", err)
+	}
+}
+
+// A plugin that is running is not one to install, and a slip for it is no more.
+func TestASlipInAnInstallOfAPluginThatIsRunningIsNotToldToInstallIt(t *testing.T) {
+	reg := registry.New()
+	if err := reg.Register(plugin.Plugin{Name: "redis", Summary: "r", Capabilities: []plugin.Capability{{ID: "redis.status", Summary: "s",
+		Safety: plugin.Read, Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{}, nil }}}}); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := session(t, reg)("plugin", "install", "redsi")
+	if hint := coded(t, err).Hint; strings.Contains(hint, "plugin install") {
+		t.Errorf("hint = %q, which sends to an install of what is there", hint)
 	}
 }

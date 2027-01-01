@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // foundIn is where in items what query finds is, best first.
@@ -153,6 +155,33 @@ func TestTheSearchNamesTheInstallForAFirstPartyPluginThatIsNotHere(t *testing.T)
 	m.query = "ports"
 	if box := ansi.Strip(m.renderSearchTile(100, false)); strings.Contains(box, "install") {
 		t.Errorf("a query for something that is here is told to install:\n%s", box)
+	}
+}
+
+// The name is half typed for as long as it is being typed, and the box answered `postg`
+// with http.post alone. What the query names whole is the answer, and takes no row from it.
+func TestTheSearchNamesThePluginForANameHalfTypedOrMistyped(t *testing.T) {
+	m, reg := realModel(t, 80, 40)
+	for query, want := range map[string]string{"postg": "pg", "redsi": "redis", "keycloack": "keycloak", "terra": "terraform", "kub pod": "kube"} {
+		m.query = query
+		if box := ansi.Strip(m.renderSearchTile(80, false)); !strings.Contains(box, want+" is a first-party plugin — `rta plugin install "+want+"`") {
+			t.Errorf("%q: the search box does not name the install of %s:\n%s", query, want, box)
+		}
+	}
+	for _, query := range []string{"post", "open", "mssql", "ports", "con", "git"} {
+		m.query = query
+		if hint := m.searchHint(); hint != "" {
+			t.Errorf("%q is told %q", query, hint)
+		}
+	}
+	running := plugin.Plugin{Name: "redis", Summary: "r", Capabilities: []plugin.Capability{{ID: "redis.status", Summary: "s", Safety: plugin.Read,
+		Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{}, nil }}}}
+	if err := reg.Register(running); err != nil {
+		t.Fatal(err)
+	}
+	m.query = "redsi"
+	if hint := m.searchHint(); hint != "" {
+		t.Errorf("with redis running, %q is told %q", m.query, hint)
 	}
 }
 

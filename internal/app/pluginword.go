@@ -27,6 +27,12 @@ func pluginWordHint(loaded func(namespace string) bool, word string) (hint strin
 	return plugindist.WordHint(word, loaded, untrustedPluginsFound, failedPluginsFound)
 }
 
+// pluginGuess is plugindist.WordGuess over the same: the first-party plugin a word that
+// names nothing is most likely a slip for, and what is said of it.
+func pluginGuess(loaded func(namespace string) bool, word string) (name, hint string, ok bool) {
+	return plugindist.WordGuess(word, loaded, untrustedPluginsFound, failedPluginsFound)
+}
+
 // missingPluginHint is pluginWordHint for a capability ID, a grant target or
 // a plugin key, which carry the plugin's name in front of a dot: what the
 // registered capabilities are is how it knows the plugin is there. A name rta

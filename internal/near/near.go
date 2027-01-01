@@ -30,9 +30,13 @@ func Asked(guesses ...string) string { return "did you mean " + format.Or(guesse
 // Not asked by Word, whose candidates are the few names one place takes: a key of
 // four letters that is none of them is one of them misspelled. It is for a word that
 // may be about anything, typed where a command or a capability is named.
-func AnotherWord(a, b string) bool {
+func AnotherWord(a, b string) bool { return len([]rune(a)) <= shortWord && Replaced(a, b) }
+
+// Replaced is whether two words are one letter apart by having another letter in the
+// same place, and not by one that was dropped, added or swapped with its neighbour.
+func Replaced(a, b string) bool {
 	ra, rb := []rune(strings.ToLower(a)), []rune(strings.ToLower(b))
-	if len(ra) != len(rb) || len(ra) > shortWord {
+	if len(ra) != len(rb) {
 		return false
 	}
 	var differs []int
