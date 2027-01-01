@@ -204,7 +204,7 @@ func recordUnknownTools(known map[string]bool, opts Options) sdk.Middleware {
 						Agent: opts.Agent, Client: clientName(r), Credential: credentialName(ctx),
 						Session: opts.Session, Code: "core.mcp.unknown", Reason: "no such tool on this server",
 					}
-					record(rec)
+					record(opts.logf, rec)
 					opts.refusals.hold(ctx, refusalKey(ctx, opts))
 					// The bounded name, not the raw one: the work of finding the
 					// nearest is the product of two lengths, and the caller
@@ -306,12 +306,12 @@ func handler(c plugin.Capability, opts Options, reg *registry.Registry) sdk.Tool
 		// hang-up.
 		defer func() {
 			if r := recover(); r != nil {
-				fmt.Fprintf(os.Stderr, "rta: %s panicked, recovered: %v\n%s\n", c.ID, r, debug.Stack())
+				opts.logf("%s panicked, recovered: %v\n%s", c.ID, r, debug.Stack())
 				verr := view.Errorf("core.mcp.panic", "%s failed unexpectedly", plugin.ToolName(c.ID))
 				refusedBy(&rec, verr)
 				res, err = errResult(verr), nil
 			}
-			record(rec.Entry)
+			record(opts.logf, rec.Entry)
 			// After the row is written, never before: a caller that hangs up
 			// during the wait still left its trace.
 			if rec.Outcome == agentlog.Refused {
@@ -635,7 +635,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 		// what was lost rides on the next row that is written.
 		if grant.Required(c, profileName) {
 			if err := agentlog.Writable(); err != nil {
-				fmt.Fprintf(os.Stderr, "rta: refusing %s, the record of agent calls cannot be written: %v\n", c.ID, err)
+				opts.logf("refusing %s, the record of agent calls cannot be written: %v", c.ID, err)
 				verr := view.Errorf("core.record.unwritable",
 					"%s was not run: a call that needs a grant is not run while the record of agent calls cannot be written", plugin.ToolName(c.ID)).
 					WithHint(plugin.AskOperator("doctor"))

@@ -203,6 +203,67 @@ func TestMCPServeStopsCleanlyWhenNobodyReadsItsAnswers(t *testing.T) {
 	}
 }
 
+// A client may keep the server's standard error and never read it. Once that pipe was full, the
+// call that had a line for it was never answered, and the server could not end.
+func TestMCPServeAnswersAndEndsWhenNobodyReadsItsLog(t *testing.T) {
+	if testing.Short() {
+		t.Skip("e2e builds the binary")
+	}
+	for name, last := range map[string]struct {
+		message string
+		code    int
+	}{
+		"the client hangs up":      {"", 0},
+		"a message past the limit": {`{"jsonrpc":"2.0","id":3,"method":"ping","params":{"x":"` + strings.Repeat("a", 5<<20) + `"}}` + "\n", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _, _ = r.Close(), w.Close() })
+			if err := w.SetWriteDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Write(make([]byte, 1<<20)); !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Fatalf("the pipe took a megabyte: %v", err)
+			}
+			cmd := exec.Command(binary, "mcp", "serve", "--as", "probe", "--consent", "--consent-wait", "1s")
+			cmd.Env = append(os.Environ(), "RTA_DATA_DIR="+t.TempDir(), "NO_COLOR=1")
+			cmd.Stderr = w
+			stdin, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			stdout := &lockedBuffer{}
+			cmd.Stdout = stdout
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = cmd.Process.Kill() })
+			if _, err := io.WriteString(stdin, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",`+
+				`"capabilities":{},"clientInfo":{"name":"probe","version":"1"}}}`+"\n"+
+				`{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n"+
+				`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"note_add","arguments":{"title":"x"}}}`+"\n"); err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.Now().Add(startsWithin); !strings.Contains(stdout.String(), `"id":2`); time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("the call was never answered: %q", stdout.String())
+				}
+			}
+			sent := time.Now()
+			// Refused in the middle, so the rest of it may find nobody there.
+			_, _ = io.WriteString(stdin, last.message)
+			_ = stdin.Close()
+			if code, took := exit(t, cmd, sent); code != last.code {
+				t.Errorf("exit %d after %s, want %d (%v)", code, took, last.code, cmd.ProcessState)
+			}
+		})
+	}
+}
+
 // `mcp serve` stops on its own terms, as it did before any of this: SIGTERM
 // ends the session and it exits 0 at once, with no deadline of the command
 // line's in the way.

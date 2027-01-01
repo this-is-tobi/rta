@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"os"
 	"reflect"
 	"slices"
 	"strconv"
@@ -241,13 +240,6 @@ func credentialName(ctx context.Context) string {
 	return name + suffix
 }
 
-// record writes one entry, and never fails a call over it.
-//
-// A call that ran and was not recorded leaves a gap the chain itself shows
-// — the sequence numbers skip — whereas a call refused because the ledger
-// could not be written would be rta breaking the operator's tooling to
-// protect its own bookkeeping. The note goes to stderr, which under
-// `mcp serve` is the server's log rather than the agent's channel.
 // roleOf is what the record says about the grants that covered a call:
 // their role, and when it was issued — the issuance being what tells a
 // morning's dev apart from an afternoon's. Several grants covering one
@@ -272,9 +264,16 @@ func roleOf(covering []grant.Grant) (role, issued string) {
 	return strings.Join(names, ", "), issued
 }
 
-func record(e agentlog.Entry) {
+// record writes one entry, and never fails a call over it.
+//
+// A call that ran and was not recorded leaves a gap the chain itself shows
+// — the sequence numbers skip — whereas a call refused because the ledger
+// could not be written would be rta breaking the operator's tooling to
+// protect its own bookkeeping. The note goes to logf, the
+// server's log, rather than the agent's channel.
+func record(logf func(line string, args ...any), e agentlog.Entry) {
 	if err := agentlog.Append(e); err != nil {
-		fmt.Fprintln(os.Stderr, "rta: could not record this call:", err)
+		logf("could not record this call: %v", err)
 	}
 }
 
@@ -487,7 +486,7 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 		// refused that they never saw, reads the row, and the gate's own words in it
 		// are those of a server that asks nobody. On the row only: how many calls
 		// wait is the operator's to know, other agents' among them.
-		fmt.Fprintf(os.Stderr, "rta: %s was refused without asking — %v\n", c.ID, err)
+		opts.logf("%s was refused without asking — %v", c.ID, err)
 		noted(rec, "nobody was asked: "+rec.kept(err.Error()))
 		return false, nil
 	}
@@ -496,10 +495,10 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 	// to them, and it is the newest, so the one an approval goes to must not be the
 	// one held up here behind the notifier.
 	if !parked.Joined {
-		fmt.Fprintf(os.Stderr, "rta: %s is waiting for you — `rta agent approve %s` (or deny), %s\n",
+		opts.logf("%s is waiting for you — `rta agent approve %s` (or deny), %s",
 			c.ID, parked.Request.ID, format.Clock(parked.Request.Deadline))
 		if opts.ConsentNotify {
-			ringDoorbell(parked.Open(), c.ID, parked.Request)
+			opts.ringDoorbell(parked.Open(), c.ID, parked.Request)
 		}
 	}
 
@@ -531,7 +530,7 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 		// The gate's own refusal, as below for a key that cannot be read: what
 		// stopped the approval is the machine's, and the person who gave it is the
 		// one to tell.
-		fmt.Fprintf(os.Stderr, "rta: %s was approved and not run: the approval could not be used, so nothing says it was used once: %v\n", c.ID, answer.Err)
+		opts.logf("%s was approved and not run: the approval could not be used, so nothing says it was used once: %v", c.ID, answer.Err)
 		rec.Note = agentlog.Clip(fmt.Sprintf("request %s was %s, and the approval could not be used: %v", id, approvedWords(answer.By), answer.Err), maxReason)
 		return false, nil
 	case answer.Unused:
@@ -606,8 +605,7 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 		// cause on stderr and in the record, where the old wording would have
 		// filed it as an expiry.
 		if time.Now().Before(parked.Request.Deadline) {
-			fmt.Fprintf(os.Stderr,
-				"rta: %s was refused without waiting for an answer: the key that seals consent answers could not be read\n", c.ID)
+			opts.logf("%s was refused without waiting for an answer: the key that seals consent answers could not be read", c.ID)
 			rec.Note = "the question was parked and not waited on, because the key that seals consent answers could not be read"
 			return false, nil
 		}
@@ -742,7 +740,7 @@ func propose(ctx context.Context, c plugin.Capability, opts Options,
 // screen until somebody closes it, by a name that is shown to nobody. Not that of the call that asked it, which is the first of
 // those that wait on it: an agent that gives up on a call and sends it again has one that waits,
 // for which nobody would have been rung.
-func ringDoorbell(ctx context.Context, capID string, r consent.Request) {
+func (o Options) ringDoorbell(ctx context.Context, capID string, r consent.Request) {
 	ringing.Go(func() {
 		err := notify.Ring(ctx, notify.Note{
 			Title: "rta — an agent is waiting",
@@ -751,7 +749,7 @@ func ringDoorbell(ctx context.Context, capID string, r consent.Request) {
 			Group: "rta-" + r.ID,
 		})
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "rta: no desktop notification for request %s: %v\n", r.ID, err)
+			o.logf("no desktop notification for request %s: %v", r.ID, err)
 		}
 	})
 }
