@@ -360,14 +360,18 @@ func addIndex(ctx context.Context, name, url, ref string, dryRun bool) *view.Err
 	if ref != "" {
 		// Detached rather than a branch checkout, so an `index update` that
 		// slipped past the pin check could not move it either: there is no
-		// upstream to pull. The ref is kept in the clone's own config, which
-		// travels with the directory and goes when it goes.
-		if out, err := gitCommand(ctx, "-C", staged, "checkout", "--quiet", "--detach", ref).CombinedOutput(); err != nil {
-			return view.Errorf("plugin.index.ref", "%s has no commit, tag or branch %q: %s",
-				OriginForDisplay(url), ref, firstLine(string(out), err.Error())).
-				WithHint("`git ls-remote " + OriginForDisplay(url) + "` lists what it has")
+		// upstream to pull. The pin is kept in the clone's own config, which
+		// travels with the directory and goes when it goes. It is the whole
+		// commit and not the ref as it was typed: a tag and a branch can be
+		// moved, and would then say the index is where it is not.
+		commit, verr := pinnedCommit(ctx, staged, OriginForDisplay(url), ref)
+		if verr != nil {
+			return verr
 		}
-		if out, err := gitCommand(ctx, "-C", staged, "config", "rta.pin", ref).CombinedOutput(); err != nil {
+		if out, err := gitCommand(ctx, "-C", staged, "checkout", "--quiet", "--detach", commit).CombinedOutput(); err != nil {
+			return view.Errorf("plugin.index.ref", "checking out %s: %s", commit, firstLine(string(out), err.Error()))
+		}
+		if out, err := gitCommand(ctx, "-C", staged, "config", "rta.pin", commit).CombinedOutput(); err != nil {
 			return view.Errorf("plugin.index.ref", "recording the pin: %s", firstLine(string(out), err.Error()))
 		}
 	}
@@ -386,6 +390,53 @@ func addIndex(ctx context.Context, name, url, ref string, dryRun bool) *view.Err
 		return refuseAttach(name, bad)
 	}
 	return stage.attach(name, dir)
+}
+
+// commitRef is a ref that reads as a commit, whole or shortened as git shortens one.
+// Nothing in git keeps a tag or a branch from being called that.
+var commitRef = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
+})
+
+// pinnedCommit is the commit ref names in dir, the clone of the index at origin.
+//
+// **A ref that reads as a commit is that commit or nothing.** git looks for a tag and a
+// branch of that name before it takes a short commit for one, and whoever keeps the index
+// names those: the commit a person reviewed and typed would be another one of the
+// keeper's choosing. A commit that begins as it does is not enough to say the name is that
+// commit's, since one that begins with seven digits of the keeper's choosing is made in
+// minutes, so a shortened commit that is a name as well is refused wherever it leads. A
+// tag that is a date, 20260101, reads as a commit too, and the hint has the spelling that
+// can only be a tag.
+//
+// A branch other than the default one is under origin/ in a clone, so that is where a name
+// git does not know is looked for.
+func pinnedCommit(ctx context.Context, dir, origin, ref string) (string, *view.Error) {
+	for _, name := range []string{ref, "origin/" + strings.TrimPrefix(ref, "refs/heads/")} {
+		out, err := gitCommand(ctx, "-C", dir, "rev-parse", "--verify", "--quiet", name+"^{commit}").Output()
+		if err != nil {
+			continue
+		}
+		commit := strings.TrimSpace(string(out))
+		if commitRef().MatchString(ref) &&
+			(!strings.HasPrefix(commit, strings.ToLower(ref)) || len(ref) < len(commit) && isName(ctx, dir, ref)) {
+			return "", view.Errorf("plugin.index.ref.commit",
+				"%s reads as a commit, and in %s it is the name of a tag or a branch, at commit %s", ref, origin, commit).
+				WithHint("give the commit whole; for the tag of that name, `--ref refs/tags/" + ref +
+					"`, and for the branch, `--ref refs/heads/" + ref + "`")
+		}
+		return commit, nil
+	}
+	return "", view.Errorf("plugin.index.ref", "%s has no commit, tag or branch %q", origin, ref).
+		WithHint("`git ls-remote " + origin + "` lists its tags and branches; a shortened commit has to be " +
+			"long enough to be the only one")
+}
+
+// isName is whether a tag or a branch of the repository in dir is called ref, which git
+// takes before a shortened commit.
+func isName(ctx context.Context, dir, ref string) bool {
+	out, err := gitCommand(ctx, "-C", dir, "for-each-ref", "--count=1", "refs/tags/"+ref, "refs/heads/"+ref).Output()
+	return err != nil || len(out) > 0
 }
 
 // makeRepository is what turns the directory `rta plugin manifest --index`
@@ -686,8 +737,10 @@ func PreviewUpdateIndex(ctx context.Context, name string) *view.Error {
 	return updateIndex(ctx, name, true)
 }
 
-// IndexPin is the ref an index was attached at with AddIndexAt, and "" for
-// one that follows its default branch. Read from the clone's own config,
+// IndexPin is the commit an index was attached at with AddIndexAt, and "" for
+// one that follows its default branch. An index attached by an earlier rta
+// holds the ref as it was typed, which pins it as well: nothing acts on the
+// value, only on there being one. Read from the clone's own config,
 // where the attach recorded it, and --local for IndexOrigin's reason: the
 // same key in a ~/.gitconfig would pin every index there is.
 func IndexPin(ctx context.Context, ix Index) string {
