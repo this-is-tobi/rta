@@ -91,6 +91,9 @@ type suggestion struct {
 	whole bool
 	// more is that the word names more commands than are shown.
 	more bool
+	// plugin is the first-party plugin the word may as well be a slip for, and about what
+	// is said of it (pluginGuess).
+	plugin, about string
 }
 
 // namesAGroup is whether any of the commands is a group of commands and not one
@@ -223,9 +226,10 @@ func commandItems(group *cobra.Command, summaries bool) ([]match.Item, []*cobra.
 
 // suggestionHint is the sentence that names what a word probably meant, with
 // the arguments typed after it when one command is meant — `rta install pg` is
-// `rta plugin install pg`. "" for no suggestion.
+// `rta plugin install pg`. A plugin is the last of the names, in the same question, since
+// what is said of it comes after. "" for no suggestion.
 func suggestionHint(s suggestion, word string, rest []string) string {
-	if len(s.commands) == 0 {
+	if len(s.commands) == 0 && s.plugin == "" {
 		return ""
 	}
 	lines := make([]string, len(s.commands))
@@ -240,6 +244,9 @@ func suggestionHint(s suggestion, word string, rest []string) string {
 	if s.more {
 		return "`" + word + "` is under many commands — " + strings.Join(lines[:2], ", ") +
 			" among them; `rta explain` lists every capability"
+	}
+	if s.plugin != "" {
+		return near.Asked(append(lines, s.plugin)...) + " " + s.about
 	}
 	return near.Asked(lines...)
 }

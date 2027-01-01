@@ -14,6 +14,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/this-is-tobi/rta/internal/charset"
+	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/internal/stdio"
@@ -60,6 +61,9 @@ func withFirstPartyOffer(install *cobra.Command, opts *globalOpts) {
 		}
 		if aliasedFirstParty(args[0]) {
 			return verr.WithHint(plugindist.FirstPartyHint(args[0], nil))
+		}
+		if name, hint, ok := pluginGuess(commandsOf(cmd.Root()), args[0]); ok {
+			return verr.WithHint(near.Asked(name) + " " + hint)
 		}
 		name, wants := wantsFirstPartyIndex(args[0])
 		if !wants {

@@ -890,6 +890,10 @@ func unknownWord(cmd *cobra.Command, arg string, rest []string, topic bool) erro
 	// revoke` is `rta grant revoke`, and `rta ps` is `rta sys ps`, not the
 	// edit-distance neighbour `fs`. See suggestCommands.
 	guess := suggestCommands(cmd, arg, !topic)
+	pluginHint, isPlugin := "", false
+	if !cmd.HasParent() {
+		pluginHint, isPlugin = pluginWordHint(commandsOf(cmd), arg)
+	}
 	if guess.whole {
 		hint := unknownHint(guess, arg, rest, topic)
 		// A word that names a group rather than a verb may as well be a
@@ -897,7 +901,10 @@ func unknownWord(cmd *cobra.Command, arg string, rest []string, topic bool) erro
 		// the one thing a group's name does not rule out is the other reading.
 		// A verb (`revoke`, `ps`) is never one, and is not told it might be;
 		// nor is a synonym the operator's vocabulary gives a command (`theme`).
-		if !topic && guess.namesAGroup() && !guess.byKeyword(arg) {
+		// A word that is a plugin's name is told so beside any command:
+		// `kubernetes` is a keyword of `audit kube eol`, and was answered with
+		// that alone.
+		if isPlugin || (!topic && guess.namesAGroup() && !guess.byKeyword(arg)) {
 			if more := notACommandHint(cmd, arg, nil); more != "" {
 				hint += " · " + more
 			}
@@ -915,18 +922,21 @@ func unknownWord(cmd *cobra.Command, arg string, rest []string, topic bool) erro
 	}
 	// A word that is a plugin's name is not a typo for a command that shares
 	// its length: `rta pg` is not "pkg", and `rta docker` is not "doctor".
-	if _, isPlugin := pluginWordHint(commandsOf(cmd), arg); isPlugin && !cmd.HasParent() {
+	if isPlugin {
 		names = nil
 	}
 	// Not a guess, so a subject asked of `help` is told as well: somebody who read of
 	// pg on a page asks for its help before they have it.
-	if hint, known := pluginWordHint(commandsOf(cmd), arg); topic && known && !cmd.HasParent() {
-		return &view.Error{Code: CodeUsage, Message: msg, Hint: hint}
+	if topic && isPlugin {
+		return &view.Error{Code: CodeUsage, Message: msg, Hint: pluginHint}
+	}
+	if !cmd.HasParent() {
+		guess.plugin, guess.about, _ = pluginGuess(commandsOf(cmd), arg)
 	}
 	if len(names) == 0 && (topic || len(guess.commands) > 0) {
 		return &view.Error{Code: CodeUsage, Message: msg, Hint: unknownHint(guess, arg, rest, topic)}
 	}
-	var meant suggestion
+	meant := suggestion{plugin: guess.plugin, about: guess.about}
 	for _, c := range cmd.Commands() {
 		if slices.Contains(names, c.Name()) {
 			meant.commands = append(meant.commands, c)
@@ -947,10 +957,11 @@ func unknownWord(cmd *cobra.Command, arg string, rest []string, topic bool) erro
 }
 
 // unknownHint is what a refused word is told: the commands it probably meant,
-// and for a subject asked of `help`, where to read about it.
+// and for a subject asked of `help`, where to read about it. A plugin is where to read
+// about itself, so one that was probably meant ends the answer as its own name does.
 func unknownHint(guess suggestion, word string, rest []string, topic bool) string {
 	hint := suggestionHint(guess, word, rest)
-	if !topic {
+	if !topic || guess.plugin != "" {
 		return hint
 	}
 	if hint == "" {

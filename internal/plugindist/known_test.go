@@ -126,7 +126,8 @@ func TestAFirstPartyPluginIsKnownByName(t *testing.T) {
 
 func TestTheLongSpellingOfAFirstPartyServiceNamesIt(t *testing.T) {
 	for word, want := range map[string]string{"postgres": "pg", "postgresql": "pg", "k8s": "kube",
-		"kubernetes": "kube", "PG": "pg"} {
+		"kubernetes": "kube", "PG": "pg", "argo-cd": "argocd", "cloudnativepg": "cnpg", "cloudnative-pg": "cnpg",
+		"opentofu": "terraform"} {
 		got, ok := FirstParty(word)
 		if !ok || got != want {
 			t.Errorf("FirstParty(%q) = %q, %v, want %q", word, got, ok, want)
@@ -296,6 +297,63 @@ func TestAPluginNamedAndNotHereIsSaidTheOneWay(t *testing.T) {
 	} {
 		if got := MissingHint(name, running, untrusted, failed); got != want {
 			t.Errorf("MissingHint(%s) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// `rta redsi` and `rta postgress` were told that `rta --help` lists the commands, which
+// lists no plugin that is not installed: nothing said that the one meant exists.
+func TestASlipForAFirstPartyNameIsTakenForIt(t *testing.T) {
+	testData(t)
+	for word, want := range map[string]string{
+		"postgress": "pg", "postgre": "pg", "postg": "pg", "postgersql": "pg", "redsi": "redis", "rediss": "redis",
+		"valt": "vault", "vautl": "vault", "kub": "kube", "kubernets": "kube", "kubernetse": "kube", "doker": "docker",
+		"dokcer": "docker", "keycloack": "keycloak", "keykloack": "keycloak", "terra": "terraform", "terrafrom": "terraform", "mysq": "mysql",
+		"maria": "mariadb", "argo": "argocd", "cloudnative": "cnpg", "pfd": "pdf", "git-hub": "github", "REDSI": "redis",
+	} {
+		name, hint, ok := WordGuess(word, nil, nil, nil)
+		if !ok || name != want || !strings.Contains(hint, "`rta plugin install "+want+"` installs it") {
+			t.Errorf("WordGuess(%q) = %q, %q, %v, want %s and its install", word, name, hint, ok, want)
+		}
+	}
+}
+
+// What is near a plugin's name and something else: another product (`mssql`, `k3s`,
+// `radius`), a word of its own (`open`, `fault`, `pgp`), and a name that is the plugin's,
+// which is no guess and is answered by WordHint.
+func TestAWordOfItsOwnIsNotTakenForAFirstPartyName(t *testing.T) {
+	testData(t)
+	for _, word := range []string{"", "p", "pk", "pd", "pgp", "pgx", "mssql", "k3s", "k9s", "s4", "radius", "fault", "cube",
+		"open", "key", "post", "mongo", "mongodb", "security", "logger", "nope", "doctor", "default", "gitea",
+		"openshift", "openssl", "postgis", "sqlite", "redshift", "pg", "postgres", "redis"} {
+		if name, hint, ok := WordGuess(word, nil, nil, nil); ok {
+			t.Errorf("WordGuess(%q) = %q, %q, want none", word, name, hint)
+		}
+	}
+}
+
+// A guess is answered as the name itself would be: nothing for a plugin that is running,
+// the approval or the reason for one that is here and is not, and nothing at all where
+// the word is the name of something rta knows for certain.
+func TestAGuessIsAnsweredForTheStateThePluginIsIn(t *testing.T) {
+	testData(t)
+	writeManifests(t, filepath.Join(paths.Indexes(), "lab"), map[string]string{
+		"valt": strings.ReplaceAll(goodManifest, "pg", "valt"),
+	})
+	untrusted := []pluginhost.Untrusted{{Name: "qdrant", Path: "/opt/bin/rta-plugin-qdrant"}, {Name: "kub", Path: "/opt/bin/rta-plugin-kub"}}
+	failed := []pluginhost.Failed{{Name: "redis", Path: "/opt/bin/rta-plugin-redis", Reason: "exited 3"}}
+	running := func(name string) bool { return name == "etcd" || name == "dockr" }
+	for word, want := range map[string]string{
+		"qdrnt": "`rta plugin trust qdrant`",
+		"redsi": "redis is installed and failed to start",
+		"ectd":  "",
+		"dockr": "",
+		"kub":   "",
+		"valt":  "",
+	} {
+		_, hint, ok := WordGuess(word, running, untrusted, failed)
+		if ok != (want != "") || !strings.Contains(hint, want) || strings.Contains(hint, "plugin install") {
+			t.Errorf("WordGuess(%q) = %q, %v, want %q", word, hint, ok, want)
 		}
 	}
 }

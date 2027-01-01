@@ -700,6 +700,9 @@ func capabilityNotFound(reg *registry.Registry, id string) *view.Error {
 	for _, at := range match.Offer(id, capabilityItems(caps), 3) {
 		ids = append(ids, caps[at].ID)
 	}
+	if name, hint, ok := pluginGuess(loadedIn(caps), plugin.Namespace(id)); ok {
+		return e.WithHint(near.Asked(append(ids, name)...) + " " + hint)
+	}
 	if len(ids) == 0 {
 		return e.WithHint("run `rta explain` to list all capabilities")
 	}

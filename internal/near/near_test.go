@@ -100,3 +100,16 @@ func TestAskedNamesEveryGuessBare(t *testing.T) {
 		}
 	}
 }
+
+// A letter in the place of another, and not one that was dropped, added or swapped.
+func TestReplacedIsOneLetterInThePlaceOfAnother(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"mssql", "mysql", true}, {"K3s", "k8s", true}, {"fault", "vault", true}, {"vautl", "vault", false},
+		{"valt", "vault", false}, {"vault", "vault", false}, {"radis", "redos", false}} {
+		if got := Replaced(c.a, c.b); got != c.want {
+			t.Errorf("Replaced(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}

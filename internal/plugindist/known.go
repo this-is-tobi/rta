@@ -1,6 +1,7 @@
 package plugindist
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -64,12 +65,17 @@ var firstParty = []string{
 
 // firstPartyAliases are other names a first-party plugin is called by, and
 // only the ones nobody would dispute: the long spelling of the service, which
-// is what a person types before they have learned rta's short one.
+// is what a person types before they have learned rta's short one, and the other
+// service a plugin says it is for.
 var firstPartyAliases = map[string]string{
-	"postgres":   "pg",
-	"postgresql": "pg",
-	"k8s":        "kube",
-	"kubernetes": "kube",
+	"postgres":       "pg",
+	"postgresql":     "pg",
+	"k8s":            "kube",
+	"kubernetes":     "kube",
+	"argo-cd":        "argocd",
+	"cloudnativepg":  "cnpg",
+	"cloudnative-pg": "cnpg",
+	"opentofu":       "terraform",
 }
 
 // FirstPartyNames lists the first-party plugins, sorted.
@@ -150,6 +156,83 @@ func WordHint(word string, loaded func(namespace string) bool,
 	}
 	return "", false
 }
+
+// WordGuess is the first-party plugin a word was most likely meant to name, and what
+// WordHint says of that one: that it is not installed, not approved or did not start.
+// ok is false for a word that is near none, for one whose plugin is running, and for
+// one that is itself the name of a plugin, here or in an attached index: that is no
+// slip, and WordHint or IndexedHint has its answer.
+//
+// The name is for the question (near.Asked), which is the caller's to put: a command
+// may be as near, and two questions in one answer are one too many.
+func WordGuess(word string, loaded func(namespace string) bool,
+	untrusted []pluginhost.Untrusted, failed []pluginhost.Failed) (name, hint string, ok bool) {
+	name = nearestFirstParty(word)
+	if name == "" || (loaded != nil && loaded(word)) {
+		return "", "", false
+	}
+	if _, known := WordHint(word, nil, untrusted, failed); known {
+		return "", "", false
+	}
+	if hint, ok = WordHint(name, loaded, untrusted, failed); !ok {
+		return "", "", false
+	}
+	// Last, since it reads files and the dashboard asks at every frame.
+	if _, listed := IndexedHint(word); listed {
+		return "", "", false
+	}
+	return name, hint, true
+}
+
+// nearestFirstParty is the plugin whose name, or other name, a word is a slip for or
+// the larger part of; "" when there is none.
+//
+// Stricter than near.Word, which is asked about a key of a file, where the word can only
+// be one of a few. Here it may be about anything, and a wrong guess names something to
+// install: near.Word takes `radius` for redis and `open` for openstack. So a word is one
+// edit away, two when it is long; the start of a name is taken for it past the half; and
+// in a short word a letter in the place of another is another word, since `mssql`, `k3s`
+// and `fault` are not mysql, k8s and vault. A name of two letters has no neighbours that
+// are not chance, so pg is found by `postgre` and never by `pgp`.
+func nearestFirstParty(word string) string {
+	word = strings.ToLower(word)
+	typed := len([]rune(word))
+	if typed < shortestSlip {
+		return ""
+	}
+	allowed := 1
+	if typed >= longWord {
+		allowed = 2
+	}
+	best, bestDistance := "", allowed+1
+	for _, name := range slices.Concat(firstParty, slices.Sorted(maps.Keys(firstPartyAliases))) {
+		if len(name) < shortestSlip {
+			continue
+		}
+		distance := near.Distance(word, name)
+		switch {
+		case strings.HasPrefix(name, word) && 2*typed > len(name):
+			distance = min(distance, 1)
+		case typed <= shortWord && near.Replaced(word, name):
+			continue
+		}
+		if distance < bestDistance {
+			best, bestDistance = name, distance
+		}
+	}
+	name, _ := FirstParty(best)
+	return name
+}
+
+const (
+	// shortestSlip is the fewest letters of a word, or of a name, that say anything about
+	// another one.
+	shortestSlip = 3
+	// shortWord is the longest word in which one letter replaced makes another word.
+	shortWord = 5
+	// longWord is the shortest word in which two letters can be wrong.
+	longWord = 8
+)
 
 // IndexedHint is the answer for a word an attached index has a plugin of. It
 // reads the manifests on this machine and reaches no network.
