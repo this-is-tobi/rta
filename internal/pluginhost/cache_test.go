@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/plugintrust"
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
@@ -227,6 +229,78 @@ func TestPruneKeepsTheDirectoryBounded(t *testing.T) {
 	}
 	if len(entries) > cacheEntries {
 		t.Errorf("%d entries left, cap is %d", len(entries), cacheEntries)
+	}
+}
+
+// What a trusted artifact declared stays, whatever its age and however many others were
+// seen since, and so does everything while nobody can say what is trusted.
+func TestPruneKeepsWhatATrustedArtifactDeclared(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	trusted, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	if verr := plugintrust.Add(trusted, "demo", "/plugins/rta-plugin-demo"); verr != nil {
+		t.Fatal(verr)
+	}
+	old := time.Now().Add(-time.Hour)
+	for _, digest := range []string{trusted, other} {
+		writeCache(digest, &rtav1.Plugin{Name: "demo"})
+		if err := os.Chtimes(cachePath(digest), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range cacheEntries {
+		if err := os.WriteFile(cachePath(fmt.Sprintf("%064x", i)), []byte{1}, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record, err := os.ReadFile(plugintrust.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		record string
+		left   bool
+	}{{"{not json", true}, {string(record), false}} {
+		if err := os.WriteFile(plugintrust.Path(), []byte(c.record), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		pruneCache(filepath.Dir(cachePath(trusted)))
+		if _, ok := readCache(trusted); !ok {
+			t.Error("what the trusted artifact declared is gone")
+		}
+		if _, ok := readCache(other); ok != c.left {
+			t.Errorf("with the record %.9q, the oldest entry of the others is kept: %v", c.record, ok)
+		}
+	}
+}
+
+// However many rtas have asked one file at the same time and were told different things,
+// they are all held to one declaration, an entry that does not verify in its place or not.
+func TestAFileIsRecordedOnce(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	for round := range 20 {
+		digest := fmt.Sprintf("%064x", round)
+		if round%2 == 1 {
+			if err := os.WriteFile(cachePath(digest), []byte("damaged"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var held [6]string
+		var all sync.WaitGroup
+		begin := make(chan struct{})
+		for i := range held {
+			all.Go(func() {
+				<-begin
+				held[i] = writeCache(digest, &rtav1.Plugin{Name: "demo", Summary: fmt.Sprint(i)}).GetSummary()
+			})
+		}
+		close(begin)
+		all.Wait()
+		recorded, _ := readCache(digest)
+		for i := range held {
+			if held[i] != recorded.GetSummary() {
+				t.Fatalf("round %d: %q is recorded, and they are held to %q", round, recorded.GetSummary(), held)
+			}
+		}
 	}
 }
 

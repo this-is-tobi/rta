@@ -716,6 +716,84 @@ func TestWithdrawTakesWholeDigestsAndLeavesTheSystemRoot(t *testing.T) {
 	}
 }
 
+// What an artifact declared goes with the last approval of it and not before: an approval
+// after that is of what it declares then. A digest is no path, whoever wrote the record.
+func TestWhatAnArtifactDeclaredGoesWithItsApproval(t *testing.T) {
+	const beside = "../trusted"
+	for _, c := range []struct {
+		name     string
+		withdraw func() *view.Error
+		left     []string
+	}{
+		{"untrust by name", func() *view.Error { _, verr := Remove("pg"); return verr }, []string{digestB, digestC, beside}},
+		{"untrust by digest", func() *view.Error { _, verr := Remove(digestC); return verr }, []string{digestA, digestB, beside}},
+		{"a copy that leaves the store", func() *view.Error { return Withdraw(digestA, digestB, digestD) }, []string{digestB, digestC, beside}},
+		{"a preview", func() *view.Error { _, verr := PreviewRemove("pg"); return verr }, []string{digestA, digestB, digestC, digestD, beside}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			isolated(t)
+			systemRecord(t, Entry{Digest: digestB, Names: []string{"pg"}})
+			if err := os.MkdirAll(filepath.Dir(DeclarationPath(digestA)), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			data, err := json.Marshal(file{Trusted: []Entry{
+				{Digest: digestA, Names: []string{"pg"}}, {Digest: digestB, Names: []string{"pg"}},
+				{Digest: digestC, Names: []string{"s3"}}, {Digest: beside, Names: []string{"pg"}},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(Path(), data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			all := []string{digestA, digestB, digestC, digestD, beside}
+			for _, digest := range all {
+				if err := os.WriteFile(DeclarationPath(digest), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if verr := c.withdraw(); verr != nil {
+				t.Fatal(verr)
+			}
+			// digestD was approved by nobody, so only what names it takes it.
+			want := c.left
+			if c.name != "a copy that leaves the store" && !slices.Contains(want, digestD) {
+				want = append(want, digestD)
+			}
+			for _, digest := range all {
+				_, err := os.Stat(DeclarationPath(digest))
+				if kept := err == nil; kept != slices.Contains(want, digest) {
+					t.Errorf("what %.10s declared is kept: %v", digest, kept)
+				}
+			}
+		})
+	}
+}
+
+// A record that does not read trusts nothing, and says so to whoever would clear away
+// what belongs to the approvals in it. One that is not there was read.
+func TestARecordThatDoesNotReadIsToldFromNone(t *testing.T) {
+	isolated(t)
+	if _, whole := LoadWhole(); !whole {
+		t.Error("with no record at all, one is missing")
+	}
+	root := systemRecord(t, Entry{Digest: digestA})
+	if s, whole := LoadWhole(); !whole || !s.Trusts(digestA) {
+		t.Errorf("whole is %v and %+v is trusted", whole, s.Entries())
+	}
+	for _, path := range []string{filepath.Join(root, "trusted.json"), Path()} {
+		if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, whole := LoadWhole(); whole {
+			t.Errorf("%s does not read, and nothing says so", path)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // A record that somebody wrote without indenting is larger when rta writes it, and
 // taking an approval out of it is never refused for that.
 func TestAnApprovalCanBeTakenOutOfACompactRecord(t *testing.T) {

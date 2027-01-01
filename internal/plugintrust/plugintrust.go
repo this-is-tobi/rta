@@ -57,6 +57,7 @@
 package plugintrust
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -290,8 +291,17 @@ func lock() (func(), *view.Error) {
 const maxTrustFile = 1 << 20
 
 func Load() Set {
+	s, _ := LoadWhole()
+	return s
+}
+
+// LoadWhole is Load, and whether every record there is was read. One that does not
+// read trusts nothing, which keeps a plugin from running and is no reason to throw
+// away what belongs to the approvals in it.
+func LoadWhole() (Set, bool) {
 	s := Set{entries: map[string]Entry{}}
-	for _, e := range readQuietly(Path()) {
+	own, whole := readQuietly(Path())
+	for _, e := range own {
 		s.entries[e.Digest] = e
 	}
 	// The system root's record joins underneath the operator's: an entry the
@@ -300,24 +310,26 @@ func Load() Set {
 	// image said so, marked as such for anything that shows where trust came
 	// from. Each file fails closed on its own, so an unreadable system record
 	// costs the image's plugins and nothing of the operator's.
-	for digest, e := range loadSystem() {
+	sys, read := loadSystem()
+	for digest, e := range sys {
 		if _, held := s.entries[digest]; !held {
 			s.entries[digest] = e
 		}
 	}
-	return s
+	return s, whole && read
 }
 
 // readQuietly is Load's reading of one record: every failure is the empty
-// list, entries without a digest are dropped, the rest normalised.
-func readQuietly(path string) []Entry {
+// list, entries without a digest are dropped, the rest normalised. With it, whether
+// the record was read, as one that is not there is.
+func readQuietly(path string) ([]Entry, bool) {
 	data, err := atomicfile.ReadCapped(path, maxTrustFile)
 	if err != nil {
-		return nil
+		return nil, os.IsNotExist(err)
 	}
 	var f file
 	if err := json.Unmarshal(data, &f); err != nil {
-		return nil
+		return nil, false
 	}
 	out := make([]Entry, 0, len(f.Trusted))
 	for _, e := range f.Trusted {
@@ -326,11 +338,12 @@ func readQuietly(path string) []Entry {
 		}
 		out = append(out, e.normalize())
 	}
-	return out
+	return out, true
 }
 
 // loadSystem is the system root's record by digest, every entry marked
-// System, and empty when there is no root or no record.
+// System, and empty when there is no root or no record. With it, whether the
+// record was read (readQuietly).
 //
 // **Trust and nothing else.** An image may decide which bytes run; which of
 // the operator's credential files those bytes may read is not the image's to
@@ -340,18 +353,19 @@ func readQuietly(path string) []Entry {
 // doctor reporting the grant as the operator's. Dropped here, where the
 // record is read, so nothing downstream can mistake it for one: an
 // operator's own grant starts from nothing and lives in their record.
-func loadSystem() map[string]Entry {
+func loadSystem() (map[string]Entry, bool) {
 	out := map[string]Entry{}
 	p := systemPath()
 	if p == "" {
-		return out
+		return out, true
 	}
-	for _, e := range readQuietly(p) {
+	entries, read := readQuietly(p)
+	for _, e := range entries {
 		e.System = true
 		e.Allow, e.Paths = nil, nil
 		out[e.Digest] = e
 	}
-	return out
+	return out, read
 }
 
 // Add records an artifact as trusted. Trusting one already trusted refreshes
@@ -495,7 +509,8 @@ func update(digest string, change func(*Entry)) *view.Error {
 		// system entry is copied there with the grant on it. Trust is not
 		// changed by this — the digest was already allowed to run — and the
 		// copy is what lets `access rm` and `untrust` find it later.
-		sys, ok := loadSystem()[digest]
+		image, _ := loadSystem()
+		sys, ok := image[digest]
 		if !ok {
 			return view.Errorf("plugin.access.untrusted",
 				"that artifact is not trusted, so there is nothing to give access to").
@@ -550,7 +565,46 @@ func Remove(which string) (int, *view.Error) {
 	if verr := write(file{Trusted: kept}); verr != nil {
 		return 0, verr
 	}
+	before := make([]string, len(f.Trusted))
+	for i, e := range f.Trusted {
+		before[i] = e.Digest
+	}
+	forget(kept, before...)
 	return removed, nil
+}
+
+// Declarations is the directory, in rta's data one, where pluginhost keeps what each
+// artifact declared, and DeclarationPath the file of one. They are named here because what
+// an artifact declared first is what its approval is of, and the two go together (forget).
+const Declarations = "plugin-cache"
+
+// DeclarationPath is where pluginhost keeps what the artifact digest declared.
+func DeclarationPath(digest string) string {
+	return filepath.Join(paths.Data(), Declarations, digest+".pb")
+}
+
+// forget drops what the artifacts of digests declared, of those that nothing trusts any
+// more, with kept for the operator's record as it is now. Approved again, one of them is
+// asked again.
+//
+// In the two withdrawals and under their lock, and not in the commands that make them:
+// there are five of those, and one that forgot this would leave a plugin refused for
+// declaring otherwise than it did under an approval that is gone.
+func forget(kept []Entry, digests ...string) {
+	trusted, read := loadSystem()
+	if !read {
+		return
+	}
+	for _, e := range kept {
+		trusted[e.Digest] = e
+	}
+	for _, digest := range digests {
+		// The record can be written by hand, and a digest in it can be a path to elsewhere.
+		_, err := hex.DecodeString(digest)
+		if _, held := trusted[digest]; !held && err == nil && len(digest) == fullDigestLen {
+			_ = os.Remove(DeclarationPath(digest))
+		}
+	}
 }
 
 // Withdraw takes the operator's approval of artifacts whose copies are leaving
@@ -582,10 +636,13 @@ func Withdraw(digests ...string) *view.Error {
 		return verr
 	}
 	kept := slices.DeleteFunc(slices.Clone(f.Trusted), func(e Entry) bool { return slices.Contains(digests, e.Digest) })
-	if len(kept) == len(f.Trusted) {
-		return nil
+	if len(kept) < len(f.Trusted) {
+		if verr := write(file{Trusted: kept}); verr != nil {
+			return verr
+		}
 	}
-	return write(file{Trusted: kept})
+	forget(kept, digests...)
+	return nil
 }
 
 // systemOnly is the refusal for a withdrawal that would only ever match the
@@ -594,7 +651,7 @@ func Withdraw(digests ...string) *view.Error {
 // refusal is raised only when the name or digest is really there, on the
 // other side of the line.
 func systemOnly(which string) *view.Error {
-	sys := loadSystem()
+	sys, _ := loadSystem()
 	if len(sys) == 0 {
 		return nil
 	}
@@ -631,7 +688,8 @@ const SystemHint = "that trust is the image's or the package's decision: build o
 // it leaves the operator believing the opposite of what happened.
 func SystemTrusted(which string) []Entry {
 	var out []Entry
-	for _, e := range loadSystem() {
+	sys, _ := loadSystem()
+	for _, e := range sys {
 		if e.matchedBy(which) {
 			out = append(out, e)
 		}

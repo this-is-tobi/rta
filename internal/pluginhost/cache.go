@@ -7,11 +7,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 
 	"google.golang.org/protobuf/proto"
 
 	"github.com/this-is-tobi/rta/internal/atomicfile"
+	"github.com/this-is-tobi/rta/internal/filelock"
 	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/plugintrust"
 	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
 )
 
@@ -47,9 +50,10 @@ import (
 // is not there — it was written for the crashed-plugin case — so "never
 // started" and "died" are one path rather than two.
 
-const cacheDir = "plugin-cache"
+const cacheDir = plugintrust.Declarations
 
-// cacheEntries bounds the directory. Entries are a few kilobytes and one
+// cacheEntries bounds what the directory holds of artifacts nobody trusts, those of
+// the trusted ones being beside it (pruneCache). Entries are a few kilobytes and one
 // accumulates per plugin *version* ever seen, so this is housekeeping rather
 // than a limit anybody reaches: 128 is more distinct plugin builds than a
 // machine plausibly has, and pruning the oldest keeps a developer rebuilding
@@ -67,9 +71,7 @@ const maxCacheEntry = sha256.Size + mostDeclared
 // cacheName is what cachePath makes of a digest, which is all pruneCache removes.
 var cacheName = regexp.MustCompile(`^[0-9a-f]{64}\.pb$`)
 
-func cachePath(digest string) string {
-	return filepath.Join(paths.Data(), cacheDir, digest+".pb")
-}
+func cachePath(digest string) string { return plugintrust.DeclarationPath(digest) }
 
 // readCache returns the declaration recorded for this digest.
 //
@@ -77,7 +79,9 @@ func cachePath(digest string) string {
 // writes, or carrying a seal this rta cannot verify. That policy predates the
 // seal and is what makes adding one cheap: a rejected entry costs a process
 // launch and produces the identical answer, so there is no case where
-// refusing an entry is worse than trusting it.
+// refusing an entry is worse than trusting it. What goes with it is what the
+// file was held to (changed), and whoever can damage it here can approve a
+// file of their own in the record beside it.
 //
 // A failed seal is therefore silent and self-healing: the launch that follows
 // overwrites the entry with a sealed one. It is deliberately not reported,
@@ -112,10 +116,37 @@ func readCache(digest string) (*rtav1.Plugin, bool) {
 	return &p, true
 }
 
-// writeCache records a declaration. Failures are ignored: a cache that cannot
-// be written is a slower rta, not a broken one, and a read-only data
-// directory is a legitimate way to run.
-func writeCache(digest string, p *rtav1.Plugin) {
+// writeCache records p as what the artifact digest declares, unless there is a
+// record of that, and returns what it is held to from then on: the declaration
+// that was there, or p. Failures are ignored: a cache that cannot be written is
+// a slower rta, not a broken one, and a read-only data directory is a
+// legitimate way to run.
+//
+// One rta at a time reads and writes. Two that start at once both find nothing,
+// and each wrote down what the file had said to it, so that a file which says one
+// thing to the one and another to the other had two declarations, both accepted.
+// A file created where there is none (atomicfile.Publish) would settle that, and
+// not the replacing of an entry that does not verify.
+func writeCache(digest string, p *rtav1.Plugin) *rtav1.Plugin {
+	dir, unwritable := paths.EnsureData()
+	if unwritable == nil {
+		var release func()
+		if release, unwritable = filelock.Acquire(filepath.Join(dir, cacheDir+".lock"),
+			filelock.DefaultStale, filelock.DefaultRetry, filelock.DefaultTimeout); unwritable == nil {
+			defer release()
+		}
+	}
+	if known, ok := readCache(digest); ok {
+		return known
+	}
+	if unwritable == nil {
+		record(digest, p)
+	}
+	return p
+}
+
+// record writes the entry of digest, with writeCache's lock held.
+func record(digest string, p *rtav1.Plugin) {
 	data, err := proto.Marshal(p)
 	if err != nil {
 		return
@@ -124,9 +155,6 @@ func writeCache(digest string, p *rtav1.Plugin) {
 	if key == nil {
 		// No key, no entry. Writing an unsealed one would be writing
 		// something readCache is now guaranteed to reject.
-		return
-	}
-	if _, err := paths.EnsureData(); err != nil {
 		return
 	}
 	dir := filepath.Join(paths.Data(), cacheDir)
@@ -147,9 +175,18 @@ func writeCache(digest string, p *rtav1.Plugin) {
 }
 
 // pruneCache drops the oldest entries once the directory grows past the cap.
+//
+// Never the one of an artifact that is trusted. It is what the approval and the
+// grants of that artifact were given for, and the next start after it was gone
+// could declare anything, with nothing to hold it to (changed). Nor any while the
+// record of what is trusted does not read, which then names none of them.
 func pruneCache(dir string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) <= cacheEntries {
+		return
+	}
+	trusted, whole := plugintrust.LoadWhole()
+	if !whole {
 		return
 	}
 	type aged struct {
@@ -158,7 +195,7 @@ func pruneCache(dir string) {
 	}
 	files := make([]aged, 0, len(entries))
 	for _, e := range entries {
-		if !cacheName.MatchString(atomicfile.NameFor(e.Name())) {
+		if !cacheName.MatchString(atomicfile.NameFor(e.Name())) || trusted.Trusts(strings.TrimSuffix(e.Name(), ".pb")) {
 			continue
 		}
 		info, err := e.Info()

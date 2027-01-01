@@ -10,6 +10,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
+	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
 )
 
 // Failed is a plugin somebody approved and rta could not start: the artifact
@@ -123,7 +124,7 @@ func (c *Client) Try(ctx context.Context) *Failed {
 	id, deny, err := c.toStart()
 	c.mu.Unlock()
 	if err == nil {
-		err = c.host.try(ctx, id, deny, c.args)
+		err = c.host.try(ctx, id, deny, c.args, c.raw)
 	}
 	if err == nil || ctx.Err() != nil {
 		return nil
@@ -132,7 +133,8 @@ func (c *Client) Try(ctx context.Context) *Failed {
 	return &failed
 }
 
-func (h *Host) try(ctx context.Context, id Identity, deny DenySet, args []string) error {
+// try starts the plugin id, holds what it declares to known, and ends it.
+func (h *Host) try(ctx context.Context, id Identity, deny DenySet, args []string, known *rtav1.Plugin) error {
 	// Never past a forced exit that has begun, as live says.
 	shutdown.Hold()()
 	launching, over, err := h.launches.begin(ctx)
@@ -145,7 +147,7 @@ func (h *Host) try(ctx context.Context, id Identity, deny DenySet, args []string
 		return err
 	}
 	c.Close()
-	return nil
+	return changed(id, known, c.raw)
 }
 
 // remedyFor is the sentence that says how to stop rta launching a plugin,
