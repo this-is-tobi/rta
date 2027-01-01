@@ -120,7 +120,14 @@ func NewOperatorHandler(cfg OperatorConfig) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /operator/v1/challenge", h.challenge)
 	mux.HandleFunc("POST /operator/v1/call", h.call)
-	return mux
+	return operatorChannel{Handler: mux, url: cfg.URL}
+}
+
+// operatorChannel is the channel's handler with the URL operators reach it at, one of the
+// names Serve answers for.
+type operatorChannel struct {
+	http.Handler
+	url string
 }
 
 type operatorHandler struct {
