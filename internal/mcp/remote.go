@@ -23,6 +23,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
 	"github.com/this-is-tobi/rta/internal/atomicfile"
+	"github.com/this-is-tobi/rta/internal/clock"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/redirect"
@@ -449,9 +450,9 @@ func LoadTokenFile(path string) (tokens map[string]string, groupReadable bool, e
 // go-oidc's ID-token verifier, which checks the signature, iss, aud, exp and
 // nbf and nothing else, so a JWT access token passes exactly when an ID token
 // with the same claims would. typ, azp and scope are never read. The keys are
-// fetched for the first token and kept, and again only for one that none of
-// them signs (pacedKeys), so a token costs no round trip once its key is
-// known. An opaque access token, or an encrypted one, does not parse and is
+// fetched for the first token and kept for an hour (agedKeys), and before that
+// again only for one that none of them signs (pacedKeys), so a token costs no
+// round trip once its key is known. An opaque access token, or an encrypted one, does not parse and is
 // refused, because nothing here does RFC 7662 introspection: that would put a
 // client secret on this server and a round trip to the issuer in front of
 // every call, for the identity providers that issue JWT access tokens anyway.
@@ -531,7 +532,9 @@ func OIDCVerifier(ctx context.Context, issuer, audience string, subjects []strin
 	// drops the deadline of the context it is given, so the bound on them is the
 	// client's own.
 	keysCtx := oidc.ClientContext(ctx, &http.Client{Timeout: oidcDiscoveryTimeout, Transport: &pacedKeys{next: worded}})
-	signed := provider.VerifierContext(keysCtx, &oidc.Config{ClientID: audience})
+	signed := &agedKeys{fresh: func() *oidc.IDTokenVerifier {
+		return provider.VerifierContext(keysCtx, &oidc.Config{ClientID: audience})
+	}}
 	// The same checks without the signature's, made first and only to refuse: a
 	// token that says itself it is not for this server is not worth asking the
 	// issuer for a key. go-oidc's own rather than a reading of the claims here,
@@ -541,7 +544,7 @@ func OIDCVerifier(ctx context.Context, issuer, audience string, subjects []strin
 		if _, err := claims.Verify(ctx, token); err != nil {
 			return nil, err
 		}
-		return signed.Verify(ctx, token)
+		return signed.verify(ctx, token)
 	}
 	allowed := make(map[string]bool, len(subjects))
 	for _, s := range subjects {
@@ -641,6 +644,155 @@ func (f wordedFetch) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
+// How long the signing keys are good for. Variables, so that a test need not wait.
+var (
+	// keysFor is how old they get before they are asked for again.
+	keysFor = time.Hour
+	// keysAtMost is how old they get where the issuer does not answer, and then no
+	// token is accepted: a day, so that nobody is locked out by an identity provider
+	// that is down for a night, and a key does not outlive its withdrawal by more.
+	keysAtMost = 24 * time.Hour
+	// keysRetry is from one time the issuer did not answer to the next time it is
+	// asked, while there are keys to go on with.
+	keysRetry = 5 * time.Minute
+	// keysWait is how long after the issuer was asked a token still waits for the
+	// answer, while there are keys to go on with. Mostly it is there in a tenth of it.
+	keysWait = 2 * time.Second
+)
+
+// agedKeys is the verifier of a token's signature, with keys the issuer published in the
+// last keysFor.
+//
+// go-oidc keeps the keys it has for as long as they sign what comes, and asks for them
+// again when one does not. So a key that the issuer withdrew, because somebody else had got
+// hold of it, went on being trusted until a token came with a key that was not known: on a
+// server whose only visitor is the one who holds it, until the restart.
+//
+// It is the next token that asks, and not a timer: a server nobody uses asks nobody. That
+// token waits for the answer, and every other with it, since the first to come after a
+// quiet night may be the one with the withdrawn key. **For keysWait and no longer, where
+// there are keys that may still be used**: an issuer that hangs held up every client
+// otherwise, and a token somebody made up was enough to have it asked. What a token says
+// of itself was checked by then, a request that fails is not repeated for each that comes,
+// and no caller that hangs up ends it: made-up tokens have the keys asked for no more often
+// than pacedKeys lets them.
+type agedKeys struct {
+	// fresh is a verifier that holds no key, and asks for them with its first token.
+	fresh func() *oidc.IDTokenVerifier
+
+	mu   sync.Mutex
+	held *oidc.IDTokenVerifier
+	// got is when the keys of held were asked for, by both of its clocks: a laptop sleeps.
+	got time.Time
+	// failed is when the issuer last did not answer, and with what.
+	failed    time.Time
+	failedFor error
+	// fetching is the request for the keys that is under way, where there is one.
+	fetching *keyFetch
+}
+
+// keyFetch is a request for the keys, made with the token that had them asked for.
+type keyFetch struct {
+	began time.Time
+	// over is closed when it has ended. The rest is set before.
+	over chan struct{}
+	// keys is the verifier that holds the keys, where they came, and failed is whether the
+	// issuer did not answer. Neither is set for a token that is refused before its
+	// signature, which asks for nothing: one can run out since its claims were checked.
+	keys   *oidc.IDTokenVerifier
+	failed bool
+	// idToken and err are what became of the token.
+	idToken *oidc.IDToken
+	err     error
+}
+
+// What go-oidc says of a token that none of the issuer's keys signed, which it says once the
+// issuer has answered, and what it says before the reason that no keys came. It has no error
+// of a kind for either.
+const (
+	noKeySigns = "failed to verify signature: failed to verify id token signature"
+	noKeysCame = "failed to verify signature: fetching keys "
+)
+
+func (k *agedKeys) verify(ctx context.Context, token string) (*oidc.IDToken, error) {
+	for {
+		held, fetch, mine, err := k.current(token)
+		if err != nil {
+			return nil, err
+		}
+		if fetch == nil {
+			return held.Verify(ctx, token)
+		}
+		var late <-chan time.Time
+		if held != nil {
+			late = time.After(time.Until(fetch.began.Add(keysWait)))
+		}
+		select {
+		case <-fetch.over:
+		case <-late:
+			return held.Verify(ctx, token)
+		case <-ctx.Done():
+			// Whoever sent it has left, and a call would be made all the same: not with a
+			// key that may be withdrawn.
+			return nil, ctx.Err()
+		}
+		switch {
+		case fetch.failed && held != nil:
+			return held.Verify(ctx, token)
+		case fetch.failed, mine:
+			return fetch.idToken, fetch.err
+		case fetch.keys != nil:
+			return fetch.keys.Verify(ctx, token)
+		}
+		// Nothing was asked for, with somebody else's token. Now with this one.
+	}
+}
+
+// current returns the verifier whose keys may be used still, where there is one, and the
+// request for newer ones to wait for first, where they are old enough to be asked for. mine
+// is whether that is made with token. With neither it says why.
+func (k *agedKeys) current(token string) (held *oidc.IDTokenVerifier, fetch *keyFetch, mine bool, err error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	now := time.Now()
+	age, retry := clock.Since(k.got, now), keysApart
+	if k.held != nil && age < keysAtMost {
+		held, retry = k.held, keysRetry
+	}
+	switch {
+	case held != nil && age < keysFor:
+		return held, nil, false, nil
+	case k.fetching != nil:
+		return held, k.fetching, false, nil
+	case clock.Since(k.failed, now) >= retry:
+		k.fetching = &keyFetch{began: now, over: make(chan struct{})}
+		go k.fetch(k.fetching, token)
+		return held, k.fetching, true, nil
+	case held != nil:
+		return held, nil, false, nil
+	}
+	return nil, nil, false, k.failedFor
+}
+
+// fetch asks for the keys with token, for as long as that takes (oidcDiscoveryTimeout).
+func (k *agedKeys) fetch(f *keyFetch, token string) {
+	fresh := k.fresh()
+	idToken, err := fresh.Verify(context.Background(), token)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	f.idToken, f.err = idToken, err
+	switch {
+	case err == nil, err.Error() == noKeySigns:
+		f.keys = fresh
+		k.held, k.got = fresh, f.began
+	case strings.HasPrefix(err.Error(), noKeysCame):
+		f.failed = true
+		k.failed, k.failedFor = time.Now(), err
+	}
+	k.fetching = nil
+	close(f.over)
+}
+
 // pacedKeys is the transport of the requests for the signing keys, and of nothing
 // else: one goes out every keysApart at most, and one that comes sooner is answered
 // with what the last one got.
@@ -672,8 +824,8 @@ var keysApart = 5 * time.Second
 func (p *pacedKeys) RoundTrip(r *http.Request) (*http.Response, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.asked.IsZero() || time.Since(p.asked) >= keysApart {
-		p.asked = time.Now()
+	if now := time.Now(); clock.Since(p.asked, now) >= keysApart {
+		p.asked = now
 		p.ask(r)
 	}
 	if p.err != nil {
