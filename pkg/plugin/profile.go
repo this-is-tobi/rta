@@ -134,8 +134,9 @@ func profilable(inputs []Field, scope string, scopeAlso []string) bool {
 // Resolve switches the namespace-wide layer off entirely whenever a profile is
 // active.
 //
-// "profile" is a reserved namespace, so no plugin can produce a colliding
-// LocalEnvVar.
+// "profile" is a reserved namespace, and one that opens with "profile-" has two
+// underscores there, where the name of a profile begins with a letter or a digit.
+// So no plugin can produce a colliding LocalEnvVar.
 //
 // **One connection, unless two profile names make the boundary ambiguous**,
 // and this comment used to claim otherwise — "it can never be paired with a
@@ -147,23 +148,22 @@ func ProfileEnvVar(profile, input string) string {
 // ProfileEnvAmbiguous reports whether two profile names make each other's
 // ProfileEnvVar spellings ambiguous.
 //
-// **No flat encoding of two dash-bearing names into one identifier can be
-// injective, and this one is not.** The segments are joined with `_` and a
-// dash inside either becomes `_` as well — the documented spelling, `ssl-mode`
-// reading as SSL_MODE — so the separator is a character both segments produce
-// and the boundary is not recoverable:
+// The segments are joined with `_` and a dash inside either becomes `_` as well
+// — the documented spelling, `ssl-mode` reading as SSL_MODE — so the separator
+// is a character both segments produce and the boundary is not recoverable:
 //
 //	profile "staging-db", input "password"    → RTA_PROFILE_STAGING_DB_PASSWORD
 //	profile "staging",    input "db-password" → RTA_PROFILE_STAGING_DB_PASSWORD
 //
 // Bind derives that name for both, so a credential exported for one connection
 // is read into another. It is the same "repoint by spelling" Bind already
-// refuses instance labels over, arriving through the other segment — and the
-// reason it is detected here rather than encoded around is that there is no
-// encoding to reach for. A wider separator does not help (`staging--db`
-// produces `__` too), nor does a third segment; the only characters envToken
-// cannot emit are lowercase, and a variable an operator has to type in mixed
-// case is a worse answer than naming the two profiles that disagree.
+// refuses instance labels over, arriving through the other segment.
+//
+// **Detected here, and not encoded around.** LocalEnvVar writes a dash of its
+// first segment twice, which would settle this too. The name of a plugin seldom
+// has a dash, though, and that of a profile often has: the variables exported for
+// each of those would be read no more, and a connection that fails to sign in is
+// all that would say so.
 //
 // So the ambiguity is reported exactly, and only between names that actually
 // coexist. `staging-db` on its own is a fine profile: it is `staging` arriving

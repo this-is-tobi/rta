@@ -430,6 +430,11 @@ func TestValidateFailures(t *testing.T) {
 				{Name: "target", Type: String, Config: strings.Repeat("a", maxIdentifier+1)},
 			}
 		}, "characters, want at most"},
+		// The variable of this one would be the host's own: where rta keeps its data.
+		{"input read from the host's variable", func(p *Plugin) {
+			p.Name, p.Capabilities[0].ID = "data", "data.show"
+			p.Capabilities[0].Inputs = []Field{{Name: "dir", Type: String, Local: true, EnvFallback: true}}
+		}, "would be read from $RTA_DATA_DIR"},
 		// A plugin's own list is bounded against a declaration built to be large.
 		// One capability's input list and one field's enum are held far closer:
 		// nothing downstream absorbs their count, as the MCP bridge does a plugin

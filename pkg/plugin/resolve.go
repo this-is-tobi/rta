@@ -868,7 +868,16 @@ func lookupConfig(cfg map[string]any, key string) (any, bool) {
 }
 
 // LocalEnvVar is the environment variable a Local input is filled from:
-// RTA_<NAMESPACE>_<INPUT>, uppercased, with dashes as underscores.
+// RTA_<NAMESPACE>_<INPUT>, uppercased, with a dash of the input as an underscore
+// and one of the namespace as two.
+//
+// Two, because the name has to say where the namespace ends. With one, the
+// `secret-id` of vault and the `id` of a plugin called vault-secret were the same
+// variable, and the credential exported for the one was handed to the other.
+// Neither name holds an underscore of its own (nameRe, fieldRe) and an input
+// begins with a letter, so a namespace makes its underscores in pairs, the first
+// odd run of them is where it ends, and no two inputs of two plugins share a
+// variable, whichever plugins there are.
 //
 // Exported because it is a contract with plugin authors and with operators,
 // not an implementation detail: `rta explain` prints it, so the answer to
@@ -876,7 +885,7 @@ func lookupConfig(cfg map[string]any, key string) (any, bool) {
 // capability rather than in a plugin's README.
 func LocalEnvVar(capID, input string) string {
 	ns, _, _ := strings.Cut(capID, ".")
-	return "RTA_" + envToken(ns) + "_" + envToken(input)
+	return "RTA_" + envToken(strings.ReplaceAll(ns, "-", "--")) + "_" + envToken(input)
 }
 
 // exampleNumber is a number for a hint to show, one the field takes: its
