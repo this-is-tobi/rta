@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/this-is-tobi/rta/builtin/internal/x509check"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -140,8 +141,11 @@ func leafAmong(certs []*x509.Certificate) (*x509.Certificate, bool) {
 // certificate whose key signed c. The name alone is not enough: a lab's CA made
 // again under the same name is the usual reason a chain that looks whole does not
 // verify. A signature Go does not check, for its age or its kind, leaves the
-// name as all there is to go by.
+// name as all there is to go by, and so does a key too long to check one with.
 func signedBy(c, by *x509.Certificate) bool {
+	if !x509check.Checkable(by) {
+		return true
+	}
 	err := by.CheckSignature(c.SignatureAlgorithm, c.RawTBSCertificate, c.Signature)
 	var old x509.InsecureAlgorithmError
 	return err == nil || errors.Is(err, x509.ErrUnsupportedAlgorithm) || errors.As(err, &old)
