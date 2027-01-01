@@ -57,8 +57,9 @@ type spawned struct {
 	killed atomic.Bool
 }
 
-// spawn starts cmd, the command buildCmd assembled for the plugin id.
-func spawn(id Identity, cmd *exec.Cmd, deny DenySet) (*spawned, error) {
+// spawn starts cmd, the command buildCmd assembled for the plugin id, with the
+// descriptors kept of those rta was itself started with (onlyWith).
+func spawn(id Identity, cmd *exec.Cmd, deny DenySet, kept ...int) (*spawned, error) {
 	p := &spawned{cmd: cmd, words: &lastWords{}, over: make(chan struct{})}
 	// Here rather than in buildCmd, which makes nothing: the directory is this
 	// launch's, and a command built to be inspected would leave one behind every
@@ -75,7 +76,7 @@ func spawn(id Identity, cmd *exec.Cmd, deny DenySet) (*spawned, error) {
 		removeTemp(p.temp)
 		return nil, fmt.Errorf("starting plugin %s: %w", id.Path, err)
 	}
-	cmd.ExtraFiles = []*os.File{theirs}
+	cmd.ExtraFiles = onlyWith(theirs, kept)
 	cmd.Env = append(cmd.Env, frames.Variable+"="+frames.Value)
 	// Both kept and neither shown. A plugin answers on its connection, so what it
 	// prints is something it says, and the one line a program that is no plugin
@@ -83,9 +84,11 @@ func spawn(id Identity, cmd *exec.Cmd, deny DenySet) (*spawned, error) {
 	cmd.Stdout, cmd.Stderr = p.words, p.words
 	cmd.WaitDelay = procgroup.WaitDelay
 	err = cmd.Start()
-	// The plugin has it now. Kept here too, the end of the plugin would never be
-	// the end of the connection.
-	_ = theirs.Close()
+	// The plugin has them now. With its end of the connection kept here too, the end
+	// of the plugin would never be the end of the connection.
+	for _, f := range cmd.ExtraFiles {
+		_ = f.Close()
+	}
 	if err != nil {
 		_ = ours.Close()
 		removeTemp(p.temp)

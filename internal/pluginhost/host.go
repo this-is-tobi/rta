@@ -10,7 +10,7 @@
 //
 // The security decisions here are confinement's, and they are decisions this
 // package makes alone. There is no per-call launch option beyond argv,
-// environment and standard descriptors, and no message in proto/v1 for a
+// environment and descriptors, and no message in proto/v1 for a
 // plugin to ask for anything different. That absence is deliberate: a plugin
 // that could negotiate its own confinement is a plugin that will.
 package pluginhost
@@ -21,6 +21,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"slices"
 	"sync"
@@ -284,7 +285,9 @@ func (c *Client) live(ctx context.Context) (process, error) {
 		return nil, fmt.Errorf("restarting plugin %s: %w", c.Identity.Path, err)
 	}
 	over = done
-	fresh, err := c.host.launch(launching, id, deny, c.args)
+	// For a call, so with what the command line names for it. What comes here is trusted
+	// (again), or is what `rta plugin dev` built from the directory it was given.
+	fresh, err := c.host.launch(launching, id, deny, c.args, named(os.Args[1:])...)
 	if err != nil {
 		return nil, fmt.Errorf("restarting plugin %s: %w", c.Identity.Path, err)
 	}
@@ -486,6 +489,12 @@ func (h *Host) describeOnly(ctx context.Context, id Identity, deny DenySet, args
 		return nil, err
 	}
 	writeCache(id.Digest, c.raw)
+	if len(named(os.Args[1:])) > 0 {
+		// Not kept where the command line names a file for the call: this process was
+		// started without, before rta knew what it declares or that it is called at
+		// all, and the call starts one that has it.
+		c.Close()
+	}
 	return c, nil
 }
 
@@ -629,7 +638,9 @@ func buildCmd(id Identity, deny DenySet, args []string) *exec.Cmd {
 	return cmd
 }
 
-func (h *Host) launch(ctx context.Context, id Identity, deny DenySet, args []string) (*Client, error) {
+// launch starts the plugin id and asks it what it declares. It inherits nothing that is
+// open in rta but the descriptors kept.
+func (h *Host) launch(ctx context.Context, id Identity, deny DenySet, args []string, kept ...int) (*Client, error) {
 	// Before a process is paid for, and a stranger's code run, on behalf of
 	// nobody: a load whose command was cancelled has the rest of the installed
 	// plugins still to start.
@@ -639,7 +650,7 @@ func (h *Host) launch(ctx context.Context, id Identity, deny DenySet, args []str
 	if _, err := stage(id); err != nil {
 		return nil, err
 	}
-	return h.start(ctx, id, deny, args, buildCmd(id, deny, args))
+	return h.start(ctx, id, deny, args, buildCmd(id, deny, args), kept...)
 }
 
 // notWaitedFor is the error of a launch whose caller stopped waiting for it,
@@ -658,8 +669,8 @@ func notWaitedFor(id Identity, err error) error {
 // its way up ends the plugin there and then, and is said to have (notWaitedFor)
 // rather than told of a timeout. A process that has answered is the host's, and
 // what cancels a call to it is the call's own context.
-func (h *Host) start(ctx context.Context, id Identity, deny DenySet, args []string, cmd *exec.Cmd) (*Client, error) {
-	p, err := spawn(id, cmd, deny)
+func (h *Host) start(ctx context.Context, id Identity, deny DenySet, args []string, cmd *exec.Cmd, kept ...int) (*Client, error) {
+	p, err := spawn(id, cmd, deny, kept...)
 	if err != nil {
 		return nil, err
 	}
@@ -768,6 +779,9 @@ func (c *Client) attach(dst *plugin.Capability, raw *rtav1.Capability) {
 			return nil, verr
 		}
 		if verr := notText(declared, req); verr != nil {
+			return nil, verr
+		}
+		if verr := ownConnection(declared, req); verr != nil {
 			return nil, verr
 		}
 		v, err := c.trusting(ctx, id, declared, req)
