@@ -4,7 +4,7 @@ Every release artifact rta publishes carries provenance you can check before you
 
 ## The release archive
 
-The checksum proves the download is intact; the attestation proves the archive was built by this repository's release workflow from the tagged commit — provenance, not just integrity:
+The checksum proves the download is intact; the attestation proves the archive was built by this repository's release workflow from the tagged commit — provenance, not just integrity. `gh` wants you logged in for it (`gh auth login`):
 
 ```bash
 os=$(uname -s | tr A-Z a-z); arch=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')

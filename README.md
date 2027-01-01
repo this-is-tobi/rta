@@ -13,15 +13,17 @@ Which is why the security pages below are not an appendix, and why every one of 
 ## Install
 
 ```bash
-# a release binary, with the gh CLI (macOS or Linux, amd64 or arm64)
-gh release download --repo this-is-tobi/rta --pattern "rta_*_$(uname -s | tr A-Z a-z)_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" && tar -xzf rta_*.tar.gz rta && install -m 0755 rta /usr/local/bin/rta
+# a release binary (macOS or Linux, amd64 or arm64)
+tag=$(curl -s https://api.github.com/repos/this-is-tobi/rta/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+curl -fsSL "https://github.com/this-is-tobi/rta/releases/download/v${tag}/rta_${tag}_$(uname -s | tr A-Z a-z)_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar -xz rta
+sudo mkdir -p /usr/local/bin && sudo install -m 0755 rta /usr/local/bin/rta
 # or from source, with Go 1.27 or newer
 git clone https://github.com/this-is-tobi/rta.git && cd rta && make install
 # or the container image
 docker run --rm ghcr.io/this-is-tobi/rta:latest --version
 ```
 
-[Installation](./docs/10-getting-started/10-installation.md) has the curl form, the Linux packages and how to verify a download. rta runs on macOS and Linux, on both `amd64` and `arm64`, and [Supported platforms](./docs/10-getting-started/10-installation.md#supported-platforms) lists where the two differ. It does not run natively on Windows; the Linux build under the Windows Subsystem for Linux, version 2, has not been tested.
+[Installation](./docs/10-getting-started/10-installation.md) has the Linux packages, the form for the gh CLI and how to verify a download. rta runs on macOS and Linux, on both `amd64` and `arm64`, and [Supported platforms](./docs/10-getting-started/10-installation.md#supported-platforms) lists where the two differ. It does not run natively on Windows; the Linux build under the Windows Subsystem for Linux, version 2, has not been tested.
 
 ## Try it
 

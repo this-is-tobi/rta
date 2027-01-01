@@ -74,7 +74,7 @@ rta plugin index add official
 rta plugin install pg
 ```
 
-That is the whole path — [Indexes](./12-indexes-and-upgrades.md#indexes) and [Installing](./12-indexes-and-upgrades.md#installing) are what happens inside it. At a terminal, `rta plugin install pg` with nothing attached asks `Attach the first-party index https://github.com/this-is-tobi/rta-plugins? [y/N]` first, and a yes is the saying so; `--yes` answers it there. Without a terminal, or under `--dry-run`, it refuses with `plugin.index.none` and names `rta plugin index add official`, and nothing is fetched. Building from source instead is `make install` in [rta-plugins](https://github.com/this-is-tobi/rta-plugins), which puts `rta-plugin-<name>` beside your `rta` and approves nothing — which is the next section.
+That is the whole path, and it needs `git` on your `$PATH`, since an index is a git repository — [Indexes](./12-indexes-and-upgrades.md#indexes) and [Installing](./12-indexes-and-upgrades.md#installing) are what happens inside it. At a terminal, `rta plugin install pg` with nothing attached asks `Attach the first-party index https://github.com/this-is-tobi/rta-plugins? [y/N]` first, and a yes is the saying so; `--yes` answers it there. Without a terminal, or under `--dry-run`, it refuses with `plugin.index.none` and names `rta plugin index add official`, and nothing is fetched. Building from source instead is `make install` in [rta-plugins](https://github.com/this-is-tobi/rta-plugins), which puts `rta-plugin-<name>` beside your `rta` and approves nothing — which is the next section.
 
 ## Trust
 
