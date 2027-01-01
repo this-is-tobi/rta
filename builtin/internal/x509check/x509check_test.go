@@ -4,6 +4,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
@@ -110,5 +111,47 @@ func TestAChainEndsWithTheFirstOfItsCertificatesToEnd(t *testing.T) {
 		if got := EndsFirst(c.chain); got != c.want {
 			t.Errorf("%s: %+v, want %+v", name, got, c.want)
 		}
+	}
+}
+
+// withRSA is a CA called name on an RSA key of so many bits, which holds no key
+// anybody could sign with: only its length is looked at.
+func withRSA(t *testing.T, name string, bits uint) *x509.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modulus := new(big.Int).Lsh(big.NewInt(1), bits-1)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &rsa.PublicKey{N: modulus.SetBit(modulus, 0, 1), E: 65537}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// A signature is not checked with a key whose length is its author's way of holding
+// a processor, and a certificate that has one is no step of a chain.
+func TestACertificateWithAnEndlessKeyIsNotCheckedWith(t *testing.T) {
+	if c := withRSA(t, "listed CA", maxRSABits); !Checkable(c) {
+		t.Errorf("an RSA key of %d bits is refused, which other verifiers take", maxRSABits)
+	}
+	endless := withRSA(t, "listed CA", maxRSABits+8)
+	if Checkable(endless) {
+		t.Errorf("an RSA key of %d bits is checked with", maxRSABits+8)
+	}
+	// It is called what the leaf's issuer is, and Go says which certificates of that
+	// name it tried.
+	_, leaf := issued(t, time.Now().Add(time.Hour))
+	err := verify([]*x509.Certificate{leaf, endless}, x509.VerifyOptions{Roots: x509.NewCertPool()})
+	if err == nil || strings.Contains(err.Error(), "candidate") {
+		t.Errorf("verifying with it as the issuer: %v, want it left out", err)
 	}
 }

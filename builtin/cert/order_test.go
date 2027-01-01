@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
@@ -190,6 +191,27 @@ func TestASignatureThatCannotBeCheckedLeavesTheName(t *testing.T) {
 	other := reparsed(t, leaf.Raw, [2]string{ecdsaSHA256, ecdsaSHA224})
 	if tree, _, warnings := drawn(t, bundleFile(t, []*x509.Certificate{ca, other})); tree != "leaf(lab)" || len(warnings) > 0 {
 		t.Errorf("drawn as %s, warnings %v", tree, warnings)
+	}
+}
+
+// Nor does one that a key of endless length would have to check, whose time is its
+// author's to choose.
+func TestASignatureIsNotCheckedWithAnEndlessKey(t *testing.T) {
+	ca, key := issued(t, "lab", 100*day, nil, nil)
+	leaf, _ := issued(t, "leaf", 80*day, ca, key)
+	modulus := new(big.Int).Lsh(big.NewInt(1), 1<<15)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "lab"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(100 * day), IsCA: true, BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &rsa.PublicKey{N: modulus.SetBit(modulus, 0, 1), E: 65537}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endless, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tree, _, warnings := drawn(t, bundleFile(t, []*x509.Certificate{endless, leaf})); tree != "leaf(lab)" || len(warnings) > 0 {
+		t.Errorf("drawn as %s, warnings %v, want the name alone gone by", tree, warnings)
 	}
 }
 

@@ -10,6 +10,7 @@ package x509check
 
 import (
 	"bytes"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -46,6 +47,18 @@ func Chain(certs []*x509.Certificate, host string) string {
 // errNone is a chain with nothing in it, which must not read as one that validates.
 var errNone = errors.New("no certificate presented")
 
+// maxRSABits is the longest RSA key a signature is checked with: OpenSSL's own
+// ceiling, so none that a real verifier takes is lost. crypto/rsa sets none, and a
+// check costs the square of the length, which is as long as the author of a file
+// made it: a key of a million bits holds a processor for half a minute.
+const maxRSABits = 16384
+
+// Checkable says whether a signature may be checked with the key of c.
+func Checkable(c *x509.Certificate) bool {
+	key, ok := c.PublicKey.(*rsa.PublicKey)
+	return !ok || key.N.BitLen() <= maxRSABits
+}
+
 // verify checks the first of certs by opts, with the others as what may stand
 // between it and a root.
 func verify(certs []*x509.Certificate, opts x509.VerifyOptions) error {
@@ -58,7 +71,9 @@ func verify(certs []*x509.Certificate, opts x509.VerifyOptions) error {
 	}
 	opts.Intermediates = x509.NewCertPool()
 	for _, c := range certs[1:] {
-		opts.Intermediates.AddCert(c)
+		if Checkable(c) {
+			opts.Intermediates.AddCert(c)
+		}
 	}
 	_, err := certs[0].Verify(opts)
 	return err
