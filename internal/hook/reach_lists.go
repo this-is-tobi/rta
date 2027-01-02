@@ -1,11 +1,13 @@
 package hook
 
-// This file gives a command the words that an array holds: `args=(--force); git push
-// "${args[@]}"` is a `git push --force`.
+// This file gives a command the words that an array holds, and those that the script or the
+// function that it is in is given: `args=(--force); git push "${args[@]}"` is a `git push
+// --force`, and so is `sh -c 'git push "$@"' _ --force`.
 //
-// **An array is a variable with several words for a value.** So what holds of one holds of
-// it (reach_variables.go): the values that it may have, and those that a loop or a function
-// gives it further on, and that a command is read with each.
+// **Either is a variable with several words for a value**, the arguments one that is called
+// "@". So what holds of a variable holds of them (reach_variables.go): the values that it may
+// have, and those that a loop or a function gives it further on, and that a command is read
+// with each. One that no argument is given for is one that nobody said the value of.
 //
 // **Which shell reads the line is not in it.** ${a[1]} is the second word of an array in bash
 // and the first in zsh, and $a the first and all of them. It is read as both have it.
@@ -93,14 +95,19 @@ func (l *lexer) endArray() {
 
 // list is the words of c as the value of an array: of `[key]=word`, the word.
 func (c reread) list() value {
-	words := make([]string, len(c.words))
-	for i, w := range c.words {
+	words := slices.Clone(c.words)
+	for i, w := range words {
 		if _, _, ok := element(w); ok {
-			_, w, _ = strings.Cut(w, "=")
+			_, words[i], _ = strings.Cut(w, "=")
 		}
-		words[i] = w
 	}
-	return value{text: listOf(words), list: true, filled: filledIn(c.notes, false, 0, len(words)), fetched: fetchedIn(c.notes, false, 0, len(words))}
+	return listed(words, c.notes, 0)
+}
+
+// listed is a value that is words, those of a command from the from-th on that notes are of.
+func listed(words []string, notes []notedWord, from int) value {
+	to := from + len(words)
+	return value{text: listOf(words), list: true, filled: filledIn(notes, false, from, to), fetched: fetchedIn(notes, false, from, to)}
 }
 
 // longer is an array that held before, with what it is given behind that.
@@ -176,9 +183,17 @@ func (l *lexer) lists(name string) bool {
 }
 
 // look is what the variable called name holds where the command is read, or the one word of an
-// array that an index names: a[0], and any of them for an index that is no number.
+// array that an index names, a[0], and any of them for an index that is no number. An
+// argument is called by its number alone.
 func (l *lexer) look(name string) (holding, bool) {
 	array, index, one := strings.Cut(strings.TrimSuffix(name, "]"), "[")
+	numbered := isNumber(name) && name != "0"
+	if numbered {
+		array, index, one = "@", name, true
+	}
+	if array == "@" {
+		l.r.uses++
+	}
 	if !one {
 		return l.shell().find(name)
 	}
@@ -187,12 +202,18 @@ func (l *lexer) look(name string) (holding, bool) {
 	for _, v := range held.values {
 		// Looking for it is paid for, but for the last time.
 		if !v.list || !l.r.make(1) {
-			out.add(value{text: "$" + array, filled: true})
+			out.add(unsaid(variableOf(name)).values[0])
 			continue
 		}
 		words, rest := v.first(variableValues)
 		l.r.make(len(v.text) - len(rest))
-		if at, err := strconv.Atoi(index); err == nil && at >= 0 && (at < len(words) || at == len(words) && at > 0 && rest == "") {
+		if at, err := strconv.Atoi(index); numbered {
+			if err != nil || at > len(words) {
+				out.add(unsaid(name).values[0])
+				continue
+			}
+			words, rest = words[at-1:at], ""
+		} else if err == nil && at >= 0 && (at < len(words) || at == len(words) && at > 0 && rest == "") {
 			words, rest = words[max(at-1, 0):min(at+1, len(words))], ""
 		}
 		out.more = out.more || rest != ""
@@ -201,6 +222,12 @@ func (l *lexer) look(name string) (holding, bool) {
 		}
 	}
 	return out, ok && len(out.values) > 0
+}
+
+// variableOf is the variable that one called name is an element of, or is.
+func variableOf(name string) string {
+	array, _, _ := strings.Cut(name, "[")
+	return array
 }
 
 // ofArray is what the shell puts in place of one word of the array called name, or of all of
@@ -220,10 +247,10 @@ func (l *lexer) ofArray(s, name string, next int, braced, quoted bool) (text str
 	return "$" + name, end
 }
 
-// allOf is ofArray for all of its words, which are words of their own where each says so, with a
+// allOf is ofArray for all of its words, or for the arguments, which are words of their own where each says so, with a
 // wordEnd between them.
 func (l *lexer) allOf(s, name string, next int, each, braced, quoted bool) (text string, end int) {
-	held, _ := l.shell().find(name)
+	held, _ := l.look(name)
 	v := l.takes(name, held)
 	if !l.r.make(len(v.text)) {
 		v, l.filled = unsaid(name).values[0], true
@@ -244,14 +271,20 @@ func (l *lexer) allOf(s, name string, next int, each, braced, quoted bool) (text
 func (l *lexer) someOf(words []string, rest, name string, quoted bool) []string {
 	other, how := l.otherwise(rest, quoted, 0)
 	from, most, ok := slice(rest)
+	again := strings.TrimLeft(rest, `:+"`)
 	switch {
 	case how == '+' && len(words) == 0:
 		return nil
-	case how == '+' && !strings.HasPrefix(strings.TrimLeft(rest, `:+"`), "${"+name+"["), how != 0 && len(words) == 0:
+	case how == '+' && (strings.HasPrefix(again, "${"+name+"[") || name == "@" && strings.HasPrefix(again, "$@")):
+		return words // ${a[@]+"${a[@]}"}, for a shell that takes none of them for an error
+	case how == '+', how != 0 && len(words) == 0:
 		return []string{other}
 	case how != 0:
 		return words
 	case ok:
+		if name == "@" {
+			from = max(from-1, 0) // it counts from the script's own name
+		}
 		words = words[min(from, len(words)):]
 		return words[:min(most, len(words))]
 	}
@@ -267,6 +300,49 @@ func (l *lexer) someOf(words []string, rest, name string, quoted bool) []string 
 		return words
 	}
 	return out
+}
+
+// shifted is the arguments without the first n, and where any says so without more of them besides,
+// up to the last: what a loop that shifts them has.
+func (h holding) shifted(n int, more bool) holding {
+	out := holding{more: h.more, listed: h.listed}
+	for _, v := range h.values {
+		for range min(n, len(v.text)) {
+			if v.list {
+				_, v.text, _ = strings.Cut(v.text, wordEnd)
+			}
+		}
+		out.add(v)
+		for more && v.list && len(out.values) < variableValues {
+			_, rest, _ := strings.Cut(v.text, wordEnd)
+			if v.text = rest; rest == "" {
+				break
+			}
+			out.add(v)
+		}
+	}
+	slices.Reverse(out.values) // the first time is the one that it is read with
+	return out
+}
+
+// argumentsAt is which of the words behind a set are arguments from there on, and -1 where none is.
+func argumentsAt(words []string) int {
+	for i := 0; i < len(words); i++ {
+		switch w := words[i]; {
+		case w == "--" || w == "-":
+			if i+1 == len(words) {
+				return -1
+			}
+			return i + 1
+		case w == "" || w[0] != '-' && w[0] != '+':
+			return i
+		case strings.ContainsAny(w, "A"):
+			return -1 // an array of ksh's
+		case strings.HasSuffix(w, "o"):
+			i++
+		}
+	}
+	return -1
 }
 
 // slice is which words a ${…:from:most} takes, s being what follows the name, where it says that in

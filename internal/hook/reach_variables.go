@@ -20,6 +20,7 @@ package hook
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/credname"
@@ -102,13 +103,15 @@ type variables struct {
 
 // scriptPart is a branch, the body of a loop, which runs again, or of a function, a
 // subshell, or, where list says so, what stands behind an && or an ||: either once one of
-// them was an ||. unknown is variables.unknown where it begins.
+// them was an ||. unknown is variables.unknown where it begins. call is a body that is read for
+// a call of it, where that stands (reach_functions.go).
 type scriptPart struct {
 	number       int
 	was, gave    int
 	unknown      int
 	again, body  bool
 	list, either bool
+	call         bool
 }
 
 type formerly struct {
@@ -129,7 +132,11 @@ func unsaid(name string) holding {
 func (v *variables) find(name string) (holding, bool) {
 	for later, unknown := false, false; v != nil; v = v.around {
 		if held, ok := v.set[name]; ok {
-			if unknown || v.always || held.unknown < v.unknown || v.changes(name, held, later) {
+			changes := v.changes(name, held, later)
+			if changes && name == "@" {
+				held = held.shifted(0, true) // each time that a loop comes back
+			}
+			if unknown || v.always || held.unknown < v.unknown || changes {
 				both := eitherOf(unsaid(name), held)
 				both.in, both.unknown = held.in, held.unknown
 				return both, true
@@ -168,11 +175,16 @@ func (v *variables) changes(name string, held holding, later bool) bool {
 	return false
 }
 
+// loops is whether what is read now is in a loop.
+func (v *variables) loops() bool {
+	return v.loose > 0 || slices.ContainsFunc(v.parts, func(p scriptPart) bool { return p.again })
+}
+
 // runsLater is whether what is read now runs when it is called, or again, and what the line
 // does further on may come before it.
 func (v *variables) runsLater() bool {
 	for ; v != nil; v = v.around {
-		if v.later || v.always || v.loose > 0 || slices.ContainsFunc(v.parts, func(p scriptPart) bool { return p.again || p.body }) {
+		if v.later || v.always || v.loose > 0 || slices.ContainsFunc(v.parts, func(p scriptPart) bool { return p.again || p.body || p.call }) {
 			return true
 		}
 	}
@@ -330,11 +342,14 @@ func (v *variables) close(how partEnd) {
 		}
 	}
 	for _, was := range v.was[p.was:] {
-		if how == ranApart || p.body && was.kept {
+		if how == ranApart || (p.body || p.call) && was.kept {
 			v.set[was.name] = was.holding
 			continue
 		}
-		now := eitherOf(was.holding, v.set[was.name])
+		now := v.set[was.name]
+		if !p.call {
+			now = eitherOf(was.holding, now)
+		}
 		now.in = part
 		v.set[was.name] = now
 		if part != 0 && was.in != part {
@@ -381,10 +396,20 @@ func (l *lexer) variable(s string, i int, quoted bool) (text string, next int, o
 		from++
 	}
 	name := variableName(s[from:])
-	if name == "" {
-		return "", 0, false
+	if next = from + len(name); name == "" {
+		if which := at(s, from); which != '@' && which != '*' || !l.lists("@") {
+			return "", 0, false
+		}
+		text, next = l.allOf(s, "@", from+1, s[from] == '@', braced, quoted)
+		return text, next, true
 	}
-	next = from + len(name)
+	if !braced && isNumber(name) {
+		name, next = name[:1], from+1 // $10 is $1 and a 0
+	}
+	if rest := strings.TrimPrefix(s[next:], ":"); name == "1" && strings.HasPrefix(rest, `+"$@"`) && l.lists("@") {
+		text, next = l.allOf(s, "@", next, true, braced, quoted) // ${1+"$@"}, as it was written once
+		return text, next, true
+	}
 	if at(s, next) == '[' && l.lists(name) {
 		text, next = l.ofArray(s, name, next, braced, quoted)
 		return text, next, true
@@ -404,7 +429,7 @@ func (l *lexer) valueOf(s, name string, next int, braced, quoted bool) (text str
 		return "", 0, false // the element of what is no array here
 	}
 	text, ok = l.given(name)
-	if array, _, _ := strings.Cut(name, "["); how != 0 && text == "$"+array {
+	if how != 0 && text == "$"+variableOf(name) {
 		text, ok = "", false // what may as well hold nothing
 	}
 	switch {
@@ -600,7 +625,7 @@ func (l *lexer) shell() *variables {
 // given is the value of the variable called name that the command is read with.
 func (l *lexer) given(name string) (string, bool) {
 	held, ok := l.look(name)
-	variable, _, _ := strings.Cut(name, "[")
+	variable := variableOf(name)
 	if !ok || len(held.values) == 1 && held.values[0].text == "$"+variable || credname.Env(variable) && !held.listed {
 		return "", false
 	}
@@ -855,12 +880,18 @@ func (l *lexer) pour(s string) string {
 }
 
 // started is what the variables hold in the shell that c, whose program is at before, is
-// or starts, away being somewhere else.
-func (l *lexer) started(c shellCommand, before int, notes []notedWord, away bool) *variables {
+// or starts with the script that is at script, away being somewhere else.
+func (l *lexer) started(c shellCommand, before, script int, notes []notedWord, away bool) *variables {
 	if before < len(c.words) && c.words[before] == "eval" {
 		return l.vars
 	}
 	in := &variables{around: l.vars}
+	switch name := programName(wordAt(c.words, before)); {
+	case isShell(name):
+		in.started(c, notes, script+1)
+	case !oneOf(name, "trap alias"):
+		in = l.newShell()
+	}
 	if away && !l.away {
 		in.around = nil
 	}
@@ -874,6 +905,36 @@ func (l *lexer) started(c shellCommand, before int, notes []notedWord, away bool
 		in.give(name, v, false)
 	}
 	return in
+}
+
+// newShell is what the variables hold in a shell that what is read now starts: those that it has,
+// but for its arguments.
+func (l *lexer) newShell() *variables {
+	in := &variables{around: l.vars}
+	if l.lists("@") {
+		in.give("@", unsaid("@"), false)
+	}
+	return in
+}
+
+// started gives the shell with v, which c starts, the words from the from-th on for what it calls
+// its script by, $0, and for its arguments. An xargs adds more that the line does not say.
+func (v *variables) started(c shellCommand, notes []notedWord, from int) {
+	name, arguments := unsaid("0"), unsaid("@")
+	if from < len(c.words) {
+		name = holding{values: []value{reread{c, notes}.holds(from)}}
+		words, more := c.words[from+1:], false
+		if slices.ContainsFunc(c.words[:from], func(w string) bool { return programName(w) == "xargs" }) {
+			words, more = append(slices.Clip(words), "$@"), true
+		}
+		if len(words) > 0 {
+			given := listed(words, notes, from+1)
+			given.filled = given.filled || more
+			arguments = holding{values: []value{given}}
+		}
+	}
+	v.give("0", name, false)
+	v.give("@", arguments, false)
 }
 
 // sets keeps what a command, read in each of ways, gives variables, piped being that it may
@@ -919,6 +980,13 @@ func (l *lexer) setBy(c reread) (given map[string]holding, others bool) {
 	}
 	if len(c.words) > 1 && oneOf(c.words[0], "for select") {
 		given = map[string]holding{c.words[1]: c.goesOver()}
+		if len(c.words) == 2 {
+			// It goes over what the script is given.
+			if each, ok := l.look("@[]"); ok {
+				each.listed = !slices.ContainsFunc(each.values, func(v value) bool { return strings.Contains(v.text, "$") })
+				given[c.words[1]] = each
+			}
+		}
 		if c.words[0] == "select" {
 			given["REPLY"] = unsaid("REPLY")
 		}
@@ -953,6 +1021,20 @@ func (l *lexer) setBy(c reread) (given map[string]holding, others bool) {
 	}
 	names := words[1:]
 	switch words[0] {
+	case "set":
+		if at := argumentsAt(names); at >= 0 {
+			given["@"] = holding{values: []value{listed(names[at:], c.notes, len(c.words)-len(names)+at)}}
+		}
+		return given, others
+	case "shift":
+		if held, ok := l.vars.find("@"); ok {
+			n, err := strconv.Atoi(wordAt(names, 0))
+			if len(names) == 0 {
+				n, err = 1, nil
+			}
+			given["@"] = held.shifted(max(n, 0), err != nil || l.vars.loops())
+		}
+		return given, others
 	case ".", "source":
 		return given, true
 	case "read":

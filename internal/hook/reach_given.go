@@ -75,6 +75,8 @@ func givenIn(s string) *givenAt {
 			rest := strings.TrimLeft(s[next:], " \t")
 			out.last[variableName(rest)] = i
 			out.last["REPLY"] = i
+		case name == "shift" || name == "set" && strings.HasPrefix(strings.TrimLeft(s[next:], " \t"), "--"):
+			out.kept["@"] = i
 		case name == "printf":
 			names = strings.HasPrefix(strings.TrimLeft(s[next:], " \t"), "-v")
 		case oneOf(name, "read mapfile readarray getopts unset vared export declare typeset local readonly"):
