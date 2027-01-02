@@ -151,14 +151,18 @@ func TestTheDeltasOfOneObjectEndWithTheCall(t *testing.T) {
 // There may be thousands of values, so a call that is over shows no more of them.
 func TestNoMoreOfAConfigIsShownOnceTheCallIsOver(t *testing.T) {
 	cfg := gitconfig.NewConfig()
+	under := gitconfig.NewConfig()
 	for range 100 {
 		cfg.Raw.Section("a").AddOption("b", "c")
+		under.Raw.Section("a").Subsection("of").AddOption("b", "c")
 	}
-	var all, some view.Table
-	addConfigRows(context.Background(), &all, "local", "", cfg)
-	addConfigRows(overAfter(10), &some, "local", "", cfg)
-	if len(all.Rows) != 100 || len(some.Rows) >= 10 {
-		t.Errorf("%d rows, and %d for a call that ends at the tenth, want all and fewer than that", len(all.Rows), len(some.Rows))
+	for name, cfg := range map[string]*gitconfig.Config{"a section": cfg, "a subsection": under} {
+		var all, some view.Table
+		addConfigRows(context.Background(), &all, "local", "", cfg)
+		addConfigRows(overAfter(10), &some, "local", "", cfg)
+		if len(all.Rows) != 100 || len(some.Rows) >= 10 {
+			t.Errorf("%s: %d rows, and %d for a call that ends at the tenth, want all and fewer than that", name, len(all.Rows), len(some.Rows))
+		}
 	}
 
 	// The same of the addresses of a remote, each of which is asked for.
@@ -178,7 +182,7 @@ func TestNoMoreOfAConfigIsShownOnceTheCallIsOver(t *testing.T) {
 // Four read at a time and the others wait, which takes nothing from the time of their own: a
 // call that had run out in the queue would be refused for what the ones ahead of it read.
 func TestFourCallsOfAgentsReadRepositoriesAtOnce(t *testing.T) {
-	const calls, takes = 10, 20 * time.Second
+	const calls, takes = 10, 12 * time.Second
 	defer func(was turn.Turn) { agentsReading = was }(agentsReading)
 	synctest.Test(t, func(t *testing.T) {
 		// Made in here, as what a goroutine waits for has to be.
@@ -223,5 +227,41 @@ func TestFourCallsOfAgentsReadRepositoriesAtOnce(t *testing.T) {
 			time.Sleep(takes)
 		}
 		all.Wait()
+	})
+}
+
+// Behind the dozens one agent sent, another is told within the time a call may take that it has
+// to come again, and does not wait for all of them.
+func TestACallWaitsNoLongerForItsTurnThanItMayTake(t *testing.T) {
+	defer func(was turn.Turn) { agentsReading = was }(agentsReading)
+	synctest.Test(t, func(t *testing.T) {
+		agentsReading = turn.Of(cap(agentsReading))
+		ran := 0
+		c := inTime(plugin.Capability{ID: "git.blame", Run: func(context.Context, plugin.Request) (view.View, error) {
+			ran++
+			return view.Text{Body: "blame"}, nil
+		}})
+		call := func(surface plugin.Surface) error {
+			_, err := c.Run(t.Context(), plugin.NewRequest(nil, false, false).WithSurface(surface))
+			return err
+		}
+		for range cap(agentsReading) {
+			agentsReading <- struct{}{}
+		}
+		sent := time.Now()
+		err := call(plugin.SurfaceMCP)
+		if waited := time.Since(sent); waited != turnTime || ran != 0 {
+			t.Errorf("the call of another agent waited %v and ran %d times, want %v and none", waited, ran, turnTime)
+		}
+		if verr := view.AsError(err, ""); verr.Code != "git.repository.busy" || !strings.Contains(verr.Message, "`git_blame` tool waited 30s") || verr.Hint == "" {
+			t.Errorf("it was refused with %+v", verr)
+		}
+		if err := call(plugin.SurfaceCLI); err != nil || ran != 1 {
+			t.Errorf("a person's, meanwhile: %v", err)
+		}
+		<-agentsReading
+		if err := call(plugin.SurfaceMCP); err != nil || ran != 2 {
+			t.Errorf("once one of them is done: %v", err)
+		}
 	})
 }
