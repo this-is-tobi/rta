@@ -229,8 +229,20 @@ func (l *connLimit) connContext(ctx context.Context, c net.Conn) context.Context
 	return context.WithValue(ctx, connKey{}, c)
 }
 
-// keepConn keeps the connection of the request ctx is of from being closed for another
-// until release is called, for a request that has shown that it is from who.
+// useConn is for a request that has shown that it is from who: its connection is none of a
+// stranger from then on, and the last in line of those that are closed for another.
+func useConn(ctx context.Context, who string) {
+	c, ok := ctx.Value(connKey{}).(*limitedConn)
+	if !ok {
+		return
+	}
+	c.limit.mu.Lock()
+	defer c.limit.mu.Unlock()
+	c.used(who)
+}
+
+// keepConn is useConn for a request that is answered now: until release is called, its
+// connection is not closed for another.
 func keepConn(ctx context.Context, who string) (release func()) {
 	c, ok := ctx.Value(connKey{}).(*limitedConn)
 	if !ok {
@@ -256,45 +268,57 @@ func (c *limitedConn) used(who string) {
 
 // serve is next within maxServed and maxServedEach, each request's connection kept. It
 // runs inside the bearer check, which is what puts the credential on the request, and
-// before the body is read.
+// once the request is read (bodyLimit.read).
 func (l *connLimit) serve(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		who := credentialOf(req)
-		if status, why := l.begin(who); status != 0 {
-			w.Header().Set("Retry-After", "1")
+		who, places := credentialOf(req), 1
+		if b, ok := req.Body.(*heldBody); ok {
+			places = b.messages()
+		}
+		if status, why := l.begin(who, places); status != 0 {
+			if status >= http.StatusTooManyRequests {
+				w.Header().Set("Retry-After", "1")
+			}
 			http.Error(w, why, status)
 			return
 		}
-		defer l.end(who)
+		defer l.end(who, places)
 		defer keepConn(req.Context(), who)()
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 		next.ServeHTTP(w, req)
 	})
 }
 
-// begin counts one more request of who, or says with which status it is refused and why.
-func (l *connLimit) begin(who string) (status int, why string) {
+// begin counts a request of who that takes so many places, or says with which status it is
+// refused and why.
+func (l *connLimit) begin(who string, places int) (status int, why string) {
+	if places > maxServedEach {
+		return http.StatusRequestEntityTooLarge, fmt.Sprintf("a batch of %d messages is more than the %d requests one credential may have "+
+			"under way, of which each message is one: send fewer at once", places, maxServedEach)
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	mine, left := l.served[who], maxServed
 	for _, n := range l.served {
 		left -= n
 	}
+	// As if they came one after the other, each finding as many left as it leaves.
 	switch {
-	case left <= 0:
-		return http.StatusServiceUnavailable, fmt.Sprintf("this server has %d requests under way, the most it takes: try again", maxServed)
-	case mine >= min(maxServedEach, left):
-		return http.StatusTooManyRequests, fmt.Sprintf("this credential has %d requests under way, as many as it may beside those of "+
-			"others: wait for one to be answered, or end a session", mine)
+	case mine+places <= min(maxServedEach, left-places+1):
+		l.served[who] += places
+		return 0, ""
+	case mine == 0:
+		return http.StatusServiceUnavailable, fmt.Sprintf("this server has %d requests under way, and %d more are past what it takes: "+
+			"try again", maxServed-left, places)
 	}
-	l.served[who]++
-	return 0, ""
+	return http.StatusTooManyRequests, fmt.Sprintf("this credential has %d requests under way, and %d more are past what it may have "+
+		"beside those of others: wait for one to be answered, or end a session", mine, places)
 }
 
-func (l *connLimit) end(who string) {
+func (l *connLimit) end(who string, places int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.served[who]--; l.served[who] == 0 {
+	if l.served[who] -= places; l.served[who] == 0 {
 		delete(l.served, who)
 	}
 }

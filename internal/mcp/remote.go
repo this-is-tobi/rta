@@ -152,7 +152,7 @@ func Serve(ctx context.Context, server *sdk.Server, ln net.Listener, opts Remote
 		wall.ResourceMetadataURL = opts.Resource.metadataURL
 	}
 	conns := limitConns(ln, maxConns)
-	authed := auth.RequireBearerToken(verifier, wall)(conns.serve(limitSessions(server, handler)))
+	authed := auth.RequireBearerToken(verifier, wall)(newBodyLimit().read(conns.serve(limitSessions(server, letGo(handler)))))
 	root := authed
 	if opts.Operator != nil || opts.Resource != nil {
 		mux := http.NewServeMux()

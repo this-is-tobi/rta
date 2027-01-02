@@ -7,12 +7,18 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/this-is-tobi/rta/internal/agentlog"
 )
 
 // maxSessions is how many sessions one bearer credential holds open at once on
 // the HTTP listener. An agent client holds one, or one per window it runs.
 const maxSessions = 16
+
+// logLevels is what a client may name as one, by the protocol.
+var logLevels = []string{"debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"}
 
 // limitSessions keeps each bearer credential to maxSessions sessions on the HTTP
 // listener, closing its oldest before it opens one more.
@@ -101,6 +107,11 @@ type heldKey struct{}
 
 // watch learns which session a request opened, and counts the calls under way in each.
 // What else a client asks for is answered at once, or is a stream that closing ends.
+//
+// **What a session keeps of its client until it ends is what opened it**, which
+// maxOpening bounds, and nothing of what is sent later: the SDK holds on to what comes with
+// the word that the client is ready, where nothing is meant to, and to whatever is named as a
+// log level. Each could be as large as a call, and what is held for a call is given back.
 func (l *sessionLimit) watch(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
 		switch r := req.(type) {
@@ -109,6 +120,16 @@ func (l *sessionLimit) watch(next sdk.MethodHandler) sdk.MethodHandler {
 				l.set(func() { s.id = r.Session.ID() })
 				defer l.set(func() { s.open = true })
 			}
+		case *sdk.ServerRequest[*sdk.InitializedParams]:
+			r.Params = &sdk.InitializedParams{}
+		case *sdk.ServerRequest[*sdk.SetLoggingLevelParams]: //nolint:staticcheck // on its way out of the protocol, and still answered
+			if !slices.Contains(logLevels, string(r.Params.Level)) {
+				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("no such log level: use one of %v", logLevels)}
+			}
+		case *sdk.ServerRequest[*sdk.ReadResourceParams]:
+			// There is no resource, which the SDK says with all of the address that was asked for. Of
+			// some characters it makes six, so the answer held far more than was reckoned for its request.
+			r.Params.URI = agentlog.Clip(r.Params.URI, maxClientName)
 		case *sdk.CallToolRequest:
 			id := r.Session.ID()
 			l.set(func() { l.calls[id]++ })

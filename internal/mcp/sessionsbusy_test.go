@@ -17,6 +17,17 @@ import (
 // slowServer serves a tool, slow, that is done when finish is called, to alice and bob.
 func slowServer(t *testing.T) (endpoint string, server *sdk.Server, finish func()) {
 	t.Helper()
+	server, finish = slowTool()
+	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
+	wall := auth.RequireBearerToken(aliceAndBob(), &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})
+	srv := httptest.NewServer(wall(limitSessions(server, handler)))
+	t.Cleanup(srv.Close)
+	t.Cleanup(finish)
+	return srv.URL, server, finish
+}
+
+// slowTool is a server whose one tool is under way until finish is called.
+func slowTool() (server *sdk.Server, finish func()) {
 	over := make(chan struct{})
 	finish = sync.OnceFunc(func() { close(over) })
 	server = sdk.NewServer(&sdk.Implementation{Name: "slow", Version: "0"}, nil)
@@ -28,12 +39,7 @@ func slowServer(t *testing.T) (endpoint string, server *sdk.Server, finish func(
 		}
 		return &sdk.CallToolResult{}, nil, nil
 	})
-	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
-	wall := auth.RequireBearerToken(aliceAndBob(), &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})
-	srv := httptest.NewServer(wall(limitSessions(server, handler)))
-	t.Cleanup(srv.Close)
-	t.Cleanup(finish)
-	return srv.URL, server, finish
+	return server, finish
 }
 
 const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"c","version":"0"}}}`
