@@ -395,6 +395,7 @@ func (l *lexer) variable(s string, i int, quoted bool) (text string, next int, o
 	if braced {
 		from++
 	}
+	from += len(s[from:]) - len(strings.TrimLeft(s[from:], "=~^")) // how zsh is to fill it in
 	name := variableName(s[from:])
 	if next = from + len(name); name == "" {
 		if which := at(s, from); which != '@' && which != '*' || !l.lists("@") {
@@ -747,7 +748,7 @@ func (l *lexer) again(from, to, pick int, apart bool) (reread, bool) {
 		poured: l.poured, pouredAway: l.pouredAway, composed: l.composed, sums: l.sums, vars: &variables{around: l.shell()},
 		pick: pick, apart: apart}
 	if l.array > 0 {
-		in.array, in.parens = 1, 1
+		in.array, in.parens, in.over = 1, 1, 1
 	}
 	for i := from; i < to && !r.stopped; {
 		if in.pos = i; !in.inWord {
@@ -979,7 +980,14 @@ func (l *lexer) setBy(c reread) (given map[string]holding, others bool) {
 		others = true // eval "$n=x"
 	}
 	if len(c.words) > 1 && oneOf(c.words[0], "for select") {
-		given = map[string]holding{c.words[1]: c.goesOver()}
+		given = map[string]holding{}
+		in := max(2, slices.Index(c.words, "in"))
+		over, ok := c.goesOver(in)
+		for _, name := range c.words[1:in] {
+			if given[name] = over; !ok { // zsh takes as many at a time as it has names
+				given[name] = unsaid(name)
+			}
+		}
 		if len(c.words) == 2 {
 			// It goes over what the script is given.
 			if each, ok := l.look("@[]"); ok {
@@ -1076,14 +1084,15 @@ func (c reread) holds(i int) value {
 	return v
 }
 
-// goesOver is what the variable of a loop holds, whose first words c are: for name in …
-func (c reread) goesOver() holding {
-	if len(c.words) < 4 || c.words[2] != "in" {
-		return unsaid(c.words[1])
+// goesOver is what the variables of a loop hold, whose first words c are, the in-th of them
+// being its in: for name in …
+func (c reread) goesOver(in int) (list holding, ok bool) {
+	if len(c.words) < in+2 || c.words[in] != "in" {
+		return holding{}, false
 	}
-	list := holding{listed: true}
+	list.listed = true
 	counts := false
-	for i := len(c.words) - 1; i > 2; i-- {
+	for i := len(c.words) - 1; i > in; i-- {
 		v := c.holds(i)
 		if isNumber(v.text) {
 			if counts {
@@ -1098,7 +1107,8 @@ func (c reread) goesOver() holding {
 		list.values = append(list.values, v)
 		list.listed = list.listed && !strings.Contains(v.text, "$")
 	}
-	return list
+	list.values = slices.Clip(list.values)
+	return list, true
 }
 
 // assign adds to given what w, a word that assigns v, gives its variable.

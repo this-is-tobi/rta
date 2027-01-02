@@ -3,12 +3,15 @@ package hook
 // A shell command read for what it runs, a line or a script of many: its
 // simple commands, with their words as the program receives them and the
 // files their redirections name. Not a shell: no glob is matched and nothing is
-// run, though braces are written out (reach_braces.go) and a variable is what the
-// line put in it (reach_variables.go), and a construct it has no reading of (a
-// function's body) is split where a shell would split it or not at all. What runs
-// inside the line — a command substitution, a process substitution, the script
-// handed to sh -c, eval or another program that runs one (reach_words.go), or fed
-// to a shell by a here-document — is read too, a few levels deep.
+// run, though braces are written out (reach_braces.go), a variable is what the
+// line put in it (reach_variables.go), an array and a script's arguments the words
+// they were given (reach_lists.go), and a function is read as it is called
+// (reach_functions.go). A short form that only zsh has is read as the long one, and
+// a construct with no reading here (a coproc) is split where a shell would split it
+// or not at all. What runs inside the line — a command substitution, a process
+// substitution, the script handed to sh -c, eval or another program that runs one
+// (reach_words.go), or fed to a shell by a here-document — is read too, a few levels
+// deep.
 //
 // **What a script holds and what it runs are two things.** Most lines of one
 // that an agent sends whole are text: the body of a file it writes with a
@@ -317,6 +320,11 @@ type lexer struct {
 	// holds none, which is no word.
 	filling filling
 	gone    bool
+	// early says that a } which was not first in its command ended a { }.
+	early bool
+	// over is how many parentheses are open in the words in a ( ), an array's or those that a
+	// loop of zsh's goes over, the one around them among them.
+	over int
 	// vars is what the variables hold, and defaults what a ${…:=…} of cur gives those that
 	// hold nothing.
 	vars     *variables
@@ -500,6 +508,8 @@ func (l *lexer) step(s string, i int) int {
 			return i + 3
 		}
 		return i + 2
+	case l.over > 0 && strings.IndexByte("(|)", c) >= 0:
+		return l.inList(c, i)
 	case c == '|' && at(s, i+1) != '|':
 		l.pipes = true
 		l.endCommand()
@@ -517,6 +527,11 @@ func (l *lexer) step(s string, i int) int {
 		if l.vars.ends(c == '&'); c == '&' {
 			l.r.runOn()
 		}
+		return i + 1
+	case c == '(' && !l.inWord && l.array == 0 && len(l.cur.words) > 1 && oneOf(l.cur.words[0], "for select") && !slices.Contains(l.cur.words, "in"):
+		// What for x in … is to every shell.
+		l.cur.words, l.over = append(l.cur.words, "in"), 1
+		l.keep(i, i+1)
 		return i + 1
 	case c == '(':
 		if at(s, i+1) == '(' && !l.inWord && i >= l.sums {
@@ -540,7 +555,7 @@ func (l *lexer) step(s string, i int) int {
 		l.parens++
 		l.r.begin(l.level + l.parens)
 		if array {
-			l.array = l.parens
+			l.array, l.over = l.parens, 1
 		}
 		return i + 1
 	case c == ')' && l.array > 0 && l.array == l.parens:
@@ -1082,26 +1097,43 @@ func (l *lexer) operand(w string, marked bool, left expansion) {
 		l.defines(w)
 		return
 	}
-	if words := l.cur.words; w == "do" && !marked && len(words) == 2 && oneOf(words[0], "for select") {
+	switch words := l.cur.words; {
+	case len(words) < 2 || l.array > 0 || l.over > 0:
+	case w == "do" && !marked && len(words) == 2 && oneOf(words[0], "for select"):
 		l.endCommand() // it goes over what the script is given
+	case words[0] == "[[" && words[len(words)-1] == "]]" && !l.test:
+		l.endCommand() // and zsh runs what comes behind a test with no then or do before it
+	case len(words) == 2 && words[0] == "repeat" && l.within("repeat") >= 0:
+		// How often is no part of what it runs.
+		l.cur.words, l.cur.stood, l.noted, l.named = nil, nil, nil, false
+	}
+	if w == "}" && !marked && !l.test && len(l.cur.words) > 0 && l.array == 0 && l.within("{") >= 0 {
+		l.endCommand() // as zsh has it, with no ; before it
+		l.early = true
 	}
 	if !marked && l.array == 0 && timing(l.cur.words) && (keyword(w) || oneOf(w, groupOpens)) {
 		// What it times is a compound command, and not a program of that name.
 		l.cur.words, l.named = nil, false
 	}
 	first := len(l.cur.words) == 0 && !marked && l.array == 0
+	if first && w == "foreach" {
+		w = "for"
+	}
 	switch {
 	case first && oneOf(w, groupOpens):
 		l.open(w)
 	case first && w == "do" && len(l.groups) > 0:
 		l.groups[len(l.groups)-1].by = w
 	case first && oneOf(w, groupEnds):
-		l.end(mayHaveRun)
+		l.ends(w)
 	case first && oneOf(w, "else elif"):
 		l.vars.another()
 	}
 	switch {
 	case first && keyword(w):
+		return
+	case first && w == "always" && l.ended != nil:
+		l.endCommand() // what zsh runs after a { } whatever comes of it
 		return
 	case first && w == "function":
 		l.naming = true
@@ -1116,7 +1148,7 @@ func (l *lexer) operand(w string, marked bool, left expansion) {
 		l.cases = append(l.cases, caseSubject)
 	case first && w == "[[":
 		l.test = true
-	case w == "]]":
+	case w == "]]" && !marked:
 		l.test = false
 	}
 	if len(l.cur.words) == shellWords {
@@ -1172,7 +1204,7 @@ func (l *lexer) pattern(c byte, i int) int {
 // command goes on over it, and then come the bodies of the here-documents it
 // opened.
 func (l *lexer) newline(i int) int {
-	if l.matching() || l.array > 0 {
+	if l.matching() || l.array > 0 || l.over > 0 {
 		l.endWord()
 	} else {
 		goesOn := !l.kept && !l.inWord && l.ended == nil
@@ -1186,7 +1218,6 @@ func (l *lexer) newline(i int) int {
 
 func (l *lexer) endCommand() {
 	l.endWord()
-	l.filling.lost = l.filling.lost || l.array > 0
 	c, notes := l.cur, l.noted
 	pipes, ended := l.pipes, l.ended
 	words, _ := programOf(c.words)
@@ -1281,7 +1312,7 @@ func (l *lexer) endCommand() {
 func (l *lexer) next() {
 	l.cur, l.noted, l.named, l.target, l.test, l.naming = shellCommand{}, nil, false, 0, false, false
 	l.from, l.to, l.kept, l.pipes, l.ended = 0, 0, false, false, nil
-	l.varies, l.missed, l.choices, l.defaults, l.ways, l.most = false, false, nil, nil, 0, 0
+	l.varies, l.missed, l.choices, l.defaults, l.ways, l.most, l.over = false, false, nil, nil, 0, 0, 0
 }
 
 // run keeps c, a command whose words from its program on are words, and reads

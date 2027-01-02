@@ -820,8 +820,12 @@ func standsFor(word string) string {
 	return word
 }
 
-// writtenName is a program's name as the line has it, for a page.
+// writtenName is a program's name as the line has it, for a page, and not with the = that has
+// zsh look for where it is.
 func writtenName(word string) string {
+	if len(word) > 1 {
+		word = strings.TrimPrefix(word, "=")
+	}
 	name := path.Base(word)
 	if i := strings.IndexByte(name, '@'); i > 0 {
 		name = name[:i]

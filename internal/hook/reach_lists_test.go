@@ -119,6 +119,7 @@ func TestALineThatEndsInAnArrayIsRead(t *testing.T) {
 	for _, line := range []string{
 		`a=(b c); a+=([1]=d); a[2]=e; f "${a[@]:1}" ${a[0]%b*} ${a[$i]:-g} "${#a[@]}" ${a[*]##x}`,
 		`set -- a b; shift; f "${@:2}" ${1:-c} ${1+"$@"} $10 "${*%b}"; for x; do $x; done`,
+		`f() { "$@"; }; f a b; repeat 3 { $(which a) }; if [[ x ]] { b } ; for x y (a (b|c)) $x; { a } always { =b }; ${=X}`,
 	} {
 		for end := range len(line) {
 			commands(line[:end])
