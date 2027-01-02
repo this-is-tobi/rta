@@ -241,7 +241,7 @@ var maxBlameBytes int64 = 64 << 20
 
 // maxFileLines bounds the lines of the blamed file, and of each version of it: each is
 // followed back by a few numbers of its own, which a file of empty lines is a hundredth of.
-// The longest sources anybody blames, generated ones, are half of it. A variable so a
+// It bounds the ones a diff matches too, which takes as much for each (matchedLines). The longest sources anybody blames, generated ones, are half of it. A variable so a
 // test can lower it.
 var maxFileLines = 500_000
 
