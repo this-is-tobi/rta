@@ -520,7 +520,8 @@ func TestAVariableIsShownByItsName(t *testing.T) {
 		t.Errorf("the evidence is %+v", got)
 	}
 	for line, want := range map[string]string{
-		"P=$(command -v python3); $P x.py":    "$P",
+		"P=$(command -v python3); $P x.py":    "python3",
+		"P=$(cat f); $P x.py":                 "$P",
 		"P=python3; $P x.py":                  "python3",
 		"P=hunter; mysql $P":                  "mysql",
 		"for s in lint test; do npm $s; done": "npm",

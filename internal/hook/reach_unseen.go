@@ -6,10 +6,11 @@ package hook
 // **A program with a name is not one.** `bash build.sh`, `make` and `$EDITOR notes`
 // run what the line does not hold either, and a call that says which program it
 // runs is judged by that: were each of them read in part, so would be nearly every
-// call, and the word would say nothing. `curl … | sh`, `eval "$(cat f)"` and
-// `sh -c "$X"` are another thing. There the line is a shell given a text to run,
-// which is what is read here, and the text is not in it. What such a line does was
-// not looked for and not found, so it is not said to do nothing.
+// call, and the word would say nothing. `$(which git) push` says it too.
+// `$(cat f) push`, `curl … | sh`, `eval "$(cat f)"` and `sh -c "$X"` are another
+// thing. There the line is a shell given a text to run, which is what is read here,
+// and the text is not in it. What such a line does was not looked for and not found,
+// so it is not said to do nothing.
 //
 // **Nor is a value.** `bash -c "cd $DIR && make"` is read: what a variable or a git of
 // the line's fills in there is where it goes. What a page or an issue does is written by
@@ -112,6 +113,67 @@ func (l *lexer) fills(from int) {
 	}
 }
 
+// prints is fills for a substitution, and what the word gets for it. Where that looks for a
+// program it is the name of that, in a directory that nobody said: a rule goes by the name.
+func (l *lexer) prints(from int) string {
+	made := l.r.commands[min(from, len(l.r.commands)):]
+	var names []string
+	for _, c := range made {
+		switch name := looksFor(c.words); {
+		case name != "":
+			names = append(names, name)
+		case len(c.words) != 1 || !oneOf(c.words[0], "true :"):
+			l.printed = l.printed || !printsSetUp(made)
+			l.fills(from)
+			return "$()"
+		}
+	}
+	if len(names) == 0 {
+		l.fills(from)
+		return "$()"
+	}
+	// The first is the one that it runs where that is there.
+	name := names[l.way("", len(names))]
+	if strings.Contains(name, "/") {
+		return name
+	}
+	return "$()/" + name
+}
+
+// looksFor is the program that words print the place of, and "" where they print another thing.
+func looksFor(words []string) string {
+	if len(words) < 2 {
+		return ""
+	}
+	args, last := words[1:len(words)-1], words[len(words)-1]
+	switch programName(words[0]) {
+	case "which", "where", "whence":
+	case "command":
+		if !flagged(args, "v") {
+			return ""
+		}
+	case "type":
+		if !flagged(args, "pP") {
+			return "" // a sentence about it
+		}
+	case "xcrun":
+		if !flagged(args, "f", "--find") {
+			return ""
+		}
+		args = nil
+	default:
+		// pyenv which python
+		if wordAt(args, 0) != "which" {
+			return ""
+		}
+		args = args[1:]
+	}
+	if last == "" || last[0] == '-' || strings.ContainsAny(last, "$*?[ \t\n") || slices.ContainsFunc(args, func(a string) bool { return !strings.HasPrefix(a, "-") }) {
+		return ""
+	}
+	return last
+}
+
 // fetches notes that some of what fills the word being read came from outside, where the
 // text that word is in may be a script itself.
 func (l *lexer) fetches() {
@@ -159,13 +221,15 @@ func fetchedIn(notes []notedWord, fed bool, from, to int) bool {
 const madeFile = "<$("
 
 // unseen is whether the command whose words from its program, at before, on are
-// words runs what the line made: as a program where the script around it was put
-// together by the line, or in a file that is only there while it runs.
+// words runs what the line made: as a program that another prints, or any where the
+// script around it was put together by the line, or in a file that is only there while
+// it runs.
 func (l *lexer) unseen(c shellCommand, words []string, before int, r reader, notes []notedWord) bool {
 	if len(words) == 0 {
 		return false
 	}
-	if wholly(words[0]) && (l.composed && filledIn(notes, false, before, before+1) || fetchedIn(notes, false, before, before+1)) {
+	if wholly(words[0]) && (l.composed && filledIn(notes, false, before, before+1) || fetchedIn(notes, false, before, before+1) ||
+		slices.ContainsFunc(notes, func(n notedWord) bool { return n.printed && !n.fed && n.at == before })) {
 		return true
 	}
 	if r.input != inputData && (c.copied || slices.ContainsFunc(c.reads, func(f string) bool { return strings.HasPrefix(f, madeFile) })) {
