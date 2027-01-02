@@ -164,6 +164,19 @@ type reading struct {
 	runs       []*fileRun
 	ran, again map[string][]*fileRun
 	jobs       int
+	// functions are those that the line defines, by their names, calls the calls that may come
+	// before one, and calling how many times each is being read for one (reach_functions.go).
+	// uses is how many uses of an argument were read, and programs of one for a program.
+	functions      map[string][]function
+	calls          map[string][]functionCall
+	calling        map[string]int
+	uses, programs int
+	// read are the commands that functions ran, place the number of the directory that the
+	// commands read now run in, and moved that the one before it was gone to since a subshell
+	// began.
+	read  map[readAt]struct{}
+	place int
+	moved bool
 }
 
 // text is a piece of shell being read, and how far into it the reading has
@@ -202,6 +215,10 @@ func (r *reading) count(t *text, i int) {
 
 // begin notes that a subshell begins at level, whether anything runs in it or not.
 func (r *reading) begin(level int) {
+	if r.moved {
+		r.place++
+		r.moved = false
+	}
 	if r.began == 0 || level < r.began {
 		r.began = level
 	}
@@ -313,8 +330,12 @@ type lexer struct {
 	apart, varies, missed bool
 	choices               []choice
 	ways, most            int
-	// body says that the next group is what a function runs.
-	body bool
+	// body says that the next group is what a function runs, defining the last one that was
+	// named, and function that this reads one for a call of it, which is no script in another.
+	// called are the calls of one that the command being run may be.
+	body, function bool
+	defining       *defining
+	called         []functionCall
 	// outer reads the script that has an eval of this one.
 	outer *lexer
 }
@@ -502,9 +523,16 @@ func (l *lexer) step(s string, i int) int {
 			l.sums = l.r.arithmetic(s, i)
 		}
 		into, array := l.fillsArray()
-		function := !array && (l.inWord || l.naming || len(l.cur.words) > 0) && at(strings.TrimLeft(s[i+1:], " \t"), 0) == ')'
+		function := !array && at(strings.TrimLeft(s[i+1:], " \t"), 0) == ')'
 		if array {
 			l.filling = into
+		}
+		if function && !l.naming {
+			name := l.word.String()
+			if !l.inWord && len(l.cur.words) > 0 {
+				name = l.cur.words[len(l.cur.words)-1]
+			}
+			l.defines(name)
 		}
 		l.endCommand()
 		l.open("(")
@@ -667,6 +695,9 @@ func (l *lexer) expand(s string, i int, quoted bool) (string, int) {
 		return "$()", end
 	case next == '{':
 		l.filled = true
+		if argument(s[min(i+2, len(s)):]) {
+			l.r.uses++
+		}
 		l.expands(s[min(i+2, len(s)):])
 		end := l.param(i+2, '}', quoted)
 		return s[i:min(end, i+paramSpan, len(s))], end
@@ -682,6 +713,9 @@ func (l *lexer) expand(s string, i int, quoted bool) (string, int) {
 		return "", i + 1
 	}
 	l.filled = l.filled || wholly(s[i:min(i+2, len(s))])
+	if argument(s[i+1:]) {
+		l.r.uses++
+	}
 	l.expands(s[i+1:])
 	return "$", i + 1
 }
@@ -1046,7 +1080,11 @@ func (l *lexer) operand(w string, marked bool, left expansion) {
 		l.naming, l.body = false, true
 	}
 	if l.naming {
+		l.defines(w)
 		return
+	}
+	if words := l.cur.words; w == "do" && !marked && len(words) == 2 && oneOf(words[0], "for select") {
+		l.endCommand() // it goes over what the script is given
 	}
 	if !marked && l.array == 0 && timing(l.cur.words) && (keyword(w) || oneOf(w, groupOpens)) {
 		// What it times is a compound command, and not a program of that name.
@@ -1068,6 +1106,7 @@ func (l *lexer) operand(w string, marked bool, left expansion) {
 		return
 	case first && w == "function":
 		l.naming = true
+		l.defines("")
 		return
 	case first && w == "esac":
 		if l.in(caseBody) {
@@ -1167,6 +1206,8 @@ func (l *lexer) endCommand() {
 	case l.body && len(c.words) > 0:
 		// All that the function runs, as zsh has it, whenever it does.
 		l.body, l.vars.always = false, true
+		l.defining.from = l.from
+		defer l.defined(l.defining, l.to)
 	}
 	l.r.partial = l.r.partial || l.missed && !c.saysAll(pipes)
 	c.level, c.at = l.level+l.parens, l.t.at(l.from, l.to)
@@ -1226,6 +1267,11 @@ func (l *lexer) endCommand() {
 		l.run(c, c.words[before:], r, notes, 0)
 	}
 	l.runInstead(instead)
+	l.calls(l.input)
+	if ended != nil && ended.defines != nil && ended.defines.name == "" && len(c.words) > 0 {
+		// Behind a function of zsh's with no name is what it is given.
+		l.call(ended.defines.function, functionCall{"", holding{values: []value{listed(c.words, notes, 0)}}, c.level, c.at, c.away}, l.input)
+	}
 	if l.input != nil && l.input.feed == nil && l.input.settled {
 		l.settle(l.input.reader)
 	}
@@ -1253,7 +1299,7 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 	if loads || deeper(words, before) || l.unseen(c, words, before, reader, notes) {
 		l.r.partial = true
 	}
-	l.runsKept(c, words, reader)
+	l.runsKept(c, words, reader, notes)
 	// Text of many lines given to a program that only says it: a commit's
 	// message, a page echoed into a file. Only what the shell expands in it is
 	// the command's.
@@ -1289,6 +1335,9 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 		l.r.partial = l.r.partial || madeCode(c.fed, notes)
 		c.fed = nil
 	}
+	if len(words) > 0 && l.pos >= l.sums && strings.HasPrefix(words[0], "$") && argument(strings.TrimPrefix(words[0][1:], "{")) {
+		l.r.programs++
+	}
 	l.emit(c)
 	if l.r.flat {
 		return
@@ -1302,7 +1351,7 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 		l.r.partial = l.r.partial || fetchedIn(notes, false, s.at.from, s.at.to)
 		in, from := l.under(s.text, c.at, l.away || c.away || s.away), len(l.r.commands)
 		in.composed, in.base, in.goes = filledIn(notes, false, s.at.from, s.at.to), input, c.goes
-		if in.vars = l.started(c, before, notes, in.away); in.vars != l.vars {
+		if in.vars = l.started(c, before, s.at.from, notes, in.away); in.vars != l.vars {
 			in.vars.later = oneOf(words[0], "trap alias")
 		}
 		l.script(in)
@@ -1311,8 +1360,15 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 		}
 	}
 	for i, s := range fed {
+		uses := l.r.uses
 		l.r.partial = l.r.partial || fetchedIn(notes, true, i, i+1)
-		l.sub(s, c.at, l.away || c.away || reader.away, filledIn(notes, true, i, i+1))
+		in := l.under(s, c.at, l.away || c.away || reader.away)
+		in.composed, in.vars = filledIn(notes, true, i, i+1), l.newShell()
+		l.script(in)
+		l.r.partial = l.r.partial || reader.given && l.r.uses > uses
+	}
+	if hops == 0 {
+		l.mayCall(c, words, before, notes)
 	}
 	for _, n := range named {
 		l.runNamed(n, c)
@@ -1359,11 +1415,17 @@ func (c *shellCommand) takeCode(words []string, input inputKind, notes []notedWo
 
 // emit keeps a command read, up to as many as are.
 func (l *lexer) emit(c shellCommand) {
+	if len(c.words) > 0 && oneOf(c.words[0], "cd pushd popd") {
+		l.r.place++
+		l.r.moved = true
+	}
+	if c.away = c.away || l.away; l.r.readBefore(c) {
+		return
+	}
 	if len(l.r.commands) == shellCommands {
 		l.r.stop()
 		return
 	}
-	c.away = c.away || l.away
 	c.begins, l.r.began = l.r.began, 0
 	l.r.commands = append(l.r.commands, c)
 	l.startsOf(c)
@@ -1385,11 +1447,14 @@ func (l *lexer) under(s string, in span, away bool) *lexer {
 
 // script reads the text of in, which the one being read hands a shell.
 func (l *lexer) script(in *lexer) {
-	if l.depth >= shellDepth {
+	if l.depth >= shellDepth && !in.function {
 		l.r.partial = l.r.partial || strings.TrimSpace(in.t.s) != ""
 		return
 	}
 	in.r, in.depth, in.nesting, in.composed = l.r, l.depth+1, l.nesting+1, l.composed || in.composed
+	if in.function {
+		in.depth--
+	}
 	if in.vars == nil {
 		in.vars = &variables{around: l.vars}
 	}
@@ -1440,7 +1505,9 @@ func (l *lexer) bodies(i int) int {
 			if !d.literal {
 				t.s = pouredOut(body)
 			}
-			l.script(&lexer{t: t, level: d.level + 1, away: l.away || d.reader.away, composed: !d.literal, poured: !d.literal, pouredAway: l.away})
+			uses := l.r.uses
+			l.script(&lexer{t: t, level: d.level + 1, away: l.away || d.reader.away, composed: !d.literal, poured: !d.literal, pouredAway: l.away, vars: l.newShell()})
+			l.r.partial = l.r.partial || d.reader.given && l.r.uses > uses
 		case inputProgram:
 			s := l.r.within(t)
 			l.r.count(t, len(s))
@@ -1599,11 +1666,12 @@ const (
 )
 
 // reader is what reads a command's standard input: what it makes of it, the
-// interpreter that it is, and whether it runs somewhere else.
+// interpreter that it is, and whether it runs somewhere else. given is a shell that has
+// arguments for the script it reads there, which are not read with it.
 type reader struct {
-	input   inputKind
-	program string
-	away    bool
+	input       inputKind
+	program     string
+	away, given bool
 }
 
 // readerOf is what reads the standard input of the command that words run: the
@@ -1624,7 +1692,8 @@ func (l *lexer) readerOf(words []string) (r reader) {
 		}
 		if isShell(name) {
 			if readsScript(words) {
-				r.input = inputScript
+				_, i := shellArgs(words)
+				r.input, r.given = inputScript, i+1 < len(words)
 				return r
 			}
 			return reader{}
@@ -1756,7 +1825,7 @@ const (
 
 // shellArgs reads the arguments that words start a shell with: where it has its script
 // from, and which of them that is, where it is one. A -c with nothing after it says
-// one past the last.
+// one past the last. For its standard input it is the first of its arguments.
 //
 // A group of flags is read letter by letter, as every shell has it. An o in one
 // takes the next word for the option it names, wherever in the group it is
@@ -1805,7 +1874,7 @@ flags:
 	case given:
 		return fromWord, i
 	case stdin || i >= len(args):
-		return fromInput, 0
+		return fromInput, i
 	}
 	return fromFile, i
 }

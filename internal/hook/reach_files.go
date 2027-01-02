@@ -39,6 +39,8 @@ type fileRun struct {
 	at            span
 	away, again   bool
 	vars          *variables
+	// given are its arguments.
+	given value
 }
 
 // ranOne has r be one that the files written further on are read for.
@@ -229,7 +231,7 @@ func fetched(args []string) (names []string) {
 
 // runsKept reads the files that words, those of c from its program on, run and the line
 // wrote, reader being what reads the standard input of c.
-func (l *lexer) runsKept(c shellCommand, words []string, reader reader) {
+func (l *lexer) runsKept(c shellCommand, words []string, reader reader, notes []notedWord) {
 	if len(words) == 0 || l.r.flat {
 		return
 	}
@@ -243,6 +245,7 @@ func (l *lexer) runsKept(c shellCommand, words []string, reader reader) {
 		if r.name = path.Base(f.name); f.at > 0 {
 			r.program = programName(words[0])
 		}
+		r.given = listed(words[f.at+1:], notes, len(c.words)-len(words)+f.at+1)
 		l.runs(r)
 	}
 	if c.input && reader.input != inputData {
@@ -310,8 +313,18 @@ func (l *lexer) runFile(r fileRun, t fileText) bool {
 		if in.poured, in.pouredAway = t.poured, l.away; t.poured {
 			in.t.s = pouredOut(in.t.s)
 		}
-		in.vars = r.vars
-		l.script(in)
+		given := holding{values: []value{r.given}}
+		switch in.vars = r.vars; {
+		case in.vars == nil:
+			if in.vars = l.newShell(); r.given.text != "" {
+				in.vars.give("@", given, false)
+			}
+			l.script(in)
+		case in.vars == l.vars && r.given.text != "":
+			l.scriptWith(in, given)
+		default:
+			l.script(in)
+		}
 	case interprets(r.program):
 		code := []string{t.text}
 		if t.poured {

@@ -48,6 +48,8 @@ type group struct {
 	// and a done, and which ends that as well.
 	by   string
 	body bool
+	// defines is the function that runs it, where one does.
+	defines *defining
 	// inside is how many groups there are up to the innermost ( ), itself among them, and 0 in
 	// none: a line of { } has no end of them to look through for each ).
 	inside int
@@ -70,9 +72,17 @@ func (l *lexer) open(by string) {
 	} else if in != nil {
 		g.inside = in.inside
 	}
-	l.groups = append(l.groups, g)
 	l.feed, l.ended = nil, nil
 	l.vars.begin(scriptPart{again: oneOf(by, "while until for select"), body: l.body})
+	if l.body {
+		if g.defines, l.defining.from = l.defining, l.began; by == "(" {
+			l.defining.from = l.pos
+		}
+		if l.lists("@") {
+			l.vars.give("@", unsaid("@"), true) // what is around it is given
+		}
+	}
+	l.groups = append(l.groups, g)
 	l.body = false
 }
 
@@ -86,7 +96,14 @@ func (l *lexer) end(how partEnd) {
 	if n := len(l.groups); n > 0 {
 		g := l.groups[n-1]
 		l.groups, l.ended = l.groups[:n-1], &g
-		if l.vars.end(how); g.body {
+		if l.vars.end(how); g.defines != nil {
+			to := l.pos
+			if how == ranApart {
+				to++ // its )
+			}
+			l.defined(g.defines, to)
+		}
+		if g.body {
 			l.end(how)
 		}
 	}

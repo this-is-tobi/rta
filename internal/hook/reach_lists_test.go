@@ -118,6 +118,7 @@ func TestAVariableWithFewerValuesFurtherOnIsRead(t *testing.T) {
 func TestALineThatEndsInAnArrayIsRead(t *testing.T) {
 	for _, line := range []string{
 		`a=(b c); a+=([1]=d); a[2]=e; f "${a[@]:1}" ${a[0]%b*} ${a[$i]:-g} "${#a[@]}" ${a[*]##x}`,
+		`set -- a b; shift; f "${@:2}" ${1:-c} ${1+"$@"} $10 "${*%b}"; for x; do $x; done`,
 	} {
 		for end := range len(line) {
 			commands(line[:end])
