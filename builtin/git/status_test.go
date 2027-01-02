@@ -536,8 +536,8 @@ func TestAnOverviewTheCallerCancelledAnswersNothing(t *testing.T) {
 	dir, _ := drifted(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := runOverview(ctx, req(t, dir, nil)); errCode(err) != "git.status.cancelled" {
-		t.Errorf("a cancelled overview = %v, want git.status.cancelled", err)
+	if _, err := Plugin().Capability("git.overview").Run(ctx, req(t, dir, nil)); errCode(err) != "git.overview.cancelled" {
+		t.Errorf("a cancelled overview = %v, want git.overview.cancelled", err)
 	}
 }
 
@@ -548,7 +548,7 @@ func TestAStatusTheCallerCancelledAnswersNothing(t *testing.T) {
 	writeFile(t, dir, "a.txt", "v2\n")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := runStatus(ctx, req(t, dir, nil)); errCode(err) != "git.status.cancelled" {
+	if _, err := Plugin().Capability("git.status").Run(ctx, req(t, dir, nil)); errCode(err) != "git.status.cancelled" {
 		t.Errorf("a cancelled status = %v, want git.status.cancelled", err)
 	}
 }

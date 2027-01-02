@@ -2,6 +2,7 @@ package git
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -33,6 +34,9 @@ import (
 // delta of, or how large those are. So the objects are found and read here, by go-git's index,
 // scanner and delta, and what git would call corrupt is refused.
 type objectFiles struct {
+	// ctx is the call's, and nothing is read for one that is over: there is no bound here on
+	// how many objects a call reads, nor on what the deltas of one come to.
+	ctx context.Context
 	dot *dotgit.DotGit
 	// held is what was read last, by its hash where it is in no pack and by its place in one
 	// (pack.key): the next object of a pack is as a rule a delta of one of them.
@@ -143,7 +147,7 @@ func (f *objectFiles) either(packed, loose func() error) error {
 		packed, loose = loose, packed
 	}
 	first := packed()
-	if first == nil {
+	if first == nil || f.ctx.Err() != nil {
 		return first
 	}
 	if err := loose(); err == nil || errors.Is(first, plumbing.ErrObjectNotFound) {
@@ -464,6 +468,9 @@ func (f *objectFiles) patched(p *pack, h plumbing.Hash, deltas []int64, base plu
 	}
 	var delta bytes.Buffer
 	for i, at := range slices.Backward(deltas) {
+		if err := f.ctx.Err(); err != nil {
+			return nil, err
+		}
 		size, err := p.deltaAt(at, kind, &delta)
 		switch limit := maxBytesOf(kind); {
 		case err != nil:

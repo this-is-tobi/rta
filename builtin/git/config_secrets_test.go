@@ -351,7 +351,7 @@ func TestRowsBuiltFromAConfigCarryNoSecret(t *testing.T) {
 		SetOption("insteadOf", "https://gitlab.com/")
 
 	var tbl view.Table
-	addConfigRows(&tbl, "global", "~/.gitconfig", raw)
+	addConfigRows(t.Context(), &tbl, "global", "~/.gitconfig", raw)
 	all := ""
 	for _, r := range tbl.Rows {
 		all += strings.Join(r, " ") + "\n"

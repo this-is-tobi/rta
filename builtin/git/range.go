@@ -267,7 +267,7 @@ func mergeBases(ctx context.Context, repo *git.Repository, one, two plumbing.Has
 
 // suggestRanges offers what a range is made of: the branches, and then the recent commits.
 func suggestRanges(ctx context.Context, req plugin.Request) []string {
-	return offered(req, func(repo *git.Repository) []string {
+	return offered(ctx, req, func(repo *git.Repository) []string {
 		locals, remotes, _, err := branchRefs(repo)
 		if err != nil {
 			return recentCommits(ctx, repo)

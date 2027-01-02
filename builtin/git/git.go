@@ -42,15 +42,15 @@ func Plugin() plugin.Plugin {
 		Name:    "git",
 		Summary: "Structured views of a git repository — status, log, diff, branches, blame, config, hooks",
 		Capabilities: []plugin.Capability{
-			overviewCapability(),
-			statusCapability(),
-			logCapability(),
-			diffCapability(),
-			branchesCapability(),
-			blameCapability(),
-			remotesCapability(),
-			configCapability(),
-			hooksCapability(),
+			inTime(overviewCapability()),
+			inTime(statusCapability()),
+			inTime(logCapability()),
+			inTime(diffCapability()),
+			inTime(branchesCapability()),
+			inTime(blameCapability()),
+			inTime(remotesCapability()),
+			inTime(configCapability()),
+			inTime(hooksCapability()),
 		},
 	}
 }
@@ -130,7 +130,7 @@ func open(ctx context.Context, req plugin.Request, what reads) (*git.Repository,
 		return nil, nil, verr
 	}
 	files := &repoFiles{req: req}
-	repo, verr := openAt(req, files, root, path, what)
+	repo, verr := openAt(ctx, req, files, root, path, what)
 	if verr != nil {
 		files.close()
 		return nil, nil, verr
@@ -231,7 +231,7 @@ func release(repo *git.Repository) {
 // *os.Root held open on the directory the gate judged, which a link swapped
 // in after the judgement cannot lead out of (boundDir), and anywhere else
 // through go-billy's osfs, as git reads it.
-func openAt(req plugin.Request, files *repoFiles, root, path string, what reads) (*git.Repository, *view.Error) {
+func openAt(ctx context.Context, req plugin.Request, files *repoFiles, root, path string, what reads) (*git.Repository, *view.Error) {
 	notARepo := func(err error) *view.Error {
 		if verr := refusedByTheGate(err); verr != nil {
 			return verr
@@ -327,7 +327,7 @@ func openAt(req plugin.Request, files *repoFiles, root, path string, what reads)
 		return nil, verr
 	}
 
-	storage := storageAt(dot, common, wt)
+	storage := storageAt(ctx, dot, common, wt)
 	// A config that cannot be read is go-git's to refuse, as it refused it.
 	if cfg, err := ownConfig(storage.Storage); err == nil {
 		var blank map[string]valueless

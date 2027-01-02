@@ -106,7 +106,7 @@ func emptyStore(t *testing.T) (string, onDisk) {
 	t.Helper()
 	dir := t.TempDir()
 	byGit(t, dir, "init", "-q")
-	store := storageAt(gitFiles(hostFilesAt(filepath.Join(dir, ".git"))), nil, nil)
+	store := storageAt(context.Background(), gitFiles(hostFilesAt(filepath.Join(dir, ".git"))), nil, nil)
 	t.Cleanup(func() { _ = store.Close() })
 	return dir, store
 }
@@ -277,6 +277,31 @@ func TestTheDeltasAnObjectIsMadeByAreBounded(t *testing.T) {
 	}
 }
 
+// The next object asked for is as a rule a delta of the last, so each on the way to one is
+// kept: a history of as many versions as there are deltas would else apply them all for each.
+func TestTheDeltasOfAnObjectAreAppliedOnce(t *testing.T) {
+	dir, _ := emptyStore(t)
+	blob := inPack{name: named(0), kind: plumbing.BlobObject, stated: 200, stream: deflated(t, "", 200)}
+	objects := []inPack{blob, deltaAfter(t, named(1), blob, delta(200, 200, copied(200)...))}
+	for i := range 50 {
+		objects = append(objects, deltaOf(t, named(i+2), named(i+1), delta(200, 200, copied(200)...)))
+	}
+	packOf(t, dir, objects...)
+	const looks = 1 << 20
+	ctx := overAfter(looks)
+	store := storageAt(ctx, gitFiles(hostFilesAt(filepath.Join(dir, ".git"))), nil, nil)
+	defer func() { _ = store.Close() }()
+	for _, c := range []struct{ of, looks int }{{51, 60}, {50, 5}, {1, 5}, {0, 5}} {
+		*ctx.left = looks
+		if _, err := store.EncodedObject(plumbing.AnyObject, named(c.of)); err != nil {
+			t.Errorf("the object %d: %v", c.of, err)
+		}
+		if got := looks - *ctx.left; got > c.looks {
+			t.Errorf("the object %d had the call looked at %d times, want at most %d", c.of, got, c.looks)
+		}
+	}
+}
+
 // git reads an object that is damaged where it looks first from wherever else there is one,
 // as where a disk that was full cut the file of one that was packed since. What is wrong with
 // the one that was found is the answer only where there is no other.
@@ -372,7 +397,7 @@ func TestObjectsAreReadAsGitReadsThem(t *testing.T) {
 		t.Fatalf("git names %d objects", len(all)/3)
 	}
 	compared := func(how string) {
-		store := storageAt(gitFiles(hostFilesAt(filepath.Join(dir, ".git"))), nil, nil)
+		store := storageAt(context.Background(), gitFiles(hostFilesAt(filepath.Join(dir, ".git"))), nil, nil)
 		defer func() { _ = store.Close() }()
 		for i := 0; i < len(all); i += 3 {
 			h, kind, size := plumbing.NewHash(all[i]), all[i+1], all[i+2]

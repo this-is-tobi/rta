@@ -24,7 +24,7 @@ func TestAddConfigRowsHandlesSectionsAndSubsections(t *testing.T) {
 	cfg.Raw.Section("remote").Subsection("origin").AddOption("url", "https://example.com/repo.git")
 
 	tbl := view.Table{Columns: []view.Column{{Name: "Scope"}, {Name: "Key"}, {Name: "Value"}, {Name: "Origin"}}}
-	addConfigRows(&tbl, "global", "~/.gitconfig", cfg)
+	addConfigRows(t.Context(), &tbl, "global", "~/.gitconfig", cfg)
 
 	if got := rowFor(t, tbl, "Key", "user.name"); got[0] != "global" || got[2] != "Ada Lovelace" || got[3] != "~/.gitconfig" {
 		t.Errorf("user.name row = %v, want [global user.name \"Ada Lovelace\"]", got)

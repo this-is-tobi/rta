@@ -77,7 +77,7 @@ func runConfig(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	base := configBase(repo)
 	for _, p := range pieces {
-		addConfigRows(&t, p.scope, p.origin(base), p.config)
+		addConfigRows(ctx, &t, p.scope, p.origin(base), p.config)
 	}
 
 	t.Total = len(t.Rows)
@@ -884,15 +884,22 @@ func unfollowedIncludes(capability, missing string, pieces []scopedConfig) []vie
 }
 
 // addConfigRows adds a row to t for each key cfg sets, in scope, read from
-// origin.
-func addConfigRows(t *view.Table, scope, origin string, cfg *gitconfig.Config) {
+// origin, until the call is over: there may be thousands of values, each looked
+// through for what it hides.
+func addConfigRows(ctx context.Context, t *view.Table, scope, origin string, cfg *gitconfig.Config) {
 	for _, s := range cfg.Raw.Sections {
 		for _, o := range s.Options {
+			if ctx.Err() != nil {
+				return
+			}
 			key := s.Name + "." + o.Key
 			t.Rows = append(t.Rows, []string{scope, key, maskConfigValue(key, o.Value), origin})
 		}
 		for _, sub := range s.Subsections {
 			for _, o := range sub.Options {
+				if ctx.Err() != nil {
+					return
+				}
 				// The subsection is part of the key and is itself a place a
 				// credential hides: `url.https://tok@host/.insteadOf` carries
 				// it in the *name*, not the value.

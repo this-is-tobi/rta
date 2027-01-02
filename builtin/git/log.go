@@ -248,7 +248,7 @@ const suggestCommitLimit = 20
 // and the answer is entirely local: the object store on this machine, no
 // network and no process.
 func suggestCommits(ctx context.Context, req plugin.Request) []string {
-	return offered(req, func(repo *git.Repository) []string { return recentCommits(ctx, repo) })
+	return offered(ctx, req, func(repo *git.Repository) []string { return recentCommits(ctx, repo) })
 }
 
 // offered is what from finds to offer in the repository being asked about.
@@ -257,7 +257,7 @@ func suggestCommits(ctx context.Context, req plugin.Request) []string {
 // is right for a run somebody asked for and wrong on a keystroke — a --path
 // naming a URL simply offers nothing rather than fetching a repository because
 // somebody pressed tab.
-func offered(req plugin.Request, from func(*git.Repository) []string) []string {
+func offered(ctx context.Context, req plugin.Request, from func(*git.Repository) []string) []string {
 	path, file := req.String("path"), req.String("file")
 	if path == "" {
 		path = cmp.Or(file, ".")
@@ -280,7 +280,7 @@ func offered(req plugin.Request, from func(*git.Repository) []string) []string {
 	}
 	files := &repoFiles{req: req}
 	defer files.close()
-	repo, verr := openAt(req, files, root, path, readsObjects)
+	repo, verr := openAt(ctx, req, files, root, path, readsObjects)
 	if verr != nil {
 		return nil
 	}
