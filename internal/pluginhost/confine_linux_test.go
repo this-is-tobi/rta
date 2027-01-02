@@ -353,6 +353,10 @@ func TestTheStrictPolicyKeepsWhatWasNotGivenOutOfTheSystemsDirectories(t *testin
 	if !slices.Contains(piped, "/proc") {
 		t.Errorf("a kubeconfig that is a pipe of the shell's costs the plugin what it reads about itself: %q", piped)
 	}
+	own := flagged(strictPolicy(DenySet{Strict: true, NoAccess: []string{"/proc/1/fd/63"}}, "/bin/sh"), "--ro")
+	if !slices.Contains(own, "/proc") {
+		t.Errorf("a file of rta's own that is a pipe of the shell's costs the plugin the same: %q", own)
+	}
 	given := strictPolicy(DenySet{Strict: true, Readable: []string{kubeconfig}}, "/bin/sh")
 	if !slices.Contains(flagged(given, "--ro"), kubeconfig) {
 		t.Errorf("one the plugin was given is not allowed: %q", given)
@@ -518,5 +522,31 @@ func TestTheShimRefusesRtasOwnInsideAGrantedLocation(t *testing.T) {
 	}
 	if strings.Contains(string(out), "hunter2") || !strings.Contains(string(out), "Permission denied") {
 		t.Errorf("the confined shell read the store's key in a granted location:\n%s", out)
+	}
+}
+
+// `rta mcp serve --token-file /dev/fd/9` is a file of rta's own under /proc, which is allowed
+// whole all the same: what another process has open is not for a confined one, by any name.
+func TestAStrictPluginStartsBesideAnOpenFileOfRtas(t *testing.T) {
+	d := confining(t, DenySet{})
+	token := filepath.Join(t.TempDir(), "tokens")
+	if err := os.WriteFile(token, []byte("held"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	open := fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), f.Fd())
+	if out, err := exec.Command("/bin/cat", open).CombinedOutput(); err != nil || string(out) != "held" {
+		t.Fatalf("a program that is not confined reads it: %v: %s", err, out)
+	}
+	d.NoAccess = []string{open, token}
+	if out, err := confinedCommand(t, d, "/bin/cat", "/proc/self/status"); err != nil || !strings.Contains(out, "Name:") {
+		t.Errorf("a plugin does not read what the system says of itself: %v: %s", err, out)
+	}
+	if out, err := confinedCommand(t, d, "/bin/cat", open); err == nil || strings.Contains(out, "held") {
+		t.Errorf("a plugin reads the open file of rta's: %s", out)
 	}
 }

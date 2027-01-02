@@ -194,9 +194,12 @@ func (d DenySet) allowances() []allowance {
 	// The home directory first, for what naming around it leaves of the room (crowded).
 	offList := slices.Concat(home, notGiven)
 	// What the kernel makes up, where no file of anybody's is. A KUBECONFIG that is a pipe of
-	// the shell's is under /proc by the name it leads to, and to carve that out would leave
-	// the plugin a rule for each process of the machine and none for its own.
-	kernels := slices.Concat(d.neverGiven(), home)
+	// the shell's is under /proc by the name it leads to, and so is a file of rta's own, as in
+	// `--token-file /dev/fd/9`. To carve that out would leave the plugin a rule for each process
+	// of the machine and none for its own, and keep it from starting where one of those rules is
+	// of a process that it may not look at. What another process has open needs no rule: the
+	// kernel shows it to no program that is confined and the other one not.
+	kernels := slices.DeleteFunc(slices.Concat(d.neverGiven(), home), func(off string) bool { return inside(off, "/proc") })
 	var out []allowance
 	add := func(flag string, without []string, paths ...string) {
 		for _, p := range paths {

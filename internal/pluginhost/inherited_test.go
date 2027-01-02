@@ -129,7 +129,7 @@ func TestAPluginIsHandedWhatTheCommandLineNames(t *testing.T) {
 // this name either.
 func TestTheDescriptorsACommandLineNames(t *testing.T) {
 	// Numbers that no test has open, since one that is a folder is no file of rta's own.
-	paths.Protect("/dev/fd/921")
+	t.Setenv(paths.KVIdentityEnv, "/dev/fd/921")
 	for _, c := range []struct {
 		args []string
 		want []int
