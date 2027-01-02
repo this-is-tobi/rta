@@ -788,6 +788,38 @@ func TestACountThatIsLostIsMissedAsWhatItCounts(t *testing.T) {
 	}
 }
 
+func TestTheSizeOfAnEntryIsTheBytesItAddsToTheRecord(t *testing.T) {
+	for name, e := range map[string]Entry{
+		"with nothing in it":            {},
+		"ordinary":                      {Cap: "kv.get", Tool: "kv_get", Agent: "claude", Outcome: Ran, Auth: Standing, Records: []string{"db"}, Args: map[string]any{"key": "db"}},
+		"with large arguments":          {Cap: "codec.decode", Args: map[string]any{"text": strings.Repeat("v", 12<<10)}},
+		"with what is not seen":         {Cap: "codec.decode", Args: map[string]any{"text": strings.Repeat("\u200b", 1000)}},
+		"with more than an entry holds": {Cap: "codec.decode", Args: map[string]any{"text": strings.Repeat("v", 100<<10)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolate(t)
+			if err := Append(Entry{}); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(Path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Append(e); err != nil {
+				t.Fatal(err)
+			}
+			after, err := os.Stat(Path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The number of the entry is the one part that it does not know.
+			if took, size := int(after.Size()-before.Size()), Size(e); size < took || size > took+10 {
+				t.Errorf("it took %d bytes, and is said to take %d", took, size)
+			}
+		})
+	}
+}
+
 func seqs(es []Entry) []int64 {
 	out := make([]int64, len(es))
 	for i, e := range es {

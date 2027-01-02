@@ -811,9 +811,42 @@ func Append(e Entry) (err error) {
 	// leaving it in place would repeat the claim on every entry after.
 	e.Missed = missed.Swap(0)
 	e.Seal = ""
-	body, err := marshalLine(e)
+	e, body, err := fitted(e)
 	if err != nil {
 		return err
+	}
+	line, mac := sealedLine(key, e, body)
+	if line == nil {
+		return fmt.Errorf("sealing the entry")
+	}
+	e.Seal = mac
+	// On a line of its own, whatever a full disk or a killed process left of
+	// the one before. The lock is held, so the end AppendLine looks at is the
+	// end it writes to.
+	//
+	// Written on the end of a cut line, this entry was lost with it while the
+	// mark below moved on to it, and the call after that found the mark ahead
+	// of the record and sealed the difference into the chain (Entry.Cut): a
+	// full disk, reported for good as entries somebody removed. Nothing is
+	// passed over by keeping the cut line on its own instead: an entry that
+	// was sealed and then cut is still one the mark counted, and Cut is read
+	// from that before anything is written here.
+	if err := atomicfile.AppendLine(Path(), line, 0o600); err != nil {
+		return err
+	}
+	// After the entry, not before. A mark written first and never followed
+	// by its entry would report a record that had been rolled back, which is
+	// the alarm this exists to raise — so the crash window is one entry of
+	// *under*-reporting rather than a false accusation.
+	return writeHead(key, e)
+}
+
+// fitted is the line of e, its seal aside, and e as that line has it: cut to what one entry may
+// take where it is over.
+func fitted(e Entry) (Entry, []byte, error) {
+	body, err := marshalLine(e)
+	if err != nil {
+		return e, nil, err
 	}
 	if len(body) > maxLine {
 		// Rather than drop the entry: the call happened, and a truncated
@@ -846,33 +879,21 @@ func Append(e Entry) (err error) {
 		e.Tool = Clip(e.Tool, maxField)
 		e.Cap = Clip(e.Cap, maxField)
 		if body, err = marshalLine(e); err != nil {
-			return err
+			return e, nil, err
 		}
 	}
-	line, mac := sealedLine(key, e, body)
-	if line == nil {
-		return fmt.Errorf("sealing the entry")
+	return e, body, nil
+}
+
+// Size is how many bytes e takes in the record, as Append would write it now.
+func Size(e Entry) int {
+	e.Seq, e.At, e.Prev, e.Seal = 1<<32, time.Now().UTC().Truncate(time.Second), seal.MAC(nil, nil), ""
+	_, body, err := fitted(e)
+	if err != nil {
+		return maxLine
 	}
-	e.Seal = mac
-	// On a line of its own, whatever a full disk or a killed process left of
-	// the one before. The lock is held, so the end AppendLine looks at is the
-	// end it writes to.
-	//
-	// Written on the end of a cut line, this entry was lost with it while the
-	// mark below moved on to it, and the call after that found the mark ahead
-	// of the record and sealed the difference into the chain (Entry.Cut): a
-	// full disk, reported for good as entries somebody removed. Nothing is
-	// passed over by keeping the cut line on its own instead: an entry that
-	// was sealed and then cut is still one the mark counted, and Cut is read
-	// from that before anything is written here.
-	if err := atomicfile.AppendLine(Path(), line, 0o600); err != nil {
-		return err
-	}
-	// After the entry, not before. A mark written first and never followed
-	// by its entry would report a record that had been rolled back, which is
-	// the alarm this exists to raise — so the crash window is one entry of
-	// *under*-reporting rather than a false accusation.
-	return writeHead(key, e)
+	line, _ := sealedLine(nil, e, body)
+	return len(line) + len("\n")
 }
 
 // activeHoldsBytes reports whether the active file is there with anything in

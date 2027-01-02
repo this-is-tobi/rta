@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"context"
+	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -9,10 +11,13 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/this-is-tobi/rta/internal/agentlog"
+	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // owed is what the next call of key would wait, taking its token.
-func owed(p *pacer, key string) time.Duration { return p.take(p.bucketFor(key)) }
+func owed(p *pacer, key string) time.Duration { return p.take(p.bucketFor(key), 1) }
 
 func TestAPacerLetsABurstThroughAndThenHoldsToTheRate(t *testing.T) {
 	now := time.Unix(1000, 0)
@@ -59,7 +64,7 @@ func TestAPacerForgetsACallerWhoseBucketRefilled(t *testing.T) {
 
 func TestANilPacerHoldsNothing(t *testing.T) {
 	var p *pacer
-	if _, err := p.wait(context.Background(), "a"); err != nil {
+	if _, err := p.wait(context.Background(), "a", 1); err != nil {
 		t.Fatalf("a nil pacer held a call: %v", err)
 	}
 }
@@ -68,13 +73,13 @@ func TestANilPacerHoldsNothing(t *testing.T) {
 // holding the place it was waiting in.
 func TestACallThatIsGivenUpOnWhileItWaitsDoesNotRun(t *testing.T) {
 	p := newPacer(1, 0.5, 4)
-	if _, err := p.wait(context.Background(), "a"); err != nil {
+	if _, err := p.wait(context.Background(), "a", 1); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	started := time.Now()
-	if _, err := p.wait(ctx, "a"); err == nil {
+	if _, err := p.wait(ctx, "a", 1); err == nil {
 		t.Fatal("a call that owed two seconds returned before its caller gave up")
 	}
 	if took := time.Since(started); took > time.Second {
@@ -82,6 +87,33 @@ func TestACallThatIsGivenUpOnWhileItWaitsDoesNotRun(t *testing.T) {
 	}
 	if got := len(p.buckets["a"].waiting); got != 0 {
 		t.Fatalf("a call given up on kept its place: %d held", got)
+	}
+}
+
+// What a call took and did not use is there for the next one: a client that gives up on its calls
+// and sends them again is otherwise behind its own debt for good.
+func TestACallThatIsGivenUpOnOwesNothing(t *testing.T) {
+	p := newPacer(10, 1, 4)
+	now := time.Now()
+	p.now = func() time.Time { return now }
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	p.take(p.bucketFor("a"), 10)
+	for range 20 {
+		if held, err := p.wait(gone, "a", 8); !held || err == nil {
+			t.Fatalf("a call that owes eight seconds did not wait: %v, %v", held, err)
+		}
+	}
+	if got := p.take(p.bucketFor("a"), 1); got != time.Second {
+		t.Errorf("the next call waits %v for one token at one a second", got)
+	}
+	// And no more than a caller that did nothing has.
+	now = now.Add(time.Hour)
+	b := p.bucketFor("a")
+	p.take(b, 1)
+	p.giveBack(b, 8)
+	if got := p.take(b, 11); got != time.Second {
+		t.Errorf("eleven tokens of a bucket of ten are a wait of %v", got)
 	}
 }
 
@@ -100,7 +132,7 @@ func TestCallsSentWithoutWaitingForRepliesAreHeldToTheRateToo(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, _ = p.wait(context.Background(), "a")
+			_, _ = p.wait(context.Background(), "a", 1)
 		}()
 	}
 	wg.Wait()
@@ -156,6 +188,100 @@ func TestAPipelinedLoopOfFreeCallsWritesRowsAtTheRate(t *testing.T) {
 		t.Errorf("%d rows in a quarter of a second at 40 a second: a pipelined loop is not held to the rate", len(entries))
 	}
 	wg.Wait()
+}
+
+func TestACallCostsATokenForEachKiBOfItsRow(t *testing.T) {
+	row := func(text int) agentlog.Entry {
+		return agentlog.Entry{Cap: "codec.encode", Tool: "codec_encode", Agent: "claude", Client: "claude-code", Session: "1a2b3c4d",
+			Args: map[string]any{"text": strings.Repeat("v", text)}}
+	}
+	for text, want := range map[int]int{0: 1, 400: 1, 10 << 10: 11, 15 << 10: 16,
+		// Left out of the row, which is a small one again.
+		100 << 10: 1} {
+		if got := rowCost(row(text)); got != want {
+			t.Errorf("a call of %d bytes costs %d tokens, want %d", text, got, want)
+		}
+	}
+}
+
+// passing is the pacer a server has, on a clock that only its own waits move, and how long
+// those were.
+func passing() (p *pacer, waited func() time.Duration) {
+	var mu sync.Mutex
+	start := time.Unix(1000, 0)
+	now := start
+	p = newPacer(openBurst, openRate, openQueue)
+	p.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	p.after = func(d time.Duration) <-chan time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		now = now.Add(d)
+		over := make(chan time.Time, 1)
+		over <- now
+		return over
+	}
+	return p, func() time.Duration { return p.now().Sub(start) }
+}
+
+// texts is a free read of a text, which it says back where it fails.
+func texts(t *testing.T) *registry.Registry {
+	t.Helper()
+	return registryOf(t, plugin.Plugin{Name: "text", Summary: "test fixture", Capabilities: []plugin.Capability{{
+		ID: "text.look", Summary: "Look", Safety: plugin.Read, Inputs: []plugin.Field{{Name: "text", Type: plugin.String, Help: "the text"},
+			{Name: "fails", Type: plugin.Bool, Help: "whether it does"}},
+		Run: func(_ context.Context, r plugin.Request) (view.View, error) {
+			if r.Bool("fails") {
+				return nil, view.Errorf("text.bad", "nothing is known of %s", r.String("text"))
+			}
+			return view.Text{Body: "ok"}, nil
+		}}}})
+}
+
+// The record is a number of bytes, and each of them is paid for whatever the calls are: what a
+// caller adds is a KiB for each token, in hand or regained.
+func TestALoopAddsNoMoreToTheRecordThanItPaysFor(t *testing.T) {
+	for name, args := range map[string]map[string]any{
+		"with the largest arguments": {"text": strings.Repeat("v", 15<<10)},
+		"with errors as long":        {"text": strings.Repeat("v", 600), "fails": true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("RTA_DATA_DIR", t.TempDir())
+			p, waited := passing()
+			p.burst = 5
+			s := connectWith(t, texts(t), Options{Agent: "claude", pace: p})
+			for range 15 {
+				callTool(t, s, "text_look", args)
+			}
+			info, err := os.Stat(agentlog.Path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			// What the last call owed once it had run is paid by the next.
+			if paid := p.burst + waited().Seconds()*p.rate + 1; float64(info.Size()) > paid*1024 {
+				t.Errorf("%d bytes are added for %.0f tokens", info.Size(), paid)
+			}
+		})
+	}
+}
+
+// Somebody has a session of reads, and every so often a document in one of them.
+func TestASessionWithAFewLargeArgumentsWaitsForNothing(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	p, waited := passing()
+	s := connectWith(t, texts(t), Options{Agent: "claude", pace: p})
+	document := strings.Repeat(`{"name": "a", "at": 1}`+"\n", 10<<10/23)
+	for i := range 130 {
+		text := "a few words"
+		if i%5 == 0 {
+			text = document
+		}
+		if res := callTool(t, s, "text_look", map[string]any{"text": text}); res.IsError {
+			t.Fatal(contentText(t, res))
+		}
+	}
+	if d := waited(); d != 0 {
+		t.Errorf("it waited %s, though no time has passed between its calls", d)
+	}
 }
 
 func TestAGrantedCallIsNotPaced(t *testing.T) {

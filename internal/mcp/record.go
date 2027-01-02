@@ -58,6 +58,8 @@ type row struct {
 	holds map[string]any
 	// at is when it is written, for a call that is refused.
 	at rowPlace
+	// paid is the tokens it cost before the call ran, for one that is paced.
+	paid int
 }
 
 // sent tells the row what the call holds: the arguments it was sent with, or will run with.
