@@ -15,11 +15,16 @@ import (
 // of it; this is for all a call does. A variable so a test can lower it.
 var callTime = agenttime.Limit
 
+// turnTime is how long one waits to begin.
+const turnTime = agenttime.Limit
+
 // agentsReading is the calls of agents that read a repository now.
 //
 // An agent may send dozens of calls at once, and what one may hold, a few hundred megabytes
 // for the diff of the largest files that are read, is not what dozens may. The ones past four
-// wait until one is done. A person makes the calls a person makes, and waits for none.
+// wait until one is done, and no longer than turnTime: behind the dozens of one agent
+// the single call of another is told so, and can come again, where it would have waited for
+// all of them. A person makes the calls a person makes, and waits for none.
 var agentsReading = turn.Of(4)
 
 // inTime is c, refused where its call was over before its answer was whole.
@@ -33,8 +38,15 @@ func inTime(c plugin.Capability) plugin.Capability {
 	run := c.Run
 	c.Run = func(ctx context.Context, req plugin.Request) (view.View, error) {
 		if req.Surface() == plugin.SurfaceMCP {
-			done, err := agentsReading.Take(ctx)
-			if err != nil {
+			waiting, stop := agenttime.Within(ctx, req, turnTime)
+			done, err := agentsReading.Take(waiting)
+			stop()
+			switch {
+			case err != nil && agenttime.Over(waiting):
+				return nil, view.Errorf("git.repository.busy", "%s waited %v for its turn: other calls are reading repositories, and %d may at a time",
+					req.Surface().CapabilityName(c.ID), turnTime, cap(agentsReading)).
+					WithHint("call it again once the ones before it have answered, and fewer of them at a time")
+			case err != nil:
 				return nil, givenUp(c.ID)
 			}
 			defer done()
