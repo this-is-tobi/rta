@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/this-is-tobi/rta/internal/agentlog"
 )
 
 // pacer is what keeps a caller whose calls all succeed from writing the
@@ -25,6 +27,14 @@ import (
 // stays under the rate; a loop is held to the rate, which turns minutes of
 // churn into hours.
 //
+// **A call costs what its row takes of the record**, a token for each KiB begun
+// (rowCost). A token for a call made sixteen of an ordinary row and of the
+// largest, whose arguments the caller chooses, cost the same, and a loop of
+// those was sixteen times as far in the record as the rate meant. An ordinary
+// row is less than one KiB, and a call that has one costs the one it did. What a
+// row holds more once the call has run, the words of an error, is taken then and
+// is the next call's to wait out (owe).
+//
 // **The wait comes before the call runs, and at most queue calls of one caller
 // wait at once.** A wait after the row was written held the reply and nothing
 // else: a client that sends its calls without reading the replies has every
@@ -37,7 +47,9 @@ import (
 // real, repaid at the rate, and bounded by how many may be in it. How many
 // wait for a place, with what they were sent, is bounded as they arrive
 // (underway). A call that is given up on while it waits (its client went away,
-// the server is stopping) has not run and is not a row of its own beyond the refusal that says so.
+// the server is stopping) has not run and is not a row of its own beyond the refusal that says so,
+// so it has back what it took: kept, the tokens of calls that ran out of time were the debt of the
+// ones sent after them, and a client that gives each call a minute and tries again had none run.
 //
 // Keyed as refusals are: the credential over HTTP, the server's own session
 // over stdio.
@@ -68,9 +80,16 @@ const (
 	openBurst = 600
 	openRate  = 5
 	// openQueue is how many calls of one caller may wait at once: the longest
-	// a call waits is openQueue/openRate, three seconds and a fifth.
+	// a call waits is openQueue/openRate, three seconds and a fifth, where each
+	// has a row of an ordinary size, and not a minute where each has the largest.
 	openQueue = 16
 )
+
+// rowCost is the tokens that a call with the row e costs.
+func rowCost(e agentlog.Entry) int {
+	const token = 1 << 10
+	return (agentlog.Size(e) + token - 1) / token
+}
 
 func newPacer(burst int, rate float64, queue int) *pacer {
 	return &pacer{burst: float64(burst), rate: rate, queue: queue, now: time.Now, after: time.After, buckets: map[string]*bucket{}}
@@ -98,10 +117,10 @@ func (p *pacer) bucketFor(key string) *bucket {
 	return b
 }
 
-// take takes one token from b and returns how long the call that took it is to
-// wait: nothing while the bucket has one, and the time the debt takes to repay
+// take takes tokens from b and returns how long the call that took them is to
+// wait: nothing while the bucket has them, and the time the debt takes to repay
 // at rate once it does not.
-func (p *pacer) take(b *bucket) time.Duration {
+func (p *pacer) take(b *bucket, tokens int) time.Duration {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := p.now()
@@ -110,11 +129,19 @@ func (p *pacer) take(b *bucket) time.Duration {
 		b.tokens = p.burst
 	}
 	b.at = now
-	b.tokens--
+	b.tokens -= float64(tokens)
 	if b.tokens >= 0 {
 		return 0
 	}
 	return time.Duration(-b.tokens / p.rate * float64(time.Second))
+}
+
+// giveBack returns to b the tokens of a call that was given up on before it ran. What is more than
+// burst by then is cut with the next call (take).
+func (p *pacer) giveBack(b *bucket, tokens int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	b.tokens += float64(tokens)
 }
 
 // prune drops the callers whose bucket has refilled: a caller idle long
@@ -128,10 +155,21 @@ func (p *pacer) prune(now time.Time) {
 	}
 }
 
-// wait takes a token for key and waits out what it owes, and says why not when
+// owe takes tokens of key for a call that has run, and holds up nobody for them:
+// they are the debt of whatever it calls next.
+func (p *pacer) owe(key string, tokens int) {
+	if p == nil || tokens <= 0 {
+		return
+	}
+	if b := p.bucketFor(key); b != nil {
+		p.take(b, tokens)
+	}
+}
+
+// wait takes tokens for key and waits out what it owes, and says why not when
 // the caller goes away first. held says that it waited at all, for whoever decided
 // something before that can be undone meanwhile.
-func (p *pacer) wait(ctx context.Context, key string) (held bool, err error) {
+func (p *pacer) wait(ctx context.Context, key string, tokens int) (held bool, err error) {
 	if p == nil {
 		return false, nil
 	}
@@ -150,12 +188,13 @@ func (p *pacer) wait(ctx context.Context, key string) (held bool, err error) {
 		}
 	}
 	defer func() { <-b.waiting }()
-	d := p.take(b)
+	d := p.take(b, tokens)
 	if d <= 0 {
 		return held, nil
 	}
 	select {
 	case <-ctx.Done():
+		p.giveBack(b, tokens)
 		return true, ctx.Err()
 	case <-p.after(d):
 		return true, nil

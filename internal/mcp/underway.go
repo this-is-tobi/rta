@@ -39,7 +39,8 @@ type share struct{ calls, bytes int }
 const (
 	// mostUnderway leaves room for an agent that sends a few dozen reads at once beside the
 	// calls it has before a person, of which six are questions (consent.MaxEach). At openRate
-	// the last of that many waits for its turn for thirteen seconds.
+	// the last of that many waits for its turn for thirteen seconds, with rows of an ordinary
+	// size.
 	mostUnderway = 64
 	// mostUnderwayBytes is what one request may weigh, so that a call that may be sent at all is
 	// one that may be made, and many calls together hold no more than it does. The arguments are

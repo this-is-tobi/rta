@@ -330,6 +330,9 @@ func handler(c plugin.Capability, opts Options, reg *registry.Registry) sdk.Tool
 				opts.recordRefused(ctx, rec.Entry, rec.at)
 				return
 			}
+			if rec.paid > 0 {
+				opts.pace.owe(refusalKey(ctx, opts), rowCost(rec.Entry)-rec.paid)
+			}
 			record(opts.logf, rec.Entry)
 		}()
 		res, err = call(ctx, c, opts, reg, req, &rec)
@@ -815,7 +818,8 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			// row. Held before it runs and not after its row, so that a caller
 			// sending its calls without waiting for the replies is held to the
 			// same rate as one that waits (pacer).
-			held, err := opts.pace.wait(ctx, refusalKey(ctx, opts))
+			rec.paid = rowCost(rec.Entry)
+			held, err := opts.pace.wait(ctx, refusalKey(ctx, opts), rec.paid)
 			if err != nil {
 				verr := view.Errorf("core.mcp.cancelled",
 					"%s was not run: the caller went away while it waited its turn", plugin.ToolName(c.ID))
