@@ -57,23 +57,27 @@ type group struct {
 
 // opens and ends a group are the words that do, in the place of a program.
 const (
-	groupOpens = "{ if while until for select case"
+	groupOpens = "{ if while until for select repeat case"
 	groupEnds  = "} fi done esac"
 )
+
+// groupsInside is how many groups that zsh has no word at the end of are looked through for the
+// one around them that a word does end.
+const groupsInside = 16
 
 // open begins a group, to which what comes down the pipe before it goes.
 //
 // by is the word that opens it, or the (.
 func (l *lexer) open(by string) {
 	in := l.around()
-	g := group{feed: l.source(), by: by, body: by == "{" && in != nil && oneOf(in.by, "for select")}
+	g := group{feed: l.source(), by: by, body: by == "{" && in != nil && oneOf(in.by, "for select repeat")}
 	if by == "(" {
 		g.inside = len(l.groups) + 1
 	} else if in != nil {
 		g.inside = in.inside
 	}
 	l.feed, l.ended = nil, nil
-	l.vars.begin(scriptPart{again: oneOf(by, "while until for select"), body: l.body})
+	l.vars.begin(scriptPart{again: oneOf(by, "while until for select repeat"), body: l.body})
 	if l.body {
 		if g.defines, l.defining.from = l.defining, l.began; by == "(" {
 			l.defining.from = l.pos
@@ -107,6 +111,33 @@ func (l *lexer) end(how partEnd) {
 			l.end(how)
 		}
 	}
+}
+
+// within is which of the groups the innermost that by opened is, of those in the same ( ), and
+// less than 0 for none.
+func (l *lexer) within(by string) int {
+	for n := len(l.groups) - 1; n >= 0 && l.groups[n].by != "("; n-- {
+		if l.groups[n].by == by {
+			return n
+		}
+		if len(l.groups)-n == groupsInside {
+			l.r.partial = true
+			break
+		}
+	}
+	return -1
+}
+
+// ends ends the group that w does, and what is open in it. A } that ends none, after one that
+// only zsh takes for an end, says that another shell reads the line, and that what a function
+// runs goes on over the first.
+func (l *lexer) ends(w string) {
+	by := map[string]string{"}": "{", "fi": "if", "done": "do", "esac": "case"}[w]
+	for n := l.within(by); n >= 0 && len(l.groups) > n+1; {
+		l.end(mayHaveRun)
+	}
+	l.r.partial = l.r.partial || l.early && w == "}" && l.within(by) < 0
+	l.end(mayHaveRun)
 }
 
 // endParen ends the innermost ( ), and what is open in it: zsh has an if and a while with no

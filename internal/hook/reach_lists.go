@@ -54,11 +54,10 @@ func (v value) words() []string {
 }
 
 // filling is the array whose words are being read: what it is called, that they come after
-// those that it has, that it is a function's own, and lost that not all of them were read as
-// its words, which a pattern of zsh's with a ( in it ends.
+// those that it has, and that it is a function's own.
 type filling struct {
-	name                string
-	longer, local, lost bool
+	name          string
+	longer, local bool
 }
 
 // fillsArray is the array that the word before a ( gives its words, and false for a ( that is none's.
@@ -69,6 +68,26 @@ func (l *lexer) fillsArray() (filling, bool) {
 	}
 	name, longer := strings.CutSuffix(strings.TrimSuffix(w, "="), "+")
 	return filling{name: name, longer: longer, local: wordAt(l.cur.words, 0) == "local"}, true
+}
+
+// inList reads the c at i, a parenthesis or a | among the words in a ( ), an array's or those
+// that a loop of zsh's goes over: one in a pattern is a letter of it, and the last ends the words.
+func (l *lexer) inList(c byte, i int) int {
+	switch c {
+	case '(':
+		l.over++
+	case ')':
+		l.over--
+	}
+	switch {
+	case l.over > 0:
+		l.add(string(c))
+	case l.array > 0:
+		l.endArray()
+	default:
+		l.endCommand()
+	}
+	return i + 1
 }
 
 // endArray ends the words of the array being read, at the ) behind them. They are no command,
@@ -86,9 +105,6 @@ func (l *lexer) endArray() {
 	l.endParen()
 	if before, ok := l.vars.find(into.name); ok && into.longer {
 		now = l.longer(before, now)
-	}
-	if into.lost {
-		now = unsaid(into.name)
 	}
 	l.vars.give(into.name, now, into.local)
 }
