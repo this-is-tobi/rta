@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.100.1](https://github.com/this-is-tobi/rta/compare/v0.100.0...v0.100.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **cert:** inspecting a file asks no address that the file names ([510873d](https://github.com/this-is-tobi/rta/commit/510873da32e9b6c229d54f7e7cbb816dd3c7da5d))
+* **cert:** no signature is checked with an RSA key past 16384 bits ([c93f7f3](https://github.com/this-is-tobi/rta/commit/c93f7f3d17c0a830df2ea12c41e0873d43c987d9))
+* **chart:** what is set in extraArgs reaches the server ([ba6fd89](https://github.com/this-is-tobi/rta/commit/ba6fd89ce3807b4988435e13629695736168312d))
+* **cli:** --help after a word that is no command says so ([a3e9038](https://github.com/this-is-tobi/rta/commit/a3e90389d371714b18d16b9bd7a18a5dca0260ca))
+* **cli:** a mistyped plugin name leads to the plugin ([b7c7265](https://github.com/this-is-tobi/rta/commit/b7c7265dd6b24b953fabf1d298f019445bef7592))
+* **consent:** how many questions are alike is counted on what the client sent ([4eed9b3](https://github.com/this-is-tobi/rta/commit/4eed9b3f6a600c3a7b7f7a67bd1d733b75c60283))
+* **fs:** a hash and a scan an agent asks for end after thirty seconds ([39adae7](https://github.com/this-is-tobi/rta/commit/39adae7f86a999ca37cd84dadae272b36d578550))
+* **git:** a ? in a password does not end it, and a ref to push is no password ([e1aa93d](https://github.com/this-is-tobi/rta/commit/e1aa93db77a5aee575369a4be2e872593c5558cb))
+* **git:** a blame makes an agent no more rows than an answer holds ([cf295d0](https://github.com/this-is-tobi/rta/commit/cf295d0ab6fbac06474b78faa87221ddc8c368d0))
+* **git:** a call reads no object once it is over, and an agent's is after thirty seconds ([4d7d86a](https://github.com/this-is-tobi/rta/commit/4d7d86aa0e1468808a2c4972e64a5ba784c43e77))
+* **git:** a call waits half a minute for its turn to read, and is then told to come again ([2e19dca](https://github.com/this-is-tobi/rta/commit/2e19dca0edf39c85533b718665ad696e5819c03d))
+* **git:** a diff holds the lines of one file at a time, and half a million of them ([4bc3afc](https://github.com/this-is-tobi/rta/commit/4bc3afcb1a350dad73c6c5ba90616e1b4f496980))
+* **git:** a diff that is cut counts every file that is not in it, ahead of the patch ([9e76ad3](https://github.com/this-is-tobi/rta/commit/9e76ad3aed9d316eb6e0c3f8e3e5cdb3d4537b28))
+* **git:** an object is no larger than it was said to be, and any good copy is read ([2f924ed](https://github.com/this-is-tobi/rta/commit/2f924ed11e7f0ada4146d3267b131ad0ea27cd33))
+* **git:** an object is read to the size it states and no further ([13fa7e4](https://github.com/this-is-tobi/rta/commit/13fa7e4741c9b1eeb1dfd25434f4f977cc44a1aa))
+* **git:** git.remotes and git.config mask a credential wherever it stands ([5174eb1](https://github.com/this-is-tobi/rta/commit/5174eb152175e3c4aa194751189b804d46dae7eb))
+* **git:** the files at the top of a commit count among the million it may have ([3e426ea](https://github.com/this-is-tobi/rta/commit/3e426ea01c06c7c4ed4d7bd1116a2a37ce92b177))
+* **hook:** a command in a short form of zsh is read as in the long one ([f334650](https://github.com/this-is-tobi/rta/commit/f334650827bddaf618e41c96a06a16f611bd8882))
+* **hook:** a program that the line looks for is the one it names ([20ecdec](https://github.com/this-is-tobi/rta/commit/20ecdecc4c1e782766d1868c010ba29a29f4495b))
+* **hook:** a script and a function are read with what they are given ([6178777](https://github.com/this-is-tobi/rta/commit/6178777893cfb33692b5f8ee718d39dc7134ca14))
+* **hook:** the words of an array are those of the command that uses them ([26f3e45](https://github.com/this-is-tobi/rta/commit/26f3e45957ef79bc4b22a61b783da652ac156f88))
+* **kv:** what locks the store is read from the store itself ([7b2b32f](https://github.com/this-is-tobi/rta/commit/7b2b32f606e13d889ae644a6e6daa9f1130af768))
+* **mcp:** a call that needs no grant is paced by the size of its row ([5652318](https://github.com/this-is-tobi/rta/commit/5652318457c9a34e0dd847c4f5a26d9419d57a67))
+* **mcp:** a call under way counts for all it was sent as, its JSON values included ([c675053](https://github.com/this-is-tobi/rta/commit/c6750534bcd90ea9cdcb52714cd9ccff4819890e))
+* **mcp:** a lock stops the calls that wait for their turn ([53eef66](https://github.com/this-is-tobi/rta/commit/53eef667609f6ee1f093e99271771c9be29f7df6))
+* **mcp:** a log that nobody reads holds up no call, and not the exit ([9270520](https://github.com/this-is-tobi/rta/commit/927052037a5cbad8b8b7c8ea65d62594a6600730))
+* **mcp:** a peer with no credential cannot fill the memory ([b8d04a7](https://github.com/this-is-tobi/rta/commit/b8d04a7084590953f6a79da5c03b62bc870f6338))
+* **mcp:** a proxy on the same machine can hand on the name clients asked for ([7b0dc58](https://github.com/this-is-tobi/rta/commit/7b0dc5897e0397556b8aa90369203c32286dde60))
+* **mcp:** a session counts until it is gone ([33a5998](https://github.com/this-is-tobi/rta/commit/33a5998a6dd1560d38586ced4bc32994ce2681b0))
+* **mcp:** a signing key the issuer withdrew stops being trusted ([43d385c](https://github.com/this-is-tobi/rta/commit/43d385c90e0d88c298e766f1cc060458490d7184))
+* **mcp:** refusals sent together are slowed down before they are recorded ([f34b2e2](https://github.com/this-is-tobi/rta/commit/f34b2e2b282903b83c86ff57344d9ca22cf428cb))
+* **mcp:** what one caller has under way is bounded ([6a4d2c8](https://github.com/this-is-tobi/rta/commit/6a4d2c81a400fe3b15794f9ac435445ba1ae010b))
+* **mcp:** what one credential holds in memory is bounded ([f31a8a6](https://github.com/this-is-tobi/rta/commit/f31a8a6f13202d21f77273623fd2017ea0d88c80))
+* **operator:** nothing is signed for a nonce no server makes ([bb726de](https://github.com/this-is-tobi/rta/commit/bb726de6fda3068e509a390434e103a7495c69b9))
+* **plugin:** a declaration that lists too much is refused before it is decoded ([96062a0](https://github.com/this-is-tobi/rta/commit/96062a05ab6167775348c061dfda881190a4a88f))
+* **plugin:** a plugin inherits no open file of rta's but those the command line names ([ad05a54](https://github.com/this-is-tobi/rta/commit/ad05a54aa20dd52d1b7f0b059260dd2eba332825))
+* **plugin:** a plugin's input is read from no variable of rta's or of another plugin ([901de98](https://github.com/this-is-tobi/rta/commit/901de98140e9f557fb9417dc4c9452a32c7441b9))
+* **plugin:** a short commit given as --ref means that commit ([d4a5a86](https://github.com/this-is-tobi/rta/commit/d4a5a860444a6a8ed3e21ac97794edf037ff23ad))
+* **plugin:** a token file handed over as an open file does not stop a strict plugin ([3ca2f14](https://github.com/this-is-tobi/rta/commit/3ca2f1493983e39a7d895e6db7ace80219b68b02))
+* **plugin:** git's own variables do not redirect an index ([70e8efe](https://github.com/this-is-tobi/rta/commit/70e8efed8b93e6ad5363170f053a84620d7168ba))
+* **plugin:** one file has one declaration ([77dcc50](https://github.com/this-is-tobi/rta/commit/77dcc50eec3918bbfcfb953a57df976a39a36486))
+* **plugin:** what rta was started with is not shown to a plugin ([69787d1](https://github.com/this-is-tobi/rta/commit/69787d12cb21e6f03622e31750f40f5b899074cc))
+
 ## [0.100.0](https://github.com/this-is-tobi/rta/compare/v0.99.0...v0.100.0) (2026-12-31)
 
 
