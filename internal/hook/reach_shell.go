@@ -71,8 +71,10 @@ const (
 	// is read by (readerOf). Each of them can begin with a program that has such flags too,
 	// and a line of a few dozen of those has more ways to be read than there is time for.
 	shellGuesses = 64
-	// paramSpan is how much of a ${…} its word keeps.
-	paramSpan = 256
+	// paramSpan is how much of a ${…} its word keeps, and longestIndex how many digits say which
+	// word of an array is meant.
+	paramSpan    = 256
+	longestIndex = 6
 )
 
 // shellCommand is one simple command: its words, quotes taken off, the files
@@ -294,6 +296,10 @@ type lexer struct {
 	test  bool
 	array int
 	sums  int
+	// filling is the array that those words are, and gone a word that is nothing but one that
+	// holds none, which is no word.
+	filling filling
+	gone    bool
 	// vars is what the variables hold, and defaults what a ${…:=…} of cur gives those that
 	// hold nothing.
 	vars     *variables
@@ -428,8 +434,13 @@ func (l *lexer) step(s string, i int) int {
 		}
 		return i + 1
 	case c == '[' && l.indexes():
-		l.add("[]")
-		return l.param(i+1, ']', false)
+		end := l.param(i+1, ']', false)
+		if index := s[i+1 : max(i+1, end-1)]; len(index) < longestIndex && isNumber(index) {
+			l.add("[" + index + "]")
+		} else {
+			l.add("[]")
+		}
+		return end
 	case (c == '<' || c == '>') && i < l.sums:
 		l.endWord()
 		return i + 1
@@ -490,8 +501,11 @@ func (l *lexer) step(s string, i int) int {
 		if at(s, i+1) == '(' && !l.inWord && i >= l.sums {
 			l.sums = l.r.arithmetic(s, i)
 		}
-		array := l.inWord && strings.HasSuffix(l.word.String(), "=") && assignment(l.word.String())
+		into, array := l.fillsArray()
 		function := !array && (l.inWord || l.naming || len(l.cur.words) > 0) && at(strings.TrimLeft(s[i+1:], " \t"), 0) == ')'
+		if array {
+			l.filling = into
+		}
 		l.endCommand()
 		l.open("(")
 		l.body = function
@@ -501,11 +515,11 @@ func (l *lexer) step(s string, i int) int {
 			l.array = l.parens
 		}
 		return i + 1
+	case c == ')' && l.array > 0 && l.array == l.parens:
+		l.endArray()
+		return i + 1
 	case c == ')':
 		l.endCommand()
-		if l.array == l.parens {
-			l.array = 0
-		}
 		l.parens = max(l.parens-1, 0)
 		l.endParen()
 		return i + 1
@@ -552,7 +566,7 @@ func (l *lexer) indexes() bool {
 // drop forgets the word read so far.
 func (l *lexer) drop() {
 	l.word.Reset()
-	l.inWord, l.marked, l.expansion, l.braces = false, false, expansion{}, nil
+	l.inWord, l.marked, l.gone, l.expansion, l.braces = false, false, false, expansion{}, nil
 }
 
 // comment is where the one that begins at i does its line: at its end.
@@ -604,6 +618,10 @@ func (l *lexer) quoted(i int, end byte) int {
 		i += j
 		switch {
 		case s[i] == end:
+			if l.gone && l.word.Len() == 0 {
+				l.keep(l.began, i+1)
+				l.drop()
+			}
 			return i + 1
 		case s[i] == '\\' && i+1 < len(s) && strings.IndexByte(escapes, s[i+1]) >= 0:
 			if s[i+1] != '\n' {
@@ -618,7 +636,7 @@ func (l *lexer) quoted(i int, end byte) int {
 			if !ok {
 				w, next = l.expand(s, i, true)
 			}
-			l.word.WriteString(w)
+			l.separate(w)
 			i = next
 		}
 	}
@@ -996,6 +1014,20 @@ func (l *lexer) place(w string, target byte, marked bool, left expansion) {
 	}
 }
 
+// separate adds w to the word being read, and ends that at each wordEnd in it: a quote that holds all
+// the words of an array.
+func (l *lexer) separate(w string) {
+	for {
+		word, rest, more := strings.Cut(w, wordEnd)
+		if l.word.WriteString(word); !more {
+			return
+		}
+		left := l.expansion
+		l.endWord()
+		w, l.inWord, l.marked, l.expansion = rest, true, true, left
+	}
+}
+
 // operand takes w as the next word of the command, or as the part of a
 // compound one that it is.
 func (l *lexer) operand(w string, marked bool, left expansion) {
@@ -1016,11 +1048,11 @@ func (l *lexer) operand(w string, marked bool, left expansion) {
 	if l.naming {
 		return
 	}
-	if !marked && timing(l.cur.words) && (keyword(w) || oneOf(w, groupOpens)) {
+	if !marked && l.array == 0 && timing(l.cur.words) && (keyword(w) || oneOf(w, groupOpens)) {
 		// What it times is a compound command, and not a program of that name.
 		l.cur.words, l.named = nil, false
 	}
-	first := len(l.cur.words) == 0 && !marked
+	first := len(l.cur.words) == 0 && !marked && l.array == 0
 	switch {
 	case first && oneOf(w, groupOpens):
 		l.open(w)
@@ -1116,6 +1148,7 @@ func (l *lexer) newline(i int) int {
 
 func (l *lexer) endCommand() {
 	l.endWord()
+	l.filling.lost = l.filling.lost || l.array > 0
 	c, notes := l.cur, l.noted
 	pipes, ended := l.pipes, l.ended
 	words, _ := programOf(c.words)
@@ -1137,9 +1170,7 @@ func (l *lexer) endCommand() {
 	}
 	l.r.partial = l.r.partial || l.missed && !c.saysAll(pipes)
 	c.level, c.at = l.level+l.parens, l.t.at(l.from, l.to)
-	l.cur, l.noted, l.named, l.target, l.test, l.naming = shellCommand{}, nil, false, 0, false, false
-	l.from, l.to, l.kept, l.pipes, l.ended = 0, 0, false, false, nil
-	l.varies, l.missed, l.choices, l.defaults, l.ways, l.most = false, false, nil, nil, 0, 0
+	l.next()
 	before := len(c.words) - len(words)
 	h, xargs := underXargs(c.words[:before])
 	r, all := l.readerOf(words), passesOn(words)
@@ -1199,6 +1230,13 @@ func (l *lexer) endCommand() {
 		l.settle(l.input.reader)
 	}
 	l.feed, l.input = next, nil
+}
+
+// next has what was read of the command that ended be nothing of the one that begins.
+func (l *lexer) next() {
+	l.cur, l.noted, l.named, l.target, l.test, l.naming = shellCommand{}, nil, false, 0, false, false
+	l.from, l.to, l.kept, l.pipes, l.ended = 0, 0, false, false, nil
+	l.varies, l.missed, l.choices, l.defaults, l.ways, l.most = false, false, nil, nil, 0, 0
 }
 
 // run keeps c, a command whose words from its program on are words, and reads
@@ -1911,7 +1949,10 @@ func assignment(w string) bool {
 	if eq <= 0 {
 		return false
 	}
-	name := strings.TrimSuffix(strings.TrimSuffix(w[:eq], "+"), "[]")
+	name := strings.TrimSuffix(w[:eq], "+")
+	if array, _, ok := element(w); ok {
+		name = array
+	}
 	for i, c := range name {
 		if c != '_' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (i == 0 || c < '0' || c > '9') {
 			return false

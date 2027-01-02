@@ -146,7 +146,7 @@ func TestAVariableHoldsTheScriptThatAShellIsGiven(t *testing.T) {
 		"C=make; unset C; sh -c \"$C\"":                   "partial",
 		"C=make; mapfile -t C < f; sh -c \"$C\"":          "partial",
 		"C=make; printf -v C '%s' \"$D\"; sh -c \"$C\"":   "partial",
-		"C=make; C=(a b); sh -c \"$C\"":                   "partial",
+		"C=make; C=($(a) b); sh -c \"$C\"":                "partial",
 		"C=make; for C in $(ls); do sh -c \"$C\"; done":   "partial",
 		"C=make; for C; do sh -c \"$C\"; done":            "partial",
 		"C=make; [ -f a ] && C=$D; sh -c \"$C\"":          "partial",
