@@ -342,11 +342,11 @@ type lexer struct {
 
 // expansion is what a shell does to a word before a program has it: live is the first
 // variable named for a credential that it expands there, filled that it fills something
-// in, fetched that some of that came from outside, and stood that a variable stood for some
-// of it whose value is in its place.
+// in, fetched that some of that came from outside, printed that a command of the line's prints
+// it, and stood that a variable stood for some of it whose value is in its place.
 type expansion struct {
-	live                   string
-	filled, fetched, stood bool
+	live                            string
+	filled, fetched, printed, stood bool
 }
 
 // notedWord is a word that may be text, or code: which of the command's words
@@ -672,16 +672,16 @@ func (l *lexer) quoted(i int, end byte) int {
 
 // expand reads the expansion at i, a $ or a backquote, inside double quotes or
 // not, and is what the word gets for it and where it ends. What a
-// substitution prints is nothing known here: its word gets a "$()", and one
-// read as a path is no path then (Place.resolve).
+// substitution prints is nothing known here, but for the name of a program that it
+// looks for (lexer.prints): its word gets a "$()", and one read as a path is no path
+// then (Place.resolve).
 func (l *lexer) expand(s string, i int, quoted bool) (string, int) {
 	if s[i] == '`' {
 		end := backtick(s, i+1)
 		l.r.partial = l.r.partial || end == len(s)
 		from := len(l.r.commands)
 		l.sub(s[i+1:end], l.t.at(i+1, end), l.fillsAway(), false)
-		l.fills(from)
-		return "$()", end + 1
+		return l.prints(from), end + 1
 	}
 	switch next := at(s, i+1); {
 	case next == '(':
@@ -691,8 +691,7 @@ func (l *lexer) expand(s string, i int, quoted bool) (string, int) {
 		}
 		from := len(l.r.commands)
 		end := l.inner(i+2, sums, nil)
-		l.fills(from)
-		return "$()", end
+		return l.prints(from), end
 	case next == '{':
 		l.filled = true
 		if argument(s[min(i+2, len(s)):]) {

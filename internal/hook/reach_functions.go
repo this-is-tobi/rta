@@ -161,7 +161,7 @@ func (l *lexer) call(f function, c functionCall, input *group) bool {
 // prints its errors once a line, and what those do is said once. One whose output says something
 // of the word it is in is read each time.
 func (r *reading) readBefore(c shellCommand) bool {
-	if len(r.calling) == 0 || len(c.code)+len(c.fed)+len(c.goes) > 0 || c.set || takesIn(c) || printsSetUp([]shellCommand{c}) {
+	if len(r.calling) == 0 || len(c.code)+len(c.fed)+len(c.goes) > 0 || c.set || takesIn(c) || looksFor(c.words) != "" || printsSetUp([]shellCommand{c}) {
 		return false
 	}
 	words := listOf(slices.Concat(c.words, []string{""}, c.reads, []string{""}, c.writes))
