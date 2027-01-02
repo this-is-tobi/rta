@@ -956,7 +956,7 @@
   },
   {
     "name": "git_diff",
-    "description": "Line-level changes — uncommitted, of one commit, or between two\n\nUnified diff text: every uncommitted change, staged and unstaged, against HEAD, or with `commit` that commit against its parent (a merge's first, the empty tree for the root), or with `range` two commits. Limits: 16 MiB per file, 64 MiB and 10000 files in all, two seconds (then refused as git.status.timeout); lines after the patch name each file left out or diffed coarsely. A working-tree link is diffed only where it names a place under the roots.\n\nSafety: read.",
+    "description": "Line-level changes — uncommitted, of one commit, or between two\n\nUnified diff text: every uncommitted change, staged and unstaged, against HEAD, or with `commit` that commit against its parent (a merge's first, the empty tree for the root), or with `range` two commits. Limits: 16 MiB and half a million lines per file, 64 MiB and 10000 files in all, two seconds (then refused as git.status.timeout); lines after the patch name each file left out or diffed coarsely. A working-tree link is diffed only where it names a place under the roots.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {

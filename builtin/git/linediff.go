@@ -2,10 +2,13 @@ package git
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/go-git/go-git/v5/plumbing/format/diff"
+
+	"github.com/this-is-tobi/rta/pkg/format"
 )
 
 // matchTime is how long one call spends matching lines, across every file it
@@ -97,9 +100,21 @@ func splitLines(text string) []int {
 	return append(at, len(text))
 }
 
+// matchedLines is diffLines for a diff, and the reason a file is named instead where a
+// version of it has more lines than are matched.
+func matchedLines(old, new string, deadline time.Time) (lineChanges, error) {
+	if n := max(strings.Count(old, "\n"), strings.Count(new, "\n")); n > maxFileLines {
+		return lineChanges{}, notDiffable(fmt.Sprintf("a version of it has %s, and a diff matches at most %d",
+			format.CountOf(n, "line"), maxFileLines))
+	}
+	return diffLines(old, new, deadline), nil
+}
+
 // diffLines is how new differs from old, line by line, matched until the
 // deadline: a shortest edit script where the matching finished, and the lines
 // it had not reached shown removed and added where it did not.
+//
+// A caller holds the texts to maxFileLines first, as matchedLines does.
 //
 // Myers' algorithm, in the linear-space form that splits at the middle of an
 // optimal path, over a number per distinct line. Two steps ahead of it bring

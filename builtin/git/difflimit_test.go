@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"fmt"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -233,7 +234,9 @@ func TestACommitPatchIsGoGitsPatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, coarse, failed := commitPatch(t.Context(), repo, changes, nil, time.Now().Add(time.Hour))
+	var patch patchBody
+	coarse, failed := commitPatch(t.Context(), repo, changes, nil, time.Now().Add(time.Hour), &patch)
+	got := patch.text()
 	if len(failed) != 0 {
 		t.Fatal(failed)
 	}
@@ -406,4 +409,99 @@ func TestADiffLooksAtABoundedNumberOfFiles(t *testing.T) {
 		strings.Contains(body, "c.txt v2") || !strings.Contains(body, counted) {
 		t.Errorf("the working tree's diff is not the first two files and a count of the rest:\n%s", body)
 	}
+}
+
+// A line costs the same few numbers to match whatever is on it, and a file of empty ones
+// has a hundred times the lines its size makes one think of: past the lines a blame follows
+// a changed file is named, in a diff of a commit as in one of the working tree.
+func TestAChangedFileOfMoreLinesThanAreMatchedIsNamed(t *testing.T) {
+	defer func(was int) { maxFileLines = was }(maxFileLines)
+	maxFileLines = 10
+
+	dir, repo := testRepo(t)
+	writeFile(t, dir, "small.txt", "v1\n")
+	writeFile(t, dir, "asmany.txt", strings.Repeat("\n", 9))
+	writeFile(t, dir, "longer.txt", "\n")
+	writeFile(t, dir, "shorter.txt", strings.Repeat("\n", 11))
+	wt, err := repo.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitAll := func(message string) {
+		t.Helper()
+		if err := wt.AddWithOptions(&git.AddOptions{All: true}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := wt.Commit(message, &git.CommitOptions{Author: signature()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commitAll("before")
+	writeFile(t, dir, "small.txt", "v1\nv2\n")
+	writeFile(t, dir, "asmany.txt", strings.Repeat("\n", 9)+"tenth\n")
+	writeFile(t, dir, "longer.txt", strings.Repeat("\n", 11))
+	writeFile(t, dir, "shorter.txt", "\n")
+
+	shown := func(what string, args map[string]any) {
+		t.Helper()
+		body := text(t, runDiff, req(t, dir, args))
+		for _, want := range []string{
+			"+v2\n", "+tenth\n",
+			"longer.txt changed, not diffed: a version of it has 11 lines, and a diff matches at most 10\n",
+			"shorter.txt changed, not diffed: a version of it has 11 lines, and a diff matches at most 10\n",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: no %q in\n%s", what, want, body)
+			}
+		}
+		if strings.Contains(body, "b/longer.txt") || strings.Contains(body, "b/shorter.txt") {
+			t.Errorf("%s: a file of more lines than are matched was diffed:\n%s", what, body)
+		}
+	}
+	shown("the working tree", nil)
+	if err := wt.AddWithOptions(&git.AddOptions{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	shown("what is staged", nil)
+	commitAll("after")
+	shown("a commit", map[string]any{"commit": "HEAD"})
+}
+
+// An agent is sent the start of a diff and told that the rest was cut, so no file is read and
+// matched for a part of it that nobody sees. A file refused or too large is still named, and
+// whoever is shown the whole has the whole.
+func TestADiffReadsNoMoreFilesForAnAgentOnceItsAnswerIsFull(t *testing.T) {
+	dir, repo := testRepo(t)
+	names := []string{"a.txt", "b.txt", "c.txt", "d.txt"}
+	for i, name := range names {
+		commitFile(t, repo, dir, name, "before\n", fmt.Sprint("version ", i))
+	}
+	for _, name := range names {
+		writeFile(t, dir, name, strings.Repeat("after\n", 100))
+	}
+	check := func(what string, args map[string]any) {
+		t.Helper()
+		whole := text(t, runDiff, req(t, dir, args))
+		if got := strings.Count(whole, "diff --git"); got != len(names) || strings.Contains(whole, "more file") {
+			t.Errorf("%s shows a person %d files of %d:\n%s", what, got, len(names), whole)
+		}
+		// Two files are past the thousand bytes, and the first alone is not.
+		sent := text(t, runDiff, req(t, dir, args).WithAnswerBudget(1000))
+		end := strings.Index(whole, "diff --git a/c.txt")
+		if want := "2 more files changed and not diffed: the answer is full before them\n" + whole[:end]; sent != want {
+			t.Errorf("%s of a full answer is\n%s\nwant\n%s", what, sent, want)
+		}
+	}
+	check("the working tree", nil)
+	wt, err := repo.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wt.AddWithOptions(&git.AddOptions{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wt.Commit("after", &git.CommitOptions{Author: signature()}); err != nil {
+		t.Fatal(err)
+	}
+	check("a commit", map[string]any{"commit": "HEAD"})
 }

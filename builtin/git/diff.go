@@ -1,7 +1,6 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -49,7 +48,7 @@ func diffCapability() plugin.Capability {
 			"commit it left main at, which is refused where a shallow clone ends before it. " +
 			"`file` narrows any of these to one file or directory, and names the repository too: the one it is in, " +
 			"or itself where it is one, unless `path` names another. " +
-			"One diff reads at most 16 MiB of a file and 64 MiB in all, looks at no more than 10000 files and " +
+			"One diff reads at most 16 MiB and half a million lines of a file, and 64 MiB in all, looks at no more than 10000 files and " +
 			"spends two seconds matching lines; the lines after the patch name each file left out, one git reads " +
 			"through a filter among them, since none is run, or from an encoding this has no table of, or diffed " +
 			"coarsely. A file whose attributes say " +
@@ -59,7 +58,7 @@ func diffCapability() plugin.Capability {
 			"is diffed only where it names a place under the roots.",
 		Agent: "Unified diff text: every uncommitted change, staged and unstaged, against HEAD, or with " +
 			"`commit` that commit against its parent (a merge's first, the empty tree for the root), or with " +
-			"`range` two commits. Limits: 16 MiB per file, 64 MiB and 10000 files in all, two " +
+			"`range` two commits. Limits: 16 MiB and half a million lines per file, 64 MiB and 10000 files in all, two " +
 			"seconds (then refused as git.status.timeout); lines after the patch name each file left out or " +
 			"diffed coarsely. A working-tree link is diffed only where it names a place under the roots.",
 		Inputs: []plugin.Field{
@@ -245,7 +244,7 @@ func refusedBy(verr *view.Error) string { return "the path gate refuses it (" + 
 
 // notDiffed is the tail of a diff naming, in the diff's own shape, what it
 // did not show: a file too large to read, and a file it would not or could
-// not read.
+// not read, or whose lines it does not match.
 func notDiffed(large []string, skipped []withheld) string {
 	var b strings.Builder
 	sort.Strings(large)
@@ -395,11 +394,12 @@ func diffTrees(ctx context.Context, req plugin.Request, repo *git.Repository, co
 	}
 	changes, large, refused, cut, unseen := boundChanges(repo, changes, gate)
 	shown, unread := shownByAttributes(ctx, req, repo, changes)
-	body, coarse, failed := commitPatch(ctx, repo, changes, shown, deadline)
+	patch := patchBody{most: req.AnswerBudget()}
+	coarse, failed := commitPatch(ctx, repo, changes, shown, deadline, &patch)
 	if ctx.Err() != nil {
 		return nil, interrupted(c.name)
 	}
-	missing := len(lost) > 0
+	body, missing := patch.text(), len(lost) > 0
 	for path, err := range failed {
 		missing = missing || errors.Is(err, plumbing.ErrObjectNotFound)
 		refused = append(refused, withheld{path, unreadable(err)})
@@ -689,6 +689,38 @@ func pastBudget(cut int) string {
 		cut, format.PluralOf(cut, "file"), maxTotalDiffBytes>>20)
 }
 
+// patchBody is the patch of a diff as it is made, the text of one file after the other.
+//
+// An agent is sent the start of a text and told that the rest was cut, so once there is
+// more than most bytes of it, 0 for a person, who is shown it whole, the files left are
+// counted and neither read nor matched: each can be as large as maxDiffBytes, and nobody
+// would see a line of it.
+type patchBody struct {
+	written    strings.Builder
+	most, left int
+}
+
+func (p *patchBody) add(fp diff.FilePatch) { p.written.WriteString(patchText(fp)) }
+
+// full says whether there is no room for one more file, which it then counts.
+func (p *patchBody) full() bool {
+	if p.most == 0 || p.written.Len() <= p.most {
+		return false
+	}
+	p.left++
+	return true
+}
+
+// text is the patch, and ahead of it, where what is cut off the end does not take it, how
+// many files it stopped before.
+func (p *patchBody) text() string {
+	if p.left == 0 {
+		return p.written.String()
+	}
+	return fmt.Sprintf("%d more %s changed and not diffed: the answer is full before %s\n%s",
+		p.left, format.PluralOf(p.left, "file"), format.Plural(p.left, "it", "them"), p.written.String())
+}
+
 // matchedCoarsely is the tail naming the files a diff showed before it had
 // matched all their lines, once it had spent matchTime: each is a correct
 // patch, in which some lines both sides share show as removed and added.
@@ -740,8 +772,9 @@ func shownByAttributes(ctx context.Context, req plugin.Request, repo *git.Reposi
 	return shown, unread
 }
 
-// commitPatch is the patch of a commit's changes, the files in it it matched
-// coarsely, and the ones that are not in it since they could not be read, and why.
+// commitPatch writes the patch of a commit's changes to patch, and returns the files in it
+// it matched coarsely, and the ones that are not in it since they could not be read, or
+// have more lines than are matched, and why.
 //
 // Built here, with the encoder the worktree diff uses, rather than by
 // go-git's Changes.PatchContext: that calls utils/diff.Do on every file,
@@ -750,14 +783,16 @@ func shownByAttributes(ctx context.Context, req plugin.Request, repo *git.Reposi
 // is the patch go-git built, file for file (changePatch). The caller's
 // context is looked at between files, as PatchContext looked at it.
 func commitPatch(ctx context.Context, repo *git.Repository, changes object.Changes, shown map[string]shownAs,
-	deadline time.Time,
-) (string, []string, map[string]error) {
-	patches := make([]diff.FilePatch, 0, len(changes))
+	deadline time.Time, patch *patchBody,
+) ([]string, map[string]error) {
 	var coarse []string
 	failed := map[string]error{}
 	for _, ch := range changes {
 		if ctx.Err() != nil {
-			return "", nil, nil
+			return nil, nil
+		}
+		if patch.full() {
+			continue
 		}
 		fp, cut, err := changePatch(repo, ch, shown, deadline)
 		if err != nil {
@@ -770,9 +805,9 @@ func commitPatch(ctx context.Context, repo *git.Repository, changes object.Chang
 		if cut {
 			coarse = append(coarse, changePath(ch))
 		}
-		patches = append(patches, fp)
+		patch.add(fp)
 	}
-	return (&filePatches{patches: patches}).String(), coarse, failed
+	return coarse, failed
 }
 
 // binarySniff is how much of a file git reads to judge it binary, and go-git
@@ -827,7 +862,10 @@ func changePatch(repo *git.Repository, ch *object.Change, shown map[string]shown
 	if noLines && contents[0] != contents[1] {
 		return &filePatch{from: files[0], to: files[1], binary: true}, false, nil
 	}
-	lines := diffLines(contents[0], contents[1], deadline)
+	lines, err := matchedLines(contents[0], contents[1], deadline)
+	if err != nil {
+		return nil, false, err
+	}
 	chunks := lines.chunks()
 	return &filePatch{from: files[0], to: files[1], chunks: chunks, bare: len(chunks) == 0}, lines.cut, nil
 }
@@ -1230,7 +1268,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 	configs, cerr := gitConfigs(ctx, req, repo)
 	trustMode := trustsFileMode(configs, cerr)
 	files := newWorkingFiles(tree)
-	patches := make([]diff.FilePatch, 0, len(status))
+	patch := patchBody{most: req.AnswerBudget()}
 	var large []string
 	var skipped []withheld
 	var coarse []string
@@ -1361,6 +1399,8 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 		case from > maxDiffBytes || to > maxDiffBytes:
 			large = append(large, path)
 			continue
+		case patch.full():
+			continue
 		case from+to > budget:
 			cut++
 			continue
@@ -1397,10 +1437,10 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 			coarse = append(coarse, path)
 		}
 		if fp != nil {
-			patches = append(patches, fp)
+			patch.add(fp)
 		}
 	}
-	body := (&filePatches{patches: patches}).String()
+	body := patch.text()
 	if len(bumps) > 0 {
 		if body != "" {
 			body += "\n"
@@ -1596,8 +1636,7 @@ func diffOneFile(tree boundDir, head *headFiles, path string, disk os.FileInfo, 
 		}
 		to = &diffFile{path: path, hash: plumbing.ZeroHash, mode: mode}
 	}
-	fp, coarsely = patchOf(from, to, oldContent, newContent, shown, deadline)
-	return fp, coarsely, nil
+	return patchOf(from, to, oldContent, newContent, shown, deadline)
 }
 
 // diffStaged is diffOneFile for a file that is on disk as it was staged,
@@ -1613,8 +1652,7 @@ func diffStaged(head *headFiles, path string, staged *index.Entry, shown shownAs
 	if err != nil {
 		return nil, false, err
 	}
-	fp, coarsely := patchOf(from, &diffFile{path: path, hash: staged.Hash, mode: staged.Mode}, oldContent, newContent, shown, deadline)
-	return fp, coarsely, nil
+	return patchOf(from, &diffFile{path: path, hash: staged.Hash, mode: staged.Mode}, oldContent, newContent, shown, deadline)
 }
 
 // committed is the side of a patch HEAD has of path and its content, nil and
@@ -1636,7 +1674,7 @@ func committed(head *headFiles, path string) (*diffFile, string, error) {
 // to show. shown is what the file's attributes say of it. coarsely says the
 // deadline cut the matching of its lines short.
 func patchOf(from, to *diffFile, oldContent, newContent string, shown shownAs, deadline time.Time) (
-	fp diff.FilePatch, coarsely bool,
+	fp diff.FilePatch, coarsely bool, err error,
 ) {
 	if oldContent == newContent {
 		// **The same text is not the same change.** A file made executable,
@@ -1648,19 +1686,22 @@ func patchOf(from, to *diffFile, oldContent, newContent string, shown shownAs, d
 		// empty was a change the answer to "what changed in them" left out.
 		switch {
 		case from == nil && to == nil, from != nil && to != nil && from.mode == to.mode:
-			return nil, false
+			return nil, false, nil
 		case from != nil && to != nil:
 			// The same content, so the same blob: the encoder then writes the
 			// mode lines and nothing else, as git does for a mode-only change.
 			to.hash = from.hash
 		}
-		return &filePatch{from: from, to: to, bare: true}, false
+		return &filePatch{from: from, to: to, bare: true}, false, nil
 	}
 	if shown.binary(from, oldContent) || shown.binary(to, newContent) {
-		return &filePatch{from: from, to: to, binary: true}, false
+		return &filePatch{from: from, to: to, binary: true}, false, nil
 	}
-	lines := diffLines(oldContent, newContent, deadline)
-	return &filePatch{from: from, to: to, chunks: lines.chunks()}, lines.cut
+	lines, err := matchedLines(oldContent, newContent, deadline)
+	if err != nil {
+		return nil, false, err
+	}
+	return &filePatch{from: from, to: to, chunks: lines.chunks()}, lines.cut, nil
 }
 
 // readWorktreeEntry is the content git diffs for what is at path, and the
@@ -1802,31 +1843,29 @@ func textOrEmpty(body string, only narrowed) view.View {
 // the library's own unified-diff encoder rather than hand-formatting
 // `diff --git`/`@@` text.
 
-type filePatches struct {
-	patches []diff.FilePatch
+type onePatch struct {
+	file diff.FilePatch
 }
 
-func (p *filePatches) FilePatches() []diff.FilePatch { return p.patches }
-func (p *filePatches) Message() string               { return "" }
+func (p onePatch) FilePatches() []diff.FilePatch { return []diff.FilePatch{p.file} }
+func (p onePatch) Message() string               { return "" }
 
-// String encodes each file's patch on its own, which is the same text as
-// encoding them together (the encoder writes one after another and adds no
-// separator), so that a patch with no lines can be told apart afterwards.
-func (p *filePatches) String() string {
+// patchText encodes one file's patch on its own, which is the same text as encoding it
+// among the others (the encoder writes one after another and adds no separator): a patch
+// with no lines can be told apart afterwards, and **a diff keeps the text of a file and not
+// the changes it was made of**, which for short lines take many times what the text does
+// and would be held for every file at once.
+func patchText(fp diff.FilePatch) string {
 	var out strings.Builder
-	for _, fp := range p.patches {
-		var buf bytes.Buffer
-		_ = diff.NewUnifiedEncoder(&buf, diff.DefaultContextLines).Encode(&filePatches{patches: []diff.FilePatch{fp}})
-		encoded := buf.String()
-		if own, ok := fp.(*filePatch); ok {
-			encoded = own.abbreviated(encoded)
-			if own.bare {
-				encoded = withoutPathLines(encoded)
-			}
+	_ = diff.NewUnifiedEncoder(&out, diff.DefaultContextLines).Encode(onePatch{fp})
+	encoded := out.String()
+	if own, ok := fp.(*filePatch); ok {
+		encoded = own.abbreviated(encoded)
+		if own.bare {
+			encoded = withoutPathLines(encoded)
 		}
-		out.WriteString(encoded)
 	}
-	return out.String()
+	return encoded
 }
 
 // patchHashLen is how much of a content's name the index line of a patch has.
