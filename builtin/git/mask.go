@@ -42,9 +42,16 @@ const remoteCondition = "hasconfig:remote.*.url:"
 // else is a line of text: an alias or the command of a credential helper, with whatever
 // somebody typed into it.
 func maskCredentials(s string) string {
+	if len(s) <= maxShownBytes {
+		if hidden := maskPastQuery(s); hidden != s {
+			return withMarks(s, maskCredentials(hidden))
+		}
+	}
 	switch {
 	case len(s) > maxShownBytes:
 		return "(" + format.Bytes(int64(len(s))) + ", too long to show)"
+	case writtenToRef.MatchString(s) && !textclean.HasToken(s):
+		return s
 	case withScheme.MatchString(s):
 		return maskAddress(s)
 	case wordWithColon.MatchString(s):
@@ -66,7 +73,7 @@ func maskCredentials(s string) string {
 // git has a scheme, or the host of its short form, which ~/.ssh/config gives any name: read
 // as text, secrets:team/repo.git is a header and its secret.
 func maskAddress(s string) string {
-	if len(s) > maxShownBytes {
+	if len(s) > maxShownBytes || maskPastQuery(s) != s {
 		return maskCredentials(s)
 	}
 	scheme := withScheme.FindString(s)
@@ -87,13 +94,29 @@ func maskAddress(s string) string {
 	name, password, _ := strings.Cut(rest, ":")
 	password, _, _ = strings.Cut(password, "@")
 	// A token in the place of the name has nothing beside it, or a word that says what it is.
-	if strings.HasPrefix(shown, textclean.Masked+"@") && isName(name) && password != "" && password != "x-oauth-basic" {
+	if strings.HasPrefix(shown, textclean.Masked+"@") && isName(name) && password != "" && !slices.Contains(besideAToken, password) {
 		shown = name + ":" + shown
 	}
 	return withMarks(s, scheme+shown)
 }
 
 const https = "https://"
+
+// besideAToken is what services have written for a password where the name is a token.
+var besideAToken = []string{"x", "x-oauth-basic", "x-access-token", "oauth2", "api_token"}
+
+// maskPastQuery is s without the passwords in it that have a ? or a # in them as they are: to
+// what reads an address by its rules the host ends there, and the rest is no password.
+func maskPastQuery(s string) string {
+	return queryInPassword.ReplaceAllStringFunc(s, func(m string) string {
+		signsIn := strings.TrimSuffix(m[len("://"):], "@")
+		name, _, both := strings.Cut(signsIn, ":")
+		if !both || !isName(name) {
+			return "://" + textclean.Masked + "@"
+		}
+		return "://" + name + ":" + textclean.Masked + "@"
+	})
+}
 
 // withMarks is shown, which is s without the credentials in it, with git's mark in their place.
 func withMarks(s, shown string) string {
@@ -106,18 +129,23 @@ func withMarks(s, shown string) string {
 // isName reports whether s is a name that somebody signs in by, and no token in its place.
 func isName(s string) bool { return aName.MatchString(s) && !isToken(s) }
 
-// isToken reports whether s looks like a token: by its prefix, or for a long run of letters
-// and digits that nobody would have for a name.
+// isToken reports whether s looks like a token: by its prefix, as a UUID, or for a long run of
+// letters and digits that nobody would have for a name.
 func isToken(s string) bool {
-	return textclean.HasToken(s) || strings.ContainsAny(longRun.FindString(s), "0123456789")
+	return textclean.HasToken(s) || uuid.MatchString(s) || strings.ContainsAny(longRun.FindString(s), "0123456789")
 }
 
 var (
 	// An address with a scheme, which one for a remote helper has after the helper's name, or
 	// with the slashes alone.
 	withScheme = regexp.MustCompile(`^(?:[\w.+-]+::)?(?:[A-Za-z][\w.+-]*:)?//`)
-	// The schemes whose clients take a name alone for a name. HTTP's is as often as not a token.
-	sshScheme = regexp.MustCompile(`(?i)^(?:(?:git\+)?ssh|ssh\+git|sftp)://$`)
+	// The schemes whose clients take a name alone for a name, a profile of the AWS client's for
+	// the last. HTTP's is as often as not a token.
+	sshScheme = regexp.MustCompile(`(?i)^(?:(?:(?:git|svn)\+)?ssh|ssh\+git|sftp|rsync|codecommit(?:::[\w-]+)?)://$`)
+	// What is fetched or pushed, and the ref it is written to.
+	writtenToRef = regexp.MustCompile(`^[+^]?[^\s:@]*:refs/[^\s:]*$`)
+	// What stands before the @ of an address, where a ? or a # is in it and no slash.
+	queryInPassword = regexp.MustCompile(`://[^\s/?#@]*[?#][^\s/@]*@`)
 	// An address with none, where a colon comes before any slash.
 	shortForm = regexp.MustCompile(`^[^/:]+:`)
 	// A name and the host after it, where nothing says that it goes on as a password: the port
@@ -131,6 +159,7 @@ var (
 	digests        = []string{"sha256", "sha512"}
 	aName          = regexp.MustCompile(`^[\w.+-]+(?:@[\w.-]+)?$`)
 	longRun        = regexp.MustCompile(`[A-Za-z0-9_]{20,}`)
+	uuid           = regexp.MustCompile(`(?i)^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$`)
 )
 
 const host = `(?:\[[^\s\]]*\]|[^\s:/?#@\[\]]+)`
