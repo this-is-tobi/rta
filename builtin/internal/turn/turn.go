@@ -1,4 +1,4 @@
-// Package turn lets work that takes much memory have it one call at a time.
+// Package turn lets work that takes much memory have it one call at a time, or a few.
 //
 // An MCP server answers calls side by side, and what one of them may hold is not what sixteen
 // may: a laptop swapping, or a pod killed, over calls nobody chose to make at once. A plugin
@@ -12,11 +12,14 @@ import (
 	"runtime/debug"
 )
 
-// Turn is held by one call at a time.
+// Turn is held by as many calls at a time as it has places.
 type Turn chan struct{}
 
-// New is a turn that nobody has.
-func New() Turn { return make(Turn, 1) }
+// New is a turn of one place that nobody has.
+func New() Turn { return Of(1) }
+
+// Of is New, of so many places: for work of which a few calls at once may hold what each does.
+func Of(places int) Turn { return make(Turn, places) }
 
 // Take waits for the turn and returns its release: the memory the call took handed back to the
 // system, then the turn. That is what holds the peak at one call's. Without it sixteen

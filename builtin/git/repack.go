@@ -64,7 +64,12 @@ func notFound(err error) bool {
 // listing reads the index of every pack. And more than once, since git deletes the old packs
 // one after the other: a listing made meanwhile names some that are gone when they are read.
 // Packs that could not be listed are a reason of their own, for as long as they stay so.
+//
+// And for a call that is over it is why: every read of an object comes through here.
 func (s onDisk) find(get func() error) error {
+	if err := s.objects.ctx.Err(); err != nil {
+		return err
+	}
 	err := get()
 	for range packListings {
 		if err == nil || !notFound(err) && s.objects.unlisted == nil || !s.packs.changed(s.Filesystem()) {

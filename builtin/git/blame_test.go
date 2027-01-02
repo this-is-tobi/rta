@@ -420,7 +420,7 @@ func TestBlameTheCallerCancelledAnswersNothing(t *testing.T) {
 	t.Chdir(dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := runBlame(ctx, req(t, dir, map[string]any{"file": "a.txt"}))
+	_, err := Plugin().Capability("git.blame").Run(ctx, req(t, dir, map[string]any{"file": "a.txt"}))
 	if code := errCode(err); code != "git.blame.cancelled" {
 		t.Errorf("a cancelled blame answered %q, want git.blame.cancelled", code)
 	}

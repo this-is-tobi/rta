@@ -3,6 +3,7 @@ package git
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -43,12 +44,13 @@ type onDisk struct {
 
 // storageAt is the storage of the repository whose git directory is dot, and whose common
 // directory is common: an untyped nil where it has none, which is how dotgit is told so, as
-// tree, its working tree, is for a bare one.
-func storageAt(dot, common, tree billy.Filesystem) onDisk {
+// tree, its working tree, is for a bare one. It is read for the call of ctx, and until that is
+// over.
+func storageAt(ctx context.Context, dot, common, tree billy.Filesystem) onDisk {
 	fs := dotgit.NewRepositoryFilesystem(dot, common)
 	// go-git's own storage reads no object here, and what it would hold them in stays empty.
 	s := onDisk{filesystem.NewStorage(fs, cache.NewObjectLRUDefault()),
-		&objectFiles{dot: dotgit.New(fs), held: cache.NewObjectLRUDefault()}, &packsSeen{}, tree}
+		&objectFiles{ctx: ctx, dot: dotgit.New(fs), held: cache.NewObjectLRUDefault()}, &packsSeen{}, tree}
 	s.packs.look(s.Filesystem())
 	return s
 }

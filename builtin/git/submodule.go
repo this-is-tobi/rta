@@ -126,7 +126,7 @@ func (s submodules) compare(idx *index.Index, status git.Status, declared map[st
 func (s submodules) read(e *index.Entry, ignore string) (checkout, error) {
 	var c checkout
 	at := filepath.Join(s.root, filepath.FromSlash(e.Name))
-	sub, verr := openAt(s.req, s.files, at, at, readsObjects)
+	sub, verr := openAt(s.budget.ctx, s.req, s.files, at, at, readsObjects)
 	if verr != nil {
 		c.unread.repository = notReadHere(at, verr)
 		return c, nil

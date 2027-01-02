@@ -75,6 +75,10 @@ func runRemotes(ctx context.Context, req plugin.Request) (view.View, error) {
 			urls = []setURL{{origin: r.origin}}
 		}
 		for i, u := range urls {
+			// As the rows of a config are (addConfigRows).
+			if ctx.Err() != nil {
+				break
+			}
 			t.Add(view.Plain(maskCredentials(r.name)), view.Plain(maskAddress(u.url)), view.Plain(r.use(i)),
 				view.Count(known[r.name]), view.Plain(u.origin))
 		}
