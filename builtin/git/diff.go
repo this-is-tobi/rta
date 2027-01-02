@@ -349,9 +349,14 @@ func diffTrees(ctx context.Context, req plugin.Request, repo *git.Repository, co
 	// nothing to compare, and without a directory in one there is the rest.
 	trees := treesOf(repo.Storer, nil)
 	commits.EncodedObjectStorer = trees
-	trees.shutIn(toTree)
-	if fromTree != nil {
-		trees.shutIn(fromTree)
+	for _, t := range []*object.Tree{toTree, fromTree} {
+		if t != nil {
+			trees.count(t.Hash, t)
+			trees.shutIn(t)
+		}
+	}
+	if verr := trees.refusal("diffing " + c.asked); verr != nil {
+		return nil, verr
 	}
 	// The options Commit.Patch uses, rename detection included, so a commit
 	// with a parent is diffed exactly as it was before the root one was. The

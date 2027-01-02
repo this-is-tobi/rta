@@ -22,6 +22,14 @@ import (
 // put together by a from the trees and the file it is given.
 func describes(t *testing.T, a func(tree func(...object.TreeEntry) plumbing.Hash, file plumbing.Hash) plumbing.Hash) string {
 	t.Helper()
+	return holds(t, func(tree func(...object.TreeEntry) plumbing.Hash, file plumbing.Hash) []object.TreeEntry {
+		return []object.TreeEntry{{Name: "a", Mode: filemode.Dir, Hash: a(tree, file)}}
+	})
+}
+
+// holds is describes for what the second commit holds ahead of g, whatever it is.
+func holds(t *testing.T, top func(tree func(...object.TreeEntry) plumbing.Hash, file plumbing.Hash) []object.TreeEntry) string {
+	t.Helper()
 	dir := t.TempDir()
 	byGit(t, dir, "init", "-q")
 	repo, err := git.PlainOpen(dir)
@@ -53,9 +61,7 @@ func describes(t *testing.T, a func(tree func(...object.TreeEntry) plumbing.Hash
 	}
 	one := plumbing.NewHash(strings.TrimSpace(byGit(t, dir, "hash-object", "-w", line)))
 	first := commit(tree(object.TreeEntry{Name: "f", Mode: filemode.Regular, Hash: one}))
-	second := commit(tree(
-		object.TreeEntry{Name: "a", Mode: filemode.Dir, Hash: a(tree, one)},
-		object.TreeEntry{Name: "g", Mode: filemode.Regular, Hash: one}), first)
+	second := commit(tree(append(top(tree, one), object.TreeEntry{Name: "g", Mode: filemode.Regular, Hash: one})...), first)
 	byGit(t, dir, "update-ref", "HEAD", second.String())
 	return dir
 }
@@ -72,6 +78,17 @@ func repeated(t *testing.T, n int, name string) string {
 			return tree(entries...)
 		}
 		return times(filemode.Dir, times(filemode.Regular, file))
+	})
+}
+
+// beside is n files in no directory.
+func beside(t *testing.T, n int) string {
+	return holds(t, func(_ func(...object.TreeEntry) plumbing.Hash, file plumbing.Hash) []object.TreeEntry {
+		entries := make([]object.TreeEntry, n)
+		for i := range entries {
+			entries[i] = object.TreeEntry{Name: fmt.Sprintf("a%06d", i), Mode: filemode.Regular, Hash: file}
+		}
+		return entries
 	})
 }
 
@@ -101,6 +118,8 @@ func TestACommitOfMoreFilesThanAnyRealOneIsNotCompared(t *testing.T) {
 		"few files":        {repeated(t, 10, ""), nil},
 		"many files":       {repeated(t, 20, ""), all},
 		"long names":       {repeated(t, 10, strings.Repeat("n", 500)), all},
+		"few at the top":   {beside(t, 190), nil},
+		"many at the top":  {beside(t, 210), all},
 		"few directories":  {deep(t, 20), nil},
 		"many directories": {deep(t, 80), all[:4]},
 	} {

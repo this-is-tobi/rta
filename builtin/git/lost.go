@@ -150,7 +150,8 @@ const treeTooLarge = "git.tree.toolarge"
 
 // tooMany is whether the trees given had more than maxTreeEntries. go-git reads a directory
 // twice, once to list the one that holds it and once to list what it holds, so there are
-// more only past twice as many.
+// more only past twice as many, and the one at the top, which nothing holds, counts twice
+// (count).
 func (s lostTrees) tooMany() bool { return *s.seen > 2*maxTreeEntries }
 
 // refusal is the refusal of what, whose trees were not read to the end, nil where they
@@ -183,14 +184,7 @@ func (s lostTrees) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbi
 	case given.Decode(o) != nil:
 		return o, err
 	default:
-		for _, e := range given.Entries {
-			at := s.at[h] + len(e.Name) + eachName
-			*s.seen += weighs(at)
-			if e.Mode == filemode.Dir {
-				s.at[e.Hash] = max(s.at[e.Hash], at)
-			}
-		}
-		if s.tooMany() {
+		if s.count(h, &given); s.tooMany() {
 			return nil, errTreeEntries
 		}
 		if !s.shutIn(&given) {
@@ -199,6 +193,21 @@ func (s lostTrees) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbi
 	}
 	o = &plumbing.MemoryObject{}
 	return o, given.Encode(o)
+}
+
+// count adds what t, the tree h names, holds to what the trees given hold in all.
+func (s lostTrees) count(h plumbing.Hash, t *object.Tree) {
+	above, held := s.at[h]
+	for _, e := range t.Entries {
+		at := above + len(e.Name) + eachName
+		*s.seen += weighs(at)
+		if !held {
+			*s.seen += weighs(at)
+		}
+		if e.Mode == filemode.Dir {
+			s.at[e.Hash] = max(s.at[e.Hash], at)
+		}
+	}
 }
 
 // shutIn gives as a file each directory in t whose name holds a control character, and by
