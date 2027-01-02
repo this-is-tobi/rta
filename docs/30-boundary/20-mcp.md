@@ -106,7 +106,7 @@ A result is held whole while it is handled, and measured at about sixteen times 
 
 ### How large a request may be
 
-A request is held whole while it is read, and a single argument of 100 MB took the server to 2 gigabytes before any tool, gate or schema had seen it. Over HTTP a request body past 4 MiB has always been refused; over stdio the stream is held to the same size now, followed as JSON is structured so that a message cannot be made small by spreading it across lines. A message past it ends the session, with the limit named on the server's standard error, because its id cannot be known without holding it and a request that is dropped would be a call its client waits on for good. No model writes four mebibytes of arguments to one call, and a script that means to sends them as the smaller calls they are.
+A request is held whole while it is read, and a single argument of 100 MB took the server to 2 gigabytes before any tool, gate or schema had seen it. Over HTTP a request body past 4 MiB has always been refused; over stdio the stream is held to the same size now, followed as JSON is structured so that a message cannot be made small by spreading it across lines. A message past it ends the session, with the limit named on the server's standard error, because its id cannot be known without holding it and a request that is dropped would be a call its client waits on for good. No model writes four mebibytes of arguments to one call, and a script that means to sends them as the smaller calls they are. A hosted server counts the values of a request as well, and [what one credential has under way](./65-hosting-a-server.md#what-a-client-may-take-up).
 
 ### How many calls may be under way
 

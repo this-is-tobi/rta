@@ -53,7 +53,7 @@ func behindTheWall(t *testing.T, most int, next http.Handler) (addr string) {
 func serveBehindTheWall(t *testing.T, conns *connLimit, next http.Handler) (addr string) {
 	t.Helper()
 	wall := auth.RequireBearerToken(aliceAndBob(), &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})
-	srv := newHTTPServer(wall(conns.serve(next)), conns, nil)
+	srv := newHTTPServer(wall(newBodyLimit().read(conns.serve(next))), conns, nil)
 	done := make(chan struct{})
 	go func() { defer close(done); _ = srv.Serve(conns) }()
 	t.Cleanup(func() { _ = srv.Close(); <-done })
@@ -465,7 +465,7 @@ func TestRequestsUnderWayAreLimited(t *testing.T) {
 	l := limitConns(nil, maxConns)
 	answered := func(who string) int {
 		t.Helper()
-		status, why := l.begin(who)
+		status, why := l.begin(who, 1)
 		if (status == 0) != (why == "") {
 			t.Fatalf("%s is answered %d and told %q", who, status, why)
 		}
@@ -486,12 +486,39 @@ func TestRequestsUnderWayAreLimited(t *testing.T) {
 	if got := answered("the last to come"); got != http.StatusServiceUnavailable {
 		t.Errorf("one more than there is room for is answered %d", got)
 	}
-	l.end("credential 1")
+	l.end("credential 1", 1)
 	if got := answered("the last to come"); got != 0 {
 		t.Errorf("a request ended, and one more is answered %d", got)
 	}
 	if maxServed >= maxConns {
 		t.Error("credentials can hold every connection there is, and an operator has none to lock them")
+	}
+}
+
+// A batch is answered as many times as it has messages, and holds all of that until its client
+// has read it: one request of a thousand of them had one place.
+func TestABatchTakesAPlaceForEachOfItsMessages(t *testing.T) {
+	l := limitConns(nil, maxConns)
+	for _, c := range []struct {
+		who    string
+		places int
+		want   int
+	}{
+		{"a", 65, http.StatusRequestEntityTooLarge},
+		{"a", 60, 0}, {"a", 5, http.StatusTooManyRequests}, {"a", 4, 0},
+		{"b", 64, 0},
+		{"c", 33, http.StatusServiceUnavailable}, {"c", 32, 0}, {"c", 1, http.StatusTooManyRequests},
+		{"d", 16, 0},
+	} {
+		if status, why := l.begin(c.who, c.places); status != c.want {
+			t.Errorf("a batch of %d of %s is answered %d %q, want %d", c.places, c.who, status, why, c.want)
+		}
+	}
+	for who, places := range map[string]int{"a": 64, "b": 64, "c": 32, "d": 16} {
+		l.end(who, places)
+	}
+	if len(l.served) != 0 {
+		t.Errorf("with every batch answered, %v are under way", l.served)
 	}
 }
 
@@ -568,30 +595,6 @@ func TestServeLimitsBothItsListeners(t *testing.T) {
 		_ = res.Body.Close()
 		if res.StatusCode != c.want {
 			t.Errorf("%s: a client is answered %s, want %d", c.what, res.Status, c.want)
-		}
-	}
-
-	session, err := openSession(t.Context(), t, "http://"+addr, aliceToken)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// In a session, since those that may open one have a limit of their own.
-	unfinished := strings.Replace(getAs(aliceToken), "GET / HTTP/1.1\r\n", "POST / HTTP/1.1\r\nMcp-Session-Id: "+session.ID()+
-		"\r\nContent-Type: application/json\r\nAccept: */*\r\nContent-Length: 9\r\n", 1)
-	for range maxServedEach {
-		_ = dialled(t, addr, unfinished)
-	}
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		res, err := authedClient(aliceToken).Get("http://" + addr)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = res.Body.Close()
-		if res.StatusCode == http.StatusTooManyRequests {
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatalf("alice has %d requests under way and one more is answered %s", maxServedEach, res.Status)
 		}
 	}
 }
