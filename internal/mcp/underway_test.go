@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/this-is-tobi/rta/internal/agentlog"
@@ -19,10 +22,10 @@ import (
 )
 
 func TestWhatOneCallerHasUnderWayIsCountedUntilItIsAnswered(t *testing.T) {
-	u := newUnderway(3, 100)
+	u := newUnderway(3, load{100, 20})
 	begin := func(key string, size int) func() {
 		t.Helper()
-		done, why := u.begin(key, size)
+		done, why := u.begin(key, load{bytes: size})
 		if why != "" {
 			t.Fatalf("a call of %d bytes is refused: %s", size, why)
 		}
@@ -30,7 +33,7 @@ func TestWhatOneCallerHasUnderWayIsCountedUntilItIsAnswered(t *testing.T) {
 	}
 	refused := func(key string, size int, want string) {
 		t.Helper()
-		if _, why := u.begin(key, size); !strings.Contains(why, want) {
+		if _, why := u.begin(key, load{bytes: size}); !strings.Contains(why, want) {
 			t.Errorf("a call of %d bytes more: %q, want %q", size, why, want)
 		}
 	}
@@ -39,7 +42,7 @@ func TestWhatOneCallerHasUnderWayIsCountedUntilItIsAnswered(t *testing.T) {
 
 	first := begin("a", 60)
 	second := begin("a", 40)
-	refused("a", 1, "100 B of arguments")
+	refused("a", 1, "more than 100 B")
 	begin("b", 60)
 	second()
 	begin("a", 20)
@@ -53,27 +56,144 @@ func TestWhatOneCallerHasUnderWayIsCountedUntilItIsAnswered(t *testing.T) {
 	}
 }
 
+// A value takes two bytes at least, and some two hundred once it is read.
+func TestTheValuesACallerHasUnderWayAreCountedToo(t *testing.T) {
+	u := newUnderway(30, load{1 << 20, 20})
+	first, _ := u.begin("a", load{100, 15})
+	if _, why := u.begin("a", load{12, 6}); !strings.Contains(why, "more than 20 JSON values") {
+		t.Errorf("six values more are answered %q", why)
+	}
+	if _, why := u.begin("a", load{10, 5}); why != "" {
+		t.Errorf("as many as there may be are refused: %s", why)
+	}
+	first()
+	if _, why := u.begin("a", load{30, 15}); why != "" {
+		t.Errorf("as many as the first had are refused once it is over: %s", why)
+	}
+}
+
 func TestACallerWithNothingUnderWayIsForgotten(t *testing.T) {
-	u := newUnderway(3, 100)
-	done, _ := u.begin("a", 10)
+	u := newUnderway(3, load{100, 20})
+	done, _ := u.begin("a", load{10, 10})
 	done()
 	if len(u.callers) != 0 {
 		t.Errorf("%d callers are remembered", len(u.callers))
 	}
 }
 
-// What a client sends beside the arguments is held for as long as they are.
-func TestACallWeighsAllThatItsClientPutInIt(t *testing.T) {
-	long := strings.Repeat("x", 1000)
-	for name, p := range map[string]*sdk.CallToolParamsRaw{
-		"its arguments": {Arguments: json.RawMessage(`{"a":"` + long + `"}`)},
-		"its name":      {Name: long},
-		"its _meta":     {Meta: sdk.Meta{"a": long}},
-		"its state":     {RequestState: long},
+// unread is the end of a stream that nobody is at.
+type unread struct{ io.Writer }
+
+func (unread) Close() error { return nil }
+
+// What a client sends beside the arguments is held for as long as they are, whether the protocol
+// knows it or not. Each message of a batch is taken for its largest.
+func TestACallWeighsWhatItsClientSent(t *testing.T) {
+	// Longer than what is read at once.
+	arguments := `{"params":{"arguments":{"a":"` + strings.Repeat("x", 3*bodyPart/2) + `"}}}`
+	unknown := `{"params":{"junk":` + lists(500) + `}}`
+	for what, c := range map[string]struct{ sent, heaviest string }{
+		"its arguments":      {arguments, arguments},
+		"its id":             {`{"id":"` + strings.Repeat("x", 1000) + `"}`, `{"id":"` + strings.Repeat("x", 1000) + `"}`},
+		"unknown to all":     {unknown, unknown},
+		"white space":        {`{"params":{` + strings.Repeat(" ", 1000) + `}}`, `{"params":{` + strings.Repeat(" ", 1000) + `}}`},
+		"lists in a call":    {`{"a":[[],[]],"b":[]}`, `{"a":[[],[]],"b":[]}`},
+		"a batch":            {`[{},` + unknown + `,{"b":[1,2,3]},{}]`, unknown},
+		"a batch at its end": {`[{},{},` + arguments + `]`, arguments},
 	} {
-		if got := weight(p); got < 1000 || got > 1200 {
-			t.Errorf("%s: weighs %d", name, got)
+		t.Run(what, func(t *testing.T) {
+			var got load
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(c.sent))
+			req.Header.Set("Mcp-Session-Id", "s")
+			req.Header[loadHeader] = []string{"1 1", "0 0"}
+			newBodyLimit().read(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				got = loadOf(&sdk.RequestExtra{Header: r.Header})
+			})).ServeHTTP(httptest.NewRecorder(), req)
+			// The comma before a message of a batch is taken for a part of it.
+			if want := loadOfText(c.heaviest); got != want && got != (load{want.bytes + 1, want.values}) {
+				t.Errorf("weighs %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func loadOfText(text string) load {
+	var c valueCount
+	return load{bytes: len(text), values: c.add([]byte(text))}
+}
+
+func TestACallOverStdioWeighsWhatItsClientSent(t *testing.T) {
+	long := strings.Repeat("x", 1000)
+	for what, c := range map[string]struct{ id, params string }{
+		"its id":      {long, `{}`},
+		"its params":  {"1", `{"junk":` + lists(500) + `}`},
+		"white space": {"1", `{` + strings.Repeat(" ", 1000) + `}`},
+	} {
+		t.Run(what, func(t *testing.T) {
+			sent := `{"jsonrpc":"2.0","id":"` + c.id + `","method":"tools/call","params":` + c.params + "}\n"
+			conn, err := weighed{&sdk.IOTransport{Reader: io.NopCloser(strings.NewReader(sent)), Writer: unread{io.Discard}}}.Connect(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			msg, err := conn.Read(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			extra, _ := msg.(*jsonrpc.Request).Extra.(*sdk.RequestExtra)
+			want := loadOfText(c.params)
+			want.bytes += len(c.id)
+			if got := loadOf(extra); got != want {
+				t.Errorf("weighs %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+// Calls that were not weighed would be one at a time, each being taken for the largest.
+func TestCallsOverStdioAreUnderWayTogether(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	room, in, letGo := waitingRoom(t)
+	server := NewServer(registryOf(t, room), "test", Options{})
+	r, w := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(context.Background(), server, &sdk.IOTransport{Reader: r, Writer: unread{io.Discard}}, 0, nil)
+	}()
+	t.Cleanup(func() { letGo(); _ = w.Close(); <-done })
+	_, _ = io.WriteString(w, initialize+"\n"+`{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n")
+	for id := range 3 {
+		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"many_look","arguments":{}}}`+"\n", id+10)
+	}
+	until(t, "three calls are under way", func() bool { return in.Load() == 3 })
+}
+
+// What nobody weighed is not taken for nothing.
+func TestACallThatNobodyWeighedIsTheLargest(t *testing.T) {
+	for what, extra := range map[string]*sdk.RequestExtra{
+		"nothing said": nil,
+		"no header":    {},
+		"no numbers":   {Header: http.Header{loadHeader: {"few"}}},
+		"one number":   {Header: http.Header{loadHeader: {"12"}}},
+	} {
+		if got := loadOf(extra); got != mostLoad {
+			t.Errorf("%s: weighs %+v", what, got)
 		}
+	}
+}
+
+// A refused call waits for its row, and is under way for nobody meanwhile.
+func TestACallPastTheBoundIsNotHeldWhileItsRowWaits(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	opts := Options{underway: newUnderway(1, mostLoad)}
+	done, _ := opts.underway.begin(refusalKey(t.Context(), opts), load{})
+	defer done()
+	r := &sdk.CallToolRequest{Params: &sdk.CallToolParamsRaw{Name: "many_look", Arguments: json.RawMessage(`{}`), Meta: sdk.Meta{"a": 1}}}
+	res, err := boundCalls(nil, opts)(nil)(t.Context(), "tools/call", r)
+	if err != nil || !strings.Contains(contentText(t, res.(*sdk.CallToolResult)), "many_look was not run") {
+		t.Fatalf("answered %+v, %v", res, err)
+	}
+	if r.Params.Arguments != nil || r.Params.Meta != nil {
+		t.Errorf("%+v is held", r.Params)
 	}
 }
 
@@ -112,8 +232,8 @@ func TestACallPastTheBoundIsRefusedAtOnce(t *testing.T) {
 		extra map[string]any
 		want  string
 	}{
-		"of calls":     {newUnderway(3, 1000), nil, "3 calls of this client are under way"},
-		"of arguments": {newUnderway(30, 1000), map[string]any{"at": strings.Repeat("x", 900)}, "more than 1000 B of arguments"},
+		"of calls":     {newUnderway(3, load{1000, 1000}), nil, "3 calls of this client are under way"},
+		"of arguments": {newUnderway(30, load{1000, 1000}), map[string]any{"at": strings.Repeat("x", 900)}, "more than 1000 B as they were sent"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("RTA_DATA_DIR", t.TempDir())
@@ -146,7 +266,7 @@ func TestACallPastTheBoundIsRefusedAtOnce(t *testing.T) {
 func TestCallsPastTheBoundTakeNoPlaceInTheLine(t *testing.T) {
 	p, in, letGo := waitingRoom(t)
 	defer letGo()
-	s, hangUp := onAPipe(t, registryOf(t, p), Options{Agent: "claude", underway: newUnderway(1, 1000),
+	s, hangUp := onAPipe(t, registryOf(t, p), Options{Agent: "claude", underway: newUnderway(1, load{1000, 1000}),
 		refusals: newBackoff(0, time.Hour, time.Hour, time.Hour)})
 	defer hangUp()
 	defer letGo()
@@ -219,7 +339,7 @@ func TestCallsLeftByTheirClientAreUnderWay(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			pace, waiting, turn := onePassing(t)
 			defer turn()
-			addr := startRemote(t, Options{Remote: true, pace: pace, underway: newUnderway(most, 1<<20)}, StaticTokenVerifier(map[string]string{
+			addr := startRemote(t, Options{Remote: true, pace: pace, underway: newUnderway(most, load{1 << 20, 1000})}, StaticTokenVerifier(map[string]string{
 				"tok-a-0123456789abcdef": "alice", "tok-b-0123456789abcdef": "bob"}))
 			alice := newByHand(t, "http://"+addr, "tok-a-0123456789abcdef")
 			bob, err := openSession(t.Context(), t, "http://"+addr, "tok-b-0123456789abcdef")

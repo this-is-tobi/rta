@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // anyoneWall is a bearer wall that takes each token for the name of whoever sent it.
@@ -176,6 +177,24 @@ func TestValuesAreCountedAsJSONHasThem(t *testing.T) {
 			_ = json.Unmarshal([]byte(text), &list)
 			if c.listed != len(list) {
 				t.Errorf("%s cut at %d is a list of %d, want %d", text, cut, c.listed, len(list))
+			}
+		}
+	}
+}
+
+// The first text of a body is the one that is read, so what follows does not make it less.
+func TestWhatFollowsAMessageTakesNothingOffIt(t *testing.T) {
+	message := `{"id":"` + strings.Repeat("i", 100) + `","params":{"a":[1,2,3]}}`
+	weightOf := func(text string) load {
+		b := heldBody{size: int64(len(text))}
+		b.count.add([]byte(text))
+		return b.weight()
+	}
+	for _, first := range []string{message, batch(2, message)} {
+		alone := weightOf(first)
+		for _, more := range []string{"[]", " [1,2]", "{}", "1"} {
+			if with := weightOf(first + more); with.bytes < alone.bytes || with.values < alone.values {
+				t.Errorf("%.20s… counts for %+v, and for %+v with %q after it", first, alone, with, more)
 			}
 		}
 	}
@@ -357,11 +376,17 @@ func TestARequestAtItsLimitsFits(t *testing.T) {
 // serveSlow is a whole server with a tool that is under way until the test ends.
 func serveSlow(t *testing.T) (addr string) {
 	t.Helper()
+	server, finish := slowTool()
+	return serveOf(t, server, finish)
+}
+
+// serveOf serves server to alice and bob until the test is over, when finish ends its calls.
+func serveOf(t *testing.T, server *sdk.Server, finish func()) (addr string) {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, finish := slowTool()
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- Serve(ctx, server, ln, RemoteOptions{Verifier: aliceAndBob()}) }()

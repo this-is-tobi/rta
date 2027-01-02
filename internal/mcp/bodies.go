@@ -92,6 +92,7 @@ func (l *bodyLimit) read(next http.Handler) http.Handler {
 			return
 		}
 		req.Body = b
+		b.weight().toldIn(req.Header)
 		next.ServeHTTP(w, req)
 	})
 }
@@ -154,6 +155,15 @@ func (b *heldBody) Close() error { return nil }
 
 // messages is how many the request has, which is one but for a batch.
 func (b *heldBody) messages() int { return max(1, b.count.listed) }
+
+// weight is what a message of the request is held with. Which one of a batch a call was is not
+// known where that is asked, so each is taken for the largest of them.
+func (b *heldBody) weight() load {
+	if b.count.list {
+		return b.count.largest
+	}
+	return load{bytes: int(b.size), values: b.count.n}
+}
 
 // fill reads the body of req, or says with which status it is refused and why.
 func (b *heldBody) fill(req *http.Request) (status int, why string) {
@@ -246,10 +256,14 @@ func (b *heldBody) giveBack() {
 // one. What is no JSON is counted as something, and refused by whoever reads it.
 type valueCount struct {
 	n int
-	// listed is how many values the list has that the text is, where it is one. A batch of
-	// messages is, and depth is how many lists and objects are open.
+	// listed is how many values the list has that the text begins with, where it is one. A
+	// batch of messages is, and depth is how many lists and objects are open.
 	listed, depth int
 	list          bool
+	// largest is the most bytes and the most values that one of them has, since is where the
+	// last one began, and bytes is how many were counted.
+	largest, since load
+	bytes          int
 	// inText is inside a string, escaped after a backslash there, and inWord inside a number,
 	// a true, a false or a null.
 	inText, escaped, inWord bool
@@ -258,7 +272,7 @@ type valueCount struct {
 // add counts the values that begin in part, and returns how many did.
 func (c *valueCount) add(part []byte) (more int) {
 	before := c.n
-	for _, b := range part {
+	for at, b := range part {
 		switch {
 		case c.escaped:
 			c.escaped = false
@@ -269,20 +283,36 @@ func (c *valueCount) add(part []byte) (more int) {
 			c.inText, c.inWord = true, false
 		case b == '{', b == '[':
 			c.begin()
-			c.list = c.list || c.depth == 0 && b == '['
+			c.list = c.list || c.n == 1 && b == '['
 			c.depth++
 			c.inWord = false
 		case b == '}', b == ']':
 			c.depth--
 			c.inWord = false
-		case b == ',', b == ':', b == ' ', b == '\t', b == '\r', b == '\n':
+			if c.depth == 0 {
+				c.ended(c.bytes + at)
+			}
+		case b == ',':
+			c.inWord = false
+			if c.depth == 1 {
+				c.ended(c.bytes + at)
+			}
+		case b == ':', b == ' ', b == '\t', b == '\r', b == '\n':
 			c.inWord = false
 		case !c.inWord:
 			c.begin()
 			c.inWord = true
 		}
 	}
+	c.bytes += len(part)
 	return c.n - before
+}
+
+// ended is the end of a value of the list, at so many bytes of the text.
+func (c *valueCount) ended(at int) {
+	c.largest.bytes = max(c.largest.bytes, at-c.since.bytes)
+	c.largest.values = max(c.largest.values, c.n-c.since.values)
+	c.since = load{bytes: at, values: c.n}
 }
 
 func (c *valueCount) begin() {
