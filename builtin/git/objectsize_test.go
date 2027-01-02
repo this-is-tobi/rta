@@ -365,6 +365,143 @@ func TestADamagedObjectIsReadWhereThereIsAnother(t *testing.T) {
 	}
 }
 
+// git packs an object again and leaves the old pack for a while, so a good copy may be in
+// another pack than the first that has one.
+func TestADamagedObjectIsReadFromAnotherPack(t *testing.T) {
+	whole := inPack{name: named(0), kind: plumbing.BlobObject, stated: 200, stream: deflated(t, "", 200)}
+	headless := inPack{name: named(0), kind: plumbing.InvalidObject, stated: 200, stream: whole.stream}
+	short := whole
+	short.stream = deflated(t, "", 100)
+	for name, c := range map[string]struct {
+		copies [2]inPack
+		cut    bool   // whether the pack of the second ends before it
+		want   string // why it is refused, "" where it is read
+	}{
+		"cut short in one":                   {copies: [2]inPack{whole, short}},
+		"without a header in one":            {copies: [2]inPack{whole, headless}},
+		"past the end of one":                {copies: [2]inPack{whole, whole}, cut: true},
+		"cut short in both":                  {copies: [2]inPack{short, short}, want: "its header says 200 B"},
+		"cut short, and past the end of one": {copies: [2]inPack{short, whole}, cut: true, want: "its header says 200 B"},
+	} {
+		// Which of two packs is asked first goes by their names, and those by what is in them.
+		first := map[bool]int{}
+		for beside := range int64(12) {
+			dir, store := emptyStore(t)
+			other := inPack{name: named(2), kind: plumbing.BlobObject, stated: 300 + beside, stream: deflated(t, "", 300+beside)}
+			packOf(t, dir, other, c.copies[1])
+			if c.cut {
+				if err := os.Truncate(packsIn(t, dir)[0], int64(12+2+len(other.stream))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			packOf(t, dir, c.copies[0], inPack{name: named(1), kind: plumbing.BlobObject, stated: beside, stream: deflated(t, "", beside)})
+			if err := store.HasEncodedObject(named(2)); err != nil {
+				t.Fatal(err)
+			}
+			_, err := store.objects.packs[0].index.FindOffset(named(2))
+			first[err == nil]++
+			if c.want != "" {
+				if said, ok := contentRefused(store, named(0), c.want); !ok {
+					t.Errorf("%s: %s", name, said)
+				}
+				continue
+			}
+			if size, err := store.EncodedObjectSize(named(0)); err != nil || size != 200 {
+				t.Errorf("%s: of %d bytes, %v", name, size, err)
+			}
+			o, err := store.EncodedObject(plumbing.BlobObject, named(0))
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			} else if content, err := contentOf(o); err != nil || content != strings.Repeat("\x00", 200) {
+				t.Errorf("%s: read as another: %v", name, err)
+			}
+		}
+		if len(first) != 2 {
+			t.Errorf("%s: the same pack was asked first each time, so the other way round is not covered", name)
+		}
+	}
+}
+
+// A call bounds what it reads by the sizes it asks for first. Where the copy that says so is
+// damaged and the one that is read in its place is larger, the bound would hold nothing.
+func TestAnObjectIsNoLargerThanItWasSaidToBe(t *testing.T) {
+	good := inPack{name: named(0), kind: plumbing.BlobObject, stated: 4000, stream: deflated(t, "", 4000)}
+	lies := inPack{name: named(0), kind: plumbing.BlobObject, stated: 5, stream: deflated(t, "", 100)}
+	other := inPack{name: named(1), kind: plumbing.BlobObject, stated: 200, stream: deflated(t, "", 200)}
+	for name, c := range map[string]struct {
+		make func(dir string)
+		// before and between list the packs, which are asked first from then on.
+		before, between bool
+	}{
+		"in a pack, and good by itself": {make: func(dir string) {
+			packOf(t, dir, lies, other)
+			looseAs(t, dir, named(0), deflated(t, "blob 4000\x00", 4000))
+		}, before: true},
+		"by itself, and good in a pack": {make: func(dir string) {
+			packOf(t, dir, good, other)
+			looseAs(t, dir, named(0), deflated(t, "blob 5\x00", 100))
+		}},
+		"by itself, and good in a pack that is asked first by then": {make: func(dir string) {
+			packOf(t, dir, good, other)
+			looseAs(t, dir, named(0), deflated(t, "blob 5\x00", 100))
+		}, between: true},
+	} {
+		dir, store := emptyStore(t)
+		c.make(dir)
+		list := func(now bool) {
+			if !now {
+				return
+			}
+			if err := store.HasEncodedObject(named(1)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		list(c.before)
+		for range 2 {
+			if size, err := store.EncodedObjectSize(named(0)); err != nil || size != 5 {
+				t.Errorf("%s: of %d bytes, %v, want the 5 it says", name, size, err)
+			}
+			list(c.between)
+			if said, ok := contentRefused(store, named(0), "3.9 KiB, and another says it is 5 B"); !ok {
+				t.Errorf("%s: %s", name, said)
+			}
+		}
+	}
+
+	// One that is smaller is within any bound, and git reads it.
+	dir, store := emptyStore(t)
+	packOf(t, dir, inPack{name: named(0), kind: plumbing.BlobObject, stated: 9000, stream: good.stream}, other)
+	looseAs(t, dir, named(0), deflated(t, "blob 4000\x00", 4000))
+	if err := store.HasEncodedObject(named(1)); err != nil {
+		t.Fatal(err)
+	}
+	if size, err := store.EncodedObjectSize(named(0)); err != nil || size != 9000 {
+		t.Errorf("of %d bytes, %v, want the 9000 its first copy says", size, err)
+	}
+	if o, err := store.EncodedObject(plumbing.BlobObject, named(0)); err != nil || o.Size() != 4000 {
+		t.Errorf("one that is smaller than was said: %v, %v", o, err)
+	}
+}
+
+// A base is held by its place, which is a place in one pack: each pack begins with an object
+// at the same one.
+func TestABaseAtTheSamePlaceOfAnotherPackIsAnother(t *testing.T) {
+	dir, store := emptyStore(t)
+	for i, letter := range []string{"a", "b"} {
+		base := inPack{name: named(10 * i), kind: plumbing.BlobObject, stated: 200, stream: deflated(t, strings.Repeat(letter, 200), 0)}
+		packOf(t, dir, base, deltaAfter(t, named(10*i+1), base, delta(200, 200, copied(200)...)))
+	}
+	for i, letter := range []string{"a", "b"} {
+		o, err := store.EncodedObject(plumbing.AnyObject, named(10*i+1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := contentOf(o); err != nil || got != strings.Repeat(letter, 200) {
+			t.Errorf("the object made from %q is %.20q, %v", letter, got, err)
+		}
+	}
+}
+
 // What an object is a delta of is in the same pack, and an object whose base is not there is
 // lost as one that is not there itself.
 func TestADeltaOfWhatIsNotThereIsLost(t *testing.T) {
