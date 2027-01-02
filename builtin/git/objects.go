@@ -46,6 +46,8 @@ type objectFiles struct {
 	unlisted error
 	// open is the packs whose file is open, the oldest first (keptPacks).
 	open []*pack
+	// told is the size that was given of an object, for as long as the call lasts.
+	told map[plumbing.Hash]int64
 }
 
 // pack is one pack: its index, and its file while that is open.
@@ -119,19 +121,26 @@ func (f *objectFiles) heldBy(key plumbing.Hash) (plumbing.EncodedObject, bool) {
 }
 
 // object is h, read whole, or the kind and the size of a file too large for that.
+//
+// **Never one larger than size said it is.** What a call reads is bounded by the sizes it asks
+// for first, and a damaged copy of an object may say another one than the good copy that is
+// read in its place.
 func (f *objectFiles) object(h plumbing.Hash) (o plumbing.EncodedObject, err error) {
-	if o, ok := f.heldBy(h); ok {
-		return o, nil
+	o, held := f.heldBy(h)
+	if !held {
+		err = f.either(func() error {
+			o, err = f.packed(h)
+			return err
+		}, func() error {
+			o, err = f.loose(h)
+			return err
+		})
 	}
-	err = f.either(func() error {
-		o, err = f.packed(h)
-		return err
-	}, func() error {
-		o, err = f.loose(h)
-		return err
-	})
 	if err != nil {
 		return nil, err
+	}
+	if told, asked := f.told[h]; asked && o.Size() > told {
+		return nil, damaged(h, fmt.Errorf("one copy of it is %s, and another says it is %s", format.Bytes(o.Size()), format.Bytes(told)))
 	}
 	return o, nil
 }
@@ -156,32 +165,39 @@ func (f *objectFiles) either(packed, loose func() error) error {
 	return first
 }
 
-// size is what the header of h says it is.
+// size is what the header of h says it is, and the same each time it is asked for.
 func (f *objectFiles) size(h plumbing.Hash) (size int64, err error) {
+	if told, asked := f.told[h]; asked {
+		return told, nil
+	}
 	if o, ok := f.heldBy(h); ok {
 		return o.Size(), nil
 	}
 	err = f.either(func() error {
-		p, at, err := f.pack(h)
-		if err != nil {
+		return f.eachPack(h, func(p *pack, at int64) (err error) {
+			size, err = p.sizeAt(at, h)
 			return err
-		}
-		size, err = p.sizeAt(at, h)
-		return err
+		})
 	}, func() error {
 		return f.openLoose(h, func(_ plumbing.ObjectType, stated int64, _ io.Reader) error {
 			size = stated
 			return nil
 		})
 	})
-	return size, err
+	if err != nil {
+		return 0, err
+	}
+	if f.told == nil {
+		f.told = map[plumbing.Hash]int64{}
+	}
+	f.told[h] = size
+	return size, nil
 }
 
 // has is an error where h is neither in a pack nor by itself.
 func (f *objectFiles) has(h plumbing.Hash) error {
 	return f.either(func() error {
-		_, _, err := f.pack(h)
-		return err
+		return f.eachPack(h, func(*pack, int64) error { return nil })
 	}, func() error {
 		_, err := f.dot.ObjectStat(h)
 		return absent(err)
@@ -363,32 +379,49 @@ func (p *pack) close() error {
 	return err
 }
 
-// pack is the pack h is in, open, and its place there.
-func (f *objectFiles) pack(h plumbing.Hash) (*pack, int64, error) {
+// eachPack gives read each pack h is in, open, and its place there, until one of them answers.
+// git packs an object again and leaves the old pack for a while, so the copy in one may be
+// good where the one in another is damaged. Where none is, what is wrong with the first is
+// the reason.
+func (f *objectFiles) eachPack(h plumbing.Hash, read func(p *pack, at int64) error) error {
 	if err := f.list(); err != nil {
-		return nil, 0, err
+		return err
 	}
+	first := plumbing.ErrObjectNotFound
 	for _, p := range f.packs {
 		at, err := p.index.FindOffset(h)
 		if err != nil {
 			continue
 		}
-		if p.scan != nil {
-			return p, at, nil
+		if err = f.opened(p); err == nil {
+			err = read(p, at)
 		}
-		file, err := f.dot.ObjectPack(p.name)
-		if err != nil {
-			return nil, 0, err
+		if err == nil || f.ctx.Err() != nil {
+			return err
 		}
-		if len(f.open) == keptPacks {
-			_ = f.open[0].close()
-			f.open = f.open[1:]
+		if errors.Is(first, plumbing.ErrObjectNotFound) {
+			first = err
 		}
-		p.file, p.scan = file, packfile.NewScanner(file)
-		f.open = append(f.open, p)
-		return p, at, nil
 	}
-	return nil, 0, plumbing.ErrObjectNotFound
+	return first
+}
+
+// opened opens p where it is not, and closes the one opened first where there are enough.
+func (f *objectFiles) opened(p *pack) error {
+	if p.scan != nil {
+		return nil
+	}
+	file, err := f.dot.ObjectPack(p.name)
+	if err != nil {
+		return err
+	}
+	if len(f.open) == keptPacks {
+		_ = f.open[0].close()
+		f.open = f.open[1:]
+	}
+	p.file, p.scan = file, packfile.NewScanner(file)
+	f.open = append(f.open, p)
+	return nil
 }
 
 // key is what an object of p is held by: its place at, hashed with the pack's name as an object
@@ -402,14 +435,19 @@ func (p *pack) key(at int64) plumbing.Hash {
 	return plumbing.ComputeHash(plumbing.InvalidObject, strconv.AppendInt(p.name[:], at, 10))
 }
 
-// packed reads h where it is in a pack. What it is a delta of, and what that is a delta of in
+// packed reads h where it is in a pack.
+func (f *objectFiles) packed(h plumbing.Hash) (o plumbing.EncodedObject, err error) {
+	err = f.eachPack(h, func(p *pack, at int64) error {
+		o, err = f.unpacked(p, h, at)
+		return err
+	})
+	return o, err
+}
+
+// unpacked reads h at the place at of p. What it is a delta of, and what that is a delta of in
 // turn, is found by their headers alone, and the deltas are then applied from the last to its
 // own.
-func (f *objectFiles) packed(h plumbing.Hash) (plumbing.EncodedObject, error) {
-	p, at, err := f.pack(h)
-	if err != nil {
-		return nil, err
-	}
+func (f *objectFiles) unpacked(p *pack, h plumbing.Hash, at int64) (plumbing.EncodedObject, error) {
 	var deltas []int64
 	for {
 		if o, held := f.heldBy(p.key(at)); held {

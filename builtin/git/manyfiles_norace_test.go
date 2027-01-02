@@ -26,7 +26,9 @@ func TestADirectoryOfTooManyFilesAtTheTopIsRefusedBeforeItIsCompared(t *testing.
 		}
 		return after.TotalAlloc - before.TotalAlloc
 	}
-	if compared, refused := took(2*files), took(files/2); refused > compared/10 {
+	// A sixth of it, which is the two directories as they are read. Refused once they are
+	// compared, it is two fifths.
+	if compared, refused := took(2*files), took(files/2); refused > compared/4 {
 		t.Errorf("refusing a commit allocated %d MiB, and comparing it %d MiB", refused>>20, compared>>20)
 	}
 }
