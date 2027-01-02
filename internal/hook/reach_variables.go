@@ -49,9 +49,11 @@ const (
 // value is one that a variable may have, and whether the shell filled something into it when
 // it was given, or something that came from outside (expansion). What it was filled with that
 // is a credential's is in its text, by its name.
+//
+// list is one that is several words, an array's (reach_lists.go).
 type value struct {
-	text            string
-	filled, fetched bool
+	text                  string
+	filled, fetched, list bool
 }
 
 // holding is what the line says of a variable: the values that it may have, the last given at
@@ -202,8 +204,12 @@ func (v *variables) part() int {
 	return 0
 }
 
-// give has the variable called name hold now.
+// give has the variable called name hold now, and what nobody said where there was no room to
+// put any of its values together.
 func (v *variables) give(name string, now holding, local bool) {
+	if len(now.values) == 0 {
+		now.values = unsaid(name).values
+	}
 	held, own := v.set[name]
 	if !own {
 		held = v.holds(name)
@@ -379,16 +385,26 @@ func (l *lexer) variable(s string, i int, quoted bool) (text string, next int, o
 		return "", 0, false
 	}
 	next = from + len(name)
+	if at(s, next) == '[' && l.lists(name) {
+		text, next = l.ofArray(s, name, next, braced, quoted)
+		return text, next, true
+	}
+	return l.valueOf(s, name, next, braced, quoted)
+}
+
+// valueOf is variable for the one called name, which ends at next, or for an element of it, which is
+// called name[0].
+func (l *lexer) valueOf(s, name string, next int, braced, quoted bool) (text string, end int, ok bool) {
 	if !braced {
 		text, ok = l.given(name)
 		return text, next, ok
 	}
 	other, how := l.otherwise(s[next:], quoted, 0)
 	if how == 0 && strings.IndexByte("}%#/^,:?@", at(s, next)) < 0 {
-		return "", 0, false // the element of an array
+		return "", 0, false // the element of what is no array here
 	}
 	text, ok = l.given(name)
-	if how != 0 && text == "$"+name {
+	if array, _, _ := strings.Cut(name, "["); how != 0 && text == "$"+array {
 		text, ok = "", false // what may as well hold nothing
 	}
 	switch {
@@ -434,7 +450,7 @@ func (l *lexer) otherwise(s string, quoted bool, depth int) (text string, how by
 // thing that a shell makes of one, for a pattern that is not read here, and where the text has
 // something in it that nobody said the value of.
 func (l *lexer) cut(text, s string, quoted bool, depth int) (string, bool) {
-	how := s[0]
+	how := at(s, 0)
 	switch {
 	case how == '}' || how == '?' || strings.HasPrefix(s, ":?"):
 		return text, true
@@ -583,28 +599,42 @@ func (l *lexer) shell() *variables {
 
 // given is the value of the variable called name that the command is read with.
 func (l *lexer) given(name string) (string, bool) {
-	held, ok := l.shell().find(name)
-	if !ok || len(held.values) == 1 && held.values[0].text == "$"+name || credname.Env(name) && !held.listed {
+	held, ok := l.look(name)
+	variable, _, _ := strings.Cut(name, "[")
+	if !ok || len(held.values) == 1 && held.values[0].text == "$"+variable || credname.Env(variable) && !held.listed {
 		return "", false
 	}
-	l.varies = l.varies || !l.named && l.word.Len() == 0 && l.target == 0 && len(held.values) > 1
-	l.missed, l.stood = l.missed || held.more, true
-	v := held.values[len(held.values)-1-l.way(name, len(held.values))]
+	v := l.takes(name, held)
 	if !l.r.make(len(v.text)) {
 		return "", false
 	}
-	l.filled = l.filled || v.filled
-	if v.fetched {
-		l.fetches()
+	if words := v.words(); v.list {
+		// An array by its name alone.
+		if v.text = strings.Join(words, " "); len(words) > 1 && l.way("", 2) > 0 {
+			v.text = words[0]
+		}
 	}
 	if l.poured && strings.ContainsAny(strings.ReplaceAll(v.text, "$()", ""), ";&|<>()`\"'\\#\n") {
 		// More of a script than its words, which is read where a word is.
 		l.r.partial = true
 	}
 	if v.text == "$()" {
-		return "$" + name, true // what a substitution left has no other name
+		return "$" + variable, true // what a substitution left has no other name
 	}
 	return v.text, true
+}
+
+// takes is the one of the values that the variable called name holds that the command is read
+// with.
+func (l *lexer) takes(name string, held holding) value {
+	l.varies = l.varies || !l.named && l.word.Len() == 0 && l.target == 0 && len(held.values) > 1
+	l.missed, l.stood = l.missed || held.more, true
+	v := held.values[len(held.values)-1-l.way(name, len(held.values))]
+	l.filled = l.filled || v.filled
+	if v.fetched {
+		l.fetches()
+	}
+	return v
 }
 
 // choice is which of its values a variable of a command has, where it may have several.
@@ -621,7 +651,7 @@ func (l *lexer) way(name string, n int) int {
 		return 0
 	}
 	if i := slices.IndexFunc(l.choices, func(c choice) bool { return c.name == name && name != "" }); i >= 0 {
-		return l.choices[i].at
+		return min(l.choices[i].at, n-1) // further on in the command it may have fewer
 	}
 	at := l.pick % n
 	if !l.apart {
@@ -989,19 +1019,26 @@ func (c reread) goesOver() holding {
 	return list
 }
 
-// opensArray is whether what ends the command being read is the parenthesis that an array's
-// words are in.
-func (l *lexer) opensArray() bool { return at(l.t.s, l.pos) == '(' }
-
 // assign adds to given what w, a word that assigns v, gives its variable.
 func (l *lexer) assign(given map[string]holding, w string, v value) {
 	name, text, _ := strings.Cut(w, "=")
 	name, more := strings.CutSuffix(name, "+")
-	if plain, ok := strings.CutSuffix(name, "[]"); ok || l.array > 0 || l.opensArray() {
-		given[plain] = unsaid(plain) // an array, or some of one
+	v.text = text
+	if array, index, ok := element(w); ok {
+		held, ok := given[array]
+		if !ok {
+			held, ok = l.vars.find(array)
+		}
+		if !ok {
+			held.values = []value{{list: true}}
+		}
+		held.more = held.more || more
+		given[array] = l.withElement(held, index, v)
 		return
 	}
-	v.text = text
+	if l.filling.name == name {
+		return // the words that it holds come next
+	}
 	if !more {
 		given[name] = holding{values: []value{v}}
 		return
@@ -1016,7 +1053,7 @@ func (l *lexer) assign(given map[string]holding, w string, v value) {
 			given[name] = unsaid(name)
 			return
 		}
-		longer.values = append(longer.values, value{before.text + text, before.filled || v.filled, before.fetched || v.fetched})
+		longer.values = append(longer.values, value{text: before.text + text, filled: before.filled || v.filled, fetched: before.fetched || v.fetched})
 	}
 	given[name] = longer
 }
