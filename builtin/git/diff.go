@@ -404,7 +404,7 @@ func diffTrees(ctx context.Context, req plugin.Request, repo *git.Repository, co
 	if ctx.Err() != nil {
 		return nil, interrupted(c.name)
 	}
-	body, missing := patch.text(), len(lost) > 0
+	rest, missing := "", len(lost) > 0
 	for path, err := range failed {
 		missing = missing || errors.Is(err, plumbing.ErrObjectNotFound)
 		refused = append(refused, withheld{path, unreadable(err)})
@@ -419,23 +419,24 @@ func diffTrees(ctx context.Context, req plugin.Request, repo *git.Repository, co
 	//
 	// The pointers are read off the trees instead, which is where they are.
 	if len(bumps) > 0 {
-		if body != "" {
-			body += "\n"
+		if patch.written.Len() > 0 {
+			rest = "\n"
 		}
-		body += strings.Join(bumps, "\n") + "\n"
+		rest += strings.Join(bumps, "\n") + "\n"
 	}
-	if body != "" {
-		body += c.notes
+	if patch.written.Len() > 0 || rest != "" {
+		rest += c.notes
 	}
 	// Named in the diff's own shape, as the worktree diff names what it
 	// did not read.
-	body += notDiffed(large, refused) + lost.String() + pastBudget(cut) + notLookedAt(unseen) + matchedCoarsely(coarse) + unread
+	rest += notDiffed(large, refused) + lost.String() + pastBudget(cut) + notLookedAt(unseen) + matchedCoarsely(coarse) + unread
 	if byHash != "" {
-		body += "renames matched by identical content only: matching them by similar content " + byHash + "\n"
+		rest += "renames matched by identical content only: matching them by similar content " + byHash + "\n"
 	}
 	if missing {
-		body += missingWayOut(ctx, req, repo) + "\n"
+		rest += missingWayOut(ctx, req, repo) + "\n"
 	}
+	body := patch.with(rest, countNamed(large, refused)+cut+unseen)
 	// An empty patch is the answer, and the sentence is what a person is
 	// told in its place (view.Text.Empty), for the reason a clean working
 	// tree's is: as the body, `rta git diff --commit <empty> > x.patch` wrote
@@ -716,14 +717,35 @@ func (p *patchBody) full() bool {
 	return true
 }
 
-// text is the patch, and ahead of it, where what is cut off the end does not take it, how
-// many files it stopped before.
-func (p *patchBody) text() string {
-	if p.left == 0 {
-		return p.written.String()
+// with is the patch and rest after it, which names or counts the others, the files the patch
+// was not to have. Where an agent's answer is cut before the end of both, how many files are
+// missing from it is said ahead of them.
+func (p *patchBody) with(rest string, others int) string {
+	if p.left+others == 0 || p.most == 0 || p.written.Len()+len(rest) <= p.most {
+		return p.written.String() + rest
 	}
-	return fmt.Sprintf("%d more %s changed and not diffed: the answer is full before %s\n%s",
-		p.left, format.PluralOf(p.left, "file"), format.Plural(p.left, "it", "them"), p.written.String())
+	why := "the answer is full before " + format.Plural(p.left, "it", "them")
+	switch {
+	case p.left == 0:
+		why = "the reason is at the end, which may be cut off"
+	case others > 0:
+		why = fmt.Sprintf("the answer is full before %d of them, and the reason for the %s is at the end, which may be cut off",
+			p.left, format.Plural(others, "other", "others"))
+	}
+	return fmt.Sprintf("%d more %s changed and not diffed: %s\n%s%s",
+		p.left+others, format.PluralOf(p.left+others, "file"), why, p.written.String(), rest)
+}
+
+// countNamed is how many files notDiffed names, given the same.
+func countNamed(large []string, skipped []withheld) int {
+	paths := map[string]bool{}
+	for _, p := range large {
+		paths[p] = true
+	}
+	for _, w := range skipped {
+		paths[w.path] = true
+	}
+	return len(paths)
 }
 
 // matchedCoarsely is the tail naming the files a diff showed before it had
@@ -1445,34 +1467,34 @@ func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate
 			patch.add(fp)
 		}
 	}
-	body := patch.text()
+	rest := ""
 	if len(bumps) > 0 {
-		if body != "" {
-			body += "\n"
+		if patch.written.Len() > 0 {
+			rest = "\n"
 		}
-		body += strings.Join(bumps, "\n") + "\n"
+		rest += strings.Join(bumps, "\n") + "\n"
 	}
 	// Named in the diff's own shape, the way a submodule bump is: the
 	// caller asked what changed, and a file too large to show, or one it may
 	// not read, is part of the answer rather than a row quietly missing from
 	// it. git.status names the same paths to the same caller.
-	body += notDiffed(large, skipped) + dirs.String() + filesNotCompared(unread, notes.through) + pastBudget(cut) +
+	rest += notDiffed(large, skipped) + dirs.String() + filesNotCompared(unread, notes.through) + pastBudget(cut) +
 		notLookedAt(unseen) + matchedCoarsely(coarse)
 	if len(unlisted) > 0 {
-		body += unlisted.String() + "\n"
+		rest += unlisted.String() + "\n"
 	}
 	if n := len(notes.ignores); n > 0 {
-		body += notes.ignores.sentence("ignore file", "the untracked files "+format.Plural(n, "it reaches", "they reach")+
+		rest += notes.ignores.sentence("ignore file", "the untracked files "+format.Plural(n, "it reaches", "they reach")+
 			" are named rather than diffed") + "\n"
 	}
 	if unread := convert.attributes.unapplied(); len(unread) > 0 {
-		body += unread.sentence("attribute file", unread.asOnDisk()+", and one "+
+		rest += unread.sentence("attribute file", unread.asOnDisk()+", and one "+
 			format.Plural(len(unread), "it calls", "they call")+" binary shown by its lines") + "\n"
 	}
 	if lost || len(dirs) > 0 {
-		body += missingWayOut(ctx, req, repo) + "\n"
+		rest += missingWayOut(ctx, req, repo) + "\n"
 	}
-	return textOrEmpty(body, only), nil
+	return textOrEmpty(patch.with(rest, countNamed(large, skipped)+cut+unseen), only), nil
 }
 
 // trustsFileMode reports whether the execute bit of a file on disk is read as
