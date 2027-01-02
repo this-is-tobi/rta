@@ -236,7 +236,7 @@ func TestACommitPatchIsGoGitsPatch(t *testing.T) {
 	}
 	var patch patchBody
 	coarse, failed := commitPatch(t.Context(), repo, changes, nil, time.Now().Add(time.Hour), &patch)
-	got := patch.text()
+	got := patch.with("", 0)
 	if len(failed) != 0 {
 		t.Fatal(failed)
 	}
@@ -490,6 +490,56 @@ func TestADiffReadsNoMoreFilesForAnAgentOnceItsAnswerIsFull(t *testing.T) {
 		end := strings.Index(whole, "diff --git a/c.txt")
 		if want := "2 more files changed and not diffed: the answer is full before them\n" + whole[:end]; sent != want {
 			t.Errorf("%s of a full answer is\n%s\nwant\n%s", what, sent, want)
+		}
+	}
+	check("the working tree", nil)
+	wt, err := repo.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wt.AddWithOptions(&git.AddOptions{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wt.Commit("after", &git.CommitOptions{Author: signature()}); err != nil {
+		t.Fatal(err)
+	}
+	check("a commit", map[string]any{"commit": "HEAD"})
+}
+
+// What an agent is sent of a long answer is its start, so how many files are missing from it
+// is said there of all of them, whatever each is missing for.
+func TestAFullAnswerCountsEachFileThatIsNotInIt(t *testing.T) {
+	savedFiles, savedBytes := maxDiffFiles, maxDiffBytes
+	maxDiffFiles, maxDiffBytes = 8, 3000
+	t.Cleanup(func() { maxDiffFiles, maxDiffBytes = savedFiles, savedBytes })
+	dir, repo := testRepo(t)
+	commitFile(t, repo, dir, "before.txt", "before\n", "before")
+	for i := range 10 {
+		lines := 100
+		if i == 1 || i == 2 {
+			lines = 1000
+		}
+		writeFile(t, dir, fmt.Sprintf("f%d.txt", i), strings.Repeat("abcd\n", lines))
+	}
+	check := func(what string, args map[string]any) {
+		t.Helper()
+		whole := text(t, runDiff, req(t, dir, args))
+		const lastLine = "+abcd\n"
+		patch, rest := whole[:strings.LastIndex(whole, lastLine)+len(lastLine)], whole[strings.LastIndex(whole, lastLine)+len(lastLine):]
+		if files := strings.Count(patch, "diff --git"); files != 6 || strings.Count(rest, "changed, larger than") != 2 ||
+			!strings.Contains(rest, "2 more files changed and not looked at") || !strings.HasPrefix(whole, "diff --git") {
+			t.Fatalf("%s shows a person %d files and then\n%s", what, files, rest)
+		}
+		for budget, want := range map[int]string{
+			1: "9 more files changed and not diffed: the answer is full before 5 of them, " +
+				"and the reason for the others is at the end, which may be cut off\n" + patch[:strings.Index(patch[1:], "diff --git")+1],
+			len(patch):     "4 more files changed and not diffed: the reason is at the end, which may be cut off\n" + patch,
+			len(whole) - 1: "4 more files changed and not diffed: the reason is at the end, which may be cut off\n" + patch,
+			len(whole):     patch,
+		} {
+			if got := text(t, runDiff, req(t, dir, args).WithAnswerBudget(budget)); got != want+rest {
+				t.Errorf("%s, of which %d bytes are sent, is\n%s\nwant\n%s", what, budget, got, want+rest)
+			}
 		}
 	}
 	check("the working tree", nil)
