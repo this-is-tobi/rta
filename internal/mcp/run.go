@@ -34,7 +34,7 @@ func Run(ctx context.Context, server *sdk.Server, t sdk.Transport, grace time.Du
 		grace = defaultShutdownGrace
 	}
 	done := make(chan error, 1)
-	go func() { done <- server.Run(ctx, t) }()
+	go func() { done <- server.Run(ctx, weighed{t}) }()
 	select {
 	case err := <-done:
 		return err

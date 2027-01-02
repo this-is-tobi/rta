@@ -6,12 +6,14 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -109,6 +111,83 @@ func TestUnfinishedRequestsDoNotFillTheMemory(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if held := heapHeld() - before - maxRequestBody; held > 20<<20 {
 		t.Errorf("%d requests that are not whole hold %d MiB", maxServedEach, held>>20)
+	}
+}
+
+// heavyCalls are calls of many_look that hold as much as they may beside what the tool is told, by
+// what it is in.
+func heavyCalls() map[string]func(id int) string {
+	call := `{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{%s"name":"many_look","arguments":{"at":"x"}}}`
+	long := strings.Repeat("x", 3<<20)
+	return map[string]func(id int) string{
+		"values in _meta": func(id int) string {
+			return fmt.Sprintf(call, fmt.Sprint(id), `"_meta":{"x":`+lists(maxValues-100)+`},`)
+		},
+		"an unknown member": func(id int) string { return fmt.Sprintf(call, fmt.Sprint(id), `"junk":"`+long+`",`) },
+		"white space":       func(id int) string { return fmt.Sprintf(call, fmt.Sprint(id), strings.Repeat(" ", len(long))) },
+		"the id":            func(id int) string { return fmt.Sprintf(call, `"`+long+fmt.Sprint(id)+`"`, "") },
+	}
+}
+
+// And a client that hangs up on its calls has its memory for other requests back, while the calls
+// go on with what they were sent.
+func TestCallsLeftByTheirClientDoNotFillTheMemory(t *testing.T) {
+	for what, call := range heavyCalls() {
+		t.Run(what, func(t *testing.T) {
+			room, in, letGo := waitingRoom(t)
+			t.Setenv("RTA_DATA_DIR", t.TempDir())
+			addr := serveOf(t, NewServer(registryOf(t, room), "test", Options{Remote: true}), letGo)
+			_, session := posted(t, "http://"+addr, aliceToken, "", initialize)
+			before := heapHeld()
+			for id := range 20 {
+				sent := call(id + 10)
+				c, was := dialled(t, addr, asAlice(session, len(sent))+sent), in.Load()
+				// Hung up on once it has begun, or waits to be refused, which is no reason to keep it.
+				for n, end := 0, time.Now().Add(200*time.Millisecond); n == 0 && in.Load() == was && time.Now().Before(end); {
+					_ = c.SetReadDeadline(time.Now().Add(5 * time.Millisecond))
+					n, _ = c.Read(make([]byte, 1))
+				}
+				_ = c.Close()
+			}
+			areUnderWay(t, in, before)
+		})
+	}
+}
+
+// Over stdio its calls wait as well, and are held with what they came with.
+func TestCallsOverStdioDoNotFillTheMemory(t *testing.T) {
+	for what, call := range heavyCalls() {
+		t.Run(what, func(t *testing.T) {
+			room, in, letGo := waitingRoom(t)
+			t.Setenv("RTA_DATA_DIR", t.TempDir())
+			server := NewServer(registryOf(t, room), "test", Options{})
+			r, w := io.Pipe()
+			done := make(chan error, 1)
+			go func() {
+				done <- Run(context.Background(), server, &sdk.IOTransport{Reader: LimitRequests(r), Writer: unread{io.Discard}}, 0, nil)
+			}()
+			t.Cleanup(func() { letGo(); _ = w.Close(); <-done })
+			_, _ = io.WriteString(w, initialize+"\n"+`{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n")
+			before := heapHeld()
+			for id := range 20 {
+				_, _ = io.WriteString(w, call(id+10)+"\n")
+			}
+			areUnderWay(t, in, before)
+		})
+	}
+}
+
+// areUnderWay fails where the calls that are in go on holding more than one client may. Others are
+// still read, or refused, when the last of them has been sent.
+func areUnderWay(t *testing.T, in *atomic.Int64, before int64) {
+	t.Helper()
+	until(t, "a call is under way", func() bool { return in.Load() > 0 })
+	held := heapHeld() - before
+	for end := time.Now().Add(5 * time.Second); held > maxHeld/2 && time.Now().Before(end); held = heapHeld() - before {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if held > maxHeld/2 {
+		t.Errorf("%d calls under way hold %d MiB", in.Load(), held>>20)
 	}
 }
 

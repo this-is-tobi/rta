@@ -268,7 +268,7 @@ func connectWith(t *testing.T, reg *registry.Registry, opts Options) *sdk.Client
 func serve(t *testing.T, server *sdk.Server, client *sdk.Client) *sdk.ClientSession {
 	t.Helper()
 	st, ct := sdk.NewInMemoryTransports()
-	served, err := server.Connect(context.Background(), st, nil)
+	served, err := server.Connect(context.Background(), weighed{st}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

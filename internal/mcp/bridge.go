@@ -94,7 +94,7 @@ func NewServer(reg *registry.Registry, version string, opts Options) *sdk.Server
 		opts.pace = newPacer(openBurst, openRate, openQueue)
 	}
 	if opts.underway == nil {
-		opts.underway = newUnderway(mostUnderway, mostUnderwayBytes)
+		opts.underway = newUnderway(mostUnderway, mostLoad)
 	}
 	opts.ended = &endedGrants{}
 	opts.read = &lastRead{}
